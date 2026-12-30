@@ -7,3 +7,4 @@ pub(crate) mod keymap;
 pub(crate) mod minibuffer;
 pub(crate) mod mode;
 pub(crate) mod mouse;
+pub(crate) mod prompt;

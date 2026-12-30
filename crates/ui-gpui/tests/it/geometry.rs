@@ -16,6 +16,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         rows: vec![row(3, "abc"), row(4, "あいう")],
         hidden: 0.5,
         cursor: Some(Cursor { row: 1, byte: 3 }),
+        labels: Vec::new(),
         mode_line: ModeLine {
             name: String::new(),
             is_modified: false,

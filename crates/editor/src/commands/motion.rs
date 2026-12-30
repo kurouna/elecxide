@@ -48,12 +48,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("recenter", "Put the cursor line in the middle of the pane", NONE, recenter),
     CommandSpec::new("goto-line", "Go to a line number", NONE, goto_line).args(&[ArgSpec::new(
-        Source::Text,
+        Source::Text("number"),
         |_| "Goto line: ".into(),
     )
     .check(check_number)]),
     CommandSpec::new("goto-char", "Go to a character position", NONE, goto_char).args(&[ArgSpec::new(
-        Source::Text,
+        Source::Text("number"),
         |_| "Goto char: ".into(),
     )
     .check(check_number)]),
@@ -66,7 +66,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         doc.set_cursor(at);
         Ok(())
     })
-    .args(&[ArgSpec::new(Source::Text, |_| "Move to column: ".into()).check(check_number)]),
+    .args(&[ArgSpec::new(Source::Text("number"), |_| "Move to column: ".into()).check(check_number)]),
 ];
 
 fn check_number(_: &Ask<'_>, typed: String) -> Result<String, String> {

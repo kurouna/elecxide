@@ -188,9 +188,9 @@ impl Editor {
         self.echo.as_deref()
     }
 
-    /// 増分検索か問い合わせ置換の途中。
+    /// 増分検索、問い合わせ置換、ラベルでの移動の途中。
     pub fn is_searching(&self) -> bool {
-        self.mode.search().is_some() || self.mode.replace().is_some()
+        matches!(self.mode, Mode::Search(_) | Mode::Replace(_) | Mode::Jump(_))
     }
 
     /// ミニバッファの問いと、打ち込まれた文字。
@@ -219,15 +219,16 @@ impl Editor {
     }
 
     /// 今の入力先。ミニバッファが開いていればその中、なければ選んでいるペイン。
-    #[expect(clippy::expect_used, reason = "表示しているバッファは消せない (kill が代わりを立てる)")]
     pub(crate) fn doc(&mut self) -> Doc<'_> {
-        if let Mode::Prompt(mb) = &mut self.mode {
-            return Doc { buffer: &mut mb.buffer, view: &mut mb.view };
+        match &mut self.mode {
+            Mode::Prompt(mb) => Doc { buffer: &mut mb.buffer, view: &mut mb.view },
+            _ => pane(&mut self.windows, &mut self.buffers),
         }
-        let view = self.windows.active_view_mut();
-        let buffer = self.buffers.get_mut(&view.buffer).expect("shown buffer");
-        view.catch_up(buffer);
-        Doc { buffer, view }
+    }
+
+    /// 選んでいるペインの本文。ミニバッファが開いていても変わらない。
+    pub(crate) fn pane(&mut self) -> Doc<'_> {
+        pane(&mut self.windows, &mut self.buffers)
     }
 
     pub(crate) fn add_buffer(&mut self, buffer: Buffer) -> BufferId {
@@ -370,4 +371,12 @@ fn resolve(buffers: &BTreeMap<BufferId, Buffer>, id: BufferId, other: BufferId) 
         Some(buffer) => (id, buffer),
         None => (other, &buffers[&other]),
     }
+}
+
+#[expect(clippy::expect_used, reason = "表示しているバッファは消せない (kill が代わりを立てる)")]
+fn pane<'a>(windows: &'a mut Windows, buffers: &'a mut BTreeMap<BufferId, Buffer>) -> Doc<'a> {
+    let view = windows.active_view_mut();
+    let buffer = buffers.get_mut(&view.buffer).expect("shown buffer");
+    view.catch_up(buffer);
+    Doc { buffer, view }
 }

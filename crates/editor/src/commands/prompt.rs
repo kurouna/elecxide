@@ -3,7 +3,7 @@
 use constants::files::ENCODINGS;
 use text::Pattern;
 
-use crate::command::{Accepts, ArgSpec, Ask, Picker, Source};
+use crate::command::{Accepts, ArgSpec, Ask, Candidate, NOTHING, Picker, Source};
 use crate::input::completion::filter;
 use crate::paths;
 
@@ -27,7 +27,7 @@ pub(super) const fn file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
 
 /// 正規表現。書き終えるまで確定できない。
 pub(super) const fn regexp(label: fn(&Ask<'_>) -> String) -> ArgSpec {
-    ArgSpec::new(Source::Text, label).check(|_, typed| {
+    ArgSpec::new(Source::Text("regexp"), label).check(|_, typed| {
         if typed.is_empty() {
             return Err("Empty regexp".into());
         }
@@ -36,12 +36,22 @@ pub(super) const fn regexp(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     })
 }
 
+/// 前に打った文字を入れておく、自由な文字。
+pub(super) const fn recalled(history: &'static str, label: fn(&Ask<'_>) -> String) -> ArgSpec {
+    ArgSpec::new(Source::Text(history), label)
+        .initial(|ask| {
+            let history = ask.command.args[ask.args.len()].source.history();
+            ask.editor.history.get(history).and_then(|h| h.first()).cloned().unwrap_or_default()
+        })
+        .check(|_, typed| if typed.trim().is_empty() { Err("Type some words".into()) } else { Ok(typed) })
+}
+
 pub(super) fn number(typed: &str) -> Result<i64, String> {
     typed.trim().parse().map_err(|_| "Please enter a number".to_owned())
 }
 
-pub(super) fn matching<'a>(all: impl IntoIterator<Item = &'a str>, typed: &str) -> Vec<String> {
-    filter(all, typed).into_iter().map(str::to_owned).collect()
+pub(super) fn matching<'a>(all: impl IntoIterator<Item = &'a str>, typed: &str) -> Vec<Candidate> {
+    filter(all, typed).into_iter().map(Candidate::from).collect()
 }
 
 /// `M-x` の候補。
@@ -49,6 +59,7 @@ pub(super) const COMMAND: Source = Source::Pick(&Picker {
     history: "command",
     candidates: |ask, typed| matching(ask.editor.catalog.names(), typed),
     accepts: Accepts::One,
+    select: NOTHING,
 });
 
 /// 開いているバッファ。最近のものから並べ、今のバッファは最後に回す。
@@ -61,6 +72,7 @@ pub(super) const BUFFER: Source = Source::Pick(&Picker {
         matching(others.map(|b| e.buffers[b].name.as_str()), typed)
     },
     accepts: Accepts::Anything,
+    select: NOTHING,
 });
 
 /// 決まった候補から 1 つ。
@@ -70,6 +82,7 @@ macro_rules! one_of {
             history: "",
             candidates: |_, typed| $crate::commands::prompt::matching($all.iter().copied(), typed),
             accepts: $crate::command::Accepts::One,
+            select: $crate::command::NOTHING,
         })
     };
 }

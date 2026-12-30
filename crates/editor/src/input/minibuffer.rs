@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use constants::files::UTF8;
 use text::LineEnding;
 
-use crate::command::{ArgSpec, CommandSpec, Prefix};
+use crate::command::{ArgSpec, Candidate, CommandSpec, Prefix};
 use crate::event::{DirEntry, Request};
 use crate::input::completion;
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::view::View;
+use crate::window::layout::WindowId;
 
 /// 一覧を取ったフォルダ。
 #[derive(Debug)]
@@ -33,7 +34,7 @@ pub(crate) struct Minibuffer {
     pub label: String,
     pub buffer: Buffer,
     pub view: View,
-    pub candidates: Vec<String>,
+    pub candidates: Vec<Candidate>,
     pub selected: Option<usize>,
     pub listing: Option<Listing>,
     /// 受け付けなかった理由。次の打鍵で消える。
@@ -42,6 +43,12 @@ pub(crate) struct Minibuffer {
     pub history_at: Option<usize>,
     /// 候補を作ったときの版。
     pub completed_at: Option<u64>,
+    /// 候補を見せる前のペイン。
+    pub origin: Option<(WindowId, View)>,
+    /// いま見せている候補。
+    pub shown: Option<String>,
+    /// 打つのが止まるのを待っている。
+    pub pause: Option<Request>,
 }
 
 impl Minibuffer {
@@ -66,6 +73,9 @@ impl Minibuffer {
             notice: None,
             history_at: None,
             completed_at: None,
+            origin: None,
+            shown: None,
+            pause: None,
         }
     }
 
@@ -91,13 +101,14 @@ impl Minibuffer {
         }
     }
 
+    /// 選んでいる候補の値。
     pub fn selected(&self) -> Option<&str> {
-        self.candidates.get(self.selected?).map(String::as_str)
+        self.candidates.get(self.selected?).map(|c| &*c.value)
     }
 
     /// Tab。共通の部分まで補い、補えるものが無ければ候補を順に選ぶ。`typed` は候補と比べる部分。
     pub fn complete(&mut self, keep: &str, typed: &str) {
-        let candidates: Vec<&str> = self.candidates.iter().map(String::as_str).collect();
+        let candidates: Vec<&str> = self.candidates.iter().map(|c| &*c.value).collect();
         match completion::common_prefix(&candidates, typed) {
             Some(common) => self.set_input(&format!("{keep}{common}")),
             None => self.select(1),

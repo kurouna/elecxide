@@ -154,6 +154,7 @@ impl Editor {
                     self.fail(reason);
                 }
             }
+            HostEvent::Elapsed(request) => self.paused(request, host),
             HostEvent::Message(message) => self.echo(message),
             HostEvent::CloseRequested => {
                 self.close_minibuffer();

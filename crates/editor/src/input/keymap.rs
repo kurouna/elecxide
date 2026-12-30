@@ -66,6 +66,8 @@ pub enum Layer {
     Replace,
     /// 矢印キーで字下げをずらす間。
     IndentRigidly,
+    /// ラベルを打って飛ぶ。
+    Jump,
     /// 一致する行の一覧。
     Occur,
     /// コマンドの一覧。
@@ -75,12 +77,13 @@ pub enum Layer {
 }
 
 impl Layer {
-    const ALL: [(Self, &'static str); 8] = [
+    const ALL: [(Self, &'static str); 9] = [
         (Self::Global, "global"),
         (Self::Minibuffer, "minibuffer"),
         (Self::Search, "isearch"),
         (Self::Replace, "query-replace"),
         (Self::IndentRigidly, "indent-rigidly"),
+        (Self::Jump, "jump"),
         (Self::Occur, "occur"),
         (Self::Apropos, "apropos"),
         (Self::BufferMenu, "buffer-menu"),

@@ -1,30 +1,21 @@
 //! 一致する行の一覧。
 
-use constants::listing::{OCCUR_LINE_BYTES, OCCUR_MAX_LINES};
+use constants::listing::{LINE_BYTES, OCCUR_MAX_LINES};
 use text::Pattern;
 
 use super::listing::{LISTS, not_in_listing};
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, Picker, Source};
+use super::prompt;
+use crate::command::{CommandResult, CommandSpec, Context};
 use crate::display::face::Face;
 use crate::input::keymap::Layer;
 use crate::model::buffer::Buffer;
 use crate::model::listing::{Page, Target};
-
-const HISTORY: &str = "occur";
+use crate::model::marker::Marker;
 
 pub(super) const COMMANDS: &[CommandSpec] =
     &[CommandSpec::new("occur", "List the lines matching a string", LISTS, occur)
         .requires(not_in_listing)
-        .args(&[ArgSpec::new(
-            Source::Pick(&Picker {
-                history: HISTORY,
-                candidates: |_, _| Vec::new(),
-                accepts: Accepts::Anything,
-            }),
-            |_| "List lines matching: ".into(),
-        )
-        .initial(|ask| ask.editor.history.get(HISTORY).and_then(|h| h.first()).cloned().unwrap_or_default())
-        .check(|_, typed| if typed.is_empty() { Err("Type a string".into()) } else { Ok(typed) })])];
+        .args(&[prompt::recalled("occur", |_| "List lines matching: ".into())])];
 
 fn occur(c: &mut Context<'_>) -> CommandResult {
     let query = c.arg(0).to_owned();
@@ -48,7 +39,7 @@ fn occur(c: &mut Context<'_>) -> CommandResult {
 fn matching_lines(
     buffer: &mut Buffer,
     pattern: &Pattern,
-    target: impl Fn(crate::model::marker::Marker) -> Target,
+    target: impl Fn(Marker) -> Target,
 ) -> (Page, Option<usize>) {
     let text = buffer.text().clone();
     let (mut page, mut total, mut from, mut line_end) = (Page::default(), 0, 0, None);
@@ -64,7 +55,7 @@ fn matching_lines(
         let line = text.line_of(found.start);
         let range = text.line_range(line);
         line_end = Some(range.end);
-        let shown = range.start..text.floor(range.end.min(range.start + OCCUR_LINE_BYTES));
+        let shown = range.start..text.floor(range.end.min(range.start + LINE_BYTES));
         let rest = if shown.end < range.end { "…" } else { "" };
         let content = text.slice(shown);
         let number = format!("{}:", line + 1);

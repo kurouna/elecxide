@@ -1,9 +1,11 @@
+mod consult;
 mod edit;
 mod extension;
 mod files;
 mod fill;
 mod frame;
 mod indent;
+mod jump;
 mod keymap;
 mod keys;
 mod kill;

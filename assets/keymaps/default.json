@@ -39,6 +39,8 @@
     "M-g p": "previous-error",
     "M-g M-p": "previous-error",
     "M-s o": "occur",
+    "M-s l": "consult-line",
+    "C-'": "avy-goto-char-timer",
     "M-h": "apropos-command",
     "C-x C-b": "list-buffers",
 
@@ -177,7 +179,8 @@
     "C-p": "minibuffer-previous-candidate",
     "ArrowUp": "minibuffer-previous-candidate",
     "M-p": "minibuffer-older",
-    "M-n": "minibuffer-newer"
+    "M-n": "minibuffer-newer",
+    "C-'": "consult-line-avy"
   },
   "isearch": {
     "C-s": "isearch-repeat-forward",
@@ -186,6 +189,7 @@
     "C-h": "isearch-delete-char",
     "C-w": "isearch-yank-word",
     "C-y": "isearch-yank-kill",
+    "C-'": "isearch-avy",
     "Enter": "isearch-exit",
     "Escape": "isearch-exit",
     "C-g": "isearch-abort"
@@ -211,6 +215,12 @@
     "Enter": "transient-exit",
     "Escape": "transient-exit",
     "C-g": "transient-exit"
+  },
+  "jump": {
+    "Backspace": "jump-delete-char",
+    "C-h": "jump-delete-char",
+    "Escape": "jump-abort",
+    "C-g": "jump-abort"
   },
   "occur": {
     "Enter": "listing-visit",

@@ -3,6 +3,7 @@
 use crate::input::keymap::Layer;
 use crate::input::minibuffer::Minibuffer;
 use crate::search::isearch::Search;
+use crate::search::jump::Jump;
 use crate::search::replace::QueryReplace;
 
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +24,8 @@ pub(crate) enum Mode {
     Search(Box<Search>),
     /// 問い合わせ置換。
     Replace(Box<QueryReplace>),
+    /// ラベルを打って飛ぶ。
+    Jump(Box<Jump>),
     /// 続けて押すキーだけを先に受け取る。ほかのキーを押せば終わり、そのキーはいつもどおり働く。
     Transient(Transient),
 }
@@ -35,6 +38,7 @@ impl Mode {
             Self::Prompt(_) => &[Layer::Global, Layer::Minibuffer],
             Self::Search(_) => &[Layer::Global, Layer::Search],
             Self::Replace(_) => &[Layer::Global, Layer::Replace],
+            Self::Jump(_) => &[Layer::Jump],
             Self::Transient(t) => t.layers,
         }
     }
@@ -43,6 +47,7 @@ impl Mode {
     pub fn hint(&self) -> &str {
         match self {
             Self::Replace(r) => &r.label,
+            Self::Jump(j) => &j.hint,
             Self::Transient(t) => t.hint,
             _ => "",
         }

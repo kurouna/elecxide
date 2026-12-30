@@ -1,5 +1,7 @@
 //! コマンドの宣言と、実行するときに渡すもの。
 
+use std::time::Duration;
+
 use std::ops::Range;
 
 use bitflags::bitflags;
@@ -81,7 +83,8 @@ impl std::fmt::Debug for CommandSpec {
 /// 引数の種類。補完と確定のしかたが決まる。
 #[derive(Clone, Copy, Debug)]
 pub enum Source {
-    Text,
+    /// 自由な文字。履歴を分ける名前を持ち、空なら残さない。
+    Text(&'static str),
     /// 1 文字を打った時点で確定する。日本語でもよい。
     Char,
     /// `Char` と同じだが、変換を通さずキーの文字をそのまま受ける。
@@ -99,8 +102,36 @@ pub struct Picker {
     /// 履歴を分ける名前。空なら残さない。
     pub(crate) history: &'static str,
     /// 打ち込んだ文字に合う候補。良いものから。
-    pub(crate) candidates: fn(&Ask<'_>, &str) -> Vec<String>,
+    pub(crate) candidates: fn(&Ask<'_>, &str) -> Vec<Candidate>,
     pub(crate) accepts: Accepts,
+    /// 候補を出したときに選んでおくもの。
+    pub(crate) select: fn(&Ask<'_>, &str, &[Candidate]) -> Option<usize>,
+}
+
+/// 初めは何も選ばない。
+pub(crate) const NOTHING: fn(&Ask<'_>, &str, &[Candidate]) -> Option<usize> = |_, _, _| None;
+
+/// 選べるもの。見せる文字と、コマンドに渡す値を別にできる。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Candidate {
+    pub value: String,
+    label: Option<String>,
+}
+
+impl Candidate {
+    pub fn labelled(value: String, label: String) -> Self {
+        Self { value, label: Some(label) }
+    }
+
+    pub fn label(&self) -> &str {
+        self.label.as_ref().unwrap_or(&self.value)
+    }
+}
+
+impl<S: Into<String>> From<S> for Candidate {
+    fn from(value: S) -> Self {
+        Self { value: value.into(), label: None }
+    }
 }
 
 /// 候補を選ばずに確定したとき、打ち込んだ文字をどう受けるか。
@@ -108,8 +139,8 @@ pub struct Picker {
 pub(crate) enum Accepts {
     /// 候補の 1 つに決まらなければ断る。
     One,
-    /// いちばん上の候補にする。
-    First,
+    /// 受けない。
+    Selected,
     /// そのまま受ける。
     Anything,
 }
@@ -135,6 +166,8 @@ pub struct ArgSpec {
     pub(crate) needed: fn(&Ask<'_>) -> bool,
     /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
     pub(crate) preview: Option<fn(&mut Editor, &str)>,
+    /// 打つのがこれだけ止まったら確定する。
+    pub(crate) pause: Option<Duration>,
 }
 
 impl Source {
@@ -146,8 +179,7 @@ impl Source {
     /// 履歴を分ける名前。空なら残さない。
     pub(crate) fn history(&self) -> &'static str {
         match self {
-            Self::Text => "text",
-            Self::Words(history) => history,
+            Self::Text(history) => history,
             Self::File => "file",
             Self::Pick(picker) => picker.history,
             Self::Char | Self::Key | Self::Choice(_) => "",
@@ -164,6 +196,7 @@ impl ArgSpec {
             check: |_, s| Ok(s),
             needed: |_| true,
             preview: None,
+            pause: None,
         }
     }
 
@@ -184,6 +217,11 @@ impl ArgSpec {
 
     pub(crate) const fn preview(mut self, preview: fn(&mut Editor, &str)) -> Self {
         self.preview = Some(preview);
+        self
+    }
+
+    pub(crate) const fn pause(mut self, pause: Duration) -> Self {
+        self.pause = Some(pause);
         self
     }
 }

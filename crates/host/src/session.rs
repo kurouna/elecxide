@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
+use std::time::Duration;
 
 use editor::{Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, TextMeasure};
 use text::LineEnding;
@@ -52,6 +53,8 @@ pub struct Session {
     jobs: Sender<Job>,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
+    sender: Sender<HostEvent>,
+    wake: Wake,
     requests: Vec<Request>,
 }
 
@@ -94,7 +97,9 @@ impl Session {
         let engine = start_engine(&settings, paths);
         let mut session = Self {
             jobs: worker::start(sender.clone(), wake.clone()),
-            highlighter: Highlighter::start(sender, wake),
+            highlighter: Highlighter::start(sender.clone(), wake.clone()),
+            sender,
+            wake,
             editor,
             settings,
             theme,
@@ -217,6 +222,10 @@ impl Session {
                 Effect::Remember { key, value } => {
                     Job::Remember { path: self.config_file.clone(), key, value }
                 }
+                Effect::Timer { request, after } => {
+                    self.start_timer(request, after);
+                    continue;
+                }
                 Effect::Quit => {
                     self.requests.push(Request::Quit);
                     continue;
@@ -232,6 +241,16 @@ impl Session {
             let _ = self.jobs.send(job);
         }
         rest
+    }
+
+    fn start_timer(&self, request: editor::Request, after: Duration) {
+        let (sender, wake) = (self.sender.clone(), self.wake.clone());
+        thread::spawn(move || {
+            thread::sleep(after);
+            if sender.send(HostEvent::Elapsed(request)).is_ok() {
+                wake();
+            }
+        });
     }
 
     fn toggle_input_method(&mut self, host: &mut dyn Host) {

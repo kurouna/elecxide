@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use super::NONE;
 use super::prompt::matching;
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, Picker, Source};
+use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
 use crate::event::Effect;
 use crate::setting::{SETTINGS, Setting};
 
@@ -29,6 +29,7 @@ const VALUE: &[ArgSpec] = &[ArgSpec::new(
             _ => Vec::new(),
         },
         accepts: Accepts::Anything,
+        select: NOTHING,
     }),
     |ask| {
         let Some(s) = Setting::of_command(ask.command.name) else { return String::new() };

@@ -3,7 +3,9 @@ use text::Text;
 use transform::{Edits, format_datetime};
 
 use super::{EDITS, EDITS_FIELD, FIELD, NONE, prompt, rectangle, typing};
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, Picker, Source, repeated};
+use crate::command::{
+    Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source, repeated,
+};
 use crate::model::doc::{Doc, Point};
 use crate::model::undo::EditKind;
 
@@ -97,6 +99,7 @@ const DATETIME_FORMAT: Source = Source::Pick(&Picker {
         prompt::matching([own].into_iter().chain(common), typed)
     },
     accepts: Accepts::Anything,
+    select: NOTHING,
 });
 
 /// `transform` の入れ替えを当てる。

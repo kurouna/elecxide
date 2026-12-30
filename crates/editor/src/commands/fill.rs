@@ -23,7 +23,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         refill(c, Fill::Join)
     }),
     CommandSpec::new("set-wrap-column", "Set the column at which paragraphs are wrapped", NONE, set_column)
-        .args(&[ArgSpec::new(Source::Text, |ask| {
+        .args(&[ArgSpec::new(Source::Text("number"), |ask| {
             format!("Wrap column (current: {}): ", ask.editor.options.wrap_column)
         })
         .check(|_, typed| prompt::number(&typed).and_then(column).map(|n| n.to_string()))

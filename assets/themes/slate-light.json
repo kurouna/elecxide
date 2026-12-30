@@ -32,6 +32,7 @@
     "region": { "background": "#cfdcea" },
     "match": { "background": "#f3e6ae" },
     "current-match": { "color": "#212830", "background": "#f0c040" },
+    "label": { "color": "#ffffff", "background": "#c0424e", "bold": true },
     "paren": { "background": "#c3d3e4", "bold": true },
     "paren-mismatch": { "background": "#f2b8b8" },
     "current-line": { "background": "#eef2f6" },

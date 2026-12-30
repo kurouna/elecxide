@@ -20,6 +20,8 @@ pub enum Face {
     Region,
     Match,
     CurrentMatch,
+    /// 飛び先のラベル。
+    Label,
     Paren,
     ParenMismatch,
     CurrentLine,
@@ -31,7 +33,7 @@ pub enum Face {
 }
 
 impl Face {
-    pub const ALL: [(Self, &'static str); 24] = [
+    pub const ALL: [(Self, &'static str); 25] = [
         (Self::Comment, "comment"),
         (Self::String, "string"),
         (Self::Number, "number"),
@@ -49,6 +51,7 @@ impl Face {
         (Self::Region, "region"),
         (Self::Match, "match"),
         (Self::CurrentMatch, "current-match"),
+        (Self::Label, "label"),
         (Self::Paren, "paren"),
         (Self::ParenMismatch, "paren-mismatch"),
         (Self::CurrentLine, "current-line"),

@@ -5,6 +5,15 @@ use proptest::prelude::*;
 use testkit::Harness;
 
 const KEYS: &[&str] = &[
+    "M-s o",
+    "M-s l",
+    "M-h",
+    "C-x C-b",
+    "M-g n",
+    "M-g p",
+    "C-'",
+    "n",
+    "q",
     "a",
     "あ",
     "(",

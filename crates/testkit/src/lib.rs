@@ -174,6 +174,24 @@ impl Harness {
         self
     }
 
+    /// 引数を渡して実行する。
+    pub fn execute(&mut self, name: &str, args: &[&str]) -> &mut Self {
+        let args = args.iter().map(|&a| a.to_owned()).collect();
+        self.editor.execute(name, None, args, &mut self.host);
+        self.run_effects();
+        self
+    }
+
+    /// 待っている時間をすべて経たせる。
+    pub fn elapse(&mut self) {
+        let is_timer = |e: &mut Effect| matches!(e, Effect::Timer { .. });
+        for effect in self.effects.extract_if(.., is_timer).collect::<Vec<_>>() {
+            if let Effect::Timer { request, .. } = effect {
+                let _ = self.send(Input::Host(HostEvent::Elapsed(request)));
+            }
+        }
+    }
+
     pub fn message(&self) -> &str {
         self.editor.message().unwrap_or_default()
     }

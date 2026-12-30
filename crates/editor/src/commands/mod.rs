@@ -2,11 +2,13 @@
 
 mod apropos;
 mod buffer_menu;
+mod consult;
 mod dabbrev;
 mod edit;
 mod file;
 mod fill;
 mod indent;
+mod jump;
 mod kill;
 mod lines;
 mod listing;
@@ -66,6 +68,8 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     register::COMMANDS,
     search::COMMANDS,
     listing::COMMANDS,
+    consult::COMMANDS,
+    jump::COMMANDS,
     occur::COMMANDS,
     apropos::COMMANDS,
     buffer_menu::COMMANDS,

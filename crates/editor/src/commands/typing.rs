@@ -11,7 +11,7 @@ use crate::model::undo::EditKind;
 /// 打った文字を入れる。キーには割り当てず、文字の入力から直接呼ぶ。
 pub(crate) static SELF_INSERT: CommandSpec =
     CommandSpec::new("self-insert-command", "Insert the character you type", EDITS_FIELD, self_insert)
-        .args(&[ArgSpec::new(Source::Text, |_| String::new())]);
+        .args(&[ArgSpec::new(Source::Text(""), |_| String::new())]);
 
 const PAIRS: &[(char, char)] = &[
     ('(', ')'),

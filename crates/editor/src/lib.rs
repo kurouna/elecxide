@@ -21,7 +21,7 @@ mod window;
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::Catalog;
 pub use display::face::Face;
-pub use display::frame::{Bottom, Cursor, Frame, ModeLine, Popup, Row, WindowFrame};
+pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;
 pub use event::{
     DirEntry, Effect, Handled, HostEvent, Input, LoadedFile, OpenError, Preedit, Renamed, Request, SaveError,

@@ -1,22 +1,19 @@
 //! 入力の流れ。キー列を引き、コマンドを選び、足りない引数を尋ねて実行する。
 
-use constants::editing::{MAX_REPEAT_BYTES, PROMPT_HISTORY_MAX};
+use constants::editing::MAX_REPEAT_BYTES;
 
-use crate::command::{Accepts, Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
+use crate::command::{Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
 use crate::event::{Effect, Handled, Input, Preedit};
 use crate::files::OpenPlan;
 use crate::host::{Host, TextMeasure};
-use crate::input::completion;
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
-use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
 use crate::model::buffer::BufferId;
 use crate::model::view::View;
-use crate::paths;
 use crate::window::layout::WindowId;
 
 /// 順に行う仕事。ファイルを開いている間はここで待つ。
@@ -149,7 +146,7 @@ impl Editor {
         let asks_for_a_key =
             self.mode.prompt().is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
         self.pending.is_empty()
-            && self.mode.replace().is_none()
+            && !matches!(self.mode, Mode::Replace(_) | Mode::Jump(_))
             && self.argument.is_none()
             && self.quoting.is_none()
             && !asks_for_a_key
@@ -219,6 +216,7 @@ impl Editor {
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる
         self.touch(self.view().buffer);
+        self.refresh_minibuffer();
         if std::mem::take(&mut self.reveal) {
             let composing = self.composing().to_owned();
             self.with_rows(self.windows.active(), host, |rows, view| {
@@ -229,7 +227,6 @@ impl Editor {
                 display::reveal_cursor(rows, view, below);
             });
         }
-        self.refresh_minibuffer();
         if self.quitting && self.saving.is_empty() && self.renaming.is_empty() {
             self.quitting = false;
             self.effects.push(Effect::Quit);
@@ -240,9 +237,9 @@ impl Editor {
 
     fn key(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         self.echo = None;
-        self.locus = None;
-        if let Some(mb) = self.mode.prompt_mut() {
-            mb.notice = None;
+        match self.mode.prompt_mut() {
+            Some(mb) => mb.notice = None,
+            None => self.locus = None,
         }
         if self.quoting.is_some() {
             return self.quoted_key(chord);
@@ -318,6 +315,10 @@ impl Editor {
     fn unbound(&mut self, host: &mut dyn Host) -> Handled {
         let keys = std::mem::take(&mut self.pending);
         if let [chord] = keys[..] {
+            if matches!(self.mode, Mode::Jump(_)) {
+                chord.printable().into_iter().for_each(|c| self.type_label(c));
+                return Handled::Yes;
+            }
             if self.mode.replace().is_some() {
                 self.echo("Type y, n, !, . or q");
                 return Handled::Yes;
@@ -496,160 +497,5 @@ impl Editor {
             self.steps.drain(..end);
         }
         self.echo(message);
-    }
-
-    // --- ミニバッファ ---
-
-    fn ask(&mut self, spec: &'static CommandSpec, prefix: Option<Prefix>, args: Vec<String>) {
-        let arg = &spec.args[args.len()];
-        let asking = Ask { editor: self, command: spec, prefix, args: &args };
-        let (label, initial) = ((arg.label)(&asking), (arg.initial)(&asking));
-        self.mode = Mode::Prompt(Box::new(Minibuffer {
-            prefix,
-            previous: self.last_command,
-            recorded_at: self.macros.sequence_start,
-            ..Minibuffer::new(spec, args, label, initial)
-        }));
-    }
-
-    fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
-        Ask { editor: self, command: mb.command, prefix: mb.prefix, args: &mb.args }
-    }
-
-    pub(crate) fn notice(&mut self, message: impl Into<String>) {
-        if let Some(mb) = self.mode.prompt_mut() {
-            mb.notice = Some(message.into());
-        }
-    }
-
-    pub(crate) fn close_minibuffer(&mut self) {
-        if let Some(mb) = self.mode.take_prompt() {
-            self.last_command = mb.previous;
-            self.macros.sequence_start = mb.recorded_at;
-        }
-    }
-
-    /// 打ち込んだ内容で確定する。受け付けられなければ、理由を出して開いたままにする。
-    pub(crate) fn accept(&mut self, host: &mut dyn Host) {
-        let Some(mb) = self.mode.prompt() else { return };
-        let (typed, selected) = (mb.input(), mb.selected().map(str::to_owned));
-        let value = match mb.spec().source {
-            Source::Text => Ok(typed),
-            Source::Char | Source::Key if typed.is_empty() => Err("Type a character".into()),
-            Source::Char | Source::Key => Ok(typed),
-            Source::Choice(choices) => {
-                let answer = typed.to_lowercase();
-                if answer.chars().count() == 1 && choices.contains(&answer) {
-                    Ok(answer)
-                } else {
-                    let choices: Vec<_> = choices.chars().map(String::from).collect();
-                    self.mode.prompt_mut().into_iter().for_each(|m| m.set_input(""));
-                    Err(format!("Please answer {}", choices.join(" or ")))
-                }
-            }
-            Source::Pick(picker) => match (selected, picker.accepts) {
-                (Some(selected), _) => Ok(selected),
-                (None, Accepts::Anything) => Ok(typed),
-                (None, Accepts::First) => mb.candidates.first().cloned().ok_or("[No match]".into()),
-                (None, Accepts::One) => {
-                    let all = (picker.candidates)(&self.asking(mb), "");
-                    let all = all.iter().map(String::as_str);
-                    completion::resolve(all, &typed).map(str::to_owned).map_err(str::to_owned)
-                }
-            },
-            Source::File => match selected {
-                Some(name) => {
-                    let path = paths::split_name(&typed).0.to_owned() + &name;
-                    if name.ends_with(std::path::is_separator) {
-                        // フォルダは開かずに、その中へ入る
-                        self.mode.prompt_mut().into_iter().for_each(|m| m.set_input(&path));
-                        return;
-                    }
-                    Ok(path)
-                }
-                None => Ok(typed),
-            },
-        };
-        let Some(mb) = self.mode.prompt() else { return };
-        let value = match value.and_then(|v| (mb.spec().check)(&self.asking(mb), v)) {
-            Ok(value) => value,
-            Err(reason) => return self.notice(reason),
-        };
-        let Some(mb) = self.mode.take_prompt() else { return };
-        self.last_command = mb.previous;
-        self.macros.sequence_start = mb.recorded_at;
-        let kind = mb.spec().source.history();
-        if !kind.is_empty() && !value.is_empty() {
-            let history = self.history.entry(kind).or_default();
-            history.retain(|h| *h != value);
-            history.insert(0, value.clone());
-            history.truncate(PROMPT_HISTORY_MAX);
-        }
-        let Minibuffer { command, prefix, mut args, .. } = mb;
-        args.push(value);
-        self.run(command, prefix, args, host);
-    }
-
-    /// 履歴をたどる。`older` なら古い方へ。
-    pub(crate) fn recall(&mut self, older: bool) -> CommandResult {
-        let Some(mb) = self.mode.prompt_mut() else { return Ok(()) };
-        let history = self.history.get(mb.spec().source.history());
-        let next = match (mb.history_at, older) {
-            (None, true) => 0,
-            (Some(at), true) => at + 1,
-            (None | Some(0), false) => return Err("End of history; no next item".into()),
-            (Some(at), false) => at - 1,
-        };
-        let item = history.and_then(|h| h.get(next)).ok_or("Beginning of history; no preceding item")?;
-        mb.set_input(item);
-        mb.history_at = Some(next);
-        Ok(())
-    }
-
-    /// 打ち込んだ内容が変わっていれば、候補を作り直す。
-    pub(crate) fn refresh_minibuffer(&mut self) {
-        let Some(mb) = self.mode.prompt() else { return };
-        let version = mb.buffer.log().seq();
-        if mb.completed_at == Some(version) {
-            return;
-        }
-        let typed = mb.input();
-        let candidates = match mb.spec().source {
-            Source::Text | Source::Char | Source::Key | Source::Choice(_) => Vec::new(),
-            Source::Pick(picker) => (picker.candidates)(&self.asking(mb), &typed),
-            Source::File => self.file_candidates(&typed),
-        };
-        if let Some(mb) = self.mode.prompt_mut() {
-            mb.candidates = candidates;
-            mb.selected = None;
-            mb.completed_at = Some(version);
-        }
-    }
-
-    fn file_candidates(&mut self, typed: &str) -> Vec<String> {
-        let (dir, name) = paths::split_name(typed);
-        if paths::is_network(dir) {
-            return Vec::new();
-        }
-        let dir = paths::resolve(dir, &self.base_dir(), &self.env);
-        let Some(mb) = self.mode.prompt() else { return Vec::new() };
-        if mb.listing.as_ref().is_none_or(|l| l.dir != dir) {
-            let request = self.request();
-            self.effects.push(Effect::List { request, dir: dir.clone() });
-            if let Some(mb) = self.mode.prompt_mut() {
-                mb.listing = Some(Listing { dir, request, entries: Vec::new() });
-            }
-            return Vec::new();
-        }
-        let needle = name.to_lowercase();
-        let listing = mb.listing.iter().flat_map(|l| &l.entries);
-        listing
-            .filter(|e| e.name.to_lowercase().starts_with(&needle))
-            .map(
-                |e| {
-                    if e.is_dir { format!("{}{}", e.name, std::path::MAIN_SEPARATOR) } else { e.name.clone() }
-                },
-            )
-            .collect()
     }
 }

@@ -6,6 +6,7 @@ use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
 use text::{Pattern, Text};
 use transform::Rectangle;
 
+use crate::command::Candidate;
 use crate::display::face::Face;
 use crate::display::{self, Rows, VisualRow};
 use crate::editor::Editor;
@@ -34,6 +35,8 @@ pub struct WindowFrame {
     /// 最初の段が上に隠れている高さ。段の高さに対する割合。
     pub hidden: f32,
     pub cursor: Option<Cursor>,
+    /// 本文の上に重ねる文字。
+    pub labels: Vec<Label>,
     pub mode_line: ModeLine,
     /// 画面に収まる量と、進み具合 (0〜1)。1 画面に収まるなら `None`。
     pub scroll: Option<(f64, f64)>,
@@ -57,6 +60,14 @@ pub struct Row {
     pub is_current: bool,
     /// 選択が次の行へ続く。空の行でも選ばれていることが見えるようにする。
     pub region_continues: bool,
+}
+
+/// 段の中の位置に重ねる文字。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    pub row: usize,
+    pub byte: usize,
+    pub text: String,
 }
 
 /// 段の番号と、段の中のバイト位置。
@@ -108,10 +119,11 @@ pub struct Popup {
 
 impl Popup {
     /// 選んだものが見えるように、一度に見せる分を切り出す。
-    fn new(all: &[String], selected: Option<usize>) -> Self {
+    fn new<'a>(all: impl ExactSizeIterator<Item = &'a str>, selected: Option<usize>) -> Self {
+        let total = all.len();
         let page = selected.unwrap_or(0) / CANDIDATE_ROWS * CANDIDATE_ROWS;
-        let items = all.iter().skip(page).take(CANDIDATE_ROWS).cloned().collect();
-        Self { items, selected: selected.map(|s| s - page), total: all.len() }
+        let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
+        Self { items, selected: selected.map(|s| s - page), total }
     }
 }
 
@@ -157,7 +169,7 @@ impl Editor {
     /// 変換エンジンの候補。カーソルのそばに出す。
     pub fn preedit_popup(&self) -> Option<Popup> {
         let p = &self.preedit;
-        (!p.candidates.is_empty()).then(|| Popup::new(&p.candidates, p.selected))
+        (!p.candidates.is_empty()).then(|| Popup::new(p.candidates.iter().map(String::as_str), p.selected))
     }
 
     pub fn preedit(&self) -> &Preedit {
@@ -180,6 +192,7 @@ impl Editor {
         let is_active = id == self.windows.active();
         let visual = Rows::new(buffer.text(), self.screen(id, measure), measure);
         let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
+        let labels = self.labels(id, buffer.text(), &rows);
         Some(WindowFrame {
             id,
             is_active,
@@ -188,9 +201,24 @@ impl Editor {
             rows,
             hidden: view.top.hidden as f32,
             cursor,
+            labels,
             mode_line: self.mode_line(buffer, view, &visual),
             scroll: display::scroll_state(&visual, view),
         })
+    }
+
+    /// `rows` の中にある、飛び先のラベル。
+    fn labels(&self, window: WindowId, text: &Text, rows: &[Row]) -> Vec<Label> {
+        let Mode::Jump(jump) = &self.mode else { return Vec::new() };
+        let starts: Vec<_> = rows.iter().map(|r| text.line_start(r.line) + r.start).collect();
+        let places = jump.remaining().filter(|(_, place)| place.window == window);
+        let labels = places.filter_map(|(label, place)| {
+            let at = place.at.at();
+            let row = starts.partition_point(|start| *start <= at).checked_sub(1)?;
+            let byte = at - starts[row];
+            (byte < rows[row].text.len()).then(|| Label { row, byte, text: label.to_owned() })
+        });
+        labels.collect()
     }
 
     /// 見えている段と、その中のカーソル。
@@ -283,7 +311,7 @@ impl Editor {
                 marks.pattern = Some(&r.pattern);
                 marks.over.push((r.at.range(), Face::CurrentMatch));
             }
-            Mode::Edit | Mode::Prompt(_) | Mode::Transient(_) => {}
+            Mode::Edit | Mode::Prompt(_) | Mode::Jump(_) | Mode::Transient(_) => {}
         }
         if self.options.show_paren && marks.pattern.is_none() {
             match matching_bracket(text, view.cursor) {
@@ -368,7 +396,7 @@ impl Editor {
                 input,
                 cursor,
                 notice: mb.notice.clone(),
-                popup: Popup::new(&mb.candidates, mb.selected),
+                popup: Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected),
             };
         }
         if let Some(message) = &self.echo {

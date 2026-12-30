@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::Value;
 use text::{LineEnding, Text};
@@ -100,6 +101,11 @@ pub enum Effect {
         value: Value,
     },
     ToggleInputMethod,
+    /// `after` だけ経ったら `HostEvent::Elapsed` を返す。
+    Timer {
+        request: Request,
+        after: Duration,
+    },
     Quit,
 }
 
@@ -182,6 +188,8 @@ pub enum HostEvent {
         language: &'static str,
         spans: Vec<(Range<usize>, Face)>,
     },
+    /// `Effect::Timer` の時間が来た。
+    Elapsed(Request),
     /// 拡張や AI エージェントからの編集。
     Edits(Edits),
     Message(String),

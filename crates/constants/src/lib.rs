@@ -19,6 +19,12 @@ pub mod text {
 
 /// 編集の履歴とリング。
 pub mod editing {
+    use std::time::Duration;
+
+    /// 打つのがこれだけ止まったら、飛び先のラベルを出す。
+    pub const JUMP_PAUSE: Duration = Duration::from_millis(400);
+    /// 1 つのペインに出すラベルの上限。
+    pub const JUMP_MAX_PLACES: usize = 500;
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
     pub const TYPING_GROUP_MAX_OPS: usize = 30;
     /// 1 つのバッファの undo が持つ文字の量の上限。超えたら古い方から捨てる。
@@ -85,7 +91,9 @@ pub mod listing {
     /// `occur` が並べる行の上限。
     pub const OCCUR_MAX_LINES: usize = 10_000;
     /// 1 行に見せるバイト数の上限。改行の無い巨大な行を写し取らないため。
-    pub const OCCUR_LINE_BYTES: usize = 1000;
+    pub const LINE_BYTES: usize = 1000;
+    /// `consult-line` が一度に出す候補の上限。
+    pub const CONSULT_MAX_LINES: usize = 300;
     /// コマンドの一覧の、キーと名前の欄の幅の上限。
     pub const APROPOS_KEY_COLUMNS: usize = 20;
     pub const APROPOS_NAME_COLUMNS: usize = 40;

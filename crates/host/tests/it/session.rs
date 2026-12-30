@@ -100,6 +100,16 @@ fn colours_arrive_and_follow_typing() {
 }
 
 #[test]
+fn labels_come_up_after_a_pause() {
+    let mut r = start(&[("a.txt", "ab\ncb\n")], &["a.txt"]);
+    r.until("opened", |s| s.editor().buffer().text().len() == 6);
+    r.keys("C-' b");
+    r.until("labels", |s| !s.editor().accepts_text());
+    r.keys("b");
+    assert_eq!(r.session.editor().view().cursor(), 4);
+}
+
+#[test]
 fn a_changed_setting_is_written_back() {
     let mut r = start(&[("config.json", r#"{"mine": 1, "tabWidth": 2, "showParenMode": true}"#)], &[]);
     assert_eq!(r.session.settings().options.tab_width, 2);

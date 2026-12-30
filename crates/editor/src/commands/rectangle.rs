@@ -30,7 +30,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             Ok(())
         },
     )
-    .args(&[ArgSpec::new(Source::Text, |_| "String rectangle: ".into())]),
+    .args(&[ArgSpec::new(Source::Text("string"), |_| "String rectangle: ".into())]),
 ];
 
 /// 選択があれば矩形に変える。もう矩形なら選択ごとやめる。

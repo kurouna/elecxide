@@ -100,6 +100,13 @@ impl Painter {
                     );
                 }
             }
+            for label in &w.labels {
+                let x = w.rect.x + w.gutter - w.rows[label.row].scroll_x;
+                let x = x + self.metrics.x_at(&w.rows[label.row].text, label.byte);
+                let spans = vec![(0..label.text.len(), Face::Label)];
+                let text = Row { text: label.text.clone(), spans, ..Row::default() };
+                self.row(&text, x, self.geometry.row_y(w, label.row), self.theme.foreground, window, cx);
+            }
             if let Some(thumb) = self.geometry.thumb(w) {
                 let inset = Rect { x: thumb.x + 2., width: thumb.width - 4., ..thumb };
                 window.paint_quad(

@@ -1,0 +1,142 @@
+//! 元: elecxzy `components/avy/useAvy.test.ts`、`utils/avyCandidates.test.ts`
+
+use editor::{Bottom, Handled, Input, Preedit};
+use testkit::Harness;
+
+/// 見えているラベル。段・段の中の位置・文字。
+fn labels(h: &Harness) -> Vec<(usize, usize, String)> {
+    let frame = h.frame();
+    let tags = frame.windows.iter().flat_map(|w| &w.labels);
+    tags.map(|l| (l.row, l.byte, l.text.clone())).collect()
+}
+
+fn started(marked: &str, query: &str) -> Harness {
+    let mut h = Harness::new(marked);
+    h.keys("C-'").type_text(query);
+    h.elapse();
+    h
+}
+
+#[test]
+fn one_character_labels_every_occurrence() {
+    let mut h = started("banana\nAx|", "a");
+    let expected = [(0, 1, "a"), (0, 3, "b"), (0, 5, "c"), (1, 0, "d")];
+    assert_eq!(labels(&h), expected.map(|(r, b, s)| (r, b, s.to_owned())));
+    assert!(!h.editor.accepts_text(), "変換を通さずに打つ");
+    h.keys("c");
+    assert_eq!(h.state(), "banan|a\nAx");
+    assert_eq!(labels(&h), []);
+}
+
+#[test]
+fn more_characters_label_word_starts() {
+    let h = started("foo xfoo Foo_ 日本 foobar|", "fo");
+    let at: Vec<_> = labels(&h).into_iter().map(|(_, byte, _)| byte).collect();
+    assert_eq!(at, [0, 9, 21]);
+}
+
+#[test]
+fn enter_does_not_wait() {
+    let mut h = Harness::new("ab ab|");
+    h.keys("C-'").type_text("b").keys("Enter b");
+    assert_eq!(h.state(), "ab a|b");
+}
+
+#[test]
+fn nothing_to_label() {
+    let mut h = started("ab|", "z");
+    assert_eq!((h.message(), h.editor.prompt()), ("Avy: No candidates for 'z'", None));
+    h.keys("C-'");
+    h.elapse();
+    assert!(h.editor.prompt().is_some(), "何も打っていなければ待つ");
+    h.keys("Enter");
+    assert_eq!(h.state(), "ab|");
+}
+
+#[test]
+fn many_places_get_longer_labels() {
+    let mut h = started(&("a".repeat(30) + "|"), "a");
+    let all = labels(&h);
+    assert_eq!((all[0].2.as_str(), all[26].2.as_str(), all.len()), ("aa", "ba", 30));
+    h.keys("b");
+    assert_eq!(labels(&h).iter().map(|l| l.2.as_str()).collect::<String>(), "abcd", "残りだけを見せる");
+    h.keys("Backspace");
+    assert_eq!(labels(&h).len(), 30);
+    h.keys("b z");
+    assert_eq!((h.frame().bottom, labels(&h).len()), (Bottom::Echo("Avy: No match (reset)".into()), 30));
+    h.keys("b c");
+    assert_eq!(h.editor.view().cursor(), 28);
+}
+
+#[test]
+fn quitting_leaves_the_cursor() {
+    for key in ["C-g", "Escape"] {
+        let mut h = started("ab ab|", "a");
+        h.keys(key);
+        assert_eq!((h.state().as_str(), labels(&h).len(), h.editor.accepts_text()), ("ab ab|", 0, true));
+    }
+}
+
+#[test]
+fn other_panes_are_labelled_too() {
+    let mut h = Harness::new("ax\nb|");
+    h.open("b.txt", "|none a");
+    h.keys("C-x 2 C-x b").type_text("test.txt").keys("Enter C-x o C-'").type_text("a");
+    h.elapse();
+    assert_eq!(labels(&h).len(), 2);
+    h.keys("a");
+    assert_eq!(h.state(), "|ax\nb");
+}
+
+#[test]
+fn a_selection_grows_to_the_place() {
+    let mut h = Harness::new("ab cd|");
+    h.keys("C-a C-Space C-'").type_text("c");
+    h.elapse();
+    h.keys("a");
+    assert_eq!(h.state(), "¦ab |cd");
+}
+
+#[test]
+fn a_search_hands_over_its_words() {
+    let mut h = Harness::new("|xfoo foo foo");
+    h.keys("C-s").type_text("fo").keys("C-'");
+    assert_eq!(labels(&h).len(), 2);
+    h.keys("b");
+    assert_eq!(h.state(), "xfoo foo |foo");
+    h.keys("C-M-s").type_text("fo").keys("C-'");
+    assert_eq!(h.message(), "Avy cannot take a regexp search");
+}
+
+#[test]
+fn a_pause_does_not_break_a_conversion() {
+    let mut h = Harness::new("日本|");
+    h.keys("C-'").type_text("日");
+    let _ = h.send(Input::Preedit(Preedit { text: "ほん".into(), ..Preedit::default() }));
+    h.elapse();
+    assert!(h.editor.prompt().is_some());
+}
+
+#[test]
+fn an_old_pause_is_ignored() {
+    let mut h = Harness::new("ab|");
+    h.keys("C-'").type_text("a").keys("C-g M-x").type_text("goto");
+    h.elapse();
+    assert_eq!(h.editor.prompt().expect("prompt").1, "goto");
+}
+
+#[test]
+fn a_macro_repeats_the_jump() {
+    let mut h = Harness::new("ab ab|");
+    h.keys("C-x ( C-'").type_text("b");
+    h.elapse();
+    h.keys("a").type_text("-").keys("C-x ) M-> C-x e");
+    assert_eq!(h.text(), "a--b ab");
+}
+
+#[test]
+fn letters_are_taken_as_keys() {
+    let mut h = started("ab ab|", "a");
+    assert_eq!(h.send(Input::Text("b".into())), Handled::Yes);
+    assert_eq!(h.state(), "ab |ab");
+}

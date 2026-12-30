@@ -5,25 +5,19 @@ use text::display_width;
 
 use super::NONE;
 use super::listing::LISTS;
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, Picker, Source, Traits};
+use super::prompt;
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Traits};
 use crate::display::face::Face;
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};
-
-const HISTORY: &str = "apropos";
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("apropos-command", "List the commands matching some words", LISTS, |c| {
         let query = c.arg(0).to_owned();
         list(c, "*Apropos*", &query)
     })
-    .args(&[ArgSpec::new(
-        Source::Pick(&Picker { history: HISTORY, candidates: |_, _| Vec::new(), accepts: Accepts::Anything }),
-        |_| "Apropos command: ".into(),
-    )
-    .initial(|ask| ask.editor.history.get(HISTORY).and_then(|h| h.first()).cloned().unwrap_or_default())
-    .check(|_, typed| if typed.trim().is_empty() { Err("Type some words".into()) } else { Ok(typed) })]),
+    .args(&[prompt::recalled("apropos", |_| "Apropos command: ".into())]),
     CommandSpec::new("command-list", "List all commands", LISTS, |c| list(c, "*Commands*", "")),
     CommandSpec::new("where-is", "Show the keys that run a command", NONE, |c| {
         let name = c.arg(0).to_owned();
@@ -34,7 +28,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         });
         Ok(())
     })
-    .args(&[ArgSpec::new(super::prompt::COMMAND, |_| "Where is command: ".into())]),
+    .args(&[ArgSpec::new(prompt::COMMAND, |_| "Where is command: ".into())]),
 ];
 
 impl Editor {
