@@ -1,6 +1,6 @@
 //! 元: elecxzy `keybinds/{OccurCommands,AproposCommands}.test.ts`、`utils/results/navigate.test.ts`
 
-use editor::{Edits, HostEvent, Input};
+use editor::{Edits, HostEvent, Input, Request};
 use style::Face;
 use testkit::Harness;
 
@@ -189,7 +189,7 @@ fn an_edit_from_outside_does_not_lose_the_match() {
         .find(|(_, b)| b.name == "test.txt")
         .map(|(id, b)| (id, b.log().seq()))
         .expect("buffer");
-    let edits = Edits { buffer: id, seq, edits: vec![(0..0, "x\n".into())] };
+    let edits = Edits { request: Request(0), buffer: id, seq, edits: vec![(0..0, "x\n".into())] };
     let _ = h.send(Input::Host(HostEvent::Edits(edits)));
     h.keys("Enter");
     assert_eq!(h.state(), "x\na\n|foo");

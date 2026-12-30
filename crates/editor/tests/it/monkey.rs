@@ -2,7 +2,7 @@
 
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply,
-    SearchSummary, Side, Task,
+    Request, SearchSummary, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -126,7 +126,12 @@ fn edit_from_outside(h: &mut Harness, seed: usize) {
     let at = |n: usize| text.floor(text.len() * (seed % n) / n);
     let (from, to) = (at(3).min(at(5)), at(3).max(at(5)));
     let edits = vec![(0..0, "x\n".to_owned()), (from..to, "語".to_owned())];
-    let edits = Edits { buffer: h.editor.view().buffer, seq: h.editor.buffer().log().seq(), edits };
+    let edits = Edits {
+        request: Request(0),
+        buffer: h.editor.view().buffer,
+        seq: h.editor.buffer().log().seq(),
+        edits,
+    };
     let _ = h.send(Input::Host(HostEvent::Edits(edits)));
 }
 

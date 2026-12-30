@@ -269,9 +269,9 @@ impl Editor {
                 }
             }
             HostEvent::Edits(edits) => {
-                if let Err(reason) = self.apply_edits(edits) {
-                    self.fail(reason);
-                }
+                let request = edits.request;
+                let result = self.apply_edits(edits);
+                self.effects.push(Effect::Edited(request, result));
             }
             HostEvent::Reply { request, reply, done } => self.answered(request, reply, done, host),
             HostEvent::Message(message) => self.echo(message),

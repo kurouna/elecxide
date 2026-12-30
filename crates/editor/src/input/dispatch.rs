@@ -65,7 +65,7 @@ impl Editor {
         handled
     }
 
-    /// 名前でコマンドを実行する。足りない引数があれば、ミニバッファで尋ねる。
+    /// 使う人の代わりに、名前でコマンドを実行する。足りない引数があれば、ミニバッファで尋ねる。外からは `call` を使う。
     pub fn execute(
         &mut self,
         name: &str,
@@ -183,7 +183,7 @@ impl Editor {
     }
 
     /// 入力の後始末。見えているビューを今の本文に合わせ、カーソルを見える所に置く。
-    fn settle(&mut self, host: &mut dyn Host) {
+    pub(crate) fn settle(&mut self, host: &mut dyn Host) {
         self.ask_about_conflicts(host);
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる
@@ -396,7 +396,7 @@ impl Editor {
         &mut self,
         spec: &'static CommandSpec,
         prefix: Option<Prefix>,
-        mut args: Vec<String>,
+        args: Vec<String>,
         host: &mut dyn Host,
     ) {
         if spec.traits.contains(Traits::TEXT) {
@@ -405,15 +405,30 @@ impl Editor {
         if let Err(message) = self.ready(spec) {
             return self.fail(message);
         }
+        match self.fill(spec, prefix, args) {
+            Ok(args) => {
+                if let Err(message) = self.perform(spec, prefix, &args, host) {
+                    self.fail(message);
+                }
+            }
+            Err(args) => self.ask(spec, prefix, args),
+        }
+    }
+
+    /// 要らない引数を空で埋める。尋ねるものが残れば、そこまでを `Err` で返す。
+    pub(crate) fn fill(
+        &self,
+        spec: &'static CommandSpec,
+        prefix: Option<Prefix>,
+        mut args: Vec<String>,
+    ) -> Result<Vec<String>, Vec<String>> {
         while let Some(arg) = spec.args.get(args.len()) {
             if (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args }) {
-                return self.ask(spec, prefix, args);
+                return Err(args);
             }
             args.push(String::new());
         }
-        if let Err(message) = self.perform(spec, prefix, &args, host) {
-            self.fail(message);
-        }
+        Ok(args)
     }
 
     /// 実行できるか。答えさせてから断らないよう、引数を尋ねる前にも確かめる。
@@ -428,7 +443,7 @@ impl Editor {
         (spec.requires)(self)
     }
 
-    fn perform(
+    pub(crate) fn perform(
         &mut self,
         spec: &'static CommandSpec,
         prefix: Option<Prefix>,

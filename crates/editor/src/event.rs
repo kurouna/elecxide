@@ -133,6 +133,8 @@ pub enum Effect {
     Cancel(Request),
     /// 拡張のコマンドを実行する。編集は `HostEvent::Edits` で返す。
     Invoke(Invocation),
+    /// `HostEvent::Edits` を加えたか。断ったなら、その理由。
+    Edited(Request, Result<(), String>),
     /// 次回も使うように書き残す。
     Remember {
         store: Store,
@@ -250,6 +252,8 @@ pub enum Outcome {
     Asking(String),
     /// ファイルを待っている。
     Working,
+    /// 使う人が何かの途中なので、始めなかった。後でもう一度頼めばよい。
+    Busy,
     Failed(String),
 }
 

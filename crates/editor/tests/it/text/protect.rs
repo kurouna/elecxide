@@ -1,6 +1,6 @@
 //! 書き換えられない範囲。対話シェルの出力のように、同じバッファの中で打てる所と打てない所を分ける。
 
-use editor::{Buffer, BufferId, Doc, EditKind, Edits, HostEvent, Input, Point, View};
+use editor::{Buffer, BufferId, Doc, EditKind, Edits, HostEvent, Input, Point, Request, View};
 use testkit::Harness;
 use text::LineEnding;
 
@@ -56,7 +56,12 @@ fn commands_and_outside_edits_say_why_nothing_changed() {
     h.type_text("x");
     assert_eq!((h.message(), h.state()), ("Text is read-only", "ab|cd".into()));
     let seq = h.editor.buffer().log().seq();
-    let _ = h.send(Input::Host(HostEvent::Edits(Edits { buffer: id, seq, edits: vec![(1..2, "x".into())] })));
+    let _ = h.send(Input::Host(HostEvent::Edits(Edits {
+        request: Request(0),
+        buffer: id,
+        seq,
+        edits: vec![(1..2, "x".into())],
+    })));
     assert_eq!((h.message(), h.text()), ("Text is read-only", "abcd".into()));
     h.keys("C-e").type_text("!");
     assert_eq!(h.state(), "abcd!|");

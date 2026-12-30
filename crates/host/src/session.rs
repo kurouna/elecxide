@@ -336,7 +336,7 @@ impl Session {
                 return self.requests.push(Request::Quit);
             }
             // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
-            Effect::Invoke(_) => return,
+            Effect::Invoke(_) | Effect::Edited(..) => return,
             // `run_effects` が受ける
             Effect::ToggleInputMethod => return,
         };
