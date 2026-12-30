@@ -46,6 +46,8 @@ crates/
   acp/                  Agent Client Protocol。約束を知るのはここだけ
   translate/            翻訳の中立な言葉: 言語、段落への切り分け、頼みと知らせ。どのエンジンかを知らない
   plamo/                elecdex が用意したモデルと、llama-server との話し方。入出力はしない。約束を知るのはここだけ
+  plugin/               プラグインとのやり取りの形と、返ってきたものの検査。何で動かすかを知らない
+  wasm/                 WebAssembly で動かす。wasmtime を知るのはここだけ
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
@@ -60,10 +62,10 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm }
 markdown → html → document    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document, agent, translate }            settings → { style, effects }
-acp → agent → { document, compare, style }    plamo → translate → constants
+editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin }            settings → { style, effects }
+acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → constants
 calc → constants
 ```
@@ -74,7 +76,7 @@ calc → constants
 |:---|:---|
 | `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
 | `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`files/`。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
@@ -478,7 +480,7 @@ elecxzy と意図して変えた挙動と、まだ採っていないテストは
    project-find-file、設定、最近のファイルと前の位置
 3. (済) 骨組みの作り直し: 状態の分割、設定の表、差し込み、サイドバー、タブ、押せる所、演出の層
 4. (済) 自動保存と外での変更の取り込み、セッション復元、サイドバーの中身 (ファイルツリー、アウトライン、Git、undo)、設定画面
-5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown と HTML は済)、AI コーディングエージェントのサイドバー (済)、翻訳 (済)、プラグイン
+5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown と HTML は済)、AI コーディングエージェントのサイドバー (済)、翻訳 (済)、プラグイン (済)
 
 ## 11. 後の機能が載る所
 
@@ -504,10 +506,22 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 
 ### 拡張と AI エージェント
 
-`editor::extension` に受け口だけを置く。実行のしかたは `host` に足す。
+外からの編集と操作の受け口は `editor::extension` にある。書き方の約束は [PLUGINS.md](PLUGINS.md)。
 
-- **コマンドは足せる。** `register_command` で足したものは、`M-x`・キー割り当て・`where-is` で組み込みと同じに扱われる。
-  実行すると本文の写し (O(1)) を添えて `Effect::Invoke` を出す。
+```
+editor/commands/plugins  コマンドを足す、頼む、返った変え方を加える、`*Plugin Report*`   … `Arc<dyn Program>` を持つだけ
+plugin                   入力と結果の形、検査、`trait Runtime` / `Program`、止める印 `Brake`  … 何で動くかを知らない
+wasm                     素の WebAssembly のモジュールを、線形メモリの JSON で呼ぶ          … wasmtime を知るのはここだけ
+host/plugins             フォルダを読み、時間を限って動かす。仕組みを選ぶのは `runtime()` だけ
+```
+
+- **プラグインができるのは計算だけ。** 外の関数を 1 つも渡さないので、ファイルにも通信にも時計にも触れられない。時間、メモリ、返す量に上限がある。
+  1 回ごとにまっさらなメモリから始まり、落ちても編集器は動き続ける。機械語に直す仕事だけは途中で止められず、30 秒で諦めて置いていく。
+- **約束は、素のモジュールと JSON。** Component Model は、書く人に専用の道具が要り、`.wat` を手で書けないので採らない。
+- **足したコマンドは、`M-x`・キー割り当て・`where-is` で組み込みと同じに扱われる。** 組み込みの名前は置き換えられない。`keybinds.json` に書いた
+  まだ無いコマンドは覚えておき、足されたときに効かせる。
+- **動かすのは `Task::Plugin` の 1 組。** 待つ間も編集でき、`C-g` でやめる。マクロの中では、次の 1 打が前の本文に入らないよう、終わるまで待つ。
+- **無効なら何も起こさない** (既定)。フォルダも見ず、仕組みも作らない。無効にすると、すべてを手放す。
 - **編集は版を付けて返す。** `apply_edits` は、頼んだ後の変更に合わせて位置をずらし、同じ所が編集されていれば断る。
   加えた編集は 1 回の undo で戻る。考えている間に利用者が打ち続けても壊れない。
 - **外からは `call(名前, 引数)`。** 使う人の入力とは別の入口で、問い・打ちかけのキー・エコー行・続けてのキルを借りない。
@@ -515,7 +529,6 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 - **編集の答えは、頼んだ相手に返す。** `HostEvent::Edits` には番号が付き、`Effect::Edited(番号, 結果)` で返る。
 - 読むのは `buffers()`・`view()`、動かすのは `call`、書くのは `HostEvent::Edits`。足りないものは使うものと一緒に作る: 別のバッファを名指しして動かすこと (いまの `call` は最後に選んだ本文のペインで働く)。
   外との通信が要るものは `host` の裏の仕事として足す。編集器が MCP サーバになること (elecxzy にはある) は、作らない。
-- プラグインの第一候補は WebAssembly。本体から隔離でき、JavaScript のエンジンを抱えずに済む。
 
 ### AI コーディングエージェントのサイドバー (済)
 
@@ -566,8 +579,7 @@ host/process/agent     子プロセスを動かし、行を Driver とやり取�
   足すときは「誰が置いたか」を付けて同じ所に並べる。言語サーバーそのものは elecxzy の範囲の外。
 - **カーソルを増やすこと。** `Buffer::apply` は離れた所の編集を 1 度に受けるので、本文の側はそのままで足りる。増やすのは `View` の選択だけ。
 - **組んだ字の使い回し。** 段ごとに 1 度だけ組み、描画とカーソルの位置に同じ結果を使う。今は gpui が持つ控えに任せていて、打鍵は 1 フレームに収まる。
-- 道具の候補: diff の計算に `imara-diff`、プラグインに `wasmtime` と Component Model。gpui を離れるときは
-  `parley` + `vello`、または `cosmic-text` + `wgpu`。git は `git` コマンドのまま。`gix` は、速さで困った所にだけ使う。
+- 道具の候補: gpui を離れるときは `parley` + `vello`、または `cosmic-text` + `wgpu`。git は `git` コマンドのまま。`gix` は、速さで困った所にだけ使う。
 
 ## 12. レビューの結果
 
