@@ -75,6 +75,13 @@ fn the_ui_library_is_used_only_by_the_ui() {
     only_in(&["ui-gpui", "app"], &["gpui::", "use gpui"]);
 }
 
+/// プラグインを動かす仕組みを替えるとき、書き直すのは 1 つのクレートだけで済む。
+#[test]
+fn the_plugin_engine_is_known_to_one_crate() {
+    only_in(&["wasm"], &["wasmtime::", "use wasmtime"]);
+    only_in(&["wasm", "host/src/plugins"], &["wasm::"]);
+}
+
 #[test]
 fn the_editor_does_not_touch_the_outside_world() {
     only_in(
@@ -125,6 +132,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("mermaid", &["document", "style"]),
     ("agent", &["compare", "constants", "document", "style"]),
     ("acp", &["agent"]),
+    ("plugin", &["constants", "text"]),
+    ("wasm", &["constants", "plugin"]),
     ("transform", &["constants", "text"]),
     ("calc", &["constants"]),
     ("settings", &["constants", "effects", "style"]),
@@ -141,6 +150,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "constants",
             "document",
             "git",
+            "plugin",
             "settings",
             "shell",
             "style",
@@ -162,11 +172,13 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "markdown",
             "mermaid",
             "platform",
+            "plugin",
             "settings",
             "shell",
             "style",
             "syntax",
             "text",
+            "wasm",
         ],
     ),
     ("ui-gpui", &["constants", "editor", "effects", "host", "platform", "settings", "style"]),

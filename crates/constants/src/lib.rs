@@ -448,6 +448,41 @@ pub mod shell {
     pub const KEEP_BYTES: usize = 8 * 1024 * 1024;
 }
 
+/// プラグイン。どれも、壊れたものや悪意のあるものが、編集器の時間とメモリを使い切らないための上限。
+pub mod plugin {
+    use std::time::Duration;
+
+    /// 1 つのファイルの大きさと、読むファイルの数。
+    pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
+    pub const MAX_FILES: usize = 100;
+    /// 1 つのファイルが足せるコマンドの数と、名前と説明の長さ。
+    pub const MAX_COMMANDS: usize = 100;
+    pub const MAX_NAME: usize = 64;
+    pub const MAX_DOC: usize = 200;
+    /// 知らせと誤りの文字数。残りは切る。
+    pub const MAX_MESSAGE: usize = 500;
+    /// 渡せる本文の大きさ。
+    pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
+    /// 返せる JSON の大きさと、その中の値の数。値は 1 つで、書かれた文字の何十倍ものメモリを使う。
+    pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+    pub const MAX_OUTPUT_VALUES: usize = 200_000;
+    /// 動いている間に使えるメモリと、表の項目の数。
+    pub const MAX_MEMORY_BYTES: usize = 256 * 1024 * 1024;
+    pub const MAX_TABLE_ELEMENTS: usize = 100_000;
+    /// 機械語に直すのと、名乗るのを待つ時間。
+    pub const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
+    pub const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(3);
+    /// 1 回の実行を待つ時間 (秒) の既定と上限。
+    pub const TIMEOUT: usize = 5;
+    pub const TIMEOUT_MAX: usize = 60;
+    /// 動いている間、時間切れと取りやめを見る間隔。
+    pub const POLL: Duration = Duration::from_millis(10);
+    /// これより長く掛かったら、動いていることと、やめ方を知らせる。たいていは一瞬なので、始めからは出さない。
+    pub const NOTICE: Duration = Duration::from_secs(1);
+    /// エコー行に出す、読めなかったわけの長さ。全文は一覧で見せる。
+    pub const MAX_ECHO: usize = 160;
+}
+
 /// 書式のある文書。
 pub mod preview {
     use std::time::Duration;

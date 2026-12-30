@@ -25,6 +25,7 @@ html = { path = "crates/html" }
 markdown = { path = "crates/markdown" }
 mermaid = { path = "crates/mermaid" }
 platform = { path = "crates/platform" }
+plugin = { path = "crates/plugin" }
 settings = { path = "crates/settings" }
 style = { path = "crates/style" }
 syntax = { path = "crates/syntax" }
@@ -33,6 +34,7 @@ shell = { path = "crates/shell" }
 text = { path = "crates/text" }
 transform = { path = "crates/transform" }
 ui-gpui = { path = "crates/ui-gpui" }
+wasm = { path = "crates/wasm" }
 
 bitflags = "2"
 chardetng = "1.0.0"
@@ -62,6 +64,7 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-typescript = "0.23.2"
 unicode-segmentation = "1.14"
 unicode-width = "0.2"
+wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "runtime", "std", "wat"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
