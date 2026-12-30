@@ -11,7 +11,7 @@ use crate::model::highlight::Highlights;
 use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
-use crate::model::undo::{EditKind, History, Op, Version};
+use crate::model::undo::{EditKind, History, Moment, Op, Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub u32);
@@ -247,6 +247,10 @@ impl Buffer {
     pub fn mark_saved(&mut self, at: SavePoint) {
         self.history.mark_saved(at.version);
         self.saved = at;
+    }
+
+    pub(crate) fn moments(&self) -> Vec<Moment> {
+        self.history.moments()
     }
 
     pub fn undo_steps(&self) -> usize {

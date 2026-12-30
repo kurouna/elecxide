@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use constants::style::MIN_CONTRAST;
+use constants::style::{ADDED, MIN_CONTRAST, MODIFIED, REMOVED};
 use serde_json::Value;
 
 use crate::{Color, Face, Part, Style};
@@ -102,7 +102,18 @@ impl Theme {
     }
 
     pub fn style(&self, face: Face) -> Style {
+        // 1 色だけの配色には、色の違いを持ち込まない
+        let change = |[on_dark, on_light]: [u32; 2]| match self.is_crt {
+            true => Style::default(),
+            false => {
+                let color = Color(if self.is_dark() { on_dark } else { on_light });
+                Style { color: Some(color), ..Style::default() }
+            }
+        };
         let absent = || match face {
+            Face::Added => change(ADDED),
+            Face::Removed => change(REMOVED),
+            Face::Modified => change(MODIFIED),
             // 本文と見間違えないよう、行番号と同じ薄さにする
             Face::Suggestion => Style { color: Some(self.color(Part::LineNumber)), ..Style::default() },
             _ => Style::default(),

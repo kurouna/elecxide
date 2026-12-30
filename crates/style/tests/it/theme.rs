@@ -163,3 +163,15 @@ proptest! {
         prop_assert!(Part::ALL.iter().all(|p| theme.color(*p) != Color(0) || p.name() == key));
     }
 }
+
+#[test]
+fn changes_can_be_told_apart_in_every_theme() {
+    for name in Theme::names() {
+        let theme = Theme::named(name);
+        let faces = [Face::Added, Face::Removed, Face::Modified].map(|face| theme.style(face).color);
+        for color in faces.into_iter().flatten() {
+            assert!(color.contrast(theme.color(Part::Background)) >= 3., "{name}: {color:?}");
+        }
+        assert_eq!(faces.iter().flatten().count(), if theme.is_crt { 0 } else { 3 }, "{name}");
+    }
+}

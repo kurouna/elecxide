@@ -39,6 +39,10 @@ named! {
         Tag = "tag",
         Attribute = "attribute",
         Heading = "heading",
+        // 変更の種類
+        Added = "added",
+        Removed = "removed",
+        Modified = "modified",
         // 編集の状態
         Region = "region",
         Match = "match",

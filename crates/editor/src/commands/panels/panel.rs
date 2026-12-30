@@ -12,7 +12,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
-use crate::commands::panels::{files, outline};
+use crate::commands::panels::{files, outline, undo};
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
@@ -38,6 +38,7 @@ const PANELS: &[&PanelSpec] = &[
     &files::FILES,
     &bookmark::BOOKMARKS,
     &outline::OUTLINE,
+    &undo::HISTORY,
     &bookmark::RECENT,
     &kill::RING,
     &register::PANEL,

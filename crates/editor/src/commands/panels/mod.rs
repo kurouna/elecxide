@@ -3,7 +3,9 @@
 pub(super) mod files;
 pub(super) mod outline;
 pub(super) mod panel;
+pub(super) mod undo;
 
 use crate::command::CommandSpec;
 
-pub(super) const COMMANDS: &[&[CommandSpec]] = &[files::COMMANDS, outline::COMMANDS, panel::COMMANDS];
+pub(super) const COMMANDS: &[&[CommandSpec]] =
+    &[files::COMMANDS, outline::COMMANDS, panel::COMMANDS, undo::COMMANDS];

@@ -184,6 +184,12 @@ impl Doc<'_> {
         true
     }
 
+    /// 履歴のその時点まで、続けて戻すかやり直す。履歴に無ければ何もせず `false`。
+    pub fn go_to(&mut self, moment: u64) -> bool {
+        let Some(steps) = self.buffer.history.steps_to(moment) else { return false };
+        (0..steps.abs()).all(|_| if steps > 0 { self.undo() } else { self.redo() })
+    }
+
     // --- マーク ---
 
     /// 今のマークをリングへ送り、カーソルの位置に置く。選択はしない。

@@ -21,6 +21,7 @@ const KEYS: &[&str] = &[
     "C-c b",
     "C-c w",
     "C-c o",
+    "C-c u",
     "h",
     "l",
     "c",

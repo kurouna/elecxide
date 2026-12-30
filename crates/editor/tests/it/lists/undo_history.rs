@@ -1,0 +1,86 @@
+//! 編集の履歴。元: elecxzy `hooks/useUndoSidebar*.test.ts`、`components/UndoSidebar*.dom.test.tsx`
+
+use editor::WindowFrame;
+use proptest::prelude::*;
+use testkit::Harness;
+
+fn panel(h: &Harness) -> WindowFrame {
+    h.frame().windows.into_iter().find(|w| w.is_panel).expect("panel")
+}
+
+fn lines(h: &Harness) -> Vec<String> {
+    panel(h)
+        .rows
+        .into_iter()
+        .map(|r| r.text.trim().to_owned() + r.tail.as_ref().map_or("", |_| " *"))
+        .collect()
+}
+
+fn line(h: &Harness) -> String {
+    let w = panel(h);
+    w.rows[w.cursor.expect("cursor").row].text.trim().to_owned()
+}
+
+/// 打ち、行ごと消し、また打った。
+fn edited() -> Harness {
+    let mut h = Harness::new("|");
+    h.type_text("ab cd").keys("Backspace Backspace").type_text("xy");
+    h
+}
+
+#[test]
+fn edits_are_listed_from_the_newest() {
+    let mut h = edited();
+    h.keys("C-c u");
+    assert_eq!(lines(&h), ["+xy", "−cd", "+cd", "+", "+ab", "Original text *"], "* は保存した時点");
+    assert_eq!(line(&h), "+xy");
+    h.keys("q C-/ C-/ C-c u");
+    assert_eq!((line(&h).as_str(), lines(&h).len()), ("+cd", 6), "戻した先も残る");
+}
+
+#[test]
+fn choosing_goes_there_and_back() {
+    let mut h = edited();
+    h.keys("C-c u j j j j Enter");
+    assert_eq!(h.text(), "ab");
+    h.keys("C-c u M-< Enter");
+    assert_eq!(h.text(), "ab xy", "先へも進める");
+    h.keys("C-c u M-> Enter");
+    assert_eq!((h.text().as_str(), h.editor.buffer().is_modified()), ("", false));
+    h.keys("M-_");
+    assert_eq!(h.text(), "ab", "redo は 1 回ずつ");
+    h.command("read-only-mode").keys("C-c u M-< Enter");
+    assert_eq!((h.message(), h.text().as_str()), ("Buffer is read-only", "ab"));
+}
+
+#[test]
+fn saving_and_long_edits_are_shown() {
+    let mut h = Harness::new("|");
+    h.type_text("a").keys("C-x C-s").type_text("b");
+    h.execute("insert-kill", &["9"]);
+    h.keys("C-c u");
+    assert_eq!(lines(&h), ["+b", "+a *", "Original text"]);
+    let mut h = Harness::new(&format!("|{}\n{}", "x".repeat(5), "y".repeat(500)));
+    h.keys("C-x h C-w C-c u");
+    assert_eq!(lines(&h)[0], format!("−xxxxx⏎{}…", "y".repeat(54)));
+}
+
+proptest! {
+    /// どの時点へ行っても、そこまで 1 回ずつ戻したときと同じ本文になる。
+    #[test]
+    fn any_moment_can_be_reached(typed in "[a ]{1,12}", hops in prop::collection::vec(0..14usize, 1..6)) {
+        let mut h = Harness::new("|");
+        h.type_text(&typed);
+        let mut texts = vec![h.text()];
+        while h.keys("C-/").message() == "Undo!" {
+            texts.push(h.text());
+        }
+        for hop in hops {
+            let hop = hop % texts.len();
+            h.keys("C-c u M-<");
+            (0..hop).for_each(|_| _ = h.keys("j"));
+            h.keys("Enter");
+            prop_assert_eq!(h.text(), &texts[hop][..]);
+        }
+    }
+}

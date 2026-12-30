@@ -49,6 +49,7 @@
     "C-c w": "toggle-workspace-sidebar",
     "C-,": "toggle-workspace-sidebar",
     "C-c o": "outline-view",
+    "C-c u": "browse-undo-history",
     "C-c a": "add-folder-to-workspace",
     "C-x d": "dired",
     "C-c c": "browse-recent-files",

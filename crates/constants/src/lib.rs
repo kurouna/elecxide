@@ -28,6 +28,8 @@ pub mod editing {
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
     pub const TYPING_GROUP_MAX_OPS: usize = 30;
     /// undo が持つ文字の量の、すべてのバッファの合計の上限。超えたら、しばらく使っていないバッファの古い方から捨てる。
+    /// 一覧に見せるために、1 回の編集から集める文字の量の目安。
+    pub const UNDO_SUMMARY_BYTES: usize = 1024;
     pub const UNDO_MAX_BYTES: usize = 64 * 1024 * 1024;
     pub const MARK_RING_MAX: usize = 16;
     /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
@@ -68,6 +70,8 @@ pub mod editing {
 pub mod display {
     /// 一覧の 1 行に出す、切り取った文字の長さ。
     pub const SUMMARY_CHARS: usize = 200;
+    /// 履歴の一覧で、入れた文字と消した文字をそれぞれ見せる長さ。
+    pub const UNDO_SUMMARY_CHARS: usize = 60;
     /// 片側のサイドバーの幅。全体に対する割合。
     pub const DOCK_SHARE: f32 = 0.24;
     /// 引いて変えられる幅。両側に出しても、本文が残る。
@@ -151,6 +155,10 @@ pub mod listing {
 pub mod style {
     /// 本文の文字と地の明るさの比の下限。これより埋もれる色は使わない。
     pub const MIN_CONTRAST: f32 = 3.;
+    /// 足した所、消した所、変えた所の色。配色に書いていないときに使う。暗い地と明るい地のもの。
+    pub const ADDED: [u32; 2] = [0x8CC2_65FF, 0x2F7A_33FF];
+    pub const REMOVED: [u32; 2] = [0xE67E_80FF, 0xB935_3EFF];
+    pub const MODIFIED: [u32; 2] = [0xD9A8_5BFF, 0x8A5A_00FF];
 }
 
 /// 描画。長さはピクセル。

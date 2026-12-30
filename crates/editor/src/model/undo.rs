@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::editing::TYPING_GROUP_MAX_OPS;
+use constants::editing::{TYPING_GROUP_MAX_OPS, UNDO_SUMMARY_BYTES};
 use text::Text;
 
 /// 編集の種類。同じ種類の続きだけが 1 回の undo にまとまる。
@@ -102,9 +102,42 @@ impl Group {
         self.ops.first().map_or(0, |op| op.before)
     }
 
+    /// 消した文字と入れた文字。続けて打った分や消した分は、本文での並びにつなぐ。
+    fn summary(&self) -> (String, String) {
+        let (mut removed, mut inserted) = (String::new(), String::new());
+        for (i, op) in self.ops.iter().enumerate() {
+            let is_backward = i > 0 && op.after < self.ops[i - 1].after;
+            if self.kind == EditKind::Delete && is_backward {
+                removed.insert_str(0, &op.removed);
+            } else {
+                removed.push_str(&op.removed);
+            }
+            inserted.push_str(&op.inserted);
+            // 見せるのは初めの方だけ
+            if removed.len().max(inserted.len()) > UNDO_SUMMARY_BYTES {
+                break;
+            }
+        }
+        (removed, inserted)
+    }
+
     pub fn after(&self) -> usize {
         self.after.or(self.ops.last().map(|op| op.after)).unwrap_or(0)
     }
+}
+
+/// 履歴の中の一時点。`edits` 回の編集を終えたところ。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Moment {
+    pub id: u64,
+    pub inserted: String,
+    pub removed: String,
+    /// 履歴の始まりなら 0。
+    pub edits: usize,
+    /// 今より先。やり直せば着く。
+    pub is_undone: bool,
+    pub is_current: bool,
+    pub is_saved: bool,
 }
 
 /// 本文の版。undo で戻れば、前と同じ版になる。
@@ -234,6 +267,47 @@ impl History {
         let group = self.undone.pop()?;
         self.done.push_back(group);
         self.done.back()
+    }
+
+    /// 新しい順の、移れる時点。最後は、覚えているうちでいちばん古い本文。
+    pub fn moments(&self) -> Vec<Moment> {
+        let now = self.current.as_ref().map_or(self.top().0, |g| g.id);
+        let done = self.done.iter().chain(&self.current).rev().map(|g| (g, false));
+        let groups = self.undone.iter().map(|g| (g, true)).chain(done);
+        let mut moments: Vec<_> = groups
+            .map(|(group, is_undone)| {
+                let (removed, inserted) = group.summary();
+                Moment {
+                    id: group.id,
+                    inserted,
+                    removed,
+                    edits: group.ops.len(),
+                    is_undone,
+                    ..Moment::default()
+                }
+            })
+            .collect();
+        moments.push(Moment { id: self.base, ..Moment::default() });
+        for moment in &mut moments {
+            moment.is_current = moment.id == now;
+            // 打っている途中の群は、まだどの保存とも同じでない
+            moment.is_saved =
+                moment.id == self.saved.0 && self.current.as_ref().is_none_or(|g| g.id != moment.id);
+        }
+        moments
+    }
+
+    /// その時点へ行くのに戻す回数。負なら、やり直す回数。
+    pub fn steps_to(&mut self, id: u64) -> Option<i64> {
+        self.finish_group();
+        if id == self.top().0 {
+            return Some(0);
+        }
+        if let Some(at) = self.undone.iter().rev().position(|g| g.id == id) {
+            return Some(-(at as i64) - 1);
+        }
+        let newer = self.done.iter().rev().take_while(|g| g.id != id).count();
+        (newer < self.done.len() || id == self.base).then_some(newer as i64)
     }
 
     /// 次に作る群の番号。
