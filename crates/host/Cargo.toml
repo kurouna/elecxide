@@ -28,12 +28,14 @@ notify.workspace = true
 plamo.workspace = true
 platform.workspace = true
 serde_json.workspace = true
+plugin.workspace = true
 settings.workspace = true
 shell.workspace = true
 style.workspace = true
 syntax.workspace = true
 text.workspace = true
 translate.workspace = true
+wasm.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

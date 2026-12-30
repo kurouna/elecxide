@@ -57,6 +57,7 @@ impl Harness {
         let env = Environment {
             home: root().join("home"),
             current_dir: root(),
+            config_dir: root().join("config"),
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
             fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],

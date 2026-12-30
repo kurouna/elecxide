@@ -14,14 +14,14 @@ use style::Face;
 use tempfile::TempDir;
 use testkit::FakeHost;
 
-struct Running {
-    session: Session,
-    host: FakeHost,
+pub struct Running {
+    pub session: Session,
+    pub host: FakeHost,
     woken: Receiver<()>,
-    dir: TempDir,
+    pub dir: TempDir,
 }
 
-fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
+pub fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
     start_with(files, open, Box::new(host::engine_of))
 }
 
@@ -40,7 +40,7 @@ fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Ru
 
 impl Running {
     /// 裏の仕事を待ちながら、条件が成り立つまで進める。
-    fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
+    pub fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
         self.session.poll(&mut self.host);
         while !done(&self.session) {
             self.woken.recv_timeout(crate::LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
@@ -48,7 +48,7 @@ impl Running {
         }
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub fn keys(&mut self, keys: &str) {
         for chord in Chord::parse_sequence(keys).expect("keys") {
             if self.session.handle(Input::Key(chord), &mut self.host) == Handled::No
                 && let Some(c) = chord.printable()
@@ -58,7 +58,7 @@ impl Running {
         }
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.session.editor().buffer().text().to_string()
     }
 }

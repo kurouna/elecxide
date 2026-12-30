@@ -148,6 +148,8 @@ const KEYS: &[&str] = &[
     "C-u C-x * s",
     "M-x t r a n s l a t e - b u f f e r Enter",
     "M-x t r a n s l a t e - r e g i o n - r e p l a c e Enter",
+    "M-x s h o u t Enter",
+    "M-x r e l o a d - p l u g i n s Enter",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。
@@ -223,6 +225,16 @@ fn answer_tasks(h: &mut Harness) {
                 let reports = events.map(|event| Report { job, event }).into();
                 [(Reply::Translation(reports), false), (Reply::Ended(Ok(())), true)]
             }
+            Task::Plugin(plugin::Order::Run { input, .. }) => {
+                let edit = plugin::Edit { range: Some(0..input.cursor), text: "PLUGIN\n".into() };
+                let output = plugin::Output { edits: vec![edit], ..plugin::Output::default() };
+                let ran = plugin::Answer::Ran(output.check(&input));
+                [false, true].map(|is_last| (Reply::Plugin(ran.clone()), is_last))
+            }
+            Task::Plugin(_) => {
+                let loaded = plugin::Answer::Loaded(Ok(vec![crate::plugins::found("a.wat", &["shout"])]));
+                [false, true].map(|is_last| (Reply::Plugin(loaded.clone()), is_last))
+            }
             Task::Shell { .. } => [(Reply::Said("a\r\n$ ".into()), false), (Reply::Ended(Ok(())), true)],
             Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),
             Task::Project { .. } => {
@@ -257,7 +269,13 @@ proptest! {
         blocks in prop::collection::vec((0..5usize, any::<bool>()), 0..4),
     ) {
         let mut h = Harness::new("fn main() {\n    let 日本 = \"語\"; // |x\n}\n\n(a [b] c)\r\n");
-        let settings = Settings { line_wrapping, completion_preview, line_numbers, ..Settings::default() };
+        let settings = Settings {
+            line_wrapping,
+            completion_preview,
+            line_numbers,
+            enable_plugins: true,
+            ..Settings::default()
+        };
         h.editor.configure(settings);
         let blocks = blocks.into_iter().map(|(line, above)| Block {
             line,

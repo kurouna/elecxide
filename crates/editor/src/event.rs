@@ -14,7 +14,7 @@ use shell::Ran;
 use style::Face;
 use text::{LineEnding, Pattern, Text};
 
-use crate::extension::{Edits, Invocation};
+use crate::extension::Edits;
 use crate::input::key::Chord;
 use crate::model::buffer::{BufferId, FileStamp};
 use crate::window::layout::WindowId;
@@ -150,8 +150,6 @@ pub enum Effect {
     Cancel(Request),
     /// 動いている仕事に伝える。終わっていれば何も起こらない。
     Tell(Request, Order),
-    /// 拡張のコマンドを実行する。編集は `HostEvent::Edits` で返す。
-    Invoke(Invocation),
     /// `HostEvent::Edits` を加えたか。断ったなら、その理由。
     Edited(Request, Result<(), String>),
     /// 次回も使うように書き残す。
@@ -273,6 +271,8 @@ pub enum Task {
         /// 前に作った絵。
         drawings: Arc<Drawings>,
     },
+    /// プラグインを読むか、動かす。
+    Plugin(plugin::Order),
 }
 
 /// 並べる前の中身。
@@ -392,7 +392,7 @@ pub enum Outcome {
     Done(Option<String>),
     /// 足りないことを尋ねている。
     Asking(String),
-    /// ファイルを待っている。
+    /// ファイルかプラグインを待っている。
     Working,
     /// 使う人が何かの途中なので、始めなかった。後でもう一度頼めばよい。
     Busy,
@@ -520,6 +520,8 @@ pub enum Reply {
     Translation(Vec<translate::Report>),
     /// `Task::Shell`、`Task::Agent`、`Task::Translator` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
     Ended(Result<(), String>),
+    /// `Task::Plugin` の返事。
+    Plugin(plugin::Answer),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }
@@ -561,7 +563,7 @@ pub enum HostEvent {
         reply: Reply,
         done: bool,
     },
-    /// 拡張や AI エージェントからの編集。
+    /// 外からの編集。
     Edits(Edits),
     Message(String),
     /// 入っている書体の名前。

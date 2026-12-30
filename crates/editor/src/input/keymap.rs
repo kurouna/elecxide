@@ -1,6 +1,6 @@
 //! キー列からコマンドの名前へ。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
@@ -72,6 +72,17 @@ impl Layer {
 #[derive(Clone, Debug, Default)]
 pub struct Keymaps {
     layers: BTreeMap<String, Keymap>,
+    /// 使う人が、まだ無いコマンドに割り当てたもの。プラグインが足せば効く。
+    waiting: Vec<Waiting>,
+    /// `waiting` を重ねる前の `global`。コマンドが外れたら、ここへ戻る。
+    before: Option<Keymap>,
+}
+
+#[derive(Clone, Debug)]
+struct Waiting {
+    keys: Vec<Chord>,
+    command: String,
+    is_bound: bool,
 }
 
 impl Keymaps {
@@ -90,6 +101,8 @@ impl Keymaps {
     }
 
     /// 利用者の `keybinds.json` を重ねる。空文字は割り当てを消す。誤りは読み飛ばし、まとめて返す。
+    ///
+    /// 無いコマンドは、後から足されるかもしれないので覚えておき、誤りに数えない。`unknown` で聞ける。
     pub fn apply_user(&mut self, json: &str, is_command: impl Fn(&str) -> bool) -> Vec<String> {
         let value: Value = match serde_json::from_str(json) {
             Ok(v) => v,
@@ -98,7 +111,7 @@ impl Keymaps {
         let Some(entries) = value.as_object() else {
             return vec!["keybinds.json: top-level must be an object".into()];
         };
-        let (mut unknown, mut invalid, mut not_string) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut invalid, mut not_string) = (Vec::new(), Vec::new());
         let map = self.layers.entry(Layer::GLOBAL.0.into()).or_default();
         for (spec, command) in entries {
             let Some(keys) = Chord::parse_sequence(spec) else {
@@ -109,19 +122,39 @@ impl Keymaps {
                 None => not_string.push(format!("{spec:?}")),
                 Some("") => map.unbind(&keys),
                 Some(command) if is_command(command) => map.bind(keys, command),
-                Some(command) if unknown.iter().any(|u| u == command) => {}
-                Some(command) => unknown.push(command.to_owned()),
+                Some(command) => {
+                    self.waiting.push(Waiting { keys, command: command.to_owned(), is_bound: false });
+                }
             }
         }
-        [
-            ("unknown command(s)", unknown),
-            ("invalid key sequence(s)", invalid),
-            ("value must be a string for key(s)", not_string),
-        ]
-        .into_iter()
-        .filter(|(_, items)| !items.is_empty())
-        .map(|(what, items)| format!("keybinds.json: {what}: {}", items.join(", ")))
-        .collect()
+        [("invalid key sequence(s)", invalid), ("value must be a string for key(s)", not_string)]
+            .into_iter()
+            .filter(|(_, items)| !items.is_empty())
+            .map(|(what, items)| format!("keybinds.json: {what}: {}", items.join(", ")))
+            .collect()
+    }
+
+    /// 無いコマンドに割り当てた誤り。
+    pub fn unknown(&self) -> Option<String> {
+        let names: BTreeSet<_> =
+            self.waiting.iter().filter(|w| !w.is_bound).map(|w| w.command.as_str()).collect();
+        let names: Vec<_> = names.into_iter().collect();
+        (!names.is_empty()).then(|| format!("keybinds.json: unknown command(s): {}", names.join(", ")))
+    }
+
+    /// コマンドが増えたか減った後に呼ぶ。今あるものだけに割り当て、残りは元の割り当てのままにする。
+    pub(crate) fn bind_waiting(&mut self, is_command: impl Fn(&str) -> bool) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        let global = self.layers.entry(Layer::GLOBAL.0.into()).or_default();
+        global.clone_from(self.before.get_or_insert_with(|| global.clone()));
+        for w in &mut self.waiting {
+            w.is_bound = is_command(&w.command);
+            if w.is_bound {
+                global.bind(w.keys.clone(), w.command.as_str());
+            }
+        }
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {

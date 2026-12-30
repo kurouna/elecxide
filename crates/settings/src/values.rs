@@ -120,6 +120,11 @@ pub struct Settings {
     /// エージェントに触らせてよいフォルダ。
     pub agent_folders: Vec<PathBuf>,
 
+    // プラグイン
+    pub enable_plugins: bool,
+    /// 1 回の実行を待つ時間 (秒)。
+    pub plugin_timeout: usize,
+
     // カーソルと演出
     pub cursor_shape: CursorShape,
     pub smooth_cursor: bool,
@@ -177,6 +182,8 @@ impl Default for Settings {
             agent: constants::agent::DEFAULT.into(),
             agents: BTreeMap::new(),
             agent_folders: Vec::new(),
+            enable_plugins: false,
+            plugin_timeout: constants::plugin::TIMEOUT,
             cursor_shape: CursorShape::Bar,
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),

@@ -90,6 +90,7 @@ impl Session {
         let env = Environment {
             home: paths.home.clone(),
             current_dir: paths.current.clone(),
+            config_dir: paths.config.clone(),
             line_ending: LineEnding::detect(platform::LINE_ENDING).unwrap_or(LineEnding::Lf),
             ignore_path_case: platform::IGNORE_PATH_CASE,
             fonts: Vec::new(),
@@ -102,6 +103,10 @@ impl Session {
         if let Ok(json) = fs::read_to_string(paths.config.join("keybinds.json")) {
             let mut keymaps = keymaps;
             problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
+            // プラグインを読むなら、足すコマンドが分かってから編集器が知らせる
+            if !settings.enable_plugins {
+                problems.extend(keymaps.unknown());
+            }
             editor.set_keymaps(keymaps);
         }
 
@@ -250,7 +255,7 @@ impl Session {
 
     /// 今の入力が、まだ起きていないことの後に来るはずのものか。
     fn is_waiting(&self) -> bool {
-        self.editor.is_opening() || self.conversion.is_awaited()
+        self.editor.is_waiting() || self.conversion.is_awaited()
     }
 
     /// 待たせずに処理してよいもの。残りは、入力の種類を足したときに漏れないよう、すべて待たせる。
@@ -267,7 +272,7 @@ impl Session {
     fn give_up(&mut self, host: &mut dyn Host) {
         self.held.clear();
         self.conversion.give_up();
-        self.editor.cancel_opening();
+        self.editor.stop_waiting();
         self.finish(host);
     }
 
@@ -397,8 +402,8 @@ impl Session {
             Effect::Quit => {
                 return self.requests.push(Request::Quit);
             }
-            // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
-            Effect::Invoke(_) | Effect::Edited(..) => return,
+            // 編集を頼んだ部品が、できたら自分で聞く
+            Effect::Edited(..) => return,
             // `run_effects` が受ける
             Effect::ToggleInputMethod => return,
         };

@@ -120,7 +120,7 @@ fn waiting_can_be_given_up() {
     h.hold = true;
     start(&mut h, &json!({ "files": [full("a.txt")], "layout": { "file": full("a.txt") } }));
     assert!(h.editor.is_opening());
-    h.editor.cancel_opening();
+    h.editor.stop_waiting();
     assert!(!h.editor.is_opening());
     h.reply();
     assert_eq!((tabs(&h).len(), h.text().as_str()), (0, ""));

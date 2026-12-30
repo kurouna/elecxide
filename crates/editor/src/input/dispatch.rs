@@ -13,7 +13,7 @@ use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 
-/// 順に行う仕事。ファイルを開いている間はここで待つ。
+/// 順に行う仕事。ファイルを開いている間や、マクロの中のプラグインが終わるまでは、ここで待つ。
 #[derive(Debug)]
 pub(crate) enum Step {
     /// マクロの 1 打。
@@ -35,7 +35,7 @@ impl Editor {
     /// 入力を 1 つ処理する。印字できるキーに割り当てが無ければ `Handled::No` を返すので、
     /// 呼び出し側は続けて `Input::Text` を渡す。
     ///
-    /// ファイルを開いている間 (`is_opening`) は、打鍵を渡さない。前のファイルに入ってしまうので、呼び出し側が待たせる。
+    /// ファイルを開いている間など (`is_waiting`) は、打鍵を渡さない。前のファイルに入ってしまうので、呼び出し側が待たせる。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let mut handled = Handled::Yes;
         match input {
@@ -85,7 +85,7 @@ impl Editor {
         }
         match self.mode.prompt() {
             Some(mb) => Outcome::Asking(mb.label.clone()),
-            None if self.is_opening() => Outcome::Working,
+            None if self.is_opening() || self.is_running_plugin() => Outcome::Working,
             None => Outcome::Done(self.notes.echo.clone()),
         }
     }
@@ -103,7 +103,7 @@ impl Editor {
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
-        while !self.is_opening()
+        while !self.is_waiting()
             && let Some(step) = self.keyboard.steps.pop_front()
         {
             match step {
@@ -225,6 +225,7 @@ impl Editor {
         self.keep_diff();
         self.keep_previews();
         self.keep_agent();
+        self.keep_plugins();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();
