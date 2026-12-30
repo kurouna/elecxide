@@ -7,7 +7,7 @@ use editor::TextMeasure;
 use gpui::{TextSystem, WindowTextSystem, black, px};
 use settings::Settings;
 use style::Style;
-use ui_gpui::draw::measure::Metrics;
+use ui_gpui::draw::measure::{Metrics, Ours};
 
 fn metrics(fonts: &[&str], font_size: usize) -> Metrics {
     // 画面なしの方は、どの文字も同じ高さの偽物を返す
@@ -90,4 +90,16 @@ fn styles_become_lines_and_shapes() {
     let link = run(Style { underline: true, bold: true, ..Style::default() });
     assert_eq!((link.strikethrough, link.underline.expect("a line").color), (None, Some(black())));
     assert_eq!(link.font.weight, gpui::FontWeight::BOLD);
+}
+
+/// クリップボードにあるのが自分の写したものなら、ほかのアプリからは何も来ていない。
+#[test]
+fn what_was_copied_here_does_not_come_from_others() {
+    let text = |s: &str| Some(s.to_owned());
+    let mut ours = Ours::default();
+    assert_eq!((ours.others(text("a")), ours.others(None)), (text("a"), None));
+    ours.wrote("a");
+    assert_eq!((ours.others(text("a")), ours.others(text("b"))), (None, text("b")));
+    ours.wrote("b");
+    assert_eq!((ours.others(text("a")), ours.others(text("b"))), (text("a"), None));
 }

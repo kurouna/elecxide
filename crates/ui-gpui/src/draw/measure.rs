@@ -224,10 +224,38 @@ impl TextMeasure for Metrics {
     }
 }
 
-/// 裏で読み書きするクリップボード。gpui のものは画面のスレッドで待つので、使える OS ではこちらを使う。
-pub(crate) struct OsClipboard(pub Clipboard);
+/// OS のクリップボードの使い方。
+pub(crate) enum Board {
+    /// 裏で読み書きする。
+    Behind(Clipboard),
+    /// 裏から使える口の無い OS。gpui のものを、画面のスレッドで使う。
+    Here(Ours),
+}
 
-impl Global for OsClipboard {}
+impl Global for Board {}
+
+impl Board {
+    pub fn of_os() -> Self {
+        Clipboard::of_os().map_or_else(|| Self::Here(Ours::default()), Self::Behind)
+    }
+}
+
+/// 自分で最後に写した文字。中身が替わったかを OS に聞けないので、同じ文字なら自分のものと見る。
+///
+/// 自分のものをほかのアプリのものと取り違えると、`yank-pop` で選び直した後の `yank` が、前のものに戻る。
+#[derive(Default)]
+pub struct Ours(Option<String>);
+
+impl Ours {
+    pub fn wrote(&mut self, text: &str) {
+        self.0 = Some(text.to_owned());
+    }
+
+    /// クリップボードの中身のうち、ほかのアプリが写したもの。
+    pub fn others(&self, text: Option<String>) -> Option<String> {
+        text.filter(|text| self.0.as_ref() != Some(text))
+    }
+}
 
 /// 編集器に貸す外の世界。
 pub(crate) struct UiHost<'a> {
@@ -263,16 +291,19 @@ impl TextMeasure for UiHost<'_> {
 
 impl Host for UiHost<'_> {
     fn clipboard(&mut self) -> Option<String> {
-        match self.cx.try_global::<OsClipboard>() {
-            Some(OsClipboard(clipboard)) => clipboard.read_others(),
-            None => self.cx.read_from_clipboard()?.text(),
+        match self.cx.global::<Board>() {
+            Board::Behind(clipboard) => clipboard.read_others(),
+            Board::Here(ours) => ours.others(self.cx.read_from_clipboard()?.text()),
         }
     }
 
     fn set_clipboard(&mut self, text: &str) {
-        match self.cx.try_global::<OsClipboard>() {
-            Some(OsClipboard(clipboard)) => clipboard.write(text.to_owned()),
-            None => self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned())),
+        match self.cx.global_mut::<Board>() {
+            Board::Behind(clipboard) => clipboard.write(text.to_owned()),
+            Board::Here(ours) => {
+                ours.wrote(text);
+                self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+            }
         }
     }
 
