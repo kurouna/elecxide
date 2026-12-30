@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use text::{Text, Wrap, display_width, joins_without_space, sentence_ranges, wrap_breaks};
+use text::{SPACES, Text, Wrap, display_width, joins_without_space, sentence_ranges, wrap_breaks};
 
 use crate::Edits;
 use crate::paragraph::is_blank_line;
@@ -19,8 +19,6 @@ pub enum Fill {
     /// 1 行につなぐ。
     Join,
 }
-
-const SPACES: [char; 3] = [' ', '\t', '\u{3000}'];
 
 /// 行頭の飾り (字下げ、引用、箇条書き、コメントの印) の長さ。折った行にも同じものを付ける。
 pub fn fill_prefix(line: &str) -> usize {
@@ -68,7 +66,8 @@ pub fn break_line(text: &Text, line: usize, column: usize, tab_width: usize) -> 
         return Edits::new();
     }
     let mut paragraph = Paragraph::new(text, line..line + 1);
-    paragraph.end = paragraph.pieces[0].source.end;
+    let Some(piece) = paragraph.pieces.first() else { return Edits::new() };
+    paragraph.end = piece.source.end;
     paragraph.fill(Fill::Column(column), tab_width)
 }
 
@@ -98,10 +97,14 @@ impl<'a> Paragraph<'a> {
             let source = text.line(line);
             let at = text.line_start(line);
             // 飾りだけの行は、飾りの後ろの空白が無いこともある
-            let is_bare = source.trim_end() == indent.trim_end();
-            let body = if is_bare { "" } else { source.strip_prefix(&indent).unwrap_or(source.trim_start()) };
+            let is_bare = source.trim_end_matches(SPACES) == indent.trim_end_matches(SPACES);
+            let body = if is_bare {
+                ""
+            } else {
+                source.strip_prefix(&indent).unwrap_or(source.trim_start_matches(SPACES))
+            };
             let from = source.len() - body.len();
-            let body = body.trim_end();
+            let body = body.trim_end_matches(SPACES);
             if body.is_empty() {
                 continue;
             }

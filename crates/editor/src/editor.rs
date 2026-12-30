@@ -279,6 +279,7 @@ impl Editor {
         self.cancel_jobs_of(id);
         self.buffers.remove(id);
         self.features.forget(id);
+        self.files.forget(id);
         let recent = self.buffers.recent().next();
         let instead = recent.unwrap_or_else(|| self.add_scratch());
         self.windows.forget(id, instead, &self.buffers[instead]);

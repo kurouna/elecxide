@@ -124,6 +124,11 @@ impl Files {
         self.conflicts.front().map(|(_, path)| path.as_path())
     }
 
+    /// 無くなるバッファについて尋ねるのをやめる。書いている途中のものは、書き終える。
+    pub fn forget(&mut self, id: BufferId) {
+        self.conflicts.retain(|(owner, _)| *owner != id);
+    }
+
     pub fn cancel_quit(&mut self) {
         self.quitting = None;
     }
@@ -514,6 +519,8 @@ impl Editor {
             Err(SaveError::Conflict) if how == Saves::Unasked => {
                 return self.mark_outside(id, Outside::Changed);
             }
+            // もう無いバッファのことは尋ねない
+            Err(SaveError::Conflict) if self.buffers.get(id).is_none() => "it changed on disk".into(),
             Err(SaveError::Conflict) => {
                 self.files.cancel_quit();
                 self.files.quiet_at = Some(typed);
@@ -536,6 +543,11 @@ impl Editor {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let name = self.buffers.unique_name(&name, Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
+            for (_, asked) in self.files.conflicts.iter_mut().filter(|(owner, _)| *owner == id) {
+                if buffer.path.as_ref() == Some(asked) {
+                    asked.clone_from(&path);
+                }
+            }
             buffer.set_path(path);
             buffer.name = name;
         }

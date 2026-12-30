@@ -389,3 +389,14 @@ fn quitting_waits_for_git() {
     h.command("git-stop");
     assert_eq!(bottom(&h), "Git is not running");
 }
+
+/// 起動しただけの `*scratch*` からでも、起動したフォルダの保管庫が見える。
+#[test]
+fn the_repository_is_found_without_a_file() {
+    let mut h = Harness::default();
+    let repository = Shared::default();
+    repository.borrow_mut().status = [CLEAN, CHANGED].concat();
+    h.git = Some(Box::new(move |operation, is_trusted| answer(&repository, operation, is_trusted)));
+    h.keys("C-c g");
+    assert_eq!(lines(&h)[0], "  main|↑1");
+}

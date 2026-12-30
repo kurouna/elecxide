@@ -1,5 +1,7 @@
 //! 括弧を数える走査。文字列とコメントの中は飛ばす。
 
+use text::SPACES;
+
 use super::dialect::{Backticks, Dialect, HashComments, RawStrings};
 
 /// 行の始めにいる所。文字列とコメントは行をまたぐことがある。
@@ -310,7 +312,7 @@ const WORDS_BEFORE_REGEX: &[&str] = &[
 
 /// `i` の `/` から始まり、同じ行で閉じる正規表現の長さ。
 fn regex_len(line: &str, i: usize) -> Option<usize> {
-    let before = line[..i].trim_end_matches([' ', '\t', '\u{3000}']);
+    let before = line[..i].trim_end_matches(SPACES);
     let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
     let word = &before[head.len()..];
     let expected = if word.is_empty() {

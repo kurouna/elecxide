@@ -433,3 +433,39 @@ fn a_path_is_written_one_way() {
     assert_eq!(h.editor.buffer().path, Some(root().join("a.txt")));
     assert_eq!(h.editor.buffers().filter(|(_, b)| b.name.starts_with("a.txt")).count(), 1);
 }
+
+/// 答えを待つ間にバッファが無くなれば、もう尋ねない。
+#[test]
+fn a_question_about_a_killed_buffer_is_dropped() {
+    for answered_first in [true, false] {
+        let mut h = Harness::new("a|");
+        h.type_text("b");
+        h.write("test.txt", "changed");
+        h.hold = true;
+        h.keys("C-x C-s").type_text("c");
+        if answered_first {
+            h.reply();
+        }
+        h.keys("C-x k Enter y");
+        assert_ne!(h.editor.buffer().name, "test.txt");
+        h.reply();
+        h.elapse();
+        assert!(!asks_to_overwrite(&h), "{answered_first}");
+        assert_eq!(h.disk("test.txt"), "changed");
+    }
+}
+
+/// 尋ねるまでの間に名前を変えれば、新しい名前のほうに書く。
+#[test]
+fn a_question_follows_the_new_name() {
+    let mut h = Harness::new("a|");
+    h.type_text("b");
+    h.write("test.txt", "changed");
+    h.hold = true;
+    h.keys("C-x C-s").type_text("c").reply();
+    h.execute("rename-visited-file", &[&root().join("new.txt").to_string_lossy()]).reply();
+    h.elapse();
+    assert!(asks_to_overwrite(&h));
+    h.keys("y").reply();
+    assert_eq!((h.disk("new.txt"), h.editor.buffer().name.as_str()), ("abc", "new.txt"));
+}

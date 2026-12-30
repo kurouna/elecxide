@@ -278,7 +278,7 @@ fn face_of(change: Change) -> Face {
 impl Editor {
     /// 見ているファイルの保管庫。無ければ、前に見ていたもの。
     fn find_repository(&mut self) -> Option<PathBuf> {
-        let dir = self.buffers[self.windows.target_view().buffer].dir().unwrap_or(&self.env.current_dir);
+        let dir = self.dir_shown();
         let project = self.projects.get(dir).filter(|p| p.git_dir.is_some());
         let found = project.map(|p| p.root.clone());
         let git = &mut self.features.git;

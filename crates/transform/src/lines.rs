@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use text::{Pattern, Text};
+use text::{Pattern, SPACES, Text};
 
 use crate::Edits;
 
@@ -124,7 +124,7 @@ pub fn trailing_whitespace(text: &Text, range: Range<usize>) -> Edits {
     let mut start = range.start;
     let mut edits = Edits::new();
     for line in source.split('\n') {
-        let kept = line.trim_end_matches([' ', '\t', '\u{3000}']).len();
+        let kept = line.trim_end_matches(SPACES).len();
         let end = start + line.len();
         if kept < line.len() && matches!(text.char_at(end), None | Some('\n')) {
             edits.push((start + kept..end, String::new()));

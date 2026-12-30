@@ -6,18 +6,15 @@ mod scan;
 use std::ops::Range;
 
 use constants::editing::INDENT_SCAN_MAX_BYTES;
-use text::{Text, char_width, display_width};
+use text::{SPACES, Text, char_width, display_width};
 
 use self::scan::Scanner;
 use crate::{Edits, is_blank_line};
 
 pub use self::dialect::Dialect;
 
-/// 字下げに使う空白。
-const INDENT: [char; 3] = [' ', '\t', '\u{3000}'];
-
 pub fn indentation(line: &str) -> &str {
-    &line[..line.len() - line.trim_start_matches(INDENT).len()]
+    &line[..line.len() - line.trim_start_matches(SPACES).len()]
 }
 
 fn columns_of(indentation: &str, tab_width: usize) -> i64 {

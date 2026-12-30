@@ -226,7 +226,10 @@ impl Windows {
 
     pub(crate) fn set_dock_share(&mut self, edge: Edge, share: f32) {
         let (least, most) = DOCK_SHARE_RANGE;
-        self.docks[edge as usize].share = share.clamp(least, most);
+        // 最小にしたウィンドウには幅が無く、割合が決まらない
+        if share.is_finite() {
+            self.docks[edge as usize].share = share.clamp(least, most);
+        }
     }
 
     /// サイドバーを出す。まだ選ばない。

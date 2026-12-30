@@ -216,3 +216,19 @@ proptest! {
         }
     }
 }
+
+/// 最小にしたウィンドウには、幅が無い。
+#[test]
+fn a_window_without_width_keeps_the_borders() {
+    let mut h = Harness::new("|a");
+    h.keys("C-c c");
+    let id = h.frame().borders[0].id.clone();
+    let width = |h: &Harness| h.frame().windows.iter().find(|w| w.is_panel).map(|w| w.rect.width);
+    let before = width(&h);
+    let _ = h.send(Input::Resize { width: 0., height: 0., line_height: 1. });
+    for at in [0., 10., f32::NAN] {
+        let _ = h.send(Input::DragBorder { border: id.clone(), at, is_done: true });
+    }
+    let _ = h.send(Input::Resize { width: 80., height: 25., line_height: 1. });
+    assert!(before.is_some() && width(&h) == before);
+}

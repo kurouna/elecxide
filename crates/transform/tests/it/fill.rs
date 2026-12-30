@@ -147,3 +147,26 @@ proptest! {
         }
     }
 }
+
+/// 折れない空白は語の一部。どの空白だけの行でも落ちない。
+#[test]
+fn unusual_spaces_are_part_of_words() {
+    let hard = "\u{a0}";
+    for source in [hard.repeat(30), format!("  {}", "\u{2003}".repeat(30)), format!("// {}", hard.repeat(30))]
+    {
+        let kept = |s: &str| s.chars().filter(|c| *c > '\u{7f}').count();
+        assert_eq!(kept(&broken(&source, 10)), 30, "{source:?}");
+    }
+    let source = format!("aaaa{hard}bbbb cccc");
+    assert_eq!(broken(&source, 10), format!("aaaa{hard}bbbb\ncccc"));
+}
+
+proptest! {
+    #[test]
+    fn any_line_can_be_broken(source in "[ \t\u{3000}\u{a0}\u{2003}]{0,20}|[ \t\u{3000}\u{a0}\u{2003}\u{feff}a>#/あ]{0,40}", column in 0..20usize) {
+        let _ = broken(&source, column);
+        for how in [Fill::Join, Fill::Column(column), Fill::Sentences(column)] {
+            let _ = run(&source, how);
+        }
+    }
+}

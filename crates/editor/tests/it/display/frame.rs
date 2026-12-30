@@ -224,3 +224,20 @@ fn the_shape_of_the_cursor() {
         );
     }
 }
+
+/// 長い行は一部だけを出す。どの文字の上でも、カーソルはその中にある。
+#[test]
+fn the_cursor_of_a_long_line_is_always_shown() {
+    let mut h = Harness::default();
+    for lead in 0..3 {
+        let line = "a".repeat(lead) + &"あ".repeat(1000) + &"a".repeat(6000);
+        for at in (3900..4200).chain(6000..6300).chain(8100..8300) {
+            let at = line.floor_char_boundary(at);
+            h.open("long.txt", &format!("{}|{}", &line[..at], &line[at..]));
+            let frame = h.frame();
+            let w = frame.windows.iter().find(|w| w.is_active).expect("window");
+            let cursor = w.cursor.expect("cursor");
+            assert!(w.rows[cursor.row].text.is_char_boundary(cursor.byte), "{lead} {at}: {}", cursor.byte);
+        }
+    }
+}

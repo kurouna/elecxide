@@ -46,8 +46,12 @@ fn is_joined(before: &str, after: &str) -> bool {
     ends.is_some_and(|(a, b)| joins_without_space(a) && joins_without_space(b))
 }
 
+/// 語を分け、字下げにも使う空白。折れない空白 (U+00A0) などは、語の一部とする。
+pub const SPACES: [char; 3] = [' ', '\t', '\u{3000}'];
+
 fn is_space(g: &str) -> bool {
-    matches!(g, " " | "\t" | "\u{3000}")
+    let mut chars = g.chars();
+    chars.next().is_some_and(|c| SPACES.contains(&c)) && chars.next().is_none()
 }
 
 fn is_wide(g: &str) -> bool {

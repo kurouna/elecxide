@@ -349,8 +349,9 @@ impl<'a> Rows<'a> {
         let line = self.line(row.line());
         let caret = (line.start..=line.end).contains(&cursor).then(|| line.caret(cursor));
         let col = caret.filter(|c| (range.start..=range.end).contains(c)).map_or(0, |c| c - range.start);
-        let start = line.floor(range.start + (col / step).saturating_sub(1) * step);
-        start..line.floor((start + MAX_ROW_BYTES).min(range.end))
+        let from = range.start + (col / step).saturating_sub(1) * step;
+        // どちらの端も文字の途中なら外へ広げる。縮めると、端にいるカーソルが外に出る
+        line.floor(from)..line.ceil((from + MAX_ROW_BYTES).min(range.end))
     }
 
     /// 段に出す本文の範囲。
