@@ -156,11 +156,6 @@ impl Editor {
 
     /// エージェントの仕事をするフォルダにある、書き換えて保存していないファイル。
     pub(super) fn modified_for_agent(&self) -> Vec<BufferId> {
-        let dir = self.agent_dir(false);
-        let is_seen = |id: &BufferId| {
-            let path = self.buffers.get(*id).and_then(|b| b.path.as_ref());
-            path.is_some_and(|path| paths::below(path, &dir, &self.env).is_some())
-        };
-        self.modified().into_iter().filter(is_seen).collect()
+        self.modified_below(&self.agent_dir(false))
     }
 }

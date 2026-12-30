@@ -250,6 +250,25 @@ fn a_message_is_written_in_a_buffer() {
     assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("Git", "Pushed"));
 }
 
+/// コミットに入るのは、ディスクにあるものだけ。
+#[test]
+fn unsaved_files_are_offered_to_be_saved_before_a_commit() {
+    let edited = || {
+        let (mut h, repository) = harness(true);
+        h.command("find-file").type_text("src/one.rs").keys("Enter");
+        h.type_text("5").keys("C-c g");
+        (h, repository)
+    };
+    for (answer, saved) in [("y", true), ("n", false)] {
+        let (mut h, _) = edited();
+        h.keys("c");
+        assert_eq!(bottom(&h), "Save one.rs first, so that the commit has the changes? (y or n) ");
+        h.keys(answer);
+        assert_eq!(h.disk("src/one.rs").contains('5'), saved);
+        assert_eq!(buffer_name(&h), "*Git Commit*");
+    }
+}
+
 #[test]
 fn a_failed_commit_keeps_the_message() {
     let (mut h, repository) = harness(true);

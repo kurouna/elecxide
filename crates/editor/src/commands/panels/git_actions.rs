@@ -83,6 +83,11 @@ const TRUST: ArgSpec = prompt::yes_or_no(|ask| {
 })
 .needed(needs_trust);
 
+/// 今の保管庫にある、保存していないファイル。
+fn modified_here(e: &Editor) -> Vec<BufferId> {
+    e.repository().map(|(root, _)| e.modified_below(root)).unwrap_or_default()
+}
+
 fn needs_trust(ask: &Ask<'_>) -> bool {
     let is_untracked =
         ask.command.name == DISCARD && matches!(change_of(ask.subject), Some((_, _, Change::Untracked, _)));
@@ -101,6 +106,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("git-commit", "Write a message and commit every change", INTERNAL, |c| {
         let root = trusted(c)?;
+        if c.arg(1) == "y" {
+            let modified = c.editor.modified_below(&root);
+            c.editor.save_buffers(&modified)?;
+        }
         let (count, branch) = c
             .editor
             .repository()
@@ -116,7 +125,17 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let is_clean = idle(e)?.1.entries.is_empty();
         if is_clean { Err("Nothing to commit".into()) } else { Ok(()) }
     })
-    .args(&[TRUST]),
+    .args(&[
+        TRUST,
+        prompt::yes_or_no(|ask| {
+            let names = ask.editor.names(&modified_here(ask.editor));
+            format!("Save {names} first, so that the commit has the changes? (y or n) ")
+        })
+        .needed(|ask| {
+            let is_refused = ask.args.first().is_some_and(|a| a == "n");
+            !is_refused && !modified_here(ask.editor).is_empty()
+        }),
+    ]),
     CommandSpec::new("git-commit-finish", "Commit with this message", INTERNAL, |c| commit(c, false)),
     CommandSpec::new("git-commit-and-push", "Commit with this message, then push", INTERNAL, |c| {
         commit(c, true)

@@ -1,6 +1,6 @@
 //! 保存と、それを待つ終了。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use constants::files::QUESTION_PAUSE;
 
@@ -143,6 +143,15 @@ impl Editor {
     /// 未保存のバッファ。
     pub(crate) fn modified(&self) -> Vec<BufferId> {
         self.buffers.iter().filter(|(_, b)| b.is_modified()).map(|(id, _)| id).collect()
+    }
+
+    /// `dir` の下のファイルのうち、書き換えて保存していないもの。ディスクを読む相手に渡す前に尋ねる。
+    pub(crate) fn modified_below(&self, dir: &Path) -> Vec<BufferId> {
+        let is_below = |id: &BufferId| {
+            let path = self.buffers.get(*id).and_then(|b| b.path.as_ref());
+            path.is_some_and(|path| paths::below(path, dir, &self.env).is_some())
+        };
+        self.modified().into_iter().filter(is_below).collect()
     }
 
     /// 書き換えたバッファの名前を、尋ねる文に入れる形で返す。
