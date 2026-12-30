@@ -2,8 +2,9 @@ use constants::editing::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use constants::ui::WINDOW_TITLE;
 use settings::Setting;
 
-use super::{INTERNAL, NONE, TEXT, TRANSPARENT, prompt};
 use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
+use crate::commands::prompt;
+use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::event::Effect;
 use crate::input::argument::Argument;
 use crate::model::language::Language;

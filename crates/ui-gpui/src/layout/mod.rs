@@ -1,0 +1,5 @@
+//! 置き場所と動きの計算。gpui に触らないので、画面なしで試験できる。
+
+pub mod follow;
+pub mod geometry;
+pub mod glyphs;

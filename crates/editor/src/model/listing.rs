@@ -3,9 +3,9 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use crate::files::Spot;
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
+use crate::outside::files::Spot;
 use style::Face;
 
 /// 行を選んだときに起こること。

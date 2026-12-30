@@ -1,5 +1,5 @@
 use proptest::prelude::*;
-use ui_gpui::glyphs::Glyphs;
+use ui_gpui::layout::glyphs::Glyphs;
 
 #[test]
 fn tabs_reach_the_next_stop() {

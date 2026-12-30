@@ -1,0 +1,51 @@
+//! パスの文字の上での扱い。ディスクには触らない。
+
+use std::path::{Component, Path, PathBuf, is_separator};
+
+use crate::outside::environment::Environment;
+
+/// 打ち込んだパスを絶対パスにする。`~` は家、相対パスは `base` から。`.` と `..` は畳む。
+pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
+    let input = input.trim();
+    let joined = match input.strip_prefix('~') {
+        Some("") => env.home.clone(),
+        Some(rest) if rest.starts_with(is_separator) => env.home.join(rest.trim_start_matches(is_separator)),
+        _ => base.join(input),
+    };
+    let mut out = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(out.components().next_back(), Some(Component::Normal(_))) => {
+                out.pop();
+            }
+            Component::ParentDir if out.has_root() => {}
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {
+    a == b || env.ignore_path_case && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+/// 末尾に区切りの付いたフォルダの名前。
+pub(crate) fn dir_label(dir: &Path) -> String {
+    let mut s = dir.display().to_string();
+    if !s.ends_with(is_separator) {
+        s.push(std::path::MAIN_SEPARATOR);
+    }
+    s
+}
+
+/// 打ち込んだ文字を、フォルダの部分と名前の部分に分ける。
+pub(crate) fn split_name(input: &str) -> (&str, &str) {
+    input.split_at(input.rfind(is_separator).map_or(0, |i| i + 1))
+}
+
+/// `\\host\share` の形。Windows は触るだけで相手に認証情報を送るので、自動では触らない。
+pub(crate) fn is_network(path: &str) -> bool {
+    let mut chars = path.chars();
+    matches!((chars.next(), chars.next()), (Some('\\' | '/'), Some('\\' | '/')))
+}

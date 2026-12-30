@@ -2,9 +2,9 @@
 
 use settings::{font_names, show_fonts};
 
-use super::TEXT;
-use super::prompt::matching;
 use crate::command::{Accepts, ArgSpec, CommandSpec, Context, NOTHING, Picker, Source};
+use crate::commands::TEXT;
+use crate::commands::prompt::matching;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("set-font", "Set the font of the current buffer only", TEXT, |c| {

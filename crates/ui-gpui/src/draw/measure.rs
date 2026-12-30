@@ -1,0 +1,190 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
+use editor::{DateTime, Host, TextMeasure};
+use gpui::{
+    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
+    UnderlineStyle, WindowTextSystem, black, font, px,
+};
+use settings::Settings;
+use style::Style;
+
+use crate::layout::glyphs::Glyphs;
+
+/// 文字の組み方と、その実測。
+#[derive(Clone)]
+pub(crate) struct Metrics {
+    text_system: Rc<WindowTextSystem>,
+    font: Font,
+    font_size: Pixels,
+    pub line_height: f32,
+    tab_width: usize,
+    /// 測ったことのある書記素の幅。写しどうしで共有する。
+    advances: Rc<RefCell<HashMap<String, f32>>>,
+    /// 入っている書体の名前。並べてある。
+    installed: Rc<[String]>,
+    /// バッファの書体に替えたもの。写しどうしで共有する。
+    others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
+}
+
+/// 入っているものを、`chosen`、`rest`、OS ごとの標準の順に使う。先頭に無い文字は、続く書体で出す。
+fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
+    let standard = platform::FONTS.iter().map(|f| (*f).to_owned());
+    let all = chosen.iter().chain(rest).cloned().chain(standard);
+    let mut families = all.filter(|f| installed.binary_search(f).is_ok());
+    let mut font = font(families.next().unwrap_or_default());
+    font.fallbacks = Some(FontFallbacks::from_fonts(families.collect()));
+    font
+}
+
+impl Metrics {
+    /// 設定の書体で組む。
+    pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
+        let font_size = settings.font_size as f32;
+        Self {
+            text_system,
+            font: font_of(&settings.fonts, &[], &installed),
+            font_size: px(font_size),
+            line_height: (font_size * LINE_HEIGHT).round(),
+            tab_width: settings.tab_width,
+            advances: Rc::default(),
+            installed,
+            others: Rc::default(),
+        }
+    }
+
+    /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
+    pub fn of(&self, families: &[String]) -> Self {
+        if families.is_empty() {
+            return self.clone();
+        }
+        let make = || Self {
+            font: font_of(families, &self.families(), &self.installed),
+            advances: Rc::default(),
+            others: Rc::default(),
+            ..self.clone()
+        };
+        self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
+    }
+
+    /// 使う順に並べた書体。
+    fn families(&self) -> Vec<String> {
+        let fallbacks = self.font.fallbacks.iter().flat_map(|f| f.fallback_list().iter().cloned());
+        [self.font.family.to_string()].into_iter().chain(fallbacks).collect()
+    }
+
+    pub fn glyphs<'a>(&self, line: &'a str) -> Glyphs<'a> {
+        Glyphs::new(line, self.tab_width)
+    }
+
+    /// 見た目ごとの長さ (描く文字列のバイト数) を付けて組む。
+    pub fn shape(&self, text: &str, runs: &[(usize, Style)], color: Hsla) -> ShapedLine {
+        let runs: Vec<_> = runs
+            .iter()
+            .filter(|(len, _)| *len > 0)
+            .map(|(len, style)| {
+                let mut font = self.font.clone();
+                if style.bold {
+                    font.weight = FontWeight::BOLD;
+                }
+                if style.italic {
+                    font.style = FontStyle::Italic;
+                }
+                let color = style.color.map_or(color, |c| gpui::rgba(c.0).into());
+                let underline = style.underline.then(|| UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(color),
+                    wavy: false,
+                });
+                TextRun { len: *len, font, color, background_color: None, underline, strikethrough: None }
+            })
+            .collect();
+        self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)
+    }
+
+    /// 同じ組み方か。
+    pub fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.others, &other.others)
+    }
+
+    /// 大きさだけを替えて、飾りなしで組む。
+    pub fn shape_at(&self, font_size: Pixels, text: &str) -> ShapedLine {
+        Self { font_size, ..self.clone() }.shape(text, &[(text.len(), Style::default())], black())
+    }
+
+    fn plain(&self, glyphs: &Glyphs<'_>) -> ShapedLine {
+        self.shape(&glyphs.text, &[(glyphs.text.len(), Style::default())], black())
+    }
+}
+
+impl TextMeasure for Metrics {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        let glyphs = self.glyphs(line);
+        self.plain(&glyphs).x_for_index(glyphs.to_shown(byte)).into()
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        let glyphs = self.glyphs(line);
+        match self.plain(&glyphs).index_for_x(px(x.max(0.))) {
+            Some(shown) => glyphs.to_source(shown),
+            None => line.len(),
+        }
+    }
+
+    fn advance(&self, grapheme: &str) -> f32 {
+        if let Some(width) = self.advances.borrow().get(grapheme) {
+            return *width;
+        }
+        let width = self.x_at(grapheme, grapheme.len());
+        let mut advances = self.advances.borrow_mut();
+        if advances.len() >= ADVANCE_CACHE_MAX {
+            advances.clear();
+        }
+        advances.insert(grapheme.to_owned(), width);
+        width
+    }
+
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        Some(Rc::new(self.of(families)))
+    }
+}
+
+/// 編集器に貸す外の世界。
+pub(crate) struct UiHost<'a> {
+    pub metrics: &'a Metrics,
+    pub cx: &'a mut App,
+}
+
+impl TextMeasure for UiHost<'_> {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.metrics.x_at(line, byte)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.metrics.byte_at(line, x)
+    }
+
+    fn advance(&self, grapheme: &str) -> f32 {
+        self.metrics.advance(grapheme)
+    }
+
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        self.metrics.in_fonts(families)
+    }
+}
+
+impl Host for UiHost<'_> {
+    fn clipboard(&mut self) -> Option<String> {
+        self.cx.read_from_clipboard()?.text()
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    }
+
+    fn now(&self) -> DateTime {
+        host::now()
+    }
+}

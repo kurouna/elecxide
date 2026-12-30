@@ -7,7 +7,7 @@ use editor::{
 };
 use settings::Settings;
 use testkit::Harness;
-use ui_gpui::geometry::{CaretRow, Geometry, Hit};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit};
 
 const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };

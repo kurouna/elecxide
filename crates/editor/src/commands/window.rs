@@ -1,5 +1,5 @@
-use super::{LAYOUT, NONE, TEXT, WINDOWS};
 use crate::command::{CommandResult, CommandSpec, Context};
+use crate::commands::{LAYOUT, NONE, TEXT, WINDOWS};
 use crate::window::layout::{Axis, Rearrange};
 
 /// 1 回で動かす境目の幅 (重みに対する割合)。

@@ -2,8 +2,8 @@
 
 use constants::editing::MAX_REPEAT_BYTES;
 
-use super::NONE;
 use crate::command::{CommandResult, CommandSpec, Context};
+use crate::commands::NONE;
 use crate::input::dispatch::Step;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[

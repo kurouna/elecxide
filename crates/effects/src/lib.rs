@@ -3,11 +3,8 @@
 //! 入口は [`Stage`]。`show` で今の見え方を渡し、`shapes` で描くものを受け取り、`next` が次に起こす時を答える。
 
 mod caret;
-mod cyber_trace;
 mod dice;
-pub mod elenyan;
-mod elenyan_art;
-mod light_particle;
+pub mod kinds;
 mod shape;
 mod stage;
 
@@ -44,9 +41,9 @@ type Make = fn(Point) -> Box<dyn Effect>;
 
 /// 設定に書く名前と、作り方。作るときに、今のカーソルの位置を渡す。
 const EFFECTS: &[(&str, Make)] = &[
-    ("Light Particle", |_| Box::<light_particle::LightParticle>::default()),
-    ("Cyber Trace", |_| Box::<cyber_trace::CyberTrace>::default()),
-    ("Elenyan", |at| Box::new(elenyan::Elenyan::new(at))),
+    ("Light Particle", |_| Box::<kinds::light_particle::LightParticle>::default()),
+    ("Cyber Trace", |_| Box::<kinds::cyber_trace::CyberTrace>::default()),
+    ("Elenyan", |at| Box::new(kinds::elenyan::Elenyan::new(at))),
 ];
 
 /// 演出を出さないことを表す名前。

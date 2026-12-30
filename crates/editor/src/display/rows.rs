@@ -8,8 +8,8 @@ use text::{Text, Wrap, wrap_breaks};
 
 use super::blocks::{BlockRow, Blocks, Side};
 use super::line::{Inline, Line};
-use crate::host::Measure;
 use crate::model::view::Anchor;
+use crate::outside::host::Measure;
 
 /// 本文を出す場所。
 #[derive(Clone, Copy, Debug)]

@@ -88,6 +88,19 @@ fn no_file_grows_huge() {
     assert!(huge.is_empty(), "{LINES_MAX} 行を超えている: {huge:?}");
 }
 
+/// 1 つのフォルダに並べるソースの数の上限。超える前に、役割ごとのフォルダに分ける。
+const FILES_MAX: usize = 15;
+
+#[test]
+fn no_folder_grows_crowded() {
+    let mut folders = std::collections::BTreeMap::new();
+    for (path, _) in sources() {
+        *folders.entry(path.parent().expect("folder").to_owned()).or_insert(0) += 1;
+    }
+    let crowded: Vec<_> = folders.into_iter().filter(|(_, n)| *n > FILES_MAX).collect();
+    assert!(crowded.is_empty(), "{FILES_MAX} 個を超えている: {crowded:?}");
+}
+
 /// クレートごとの、使ってよいこのリポジトリのクレート。
 const MAY_USE: &[(&str, &[&str])] = &[
     ("constants", &[]),

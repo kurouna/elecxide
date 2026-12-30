@@ -1,5 +1,5 @@
 use proptest::prelude::*;
-use ui_gpui::crt::scanlines;
+use ui_gpui::draw::crt::scanlines;
 
 proptest! {
     /// どの拡大率でも、線は物理ピクセルにそろい、同じ間隔で画面を覆う。

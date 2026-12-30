@@ -4,9 +4,9 @@ use std::sync::LazyLock;
 
 use settings::{Setting, Settings};
 
-use super::NONE;
-use super::prompt::matching;
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
+use crate::commands::NONE;
+use crate::commands::prompt::matching;
 
 /// `config.json` の名前。
 const THEME: &str = "theme";

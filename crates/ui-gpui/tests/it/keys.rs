@@ -2,7 +2,7 @@
 
 use editor::Chord;
 use gpui::{Keystroke, Modifiers};
-use ui_gpui::keys::chord;
+use ui_gpui::input::keys::chord;
 
 fn show(key: &str, key_char: Option<&str>, modifiers: Modifiers) -> Option<String> {
     let stroke = Keystroke { modifiers, key: key.into(), key_char: key_char.map(Into::into) };

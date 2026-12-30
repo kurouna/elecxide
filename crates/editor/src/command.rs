@@ -12,10 +12,10 @@ use transform::deindent;
 use crate::display::Rows;
 use crate::editor::Editor;
 use crate::event::Request;
-use crate::host::{Host, TextMeasure};
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillSide;
 use crate::model::view::View;
+use crate::outside::host::{Host, TextMeasure};
 
 /// 失敗の理由。エコー行に出すのは dispatcher だけ。
 pub type CommandResult = Result<(), String>;

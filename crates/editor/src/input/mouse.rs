@@ -11,10 +11,10 @@ use crate::commands::PANEL_WIDTHS;
 use crate::display::Rows;
 use crate::editor::{Editor, Place};
 use crate::event::Action;
-use crate::files::{OpenPlan, OpenUse, Pane};
-use crate::host::{Host, TextMeasure};
 use crate::input::dispatch::Step;
 use crate::model::marker::Span;
+use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 

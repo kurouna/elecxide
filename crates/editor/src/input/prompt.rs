@@ -7,12 +7,12 @@ use constants::editing::PROMPT_HISTORY_MAX;
 use crate::command::{Accepts, Ask, Candidate, CommandResult, CommandSpec, Prefix, Source};
 use crate::editor::Editor;
 use crate::event::{Effect, Input, Request};
-use crate::host::Host;
 use crate::input::completion;
 use crate::input::key::{Chord, Key};
 use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
-use crate::paths;
+use crate::outside::host::Host;
+use crate::outside::paths;
 
 /// 前に答えた文字。種類ごとに、新しいものが先。
 #[derive(Debug, Default)]

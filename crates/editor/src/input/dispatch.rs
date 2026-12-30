@@ -7,13 +7,13 @@ use crate::commands;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Place, Viewport};
 use crate::event::{Effect, Handled, Input, Outcome, Preedit};
-use crate::files::OpenPlan;
-use crate::host::{Host, TextMeasure};
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
 use crate::model::buffer::{BufferId, BufferKind};
 use crate::model::view::View;
+use crate::outside::files::OpenPlan;
+use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 
 /// 順に行う仕事。ファイルを開いている間はここで待つ。

@@ -1,0 +1,12 @@
+mod completion;
+mod edit;
+mod fill;
+mod indent;
+mod insert;
+mod kill;
+mod lines;
+mod mark;
+mod motion;
+mod protect;
+mod rectangle;
+mod undo;

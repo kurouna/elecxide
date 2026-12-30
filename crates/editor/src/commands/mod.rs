@@ -1,47 +1,32 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
-mod apropos;
-mod bookmark;
-mod buffer_menu;
-mod completion;
-mod consult;
-mod edit;
-mod file;
-mod fill;
+mod files;
+mod find;
 mod font;
-mod grep;
-mod indent;
-mod jump;
-mod kill;
-mod lines;
-mod listing;
+mod lists;
 mod macros;
-mod mark;
 mod minibuffer;
 mod misc;
-mod motion;
-mod occur;
-mod panel;
-mod project;
 mod prompt;
-mod rectangle;
-mod register;
-mod replace;
-mod search;
 mod settings;
-mod typing;
+mod text;
 mod window;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+
+use self::text::{completion, indent, kill, register};
+use files::project;
+use find::{grep, occur};
+use lists::{apropos, bookmark, buffer_menu, panel};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
-pub(crate) use panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
-pub(crate) use typing::SELF_INSERT;
+pub(crate) use self::text::typing::SELF_INSERT;
+pub(crate) use lists::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
 pub(crate) const PROTECTED: &str = "Text is read-only";
@@ -64,35 +49,12 @@ const WINDOWS: Traits = Traits::WINDOWS;
 const TEXT: Traits = Traits::TEXT;
 const LAYOUT: Traits = WINDOWS.union(TEXT);
 
-const BUILT_IN: &[&[CommandSpec]] = &[
-    motion::COMMANDS,
-    edit::COMMANDS,
-    lines::COMMANDS,
-    fill::COMMANDS,
-    font::COMMANDS,
-    indent::COMMANDS,
-    completion::COMMANDS,
-    kill::COMMANDS,
-    mark::COMMANDS,
-    rectangle::COMMANDS,
-    register::COMMANDS,
-    search::COMMANDS,
-    listing::COMMANDS,
-    consult::COMMANDS,
-    jump::COMMANDS,
-    occur::COMMANDS,
-    panel::COMMANDS,
-    grep::COMMANDS,
-    project::COMMANDS,
-    apropos::COMMANDS,
-    bookmark::COMMANDS,
-    buffer_menu::COMMANDS,
-    replace::COMMANDS,
-    file::COMMANDS,
-    window::COMMANDS,
-    macros::COMMANDS,
-    minibuffer::COMMANDS,
-    misc::COMMANDS,
+const BUILT_IN: &[&[&[CommandSpec]]] = &[
+    text::COMMANDS,
+    find::COMMANDS,
+    lists::COMMANDS,
+    files::COMMANDS,
+    &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
 ];
 
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
@@ -147,7 +109,7 @@ pub struct Catalog {
 impl Default for Catalog {
     fn default() -> Self {
         let mut commands: BTreeMap<_, _> = settings::COMMANDS.iter().map(|c| (c.name, c)).collect();
-        commands.extend(BUILT_IN.iter().copied().flatten().map(|c| (c.name, c)));
+        commands.extend(BUILT_IN.iter().copied().flatten().copied().flatten().map(|c| (c.name, c)));
         Self { commands }
     }
 }

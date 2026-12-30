@@ -1,0 +1,146 @@
+use std::ops::Range;
+
+use text::Pattern;
+
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::commands::{EDITS, INTERNAL, NO_REGION};
+use crate::input::mode::Mode;
+use crate::model::doc::Point;
+use crate::model::undo::EditKind;
+use crate::search::replace::{QueryReplace, Template, replace_all};
+
+const FROM_TO: &[ArgSpec] = &[
+    ArgSpec::new(Source::Text("replace"), |_| "Replace string: ".into()).check(not_empty),
+    ArgSpec::new(Source::Text("replace"), |ask| format!("Replace {} with: ", ask.args[0])),
+];
+const REGEXP_FROM_TO: &[ArgSpec] = &[
+    ArgSpec::new(Source::Text("replace"), |_| "Query replace regexp: ".into()).check(|ask, typed| {
+        let typed = not_empty(ask, typed)?;
+        Pattern::regexp(&typed, false).map_err(|e| e.to_string())?;
+        Ok(typed)
+    }),
+    ArgSpec::new(Source::Text("replace"), |ask| format!("Query replace regexp {} with: ", ask.args[0]))
+        .check(|ask, typed| {
+            let pattern = Pattern::regexp(&ask.args[0], false).map_err(|e| e.to_string())?;
+            Template::parse(&typed, pattern.groups())?;
+            Ok(typed)
+        }),
+];
+
+pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new("query-replace", "Replace a string, asking each time", EDITS, |c| query(c, false))
+        .args(FROM_TO),
+    CommandSpec::new("query-replace-regexp", "Replace a regexp, asking each time", EDITS, |c| query(c, true))
+        .args(REGEXP_FROM_TO),
+    CommandSpec::new("replace-string", "Replace a string from point to the end", EDITS, |c| {
+        let range = c.doc().cursor()..c.doc().len();
+        replace(c, range)
+    })
+    .args(FROM_TO),
+    CommandSpec::new("replace-string-buffer", "Replace a string in the whole buffer", EDITS, |c| {
+        let range = 0..c.doc().len();
+        replace(c, range)
+    })
+    .args(FROM_TO),
+    CommandSpec::new("replace-string-region", "Replace a string in the region", EDITS, |c| {
+        let range = c.doc().selection().ok_or(NO_REGION)?;
+        replace(c, range)
+    })
+    .args(FROM_TO),
+    CommandSpec::new("query-replace-yes", "Replace this match", INTERNAL, |c| answer(c, true, true)),
+    CommandSpec::new("query-replace-no", "Skip this match", INTERNAL, |c| answer(c, false, true)),
+    CommandSpec::new("query-replace-last", "Replace this match and stop", INTERNAL, |c| {
+        answer(c, true, false)
+    }),
+    CommandSpec::new("query-replace-all", "Replace all remaining matches", INTERNAL, all),
+    CommandSpec::new("query-replace-quit", "Stop replacing", INTERNAL, |c| {
+        finish(c);
+        Ok(())
+    }),
+];
+
+fn not_empty(_: &Ask<'_>, typed: String) -> Result<String, String> {
+    if typed.is_empty() { Err("Type the text to replace".into()) } else { Ok(typed) }
+}
+
+fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
+    let from = c.arg(0).to_owned();
+    let pattern = Pattern::literal(&from, c.editor.settings().case_sensitive_search);
+    let template = Template::literal(c.arg(1));
+    let mut doc = c.doc();
+    let edits = replace_all(doc.text(), range, &pattern, &template);
+    let count = edits.len();
+    if count == 0 {
+        return Err(format!("No matches found for \"{from}\" in the requested range."));
+    }
+    doc.edit(&edits, EditKind::Paste, Point::Before);
+    c.echo(format!("Replaced {count} occurrences for \"{from}\"."));
+    Ok(())
+}
+
+fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
+    let (from, to) = (c.arg(0).to_owned(), c.arg(1).to_owned());
+    let case_sensitive = c.editor.settings().case_sensitive_search;
+    let (pattern, template) = if regexp {
+        let pattern = Pattern::regexp(&from, case_sensitive).map_err(|e| e.to_string())?;
+        let template = Template::parse(&to, pattern.groups())?;
+        (pattern, template)
+    } else {
+        (Pattern::literal(&from, case_sensitive), Template::literal(&to))
+    };
+    let mut doc = c.doc();
+    let at = QueryReplace::find(doc.text(), &pattern, doc.cursor(), false)
+        .ok_or(format!("No matches found for \"{from}\" in the requested range."))?;
+    doc.push_mark();
+    doc.clear_mark();
+    doc.set_cursor(at.end);
+    let label = format!("Query replacing {from} with {to}: (y, n, !, ., q) ");
+    let at = doc.buffer.span(at);
+    c.editor.mode = Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, done: 0 }));
+    Ok(())
+}
+
+fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
+    let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
+    let mut doc = c.doc();
+    let mut from = session.at.range().end;
+    if yes && let Some(at) = session.current(doc.text()) {
+        let with = session.replacement(doc.text(), &at);
+        from = at.start + with.len();
+        doc.break_undo();
+        doc.replace_to(at, &with, EditKind::Paste, from);
+        session.done += 1;
+    }
+    let next = QueryReplace::find(doc.text(), &session.pattern, from, true).filter(|_| go_on);
+    if let Some(at) = &next {
+        doc.set_cursor(at.end);
+        session.at = doc.buffer.span(at.clone());
+    }
+    c.editor.mode = Mode::Replace(Box::new(session));
+    if next.is_none() {
+        finish(c);
+    }
+    Ok(())
+}
+
+/// 残りは 1 回の編集にまとめる。undo も 1 回で戻る。
+fn all(c: &mut Context<'_>) -> CommandResult {
+    let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
+    let mut doc = c.doc();
+    let range = session.at.range().start..doc.len();
+    let edits = replace_all(doc.text(), range, &session.pattern, &session.template);
+    if let Some((last, _)) = edits.last() {
+        doc.set_cursor(last.end);
+    }
+    doc.edit(&edits, EditKind::Paste, Point::After);
+    session.done += edits.len();
+    c.editor.mode = Mode::Replace(Box::new(session));
+    finish(c);
+    Ok(())
+}
+
+fn finish(c: &mut Context<'_>) {
+    if let Some(session) = c.editor.mode.take_replace() {
+        c.echo(format!("Replaced {} occurrences", session.done));
+    }
+}

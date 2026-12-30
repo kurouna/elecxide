@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use constants::effects::DOZE_AFTER;
-use effects::elenyan::{ENTRY_MARGIN, entry_point, step_length};
+use effects::kinds::elenyan::{ENTRY_MARGIN, entry_point, step_length};
 use effects::{Area, Next, Point, Seen, Shape};
 use proptest::prelude::*;
 

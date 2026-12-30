@@ -5,7 +5,7 @@ use text::Pattern;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, NOTHING, Picker, Source};
 use crate::input::completion::filter;
-use crate::paths;
+use crate::outside::paths;
 
 /// はいかいいえ。
 pub(super) const fn yes_or_no(label: fn(&Ask<'_>) -> String) -> ArgSpec {

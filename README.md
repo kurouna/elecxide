@@ -6,6 +6,7 @@ Emacs の UI/UX を再現する [elecxzy](../elecxzy-dev) の思想を受け継�
 cargo run --release -p app -- <ファイル>
 ```
 
+- 開発のルール: [CLAUDE.md](CLAUDE.md)
 - 設計: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - elecxzy との違いと、まだ無いもの: [docs/DIFFERENCES.md](docs/DIFFERENCES.md)
 

@@ -4,8 +4,8 @@ use editor::{Cells, Frame, Input};
 use effects::{Point, Seen};
 use style::Color;
 use testkit::Harness;
-use ui_gpui::follow::{Place, Shown, seen};
-use ui_gpui::geometry::Geometry;
+use ui_gpui::layout::follow::{Place, Shown, seen};
+use ui_gpui::layout::geometry::Geometry;
 
 const G: Geometry = Geometry { width: 100., height: 220., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };

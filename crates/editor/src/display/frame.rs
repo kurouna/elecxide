@@ -12,11 +12,11 @@ use crate::display::blocks::BlockRow;
 use crate::display::{self, Piece, Rows, VisualRow};
 use crate::editor::{Editor, Place};
 use crate::event::{Action, Preedit};
-use crate::host::TextMeasure;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::listing::Listing;
 use crate::model::view::View;
+use crate::outside::host::TextMeasure;
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::Border;
 
