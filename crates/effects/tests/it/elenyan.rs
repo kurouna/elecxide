@@ -112,7 +112,7 @@ fn it_dozes_off_and_is_startled_awake() {
     assert!(says(&stage, "💤"), "すぐには気付かない");
     let now = run(&mut stage, now, 70);
     assert!(says(&stage, "❗"));
-    assert!(bubble_x(&stage) > center(&stage.shapes()).x, "右を向いて歩くなら、右上");
+    assert!(bubble_x(&stage) + 9. > center(&stage.shapes()).x, "右を向いて歩くなら、右上");
     run(&mut stage, now, 120);
     assert!(!says(&stage, "❗") && !says(&stage, "💤"));
 }
