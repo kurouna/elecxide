@@ -1,7 +1,8 @@
 //! 折り返し。元: elecxzy `src/utils/wrap/*.test.ts`, `VisualLineCommands.test.ts`
 
-use editor::{Cursor, Input, Options, Preedit, Row, WindowFrame};
+use editor::{Cursor, Input, Preedit, Row, WindowFrame};
 use proptest::prelude::*;
+use settings::Settings;
 use testkit::Harness;
 
 /// 文字の幅で数えて、本文に使える桁 (左の余白とカーソルの 1 桁を除く)。
@@ -9,7 +10,7 @@ const COLUMNS: usize = 78;
 
 fn wrapped(marked: &str) -> Harness {
     let mut h = Harness::new(marked);
-    h.editor.set_options(Options { line_wrapping: true, ..Options::default() });
+    h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
     h
 }
 
@@ -38,7 +39,7 @@ fn command(h: &mut Harness, name: &str) {
 #[test]
 fn a_long_line_becomes_rows() {
     let mut h = wrapped(&format!("|{}\nnext", "あ".repeat(100)));
-    h.editor.set_options(Options { line_wrapping: true, line_numbers: true, ..Options::default() });
+    h.editor.configure(Settings { line_wrapping: true, line_numbers: true, ..Settings::default() });
     let rows = window(&h).rows;
     // 行番号の 5 桁とカーソルの 1 桁を引いた 74 桁に、全角が 37 字
     let shape = |r: &Row| (r.line, r.start, r.number, r.wraps);

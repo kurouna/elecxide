@@ -1,0 +1,146 @@
+use std::path::PathBuf;
+
+use constants::editing::DATETIME_FORMAT;
+use serde_json::{Map, Value};
+use style::Theme;
+
+use crate::table::Setting;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputMethod {
+    /// OS の IME。
+    #[default]
+    Os,
+    Mozc,
+}
+
+/// すべての設定の、今の値。既定値は elecxzy に合わせる。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    // 見た目
+    /// 配色の名前。
+    pub theme: String,
+    /// 配色ごとの、使う人が替えた色。`color-config.json` の中身。
+    pub colors: Map<String, Value>,
+    pub font_size: usize,
+    /// 先にあるものを使い、無い文字は後のもので補う。OS ごとの標準は、いつもこの後に続く。
+    pub fonts: Vec<String>,
+    pub line_numbers: bool,
+    /// 長い行を折り返して見せる。
+    pub line_wrapping: bool,
+    pub highlight_line: bool,
+    pub show_paren: bool,
+    /// 構文に色を付ける。
+    pub font_lock: bool,
+    pub tab_width: usize,
+
+    // 編集
+    /// 段落を折る桁。
+    pub wrap_column: usize,
+    pub electric_pair: bool,
+    pub electric_indent: bool,
+    /// 打っている行が `wrap_column` を越えたら折る。
+    pub auto_fill: bool,
+    /// 選択が無いときの `C-w` で、前の単語を消す。
+    pub kill_region_dwim: bool,
+    /// 切り取った文字から、切り取り始めた桁ぶんの字下げを除く。
+    pub kill_ring_deindent: bool,
+    pub clipboard_integration: bool,
+    pub kill_ring_max: usize,
+    pub max_undo: usize,
+    pub case_sensitive_search: bool,
+    pub datetime_format: String,
+
+    // ファイル
+    /// ファイルを開き直したら、前にいた位置から始める。
+    pub save_place: bool,
+
+    // 日本語入力
+    pub input_method: InputMethod,
+    pub mozc_helper: Option<PathBuf>,
+    /// 学習と辞書を置くフォルダ。無ければ、設定のフォルダの中。
+    pub mozc_profile: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: Theme::DEFAULT.into(),
+            colors: Map::new(),
+            font_size: 14,
+            fonts: Vec::new(),
+            line_numbers: false,
+            line_wrapping: false,
+            highlight_line: false,
+            show_paren: true,
+            font_lock: true,
+            tab_width: 4,
+            wrap_column: 70,
+            electric_pair: false,
+            electric_indent: false,
+            auto_fill: false,
+            kill_region_dwim: false,
+            kill_ring_deindent: false,
+            clipboard_integration: true,
+            kill_ring_max: 60,
+            max_undo: 100,
+            case_sensitive_search: false,
+            datetime_format: DATETIME_FORMAT.into(),
+            save_place: true,
+            input_method: InputMethod::Os,
+            mozc_helper: None,
+            mozc_profile: None,
+        }
+    }
+}
+
+impl Settings {
+    /// `config.json` を読む。返すのは、読めなかった項目の説明。その項目は元の値のまま。知らない項目は黙って残す。
+    pub fn read(&mut self, json: &str) -> Vec<String> {
+        let invalid = |(key, value)| format!("invalid value for \"{key}\": {value}");
+        let map = match object(json) {
+            Ok(map) => map,
+            Err(problem) => return vec![problem],
+        };
+        let wrong = map.iter().filter(|(key, value)| {
+            Setting::find(key).is_some_and(|setting| setting.set(self, value).is_none())
+        });
+        wrong.map(invalid).collect()
+    }
+
+    /// `color-config.json` を読む。
+    pub fn read_colors(&mut self, json: &str) -> Vec<String> {
+        match object(json) {
+            Ok(map) => self.colors = map,
+            Err(problem) => return vec![problem],
+        }
+        self.colors
+            .iter()
+            .flat_map(|(name, spec)| {
+                match Theme::names().find(|n| n == name) {
+                    Some(name) => Theme::named(name).apply(spec),
+                    None => vec!["unknown theme".into()],
+                }
+                .into_iter()
+                .map(move |problem| format!("{name}: {problem}"))
+            })
+            .collect()
+    }
+
+    /// 選んだ配色に、使う人が替えた色を重ねたもの。
+    pub fn theme(&self) -> Theme {
+        let mut theme = Theme::named(&self.theme);
+        if let Some(spec) = self.colors.get(&self.theme) {
+            theme.apply(spec);
+        }
+        theme
+    }
+}
+
+fn object(json: &str) -> Result<Map<String, Value>, String> {
+    match serde_json::from_str(json) {
+        Ok(Value::Object(map)) => Ok(map),
+        Ok(_) => Err("top-level must be an object".into()),
+        Err(e) => Err(format!("invalid JSON ({e})")),
+    }
+}

@@ -1,7 +1,8 @@
 //! 元: elecxzy `utils/consultLineUtils.test.ts`、`keybinds/ConsultLineCommands.test.ts`
 
 use constants::listing::CONSULT_MAX_LINES;
-use editor::{Bottom, Face, Popup};
+use editor::{Bottom, Popup};
+use style::Face;
 use testkit::Harness;
 
 const SOURCE: &str = "alpha beta\n\n  \nBeta gamma|\n日本 beta alpha\nend";

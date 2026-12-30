@@ -90,7 +90,7 @@ fn kill_region(c: &mut Context<'_>) -> CommandResult {
     }
     match c.doc().selection() {
         Some(range) => c.kill(range, KillSide::After),
-        None if c.editor.options.kill_region_dwim => return kill_words(c, -1),
+        None if c.editor.settings().kill_region_dwim => return kill_words(c, -1),
         None => return Err(NO_REGION.into()),
     }
     Ok(())
@@ -174,7 +174,7 @@ fn zap(c: &mut Context<'_>, through: bool) -> CommandResult {
 
 /// `C-u` だけなら入れた文字の前にカーソルを残し、数なら繰り返す。
 fn yank(c: &mut Context<'_>) -> CommandResult {
-    if c.editor.options.clipboard_integration
+    if c.editor.settings().clipboard_integration
         && let Some(outside) = c.host.clipboard().map(normalize_newlines)
         && c.editor.kill_ring.current().is_none_or(|k| k.text != outside)
     {
@@ -209,7 +209,7 @@ pub(crate) struct Yank {
 
 /// カーソルの所へ入れる。選んでいれば置き換える。`stay` なら、カーソルは前に残る。
 pub(super) fn insert(c: &mut Context<'_>, kill: &Kill, times: i64, stay: bool) -> Result<Yank, String> {
-    let tab_width = c.editor.options.tab_width;
+    let tab_width = c.editor.settings().tab_width;
     let is_field = c.editor.mode.prompt().is_some();
     let rows = if kill.shape == Shape::Rectangle && !is_field {
         // 繰り返すときは横に並べる

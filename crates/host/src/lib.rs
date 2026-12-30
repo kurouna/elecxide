@@ -9,11 +9,8 @@ mod highlighter;
 pub mod input_method;
 pub mod search;
 mod session;
-mod settings;
-mod theme;
+mod store;
 mod worker;
 
 pub use clock::now;
-pub use session::{Paths, Request, Session, Wake};
-pub use settings::{InputMethod, Settings};
-pub use theme::{Color, Style, Theme};
+pub use session::{ChooseEngine, Paths, Request, Session, Wake};

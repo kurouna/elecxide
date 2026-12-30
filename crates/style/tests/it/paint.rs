@@ -1,10 +1,8 @@
-use editor::Face;
-use host::{Style, Theme};
-use ui_gpui::style::segments;
+use style::{Face, Style, Theme, segments};
 
 #[test]
 fn colours_overlap_in_order() {
-    let (theme, _) = Theme::named("slate-dark");
+    let theme = Theme::named("slate-dark");
     let (keyword, region) = (theme.style(Face::Keyword), theme.style(Face::Region));
     let s = segments(10, &[(0..4, Face::Keyword), (2..6, Face::Region)], &theme);
     let ranges: Vec<_> = s.iter().map(|(r, _)| r.clone()).collect();

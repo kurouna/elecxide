@@ -6,6 +6,7 @@ mod command;
 mod commands;
 mod display;
 mod editor;
+mod environment;
 mod event;
 mod extension;
 mod files;
@@ -14,17 +15,15 @@ mod input;
 mod jobs;
 mod memory;
 mod model;
-mod options;
 mod paths;
 mod search;
-mod setting;
 mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY};
-pub use display::face::Face;
 pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;
+pub use environment::Environment;
 pub use event::{
     DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile, MatchedLine,
     OpenError, Outcome, Preedit, Renamed, Reply, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
@@ -41,8 +40,6 @@ pub use model::kill_ring::{Kill, KillRing, KillSide};
 pub use model::language::Language;
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
-pub use options::{Environment, Options};
-pub use setting::Setting;
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
 pub use window::windows::Windows;
 

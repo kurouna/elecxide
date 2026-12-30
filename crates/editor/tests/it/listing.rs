@@ -1,6 +1,7 @@
 //! 元: elecxzy `keybinds/{OccurCommands,AproposCommands}.test.ts`、`utils/results/navigate.test.ts`
 
-use editor::{Edits, Face, HostEvent, Input};
+use editor::{Edits, HostEvent, Input};
+use style::Face;
 use testkit::Harness;
 
 const SOURCE: &str = "foo\nbar\nFoo foo\n日本 foo|\nend";

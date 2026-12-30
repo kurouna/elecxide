@@ -1,8 +1,9 @@
 //! バッファの一覧。
 
+use style::Face;
+
 use super::listing::LISTS;
 use crate::command::{CommandResult, CommandSpec, Context};
-use crate::display::face::Face;
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferKind};
 use crate::model::listing::{Page, Target};

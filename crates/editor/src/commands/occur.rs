@@ -1,12 +1,12 @@
 //! 一致する行の一覧。
 
 use constants::listing::{LINE_BYTES, OCCUR_MAX_LINES};
+use style::Face;
 use text::Pattern;
 
 use super::listing::{LISTS, not_in_listing};
 use super::prompt;
 use crate::command::{CommandResult, CommandSpec, Context};
-use crate::display::face::Face;
 use crate::input::keymap::Layer;
 use crate::model::buffer::Buffer;
 use crate::model::listing::{Page, Target};
@@ -21,7 +21,7 @@ pub(super) const COMMANDS: &[CommandSpec] =
 
 fn occur(c: &mut Context<'_>) -> CommandResult {
     let query = c.arg(0).to_owned();
-    let pattern = Pattern::literal(&query, c.editor.options.case_sensitive_search);
+    let pattern = Pattern::literal(&query, c.editor.settings().case_sensitive_search);
     let id = c.editor.view().buffer;
     let Some(buffer) = c.editor.buffers.get_mut(id) else { return Ok(()) };
     let (page, total) = matching_lines(buffer, &pattern, |at| Target::Place { buffer: id, at });

@@ -1,11 +1,14 @@
 //! 編集器の状態。入力の流れは `dispatch`、ファイルのやり取りは `files`、表示は `frame` にある。
 
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
+use serde_json::Value;
+use settings::{Setting, Settings};
 use text::Wrap;
 
 use crate::commands::{Catalog, Features};
 use crate::display::Screen;
-use crate::event::Effect;
+use crate::environment::Environment;
+use crate::event::{Effect, Store};
 use crate::files::Files;
 use crate::host::TextMeasure;
 use crate::input::keyboard::Keyboard;
@@ -20,7 +23,6 @@ use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
 use crate::model::marker::Span;
 use crate::model::view::View;
-use crate::options::{Environment, Options};
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::{Configuration, Windows};
 
@@ -54,7 +56,8 @@ pub(crate) struct Notes {
 /// 状態は、それを扱う部品ごとにまとめる。機能だけが使うものは `features` に置く。
 #[derive(Debug)]
 pub struct Editor {
-    pub(crate) options: Options,
+    /// 読むのは `settings()`、変えるのは `configure()` だけ。
+    settings: Settings,
     pub(crate) env: Environment,
     pub(crate) catalog: Catalog,
     pub(crate) buffers: Buffers,
@@ -75,15 +78,15 @@ pub struct Editor {
 }
 
 impl Editor {
-    pub fn new(options: Options, env: Environment, keymaps: Keymaps) -> Self {
+    pub fn new(settings: Settings, env: Environment, keymaps: Keymaps) -> Self {
         let mut buffers = Buffers::default();
-        let id = buffers.add(Buffer::scratch(env.line_ending, options.max_undo));
+        let id = buffers.add(Buffer::scratch(env.line_ending, settings.max_undo));
         let viewport = Viewport { width: FALLBACK_COLUMNS, height: FALLBACK_ROWS, line_height: 1. };
         Self {
             windows: Windows::new(id, &buffers[id]),
             buffers,
-            kill_ring: KillRing::new(options.kill_ring_max),
-            options,
+            kill_ring: KillRing::new(settings.kill_ring_max),
+            settings,
             env,
             catalog: Catalog::default(),
             memory: Memory::default(),
@@ -101,14 +104,39 @@ impl Editor {
 
     // --- 外から見る ---
 
-    pub fn options(&self) -> &Options {
-        &self.options
+    /// 今の設定。ミニバッファで試しているものがあれば、それを重ねたもの。
+    pub fn settings(&self) -> &Settings {
+        self.mode.prompt().and_then(|mb| mb.trial.as_deref()).unwrap_or(&self.settings)
     }
 
-    pub fn set_options(&mut self, options: Options) {
-        self.kill_ring.set_max(options.kill_ring_max);
-        self.buffers.iter_mut().for_each(|b| b.history.set_max(options.max_undo));
-        self.options = options;
+    /// 決まっている設定。試しているものは含まない。
+    pub fn configured(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn configure(&mut self, settings: Settings) {
+        self.kill_ring.set_max(settings.kill_ring_max);
+        self.buffers.iter_mut().for_each(|b| b.history.set_max(settings.max_undo));
+        self.settings = settings;
+    }
+
+    /// 1 項目を変え、次回も使うように書き残す。値が合わなければ何もしない。
+    pub(crate) fn change_setting(&mut self, setting: &Setting, value: Value) {
+        let mut settings = self.settings.clone();
+        if setting.set(&mut settings, &value).is_some() {
+            self.configure(settings);
+            self.effects.push(Effect::Remember { store: Store::Settings, key: setting.key, value });
+        }
+    }
+
+    /// ミニバッファが開いている間だけ、1 項目を変えて見せる。
+    pub(crate) fn try_setting(&mut self, setting: &Setting, value: &Value) {
+        let mut settings = self.settings.clone();
+        if setting.set(&mut settings, value).is_some()
+            && let Some(mb) = self.mode.prompt_mut()
+        {
+            mb.trial = Some(Box::new(settings));
+        }
     }
 
     pub fn set_keymaps(&mut self, keymaps: Keymaps) {
@@ -211,7 +239,7 @@ impl Editor {
     }
 
     fn add_scratch(&mut self) -> BufferId {
-        self.buffers.add(Buffer::scratch(self.env.line_ending, self.options.max_undo))
+        self.buffers.add(Buffer::scratch(self.env.line_ending, self.settings().max_undo))
     }
 
     /// バッファを消す。バッファに付いて回るものは、すべてここで片付ける。
@@ -269,13 +297,13 @@ impl Editor {
         } else if buffer.visual_line {
             Some(Wrap::Word)
         } else {
-            (!buffer.truncate_lines.unwrap_or(!self.options.line_wrapping)).then_some(Wrap::Char)
+            (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
         };
         Screen {
             rows: self.rows_of(window),
             width: width - self.gutter(buffer, measure),
             wrap,
-            tab_width: self.options.tab_width,
+            tab_width: self.settings().tab_width,
         }
     }
 }

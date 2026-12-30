@@ -191,7 +191,7 @@ impl Editor {
 
     /// 一覧を別のペインに出して選ぶ。同じ名前の一覧があれば中身を入れ替える。
     pub(super) fn show_listing(&mut self, name: &str, layer: Layer, page: Page) -> BufferId {
-        let max_undo = self.options.max_undo;
+        let max_undo = self.settings().max_undo;
         let old = self.buffers.find(|b| b.kind == BufferKind::Listing && b.name == name);
         let id =
             old.unwrap_or_else(|| self.buffers.add(Buffer::listing(name, self.env.line_ending, max_undo)));

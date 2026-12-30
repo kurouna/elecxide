@@ -1,9 +1,10 @@
 //! 元: elecxzy `keybinds/{GrepCommands,ProjectCommands}.test.ts`、`utils/grep/format.test.ts`
 
 use editor::{
-    Effect, Face, FileList, FileMatches, GrepQuery, HostEvent, Input, MatchedLine, Outcome, Reply, Request,
+    Effect, FileList, FileMatches, GrepQuery, HostEvent, Input, MatchedLine, Outcome, Reply, Request,
     SearchEnd, SearchSummary, Task,
 };
+use style::Face;
 use testkit::{Harness, root};
 
 fn grep_task(h: &Harness) -> (Request, GrepQuery) {

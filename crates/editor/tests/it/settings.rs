@@ -1,7 +1,8 @@
 //! 元: elecxzy `keybinds/ConfigCommands.test.ts`、`utils/minibufferUtils.test.ts`
 
-use editor::{Effect, Options, Setting, Store};
+use editor::{Effect, Store};
 use serde_json::{Value, json};
+use settings::{Setting, Settings};
 use testkit::Harness;
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
@@ -20,11 +21,11 @@ fn turning_a_flag_on_and_off() {
     h.type_text("maybe").keys("Enter");
     assert!(h.editor.prompt().is_some(), "誤りなら閉じない");
     h.keys("C-a C-k").type_text("yes").keys("Enter");
-    assert_eq!((h.message(), h.editor.options().electric_pair), ("Electric Pair Mode: on", true));
+    assert_eq!((h.message(), h.editor.settings().electric_pair), ("Electric Pair Mode: on", true));
     h.command("get-electric-pair-mode");
     assert_eq!(h.message(), "Electric Pair Mode: on");
     h.command("electric-pair-mode");
-    assert_eq!((h.message(), h.editor.options().electric_pair), ("electric-pair-mode disabled", false));
+    assert_eq!((h.message(), h.editor.settings().electric_pair), ("electric-pair-mode disabled", false));
     assert_eq!(remembered(&h), [("electricPairMode", json!(true)), ("electricPairMode", json!(false))]);
 }
 
@@ -39,9 +40,9 @@ fn a_number_stays_in_its_range() {
         h.keys("C-a C-k");
     }
     h.type_text("8").keys("Enter");
-    assert_eq!((h.message(), h.editor.options().tab_width), ("Tab width set to 8", 8));
+    assert_eq!((h.message(), h.editor.settings().tab_width), ("Tab width set to 8", 8));
     h.command("set-tab-width").keys("Enter");
-    assert_eq!(h.editor.options().tab_width, 8, "何も打たなければ今のまま");
+    assert_eq!(h.editor.settings().tab_width, 8, "何も打たなければ今のまま");
 }
 
 #[test]
@@ -55,10 +56,10 @@ fn a_smaller_limit_applies_at_once() {
 #[test]
 fn every_setting_has_its_commands_and_reads_back() {
     let h = Harness::new("|");
-    let options = Options::default();
+    let options = Settings::default();
     let sets =
         h.editor.commands().iter().filter(|c| c.name.starts_with("set-") && c.name != "set-mark-command");
-    assert!(sets.count() >= 17);
+    assert!(sets.count() >= Setting::all().count());
     for key in ["tabWidth", "lineWrapping", "displayDateTimeFormat", "killRingDeindentMode"] {
         let setting = Setting::find(key).expect(key);
         let value = setting.get(&options);
@@ -73,5 +74,67 @@ fn every_setting_has_its_commands_and_reads_back() {
 fn colours_can_be_turned_off() {
     let mut h = Harness::new("|a");
     h.command("font-lock-mode");
-    assert!(!h.editor.options().font_lock);
+    assert!(!h.editor.settings().font_lock);
+}
+
+/// 選んだ配色と、書き残された配色。
+fn theme(h: &Harness) -> (&str, Vec<Value>) {
+    (&h.editor.settings().theme, remembered(h).into_iter().map(|(_, value)| value).collect())
+}
+
+#[test]
+fn a_theme_is_shown_while_choosing() {
+    let mut h = Harness::new("|");
+    h.command("set-theme");
+    assert_eq!(theme(&h), ("slate-dark", vec![]), "今の配色を選んだ所から始まる");
+    h.keys("Down");
+    assert_eq!(theme(&h), ("slate-light", vec![]));
+    h.type_text("nor");
+    assert_eq!(theme(&h), ("nord", vec![]));
+    h.keys("Enter");
+    assert_eq!((h.message(), theme(&h)), ("Theme set to nord", ("nord", vec![json!("nord")])));
+
+    h.command("set-theme").type_text("gruv");
+    assert_eq!(h.editor.settings().theme, "gruvbox");
+    h.keys("C-g");
+    assert_eq!(theme(&h).0, "nord", "やめれば元に戻る");
+}
+
+#[test]
+fn a_change_made_while_choosing_is_not_lost() {
+    let mut h = Harness::new("|");
+    h.command("set-theme").type_text("nord");
+    let mut changed = Settings { tab_width: 8, ..Settings::default() };
+    changed.theme = "forest".into();
+    h.editor.configure(changed.clone());
+    assert_eq!(h.editor.settings().theme, "nord");
+    h.keys("C-g");
+    assert_eq!(h.editor.settings(), &changed);
+}
+
+#[test]
+fn every_theme_has_its_command() {
+    let mut h = Harness::new("|");
+    for name in style::Theme::names() {
+        h.command(&format!("{name}-theme"));
+        assert_eq!((h.message().to_owned(), theme(&h).0), (format!("Theme set to {name}"), name));
+    }
+    h.command("default-theme");
+    assert_eq!(theme(&h).0, "slate-dark");
+}
+
+#[test]
+fn installed_fonts_are_offered() {
+    let mut h = Harness::new("|");
+    h.command("set-default-font").type_text("beta").keys("Down");
+    assert_eq!(h.editor.settings().fonts, ["Beta Mono"], "選ぶだけで見える");
+    h.keys("Enter");
+    assert_eq!(
+        (h.message(), &h.editor.settings().fonts[..]),
+        ("Default font set to Beta Mono", &["Beta Mono".to_owned()][..])
+    );
+    h.command("set-default-font").type_text("Mine, Alpha Mono").keys("Enter");
+    assert_eq!(h.editor.settings().fonts, ["Mine", "Alpha Mono"]);
+    h.command("set-default-font").type_text("default").keys("Enter");
+    assert_eq!(h.editor.settings().fonts, [""; 0]);
 }

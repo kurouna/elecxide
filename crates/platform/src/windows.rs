@@ -6,6 +6,9 @@ use std::process::Command;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, HIMC, ImmGetContext, ImmGetOpenStatus, ImmReleaseContext,
@@ -49,6 +52,21 @@ pub fn request_redraw(window: &impl HasWindowHandle) {
     if let Some(hwnd) = hwnd(window) {
         // SAFETY: `hwnd` は借りている間は生きているウィンドウ。長方形の NULL は「全体」。
         unsafe { InvalidateRect(hwnd, std::ptr::null(), 0) };
+    }
+}
+
+/// タイトルバーの色を替える。古い Windows では何も起こらない。
+pub fn color_title_bar(window: &impl HasWindowHandle, background: [u8; 3], text: [u8; 3], dark: bool) {
+    let Some(hwnd) = hwnd(window) else { return };
+    let color = |[r, g, b]: [u8; 3]| u32::from_le_bytes([r, g, b, 0]);
+    let attributes = [
+        (DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark)),
+        (DWMWA_CAPTION_COLOR, color(background)),
+        (DWMWA_TEXT_COLOR, color(text)),
+    ];
+    for (attribute, value) in attributes {
+        // SAFETY: `hwnd` は生きているウィンドウ。どの属性も 4 バイトの値で、呼び出しの間だけ読まれる。
+        unsafe { DwmSetWindowAttribute(hwnd, attribute as u32, (&raw const value).cast(), 4) };
     }
 }
 

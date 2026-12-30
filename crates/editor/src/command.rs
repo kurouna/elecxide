@@ -328,7 +328,7 @@ impl Context<'_> {
 
     /// 本文を変えずに、範囲をキルリングへ入れる。直前もキルならつなぐ。
     pub fn save_kill(&mut self, range: Range<usize>, side: KillSide) {
-        let options = self.editor.options.clone();
+        let options = self.editor.settings().clone();
         let text = self.doc().text().clone();
         let mut killed = text.slice(range.clone()).into_owned();
         if options.kill_ring_deindent {
@@ -346,7 +346,7 @@ impl Context<'_> {
 
     /// キルリングの先頭を OS のクリップボードへ送る。
     pub fn export_kill(&mut self) {
-        if self.editor.options.clipboard_integration
+        if self.editor.settings().clipboard_integration
             && let Some(top) = self.editor.kill_ring.current()
         {
             self.host.set_clipboard(&top.text);

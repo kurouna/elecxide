@@ -65,7 +65,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 fn start(c: &mut Context<'_>, direction: Direction, regexp: bool) -> CommandResult {
     let doc = c.doc();
     let origin = doc.buffer.marker(doc.view.cursor);
-    let case_sensitive = c.editor.options.case_sensitive_search;
+    let case_sensitive = c.editor.settings().case_sensitive_search;
     let search = Search::new(origin, direction, regexp, case_sensitive);
     c.editor.mode = Mode::Search(Box::new(search));
     Ok(())

@@ -2,10 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
+use style::Face;
+
 use super::listing::{LISTS, item_here};
 use super::{INTERNAL, NONE};
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
-use crate::display::face::Face;
 use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::input::completion;
 use crate::input::keymap::Layer;
@@ -64,7 +65,7 @@ const RECENT: Picker = Picker {
     history: "",
     candidates: |ask: &Ask<'_>, typed| {
         let recent = ask.editor.memory.recent.iter().map(String::as_str);
-        completion::narrow(recent, typed, ask.editor.options.case_sensitive_search)
+        completion::narrow(recent, typed, ask.editor.settings().case_sensitive_search)
             .map(Candidate::from)
             .collect()
     },

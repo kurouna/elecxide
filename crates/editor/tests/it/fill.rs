@@ -1,11 +1,12 @@
 //! 元: elecxzy `keybinds/EmacsCommands.commands.test.ts` (fill)、`utils/autoFill.test.ts`。
 //! 折り方そのものは `transform` で確かめる。
 
-use editor::{Effect, Input, Options, Store};
+use editor::{Effect, Input, Store};
+use settings::Settings;
 use testkit::Harness;
 
 fn with_column(wrap_column: usize, auto_fill: bool, marked: &str) -> Harness {
-    let mut h = Harness::with_options(Options { wrap_column, auto_fill, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { wrap_column, auto_fill, ..Settings::default() });
     h.open("t", marked);
     h
 }

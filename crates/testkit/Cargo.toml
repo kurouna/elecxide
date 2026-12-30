@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 editor.workspace = true
+settings.workspace = true
 text.workspace = true
 
 [lints]

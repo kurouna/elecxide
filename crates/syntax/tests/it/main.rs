@@ -1,5 +1,5 @@
-use editor::Face;
 use proptest::prelude::*;
+use style::Face;
 use syntax::Document;
 use text::{Change, Text};
 

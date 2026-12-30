@@ -1,13 +1,13 @@
 //! コマンドの一覧。
 
 use constants::listing::{APROPOS_KEY_COLUMNS, APROPOS_NAME_COLUMNS};
+use style::Face;
 use text::display_width;
 
 use super::NONE;
 use super::listing::LISTS;
 use super::prompt;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Traits};
-use crate::display::face::Face;
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};

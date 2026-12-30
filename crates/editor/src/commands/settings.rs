@@ -2,47 +2,73 @@
 
 use std::sync::LazyLock;
 
+use settings::{Setting, Settings};
+use style::Theme;
+
 use super::NONE;
 use super::prompt::matching;
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
-use crate::event::{Effect, Store};
-use crate::setting::{SETTINGS, Setting};
+use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
 
-/// `set-` `get-` と切り替え。同じ名前のコマンドがほかにあれば、そちらを使う。
+/// `config.json` の名前。
+const THEME: &str = "theme";
+
+/// `set-` `get-` と切り替え、配色ごとのコマンド。同じ名前のコマンドがほかにあれば、そちらを使う。
 pub(super) static COMMANDS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
     let named = |prefix: &str, name: &str| -> &'static str { format!("{prefix}{name}").leak() };
-    let mut commands = Vec::new();
-    for s in SETTINGS {
-        let set = CommandSpec::new(named("set-", s.name), named("Set ", s.doc), NONE, set).args(VALUE);
-        let get = CommandSpec::new(named("get-", s.name), named("Show ", s.doc), NONE, get);
+    let mut commands =
+        vec![CommandSpec::new("default-theme", "Go back to the standard color theme", NONE, default_theme)];
+    for s in Setting::all() {
+        let set = CommandSpec::new(named("set-", s.command), named("Set ", s.doc), NONE, set).args(VALUE);
+        let get = CommandSpec::new(named("get-", s.command), named("Show ", s.doc), NONE, get);
         commands.extend([set, get]);
         commands.extend(s.toggles.iter().map(|t| CommandSpec::new(t, named("Toggle ", s.doc), NONE, toggle)));
     }
+    commands.extend(Theme::names().map(|name| {
+        CommandSpec::new(named(name, "-theme"), named("Use the color theme ", name), NONE, use_theme)
+    }));
     commands
 });
 
 const VALUE: &[ArgSpec] = &[ArgSpec::new(
-    Source::Pick(&Picker {
-        history: "",
-        candidates: |ask, typed| match Setting::of_command(ask.command.name) {
-            Some(s) if s.is_flag() => matching(["on", "off"], typed),
-            _ => Vec::new(),
-        },
-        accepts: Accepts::Anything,
-        select: NOTHING,
-    }),
+    Source::Pick(&Picker { history: "", candidates, accepts: Accepts::Anything, select }),
     |ask| {
         let Some(s) = Setting::of_command(ask.command.name) else { return String::new() };
         let choices = if s.is_flag() { " (on/off)" } else { "" };
-        format!("{}{choices} (default {}): ", s.label, s.show(&s.get(&ask.editor.options)))
+        format!("{}{choices} (default {}): ", s.label, current(ask, s))
     },
 )
 .check(|ask, typed| {
     let s = Setting::of_command(ask.command.name).ok_or("No such setting")?;
     // 何も打たなければ今のまま
-    let value = if typed.is_empty() { s.get(&ask.editor.options) } else { s.parse(&typed)? };
-    Ok(s.show(&value))
+    if typed.is_empty() { Ok(current(ask, s)) } else { s.parse(&typed).map(|value| s.show(&value)) }
+})
+.preview(|e, value| {
+    let setting = e.mode.prompt().and_then(|mb| Setting::of_command(mb.command.name));
+    if let Some((s, value)) = setting.and_then(|s| Some((s, s.parse(value).ok()?))) {
+        e.try_setting(s, &value);
+    }
 })];
+
+fn current(ask: &Ask<'_>, setting: &Setting) -> String {
+    setting.show(&setting.get(ask.editor.settings()))
+}
+
+fn candidates(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
+    match Setting::of_command(ask.command.name) {
+        Some(s) if s.is_fonts() => matching(ask.editor.env.fonts.iter().map(String::as_str), typed),
+        Some(s) => matching(s.choices(), typed),
+        None => Vec::new(),
+    }
+}
+
+/// 決まったものから選ぶなら、打つまでは今の値、打てば先頭を選んでおく。
+fn select(ask: &Ask<'_>, typed: &str, candidates: &[Candidate]) -> Option<usize> {
+    let s = Setting::of_command(ask.command.name)?;
+    if s.is_flag() || s.is_fonts() {
+        return None;
+    }
+    if typed.is_empty() { candidates.iter().position(|c| c.value == current(ask, s)) } else { Some(0) }
+}
 
 fn setting(c: &Context<'_>) -> Result<&'static Setting, String> {
     Setting::of_command(c.command).ok_or("No such setting".into())
@@ -59,26 +85,31 @@ fn set(c: &mut Context<'_>) -> CommandResult {
 
 fn get(c: &mut Context<'_>) -> CommandResult {
     let s = setting(c)?;
-    let value = s.show(&s.get(&c.editor.options));
+    let value = s.show(&s.get(c.editor.settings()));
     c.echo(format!("{}: {value}", s.label));
     Ok(())
 }
 
 fn toggle(c: &mut Context<'_>) -> CommandResult {
     let s = setting(c)?;
-    let on = s.get(&c.editor.options) != true;
+    let on = s.get(c.editor.settings()) != true;
     c.editor.change_setting(s, on.into());
     c.echo(format!("{} {}", c.command, if on { "enabled" } else { "disabled" }));
     Ok(())
 }
 
-impl crate::editor::Editor {
-    /// 設定を変え、次回も使うように書き残す。
-    pub(super) fn change_setting(&mut self, setting: &Setting, value: serde_json::Value) {
-        let mut options = self.options.clone();
-        if setting.set(&mut options, &value).is_some() {
-            self.set_options(options);
-            self.effects.push(Effect::Remember { store: Store::Settings, key: setting.key, value });
-        }
-    }
+fn use_theme(c: &mut Context<'_>) -> CommandResult {
+    let name = c.command.trim_end_matches("-theme").to_owned();
+    change_theme(c, name)
+}
+
+fn default_theme(c: &mut Context<'_>) -> CommandResult {
+    change_theme(c, Settings::default().theme)
+}
+
+fn change_theme(c: &mut Context<'_>, name: String) -> CommandResult {
+    let s = Setting::find(THEME).ok_or("No such setting")?;
+    c.echo(format!("{} set to {name}", s.label));
+    c.editor.change_setting(s, name.into());
+    Ok(())
 }

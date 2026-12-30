@@ -8,7 +8,9 @@ use gpui::{
     Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, Pixels, Render, ScrollDelta, ScrollEvent, Size, Window, canvas, div, prelude::*, size,
 };
-use host::{Request, Session, Theme};
+use host::{Request, Session};
+use settings::Settings;
+use style::{Part, Theme};
 
 use crate::geometry::{Geometry, Hit};
 use crate::keys;
@@ -28,6 +30,9 @@ pub(crate) struct EditorView {
     pub(crate) metrics: Metrics,
     theme: Rc<Theme>,
     size: Size<Pixels>,
+    /// 今の見た目を作った設定。
+    shown_by: Settings,
+    installed_fonts: Vec<String>,
     /// いつも今の状態のもの。状態を変えたら `update` が作り直す。
     pub(crate) frame: Rc<Frame>,
     title: String,
@@ -36,20 +41,18 @@ pub(crate) struct EditorView {
 
 impl EditorView {
     pub fn new(
-        session: Session,
+        mut session: Session,
         mut woken: UnboundedReceiver<()>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let settings = session.settings();
-        let mut families = settings.fonts.clone();
-        families.extend(platform::FONTS.iter().map(|f| (*f).to_owned()));
-        let line_height = (settings.font_size * LINE_HEIGHT).round();
-        let tab_width = settings.options.tab_width;
-        let installed = cx.text_system().all_font_names();
-        families.retain(|f| installed.binary_search(f).is_ok());
-        let metrics =
-            Metrics::new(window.text_system().clone(), &families, settings.font_size, line_height, tab_width);
+        let settings = session.editor().settings().clone();
+        let installed_fonts = cx.text_system().all_font_names();
+        let metrics = metrics_for(&settings, &installed_fonts, window);
+        let theme = settings.theme();
+        color_title_bar(&theme, window);
+        let fonts = Input::Host(HostEvent::Fonts(installed_fonts.clone()));
+        let _ = session.handle(fonts, &mut UiHost { metrics: &metrics, cx });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
 
@@ -71,7 +74,9 @@ impl EditorView {
             asked.is_err()
         });
         Self {
-            theme: Rc::new(session.theme().clone()),
+            theme: Rc::new(theme),
+            shown_by: settings,
+            installed_fonts,
             frame: Rc::new(session.frame(&metrics)),
             session,
             focus,
@@ -103,7 +108,7 @@ impl EditorView {
                 }
             }
         }
-        self.metrics.set_tab_width(self.session.editor().options().tab_width);
+        self.follow_settings(window, cx);
         self.frame = Rc::new(self.session.frame(&self.metrics));
         let title = self.title();
         if title != self.title {
@@ -113,6 +118,32 @@ impl EditorView {
         cx.notify();
         platform::request_redraw(window);
         result
+    }
+
+    /// 変わった設定を見た目に移す。文字の寸法が変われば、画面に入る段の数も数え直させる。
+    fn follow_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = self.session.editor().settings();
+        if *settings == self.shown_by {
+            return;
+        }
+        let old = std::mem::replace(&mut self.shown_by, settings.clone());
+        let new = &self.shown_by;
+        if (&new.theme, &new.colors) != (&old.theme, &old.colors) {
+            self.theme = Rc::new(new.theme());
+            color_title_bar(&self.theme, window);
+        }
+        let text = |s: &Settings| (s.font_size, s.tab_width, s.fonts.clone());
+        if text(new) != text(&old) {
+            self.metrics = metrics_for(new, &self.installed_fonts, window);
+            self.resize(cx);
+        }
+    }
+
+    /// 広さと行の高さを編集器に伝える。
+    fn resize(&mut self, cx: &mut Context<Self>) {
+        let (width, height) = (self.size.width.into(), self.size.height.into());
+        let resize = Input::Resize { width, height, line_height: self.metrics.line_height };
+        let _ = self.session.handle(resize, &mut UiHost { metrics: &self.metrics, cx });
     }
 
     pub(crate) fn input(&mut self, input: Input, window: &mut Window, cx: &mut Context<Self>) -> Handled {
@@ -199,14 +230,27 @@ impl EditorView {
     }
 }
 
+/// 設定の書体のうち入っているものと、OS ごとの標準で組む。
+fn metrics_for(settings: &Settings, installed: &[String], window: &Window) -> Metrics {
+    let standard = platform::FONTS.iter().map(|f| (*f).to_owned());
+    let families = settings.fonts.iter().cloned().chain(standard);
+    let families: Vec<_> = families.filter(|f| installed.binary_search(f).is_ok()).collect();
+    let font_size = settings.font_size as f32;
+    let line_height = (font_size * LINE_HEIGHT).round();
+    Metrics::new(window.text_system().clone(), &families, font_size, line_height, settings.tab_width)
+}
+
+fn color_title_bar(theme: &Theme, window: &Window) {
+    let color = |part| theme.color(part).rgb();
+    let (background, text) = (color(Part::TitleBarBackground), color(Part::TitleBarForeground));
+    platform::color_title_bar(window, background, text, theme.is_dark());
+}
+
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if window.viewport_size() != self.size {
             self.size = window.viewport_size();
-            let (width, height) = (self.size.width.into(), self.size.height.into());
-            let line_height = self.metrics.line_height;
-            let resize = Input::Resize { width, height, line_height };
-            let _ = self.session.handle(resize, &mut UiHost { metrics: &self.metrics, cx });
+            self.resize(cx);
             self.frame = Rc::new(self.session.frame(&self.metrics));
         }
         let painter = Painter {

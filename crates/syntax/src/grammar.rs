@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use editor::Face;
+use style::Face;
 use tree_sitter::{Language, Query};
 
 pub(crate) struct Grammar {

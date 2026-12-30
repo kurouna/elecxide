@@ -1,6 +1,8 @@
 //! 元: elecxzy `keybinds/EmacsCommands.rectangle.test.ts`。計算そのものは `transform` で確かめる。
 
-use editor::{Face, Input, Options, Shape};
+use editor::{Input, Shape};
+use settings::Settings;
+use style::Face;
 use testkit::{Harness, check};
 
 /// 1 行目の 1 桁から最後の行の 3 桁までを、矩形で選んだところ。
@@ -139,7 +141,7 @@ fn only_the_rectangle_is_highlighted() {
 
 #[test]
 fn lines_do_not_wrap_while_selecting_a_rectangle() {
-    let mut h = Harness::with_options(Options { line_wrapping: true, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { line_wrapping: true, ..Settings::default() });
     let _ = h.send(Input::Resize { width: 40., height: 20., line_height: 1. });
     h.open("t", &format!("|{}\nb", "x".repeat(100)));
     let rows = |h: &Harness| h.frame().windows[0].rows.len();

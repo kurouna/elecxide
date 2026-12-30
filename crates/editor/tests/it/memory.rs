@@ -1,7 +1,8 @@
 //! 元: elecxzy `utils/savePlace.test.ts`、`hooks/useBookmarks.test.ts`、`useBufferManager` の最近のファイル
 
-use editor::{Effect, Options, Outcome, Store};
+use editor::{Effect, Outcome, Store};
 use serde_json::{Map, Value, json};
+use settings::Settings;
 use testkit::{Harness, root};
 
 /// 書き残すことの、いちばん新しい値。
@@ -82,7 +83,7 @@ fn a_place_past_the_end_is_pulled_back() {
 
 #[test]
 fn places_can_be_turned_off() {
-    let mut h = Harness::with_options(Options { save_place: false, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { save_place: false, ..Settings::default() });
     h.open("a.txt", "one|");
     h.keys("C-x k Enter");
     assert_eq!(kept(&h, "savedPlaces"), Value::Null);

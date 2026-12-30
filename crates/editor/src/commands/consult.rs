@@ -75,7 +75,7 @@ fn locate(text: &Text, value: &str) -> Option<Range<usize>> {
 /// 打つ前は今の行のまわり、打てばすべての語を含む行を上から。
 fn lines(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
     let text = ask.editor.buffer().text();
-    let is_sensitive = is_case_sensitive(typed, ask.editor.options.case_sensitive_search);
+    let is_sensitive = is_case_sensitive(typed, ask.editor.settings().case_sensitive_search);
     let words: Vec<_> = typed.split_whitespace().map(|w| Pattern::literal(w, is_sensitive)).collect();
     let Some(first) = words.first() else {
         let here = text.line_of(ask.editor.view().cursor);

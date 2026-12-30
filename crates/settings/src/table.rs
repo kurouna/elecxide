@@ -1,0 +1,177 @@
+use constants::editing::{
+    FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
+};
+use serde_json::Value;
+use style::Theme;
+
+use crate::field::{Field, Kind};
+use crate::values::{InputMethod, Settings};
+use Kind::{Choice, Flag, Fonts, Number, Path, Text};
+
+/// 設定の 1 項目。
+#[derive(Debug)]
+pub struct Setting {
+    /// `config.json` の名前。
+    pub key: &'static str,
+    /// `set-` と `get-` に続く名前。
+    pub command: &'static str,
+    /// 問いと答えと設定画面に出す名前。
+    pub label: &'static str,
+    /// 切り替えるコマンド。
+    pub toggles: &'static [&'static str],
+    /// `Set` `Show` `Toggle` に続く説明。
+    pub doc: &'static str,
+    kind: Kind,
+}
+
+/// 設定画面で 1 つにまとめる項目。
+#[derive(Debug)]
+pub struct Section {
+    pub title: &'static str,
+    pub settings: &'static [Setting],
+}
+
+macro_rules! field {
+    ($name:ident) => {
+        Field { get: |s| &s.$name, get_mut: |s| &mut s.$name }
+    };
+}
+
+const fn setting(
+    key: &'static str,
+    command: &'static str,
+    label: &'static str,
+    toggles: &'static [&'static str],
+    kind: Kind,
+    doc: &'static str,
+) -> Setting {
+    Setting { key, command, label, toggles, doc, kind }
+}
+
+const THEME: Kind =
+    Choice { names: || Theme::names().collect(), get: |s| &s.theme, set: |s, name| s.theme = name.into() };
+
+const INPUT_METHODS: &[(&str, InputMethod)] = &[("os", InputMethod::Os), ("mozc", InputMethod::Mozc)];
+
+const INPUT_METHOD: Kind = Choice {
+    names: || INPUT_METHODS.iter().map(|(name, _)| *name).collect(),
+    get: |s| INPUT_METHODS.iter().find(|(_, m)| *m == s.input_method).map_or("", |(name, _)| name),
+    set: |s, name| {
+        let found = INPUT_METHODS.iter().find(|(n, _)| *n == name);
+        s.input_method = found.map_or(s.input_method, |(_, method)| *method);
+    },
+};
+
+#[rustfmt::skip]
+pub const SECTIONS: &[Section] = &[
+    Section { title: "Appearance", settings: &[
+        setting("theme", "theme", "Theme", &[],
+            THEME, "the color theme"),
+        setting("fontSize", "font-size", "Font size", &[],
+            Number(field!(font_size), FONT_SIZE_MIN, FONT_SIZE_MAX), "the size of the text"),
+        setting("fontFamily", "default-font", "Default font", &[],
+            Fonts(field!(fonts)), "the fonts of the text, in the order they are tried"),
+        setting("tabWidth", "tab-width", "Tab width", &[],
+            Number(field!(tab_width), 1, TAB_WIDTH_MAX), "how many columns a tab character occupies"),
+        setting("lineNumberMode", "line-number-mode", "Line number mode", &["line-number-mode"],
+            Flag(field!(line_numbers)), "whether line numbers appear in the gutter"),
+        setting("lineWrapping", "line-wrapping", "Line wrapping", &["toggle-line-wrapping"],
+            Flag(field!(line_wrapping)), "whether long lines wrap at the pane edge in every buffer"),
+        setting("hlLineMode", "hl-line-mode", "Highlight current line", &["hl-line-mode", "global-hl-line-mode"],
+            Flag(field!(highlight_line)), "whether the cursor line is highlighted"),
+        setting("showParenMode", "show-paren-mode", "Show paren mode", &["show-paren-mode"],
+            Flag(field!(show_paren)), "whether the matching bracket is highlighted"),
+        setting("fontLockMode", "font-lock-mode", "Font lock mode", &["font-lock-mode", "global-font-lock-mode"],
+            Flag(field!(font_lock)), "whether syntax highlighting is applied"),
+    ]},
+    Section { title: "Editing", settings: &[
+        setting("electricPairMode", "electric-pair-mode", "Electric Pair Mode", &["electric-pair-mode"],
+            Flag(field!(electric_pair)), "whether closing brackets and quotes are inserted automatically"),
+        setting("electricIndentMode", "electric-indent-mode", "Electric Indent Mode", &["electric-indent-mode"],
+            Flag(field!(electric_indent)), "whether new lines are indented"),
+        setting("autoFillMode", "auto-fill-mode", "Auto Fill Mode", &["auto-fill-mode"],
+            Flag(field!(auto_fill)), "whether lines are broken at the wrap column as you type"),
+        setting("wrapColumn", "wrap-column", "Wrap column", &[],
+            Number(field!(wrap_column), 1, WRAP_COLUMN_MAX), "the column at which paragraphs are wrapped"),
+        setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],
+            Flag(field!(kill_region_dwim)), "whether cutting with no selection cuts the previous word"),
+        setting("killRingDeindentMode", "kill-ring-deindent-mode", "Kill Ring Deindent Mode", &["kill-ring-deindent-mode"],
+            Flag(field!(kill_ring_deindent)), "whether killed text loses its leading indentation"),
+        setting("clipboardIntegration", "clipboard-integration", "Clipboard integration", &[],
+            Flag(field!(clipboard_integration)), "whether kills and yanks use the system clipboard"),
+        setting("killRingMax", "kill-ring-max", "Kill ring max", &[],
+            Number(field!(kill_ring_max), 1, KILL_RING_LIMIT), "how many entries the kill ring keeps"),
+        setting("maxUndoLimit", "max-undo-limit", "Max undo limit", &[],
+            Number(field!(max_undo), 1, UNDO_LIMIT), "how many edits the undo history keeps"),
+        setting("caseSensitiveSearch", "case-sensitive-search", "Case sensitive search", &[],
+            Flag(field!(case_sensitive_search)), "whether searches distinguish upper and lower case"),
+        setting("displayDateTimeFormat", "datetime-format", "DateTime format", &[],
+            Text(field!(datetime_format)), "the format of the date and time"),
+    ]},
+    Section { title: "Files", settings: &[
+        setting("savePlaceMode", "save-place-mode", "Save Place Mode", &["save-place-mode"],
+            Flag(field!(save_place)), "whether a reopened file starts where you left it"),
+    ]},
+    Section { title: "Japanese input", settings: &[
+        setting("japaneseInputMethod", "japanese-input-method", "Japanese input method", &[],
+            INPUT_METHOD, "how Japanese is typed"),
+        setting("mozcHelperPath", "mozc-helper-path", "Mozc helper", &[],
+            Path(field!(mozc_helper)), "where the Mozc helper program is"),
+        setting("mozcProfileDir", "mozc-profile-dir", "Mozc profile folder", &[],
+            Path(field!(mozc_profile)), "where Mozc keeps what it has learned"),
+    ]},
+];
+
+impl Setting {
+    pub fn all() -> impl Iterator<Item = &'static Self> {
+        SECTIONS.iter().flat_map(|section| section.settings)
+    }
+
+    /// `config.json` の名前から。
+    pub fn find(key: &str) -> Option<&'static Self> {
+        Self::all().find(|s| s.key == key)
+    }
+
+    /// `set-tab-width` や `electric-pair-mode` のような、その項目のコマンドの名前から。
+    pub fn of_command(command: &str) -> Option<&'static Self> {
+        let name = command.strip_prefix("set-").or_else(|| command.strip_prefix("get-"));
+        Self::all().find(|s| s.toggles.contains(&command) || Some(s.command) == name)
+    }
+
+    pub fn get(&self, settings: &Settings) -> Value {
+        self.kind.get(settings)
+    }
+
+    /// 入れる。種類や範囲が合わなければ `None` で、元のまま。
+    pub fn set(&self, settings: &mut Settings, value: &Value) -> Option<()> {
+        self.kind.set(settings, value)
+    }
+
+    /// 打ち込まれた文字を値にする。
+    pub fn parse(&self, typed: &str) -> Result<Value, String> {
+        self.kind.parse(typed)
+    }
+
+    /// 値を見せる。`parse` で元に戻る。
+    pub fn show(&self, value: &Value) -> String {
+        self.kind.show(value)
+    }
+
+    pub fn is_flag(&self) -> bool {
+        matches!(self.kind, Flag(_))
+    }
+
+    /// 書体の名前の並びか。
+    pub fn is_fonts(&self) -> bool {
+        matches!(self.kind, Fonts(_))
+    }
+
+    /// 選べる値。自由に書けるものなら空。
+    pub fn choices(&self) -> Vec<&'static str> {
+        match self.kind {
+            Flag(_) => vec!["on", "off"],
+            Choice { names, .. } => names(),
+            _ => Vec::new(),
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! 元: elecxzy `core/KillRing.test.ts`、`keybinds/EmacsCommands.test.ts` (kill / yank)、`utils/zapUtils.test.ts`
 
-use editor::{KillRing, KillSide, Options};
+use editor::{KillRing, KillSide};
+use settings::Settings;
 use testkit::{Harness, check};
 
 #[test]
@@ -44,7 +45,7 @@ fn killing_the_region() {
     check("a¦bc|d", "C-w", "a|d");
     let mut h = Harness::new("ab|");
     assert_eq!(h.keys("C-w").message(), "The mark is not set now, or the region is empty.");
-    let mut h = Harness::with_options(Options { kill_region_dwim: true, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { kill_region_dwim: true, ..Settings::default() });
     h.open("t", "one two|");
     assert_eq!(h.keys("C-w").state(), "one |");
 }
@@ -110,7 +111,7 @@ fn killing_a_whole_line_and_a_sentence() {
 /// 元: elecxzy `utils/indentUtils.test.ts`
 #[test]
 fn killed_text_can_lose_its_indentation() {
-    let mut h = Harness::with_options(Options { kill_ring_deindent: true, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { kill_ring_deindent: true, ..Settings::default() });
     h.open("a.txt", "if x:\n    |a\n      b\n¦");
     h.keys("M-w");
     assert_eq!(h.host.clipboard.as_deref(), Some("a\n  b\n"));

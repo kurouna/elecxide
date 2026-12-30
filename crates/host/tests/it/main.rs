@@ -3,4 +3,3 @@ mod files;
 mod input_method;
 mod search;
 mod session;
-mod settings;

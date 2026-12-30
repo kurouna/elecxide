@@ -31,11 +31,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("indent-rigidly-left", "Shift left by a column", SHIFTS, |c| shift_by(c, -1)),
     CommandSpec::new("indent-rigidly-right", "Shift right by a column", SHIFTS, |c| shift_by(c, 1)),
     CommandSpec::new("indent-rigidly-left-to-tab-stop", "Shift left by a tab", SHIFTS, |c| {
-        let columns = c.editor.options.tab_width as i64;
+        let columns = c.editor.settings().tab_width as i64;
         shift_by(c, -columns)
     }),
     CommandSpec::new("indent-rigidly-right-to-tab-stop", "Shift right by a tab", SHIFTS, |c| {
-        let columns = c.editor.options.tab_width as i64;
+        let columns = c.editor.settings().tab_width as i64;
         shift_by(c, columns)
     }),
     CommandSpec::new("transient-exit", "Leave the keys that are in effect for now", INTERNAL, |c| {
@@ -52,7 +52,7 @@ fn lines(doc: &Doc<'_>) -> Range<usize> {
 
 /// 変わったかどうかを返す。
 fn indent(c: &mut Context<'_>, lines: Range<usize>) -> Result<bool, String> {
-    let tab_width = c.editor.options.tab_width;
+    let tab_width = c.editor.settings().tab_width;
     let mut doc = c.doc();
     let language = doc.buffer.language;
     if language.blocks != Blocks::Brackets {
@@ -79,7 +79,7 @@ fn rigidly(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn shift_by(c: &mut Context<'_>, columns: i64) -> CommandResult {
-    let tab_width = c.editor.options.tab_width;
+    let tab_width = c.editor.settings().tab_width;
     let mut doc = c.doc();
     let lines = lines(&doc);
     let edits = shift(doc.text(), lines, columns, tab_width);

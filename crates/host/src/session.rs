@@ -13,13 +13,13 @@ use editor::{
     Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, QUIT_KEY, Reply, Store,
     TextMeasure,
 };
+use settings::{InputMethod, Settings};
 use text::LineEnding;
 
 use crate::highlighter::Highlighter;
 use crate::input_method::{Composer, Engine, Mozc, StartEngine};
 use crate::search::Stop;
-use crate::settings::{InputMethod, Settings};
-use crate::theme::Theme;
+use crate::store;
 use crate::worker::{self, Job, Worker};
 
 /// 裏の仕事が終わったことを UI に知らせる。どのスレッドからも呼ばれる。
@@ -44,6 +44,9 @@ pub enum Request {
 
 type AnyEngine = Box<dyn Engine + Send>;
 
+/// 設定で選んだエンジンの起動のしかた。使えなければ理由。OS の IME を使うなら `None`。
+pub type ChooseEngine = Box<dyn FnMut(&Settings, &Paths) -> Result<Option<StartEngine>, String>>;
+
 /// 日本語入力の状態。エンジンは裏で起動する。
 enum Conversion {
     /// エンジンは無い。OS の IME を使う。
@@ -58,11 +61,13 @@ enum Conversion {
 
 pub struct Session {
     editor: Editor,
-    settings: Settings,
-    theme: Theme,
+    paths: Paths,
     config_file: PathBuf,
     state_file: PathBuf,
     conversion: Conversion,
+    choose_engine: ChooseEngine,
+    /// 今のエンジンを選んだときの設定。
+    chosen_by: Settings,
     jobs: Worker,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
@@ -75,50 +80,36 @@ pub struct Session {
 
 impl Session {
     pub fn start(paths: &Paths, files: Vec<PathBuf>, wake: Wake) -> Self {
-        Self::with_engine(paths, files, wake, Self::engine_of)
+        Self::with_engine(paths, files, wake, Box::new(Self::engine_of))
     }
 
     /// 設定で選んだエンジン。
-    pub fn engine_of(settings: &Settings, paths: &Paths) -> Option<StartEngine> {
+    pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngine>, String> {
         if settings.input_method != InputMethod::Mozc {
-            return None;
+            return Ok(None);
         }
-        let helper = settings.mozc_helper.clone()?;
+        let helper = settings.mozc_helper.clone().ok_or("Set mozc-helper-path to use Mozc")?;
         let profile = settings.mozc_profile.clone().unwrap_or_else(|| paths.config.join("mozc"));
-        Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?))))
+        Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?)))))
     }
 
     /// 変換エンジンの選び方を差し替えて始める。
-    pub fn with_engine(
-        paths: &Paths,
-        files: Vec<PathBuf>,
-        wake: Wake,
-        engine: impl FnOnce(&Settings, &Paths) -> Option<StartEngine>,
-    ) -> Self {
+    pub fn with_engine(paths: &Paths, files: Vec<PathBuf>, wake: Wake, choose_engine: ChooseEngine) -> Self {
         let config_file = paths.config.join("config.json");
-        let mut problems = Vec::new();
-        let settings = match fs::read_to_string(&config_file) {
-            Ok(json) => {
-                let (settings, found) = Settings::parse(&json);
-                problems.extend(found);
-                settings
-            }
-            Err(_) => Settings::default(),
-        };
-        let (theme, problem) = Theme::named(&settings.theme);
-        problems.extend(problem);
+        let (settings, mut problems) = store::settings(&config_file, &paths.config.join("color-config.json"));
 
         let env = Environment {
             home: paths.home.clone(),
             current_dir: paths.current.clone(),
             line_ending: LineEnding::detect(platform::LINE_ENDING).unwrap_or(LineEnding::Lf),
             ignore_path_case: platform::IGNORE_PATH_CASE,
+            fonts: Vec::new(),
         };
         let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).unwrap_or_else(|e| {
             problems.push(e);
             Keymaps::default()
         });
-        let mut editor = Editor::new(settings.options.clone(), env, keymaps.clone());
+        let mut editor = Editor::new(settings.clone(), env, keymaps.clone());
         if let Ok(json) = fs::read_to_string(paths.config.join("keybinds.json")) {
             let mut keymaps = keymaps;
             problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
@@ -133,22 +124,23 @@ impl Session {
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));
         }
-        let conversion = engine(&settings, paths).map_or(Conversion::Off, |start| begin(start, wake.clone()));
         let mut session = Self {
             jobs: worker::start(sender.clone(), wake.clone()),
             highlighter: Highlighter::start(sender.clone(), wake.clone()),
             sender,
             wake,
             editor,
-            settings,
-            theme,
+            paths: paths.clone(),
             config_file,
             state_file,
-            conversion,
+            conversion: Conversion::Off,
+            choose_engine,
+            chosen_by: settings,
             events,
             requests: Vec::new(),
             tasks: Vec::new(),
         };
+        session.start_engine();
         for file in files {
             session.editor.open(paths.current.join(file));
         }
@@ -158,14 +150,6 @@ impl Session {
 
     pub fn editor(&self) -> &Editor {
         &self.editor
-    }
-
-    pub fn settings(&self) -> &Settings {
-        &self.settings
-    }
-
-    pub fn theme(&self) -> &Theme {
-        &self.theme
     }
 
     pub fn frame(&self, measure: &dyn TextMeasure) -> Frame {
@@ -269,7 +253,42 @@ impl Session {
                 self.toggle_input_method(host);
             }
         }
+        self.follow_settings(host);
         self.highlighter.refresh(&self.editor, host);
+    }
+
+    /// 変換エンジンの設定が変わっていれば、入れ替える。
+    fn follow_settings(&mut self, host: &mut dyn Host) {
+        let (old, new) = (&self.chosen_by, self.editor.configured());
+        if old == new {
+            return;
+        }
+        let engine = |s: &Settings| (s.input_method, s.mozc_helper.clone(), s.mozc_profile.clone());
+        let is_same = engine(old) == engine(new);
+        self.chosen_by = new.clone();
+        if is_same {
+            return;
+        }
+        if let Conversion::Ready(composer) = &mut self.conversion {
+            // 変換の途中なら、そこまでを残す
+            for input in composer.commit().unwrap_or_default() {
+                let _ = self.editor.handle(input, host);
+            }
+        }
+        self.start_engine();
+    }
+
+    /// 設定で選んだエンジンを起動する。前のものは、学習を書き終えてから入れ替わる。
+    fn start_engine(&mut self) {
+        let old = std::mem::replace(&mut self.conversion, Conversion::Off);
+        match (self.choose_engine)(&self.chosen_by, &self.paths) {
+            Ok(Some(start)) => self.conversion = begin(start, old, self.wake.clone()),
+            Ok(None) => _ = thread::spawn(move || drop(old)),
+            Err(reason) => {
+                let _ = self.sender.send(HostEvent::Message(reason));
+                (self.wake)();
+            }
+        }
     }
 
     /// 頼みごとを裏の仕事に渡す。その場で編集器に返すものだけを返す。
@@ -392,9 +411,10 @@ impl Session {
     }
 }
 
-fn begin(start: StartEngine, wake: Wake) -> Conversion {
+fn begin(start: StartEngine, old: Conversion, wake: Wake) -> Conversion {
     let (sender, started) = channel();
     thread::spawn(move || {
+        drop(old);
         if sender.send(start()).is_ok() {
             wake();
         }

@@ -98,7 +98,7 @@ fn undoing_back_to_the_saved_text_is_unmodified() {
 
 #[test]
 fn the_history_is_limited_but_stays_modified() {
-    let mut h = Harness::with_options(editor::Options { max_undo: 3, ..Default::default() });
+    let mut h = Harness::with_settings(settings::Settings { max_undo: 3, ..Default::default() });
     h.open("t.txt", "|");
     for _ in 0..5 {
         h.type_text("a ");

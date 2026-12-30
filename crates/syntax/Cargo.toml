@@ -11,7 +11,7 @@ doctest = false
 
 [dependencies]
 constants.workspace = true
-editor.workspace = true
+style.workspace = true
 text.workspace = true
 tree-sitter.workspace = true
 tree-sitter-javascript.workspace = true
@@ -21,6 +21,7 @@ tree-sitter-rust.workspace = true
 tree-sitter-typescript.workspace = true
 
 [dev-dependencies]
+editor.workspace = true
 proptest.workspace = true
 
 [lints]

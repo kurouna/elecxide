@@ -3,11 +3,11 @@
 use std::ops::Range;
 
 use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
+use style::Face;
 use text::{Pattern, Text};
 use transform::Rectangle;
 
 use crate::command::Candidate;
-use crate::display::face::Face;
 use crate::display::{self, Rows, VisualRow};
 use crate::editor::Editor;
 use crate::event::Preedit;
@@ -179,7 +179,7 @@ impl Editor {
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取る。
     pub(crate) fn gutter(&self, buffer: &Buffer, measure: &dyn TextMeasure) -> f32 {
         let digit = measure.x_at("0", 1);
-        if !self.options.line_numbers {
+        if !self.settings().line_numbers {
             return digit / 2.;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
@@ -272,7 +272,7 @@ impl Editor {
             text: text.slice(shown.clone()).into_owned(),
             spans: Vec::new(),
             wraps: at.wraps(),
-            number: (self.options.line_numbers && at.is_first()).then_some(at.line + 1),
+            number: (self.settings().line_numbers && at.is_first()).then_some(at.line + 1),
             scroll_x: 0.,
             is_current: marks.current_line == Some(at.line),
             region_continues: marks.region.as_ref().is_some_and(|r| r.contains(&shown.end)),
@@ -286,9 +286,9 @@ impl Editor {
         let text = self.buffers[view.buffer].text();
         let mut marks = Marks {
             is_active,
-            current_line: (is_active && self.options.highlight_line).then(|| text.line_of(view.cursor)),
+            current_line: (is_active && self.settings().highlight_line).then(|| text.line_of(view.cursor)),
             region: view.region(text).filter(|_| !view.is_rectangle()),
-            rectangle: view.rectangle(text, self.options.tab_width),
+            rectangle: view.rectangle(text, self.settings().tab_width),
             pattern: None,
             over: Vec::new(),
         };
@@ -313,7 +313,7 @@ impl Editor {
             }
             Mode::Edit | Mode::Prompt(_) | Mode::Jump(_) | Mode::Transient(_) => {}
         }
-        if self.options.show_paren && marks.pattern.is_none() {
+        if self.settings().show_paren && marks.pattern.is_none() {
             match matching_bracket(text, view.cursor) {
                 Some((at, Some(other))) => marks.over.extend([(at, Face::Paren), (other, Face::Paren)]),
                 Some((at, None)) => marks.over.push((at, Face::ParenMismatch)),
@@ -333,7 +333,7 @@ impl Editor {
             }
         };
         // 一覧の色は中身の一部なので、色分けを切っても残す
-        let is_colored = self.options.font_lock || self.buffers[buffer].kind == BufferKind::Listing;
+        let is_colored = self.settings().font_lock || self.buffers[buffer].kind == BufferKind::Listing;
         if is_colored {
             let colors = self.buffers[buffer].highlights.within(range.clone());
             colors.for_each(|(at, face)| add(at.clone(), *face));
@@ -360,7 +360,7 @@ impl Editor {
         let at = text.line_col(view.cursor);
         let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
             let line = text.slice(view.cursor - at.col..view.cursor);
-            text::display_width(&line, self.options.tab_width) + 1
+            text::display_width(&line, self.settings().tab_width) + 1
         });
         let end = rows.bottom(0.);
         let is_top = view.top == Anchor::default();

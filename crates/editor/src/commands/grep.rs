@@ -3,12 +3,12 @@
 use std::path::Path;
 
 use constants::files::UTF8;
+use style::Face;
 use text::{Pattern, Text};
 
 use super::listing::{LISTS, step_to_item};
 use super::{INTERNAL, NONE, prompt};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
-use crate::display::face::Face;
 use crate::editor::Editor;
 use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
 use crate::files::Spot;
@@ -112,7 +112,7 @@ fn grep(c: &mut Context<'_>) -> CommandResult {
     let query = GrepQuery {
         pattern: c.arg(0).to_owned(),
         literal: c.prefix.is_some(),
-        case_sensitive: c.editor.options.case_sensitive_search,
+        case_sensitive: c.editor.settings().case_sensitive_search,
         files: c.arg(1).trim().to_owned(),
         dir: c.arg(2).into(),
     };

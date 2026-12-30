@@ -97,10 +97,10 @@ impl Editor {
         Some(mb)
     }
 
-    /// 候補を見せるために動かしたペインを、元に戻す。
+    /// 候補を見せるために変えたものを、元に戻す。
     fn show_origin(&mut self) {
         let Some(mb) = self.mode.prompt_mut() else { return };
-        mb.shown = None;
+        (mb.shown, mb.trial) = (None, None);
         let Some((window, origin)) = mb.origin.take() else { return };
         self.display.locus = None;
         if let Some(view) = self.windows.view_mut(window).filter(|v| v.buffer == origin.buffer) {

@@ -65,7 +65,7 @@ fn not_empty(_: &Ask<'_>, typed: String) -> Result<String, String> {
 
 fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
     let from = c.arg(0).to_owned();
-    let pattern = Pattern::literal(&from, c.editor.options.case_sensitive_search);
+    let pattern = Pattern::literal(&from, c.editor.settings().case_sensitive_search);
     let template = Template::literal(c.arg(1));
     let mut doc = c.doc();
     let edits = replace_all(doc.text(), range, &pattern, &template);
@@ -80,7 +80,7 @@ fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
 
 fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
     let (from, to) = (c.arg(0).to_owned(), c.arg(1).to_owned());
-    let case_sensitive = c.editor.options.case_sensitive_search;
+    let case_sensitive = c.editor.settings().case_sensitive_search;
     let (pattern, template) = if regexp {
         let pattern = Pattern::regexp(&from, case_sensitive).map_err(|e| e.to_string())?;
         let template = Template::parse(&to, pattern.groups())?;

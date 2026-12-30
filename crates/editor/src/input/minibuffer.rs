@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use constants::files::UTF8;
+use settings::Settings;
 use text::LineEnding;
 
 use crate::command::{ArgSpec, Candidate, CommandSpec, Prefix};
@@ -49,6 +50,8 @@ pub(crate) struct Minibuffer {
     pub origin: Option<(WindowId, View)>,
     /// いま見せている候補。
     pub shown: Option<String>,
+    /// 試している設定。閉じれば消える。
+    pub trial: Option<Box<Settings>>,
     /// 候補を集めている仕事。
     pub task: Option<Request>,
     /// 打つのが止まるのを待っている。
@@ -80,6 +83,7 @@ impl Minibuffer {
             typed_at: None,
             origin: None,
             shown: None,
+            trial: None,
             task: None,
             pause: None,
         }

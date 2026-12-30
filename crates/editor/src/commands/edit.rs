@@ -58,7 +58,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         swap(c, |doc| exchange(doc, transform::transpose_paragraphs))
     }),
     CommandSpec::new("insert-datetime", "Insert the current date and time", EDITS, |c| {
-        let format = if c.arg(0).is_empty() { &c.editor.options.datetime_format } else { c.arg(0) };
+        let format = if c.arg(0).is_empty() { &c.editor.settings().datetime_format } else { c.arg(0) };
         let now = format_datetime(&c.host.now(), format);
         let mut doc = c.doc();
         let at = doc.cursor();
@@ -66,7 +66,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[ArgSpec::new(DATETIME_FORMAT, |ask| {
-        format!("DateTime format (default {}): ", ask.editor.options.datetime_format)
+        format!("DateTime format (default {}): ", ask.editor.settings().datetime_format)
     })
     .needed(|ask| ask.prefix.is_some())]),
     CommandSpec::new("upcase-word", "Uppercase to the end of the word", EDITS_FIELD, |c| {
@@ -98,7 +98,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 const DATETIME_FORMAT: Source = Source::Pick(&Picker {
     history: "datetime",
     candidates: |ask, typed| {
-        let own = ask.editor.options.datetime_format.as_str();
+        let own = ask.editor.settings().datetime_format.as_str();
         let common = DATETIME_FORMATS.iter().copied().filter(|f| *f != own);
         prompt::matching([own].into_iter().chain(common), typed)
     },
@@ -134,7 +134,7 @@ fn history(c: &mut Context<'_>, redo: bool) -> CommandResult {
 }
 
 fn tab(c: &mut Context<'_>) -> CommandResult {
-    let spaces = repeated(&" ".repeat(c.editor.options.tab_width), c.count())?;
+    let spaces = repeated(&" ".repeat(c.editor.settings().tab_width), c.count())?;
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
     let end = range.start + spaces.len();

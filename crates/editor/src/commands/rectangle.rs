@@ -51,7 +51,7 @@ fn mark_mode(c: &mut Context<'_>) -> CommandResult {
 
 /// カーソルとマークを角とする矩形。普通の選択でもよい。
 pub(super) fn current(c: &mut Context<'_>) -> Result<Rectangle, String> {
-    let tab_width = c.editor.options.tab_width;
+    let tab_width = c.editor.settings().tab_width;
     let doc = c.doc();
     let region = doc.region().ok_or(NO_REGION)?;
     let rectangle = Rectangle::between(doc.text(), region.start, region.end, tab_width);

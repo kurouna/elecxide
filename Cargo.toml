@@ -15,6 +15,8 @@ constants = { path = "crates/constants" }
 editor = { path = "crates/editor" }
 host = { path = "crates/host" }
 platform = { path = "crates/platform" }
+settings = { path = "crates/settings" }
+style = { path = "crates/style" }
 syntax = { path = "crates/syntax" }
 testkit = { path = "crates/testkit" }
 text = { path = "crates/text" }

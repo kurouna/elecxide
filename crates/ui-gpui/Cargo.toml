@@ -18,6 +18,8 @@ gpui.workspace = true
 gpui_platform.workspace = true
 host.workspace = true
 platform.workspace = true
+settings.workspace = true
+style.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

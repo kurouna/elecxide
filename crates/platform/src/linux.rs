@@ -26,3 +26,5 @@ pub fn request_redraw(_window: &impl HasWindowHandle) {}
 pub fn set_composition_area(_window: &impl HasWindowHandle, _area: Area) {}
 
 pub fn toggle_ime(_window: &impl HasWindowHandle) {}
+
+pub fn color_title_bar(_window: &impl HasWindowHandle, _background: [u8; 3], _text: [u8; 3], _dark: bool) {}

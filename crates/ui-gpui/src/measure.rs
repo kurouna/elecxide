@@ -8,7 +8,7 @@ use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
     UnderlineStyle, WindowTextSystem, black, font, px,
 };
-use host::Style;
+use style::Style;
 
 use crate::glyphs::Glyphs;
 
@@ -36,10 +36,6 @@ impl Metrics {
         let mut font = font(families.first().cloned().unwrap_or_default());
         font.fallbacks = Some(FontFallbacks::from_fonts(families.iter().skip(1).cloned().collect()));
         Self { text_system, font, font_size: px(font_size), line_height, tab_width, advances: Rc::default() }
-    }
-
-    pub fn set_tab_width(&mut self, width: usize) {
-        self.tab_width = width;
     }
 
     pub fn glyphs<'a>(&self, line: &'a str) -> Glyphs<'a> {

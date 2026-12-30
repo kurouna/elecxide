@@ -1051,6 +1051,8 @@ dependencies = [
  "constants",
  "proptest",
  "serde_json",
+ "settings",
+ "style",
  "testkit",
  "text",
  "transform",
@@ -2133,6 +2135,8 @@ dependencies = [
  "platform",
  "proptest",
  "serde_json",
+ "settings",
+ "style",
  "syntax",
  "tempfile",
  "testkit",
@@ -4322,6 +4326,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "settings"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "serde_json",
+ "style",
+]
+
+[[package]]
 name = "sha1_smol"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4563,6 +4577,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "style"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4635,6 +4658,7 @@ dependencies = [
  "constants",
  "editor",
  "proptest",
+ "style",
  "text",
  "tree-sitter",
  "tree-sitter-javascript",
@@ -4723,6 +4747,7 @@ name = "testkit"
 version = "0.1.0"
 dependencies = [
  "editor",
+ "settings",
  "text",
 ]
 
@@ -5090,6 +5115,8 @@ dependencies = [
  "host",
  "platform",
  "proptest",
+ "settings",
+ "style",
 ]
 
 [[package]]

@@ -191,7 +191,7 @@ fn delete_duplicates(c: &mut Context<'_>) -> CommandResult {
 /// 選択範囲の中か、カーソルから末尾まで。
 fn filter(c: &mut Context<'_>, filter: Filter) -> CommandResult {
     let pattern =
-        Pattern::regexp(c.arg(0), c.editor.options.case_sensitive_search).map_err(|e| e.to_string())?;
+        Pattern::regexp(c.arg(0), c.editor.settings().case_sensitive_search).map_err(|e| e.to_string())?;
     let mut doc = c.doc();
     let selected = doc.region().filter(|r| !r.is_empty());
     let place = if selected.is_some() { "in the region" } else { "from the cursor to the end" };
@@ -209,8 +209,8 @@ fn filter(c: &mut Context<'_>, filter: Filter) -> CommandResult {
 
 fn align_regexp(c: &mut Context<'_>) -> CommandResult {
     let pattern =
-        Pattern::regexp(c.arg(0), c.editor.options.case_sensitive_search).map_err(|e| e.to_string())?;
-    let tab_width = c.editor.options.tab_width;
+        Pattern::regexp(c.arg(0), c.editor.settings().case_sensitive_search).map_err(|e| e.to_string())?;
+    let tab_width = c.editor.settings().tab_width;
     let mut doc = c.doc();
     let lines = selected_lines(&doc).ok_or(NO_REGION)?;
     let (edits, count) = align(doc.text(), lines, &pattern, tab_width);

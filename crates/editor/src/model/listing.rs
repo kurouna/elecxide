@@ -3,10 +3,10 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use crate::display::face::Face;
 use crate::files::Spot;
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
+use style::Face;
 
 /// 行を選んだときに起こること。
 #[derive(Clone, Debug)]

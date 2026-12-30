@@ -13,6 +13,8 @@ doctest = false
 bitflags.workspace = true
 constants.workspace = true
 serde_json.workspace = true
+settings.workspace = true
+style.workspace = true
 text.workspace = true
 transform.workspace = true
 

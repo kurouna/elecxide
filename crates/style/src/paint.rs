@@ -2,8 +2,7 @@
 
 use std::ops::Range;
 
-use editor::Face;
-use host::{Style, Theme};
+use crate::{Face, Style, Theme};
 
 /// `len` バイトの段を、同じ見た目の区間に分ける。後の色ほど手前。
 pub fn segments(len: usize, spans: &[(Range<usize>, Face)], theme: &Theme) -> Vec<(Range<usize>, Style)> {

@@ -1,0 +1,121 @@
+//! 元: elecxzy `electron/main/ConfigService.test.ts`、`config/ConfigSchema.test.ts`
+
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
+use serde_json::{Value, json};
+use settings::{InputMethod, Setting, Settings};
+use style::{Color, Part};
+
+#[test]
+fn known_items_are_read() {
+    let mut s = Settings::default();
+    let problems = s.read(
+        r#"{"tabWidth": 2, "lineNumberMode": true, "fontSize": 16, "japaneseInputMethod": "mozc", "theme": "nord",
+            "fontFamily": "\"JetBrains Mono\", 'Meiryo', Consolas", "mozcHelperPath": "", "futureOption": [1]}"#,
+    );
+    assert_eq!(problems, [""; 0]);
+    assert_eq!((s.tab_width, s.line_numbers, s.font_size, s.theme.as_str()), (2, true, 16, "nord"));
+    assert_eq!(s.fonts, ["JetBrains Mono", "Meiryo", "Consolas"]);
+    assert_eq!((s.input_method, &s.mozc_helper), (InputMethod::Mozc, &None));
+}
+
+#[test]
+fn bad_values_keep_the_default_and_are_reported() {
+    let mut s = Settings::default();
+    let json = r#"{"tabWidth": 0, "fontSize": "big", "japaneseInputMethod": "x", "theme": "nope", "autoFillMode": 1}"#;
+    let problems = s.read(json);
+    assert_eq!(s, Settings::default());
+    assert_eq!(problems.len(), 5);
+    assert_eq!(problems[0], "invalid value for \"tabWidth\": 0");
+    assert_eq!(s.read("[]"), ["top-level must be an object"]);
+    assert!(s.read("{")[0].starts_with("invalid JSON"));
+    assert_eq!(s, Settings::default());
+}
+
+#[test]
+fn colours_are_kept_for_each_theme() {
+    let mut s = Settings::default();
+    let json = r##"{"nord": {"ui": {"cursor": "#ff0000"}}, "slate-dark": {"ui": {"cursor": "#00ff00"}}}"##;
+    assert_eq!(s.read_colors(json), [""; 0]);
+    assert_eq!(s.theme().color(Part::Cursor), Color(0x00FF_00FF));
+    s.theme = "nord".into();
+    assert_eq!(s.theme().color(Part::Cursor), Color(0xFF00_00FF));
+    s.theme = "dark".into();
+    assert_eq!(s.theme(), style::Theme::named("dark"));
+
+    let wrong = s.read_colors(r#"{"nord": {"ui": {"cursor": "red"}}, "nrod": {}}"#);
+    assert_eq!(wrong, ["nord: invalid color: ui.cursor", "nrod: unknown theme"]);
+}
+
+#[test]
+fn every_item_has_its_own_names() {
+    let mut names = BTreeSet::new();
+    for s in Setting::all() {
+        assert!(names.insert(s.key), "{}", s.key);
+        assert!(names.insert(s.command) || s.command == s.key, "{}", s.command);
+        assert_eq!(Setting::find(s.key).map(|f| f.key), Some(s.key));
+        for command in [format!("set-{}", s.command), format!("get-{}", s.command)] {
+            assert_eq!(Setting::of_command(&command).map(|f| f.key), Some(s.key));
+        }
+        assert!(s.toggles.is_empty() || s.is_flag(), "{}", s.key);
+        assert!(s.toggles.iter().all(|t| Setting::of_command(t).is_some_and(|f| f.key == s.key)));
+    }
+    assert!(Setting::of_command("set-mark-command").is_none());
+}
+
+#[test]
+fn what_is_shown_can_be_typed_back() {
+    let mut changed = Settings::default();
+    let json = r#"{"fontFamily": "JetBrains Mono, Consolas", "mozcProfileDir": "/tmp/a b", "tabWidth": 8,
+        "theme": "gruvbox", "killRegionDwim": true, "displayDateTimeFormat": "HH:mm "}"#;
+    assert_eq!(changed.read(json), [""; 0]);
+    for settings in [Settings::default(), changed] {
+        for s in Setting::all() {
+            let value = s.get(&settings);
+            assert_eq!(s.parse(&s.show(&value)).as_ref(), Ok(&value), "{}", s.key);
+            let mut copy = Settings::default();
+            assert_eq!(s.set(&mut copy, &value), Some(()), "{}", s.key);
+            assert_eq!(s.get(&copy), value);
+        }
+    }
+}
+
+#[test]
+fn wrong_input_is_explained() {
+    let error = |key: &str, typed: &str| Setting::find(key).expect(key).parse(typed).expect_err("error");
+    assert_eq!(error("tabWidth", "x"), "Invalid number: x");
+    assert_eq!(error("tabWidth", "0"), "Value must be at least 1");
+    assert_eq!(error("tabWidth", "17"), "Value must be at most 16");
+    assert_eq!(error("fontSize", "5"), "Value must be at least 6");
+    assert_eq!(error("autoFillMode", "maybe"), "Invalid value: maybe. Use on/off.");
+    assert_eq!(error("displayDateTimeFormat", " "), "Type a value");
+    assert_eq!(error("japaneseInputMethod", "x"), "Use one of os, mozc");
+}
+
+fn any_value() -> impl Strategy<Value = Value> {
+    prop_oneof![
+        any::<bool>().prop_map(Value::from),
+        any::<i64>().prop_map(Value::from),
+        (0..100_i64).prop_map(Value::from),
+        ".{0,12}".prop_map(Value::from),
+        Just(json!(null)),
+        Just(json!([1])),
+    ]
+}
+
+proptest! {
+    #[test]
+    fn a_value_is_taken_whole_or_not_at_all(value in any_value(), typed in ".{0,8}") {
+        for s in Setting::all() {
+            let mut settings = Settings::default();
+            if s.set(&mut settings, &value).is_none() {
+                prop_assert_eq!(&settings, &Settings::default());
+            }
+            // 打ち込めた値は、必ず入る
+            if let Ok(value) = s.parse(&typed) {
+                prop_assert!(s.set(&mut settings, &value).is_some(), "{} {typed:?}", s.key);
+            }
+        }
+    }
+}

@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::files;
 use crate::search::{self, Stop};
 use crate::session::Wake;
-use crate::settings;
+use crate::store;
 
 pub(crate) enum Job {
     Open(Request, PathBuf),
@@ -71,7 +71,7 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
                     thread::spawn(move || run_task(request, &task, &stop, &events, &wake));
                     continue;
                 }
-                Job::Remember { path, key, value } => match settings::remember(&path, key, value) {
+                Job::Remember { path, key, value } => match store::remember(&path, key, value) {
                     Ok(()) => continue,
                     Err(reason) => HostEvent::Message(reason),
                 },

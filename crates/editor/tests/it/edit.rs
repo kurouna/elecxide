@@ -1,6 +1,6 @@
 //! 元: elecxzy `keybinds/EmacsCommands.test.ts`、`utils/{electricPair,electricIndent,commentUtils,blankLineUtils}.test.ts`
 
-use editor::Options;
+use settings::Settings;
 use testkit::{Harness, check};
 
 #[test]
@@ -115,8 +115,8 @@ fn comments() {
     assert_eq!(h.keys("M-;").message(), "No comment syntax is defined for Text");
 }
 
-fn with(options: Options, before: &str) -> Harness {
-    let mut h = Harness::with_options(options);
+fn with(settings: Settings, before: &str) -> Harness {
+    let mut h = Harness::with_settings(settings);
     h.open("t.txt", before);
     h
 }
@@ -124,7 +124,7 @@ fn with(options: Options, before: &str) -> Harness {
 #[test]
 fn electric_pairs() {
     let pairs = |before: &str, typed: &str| {
-        let mut h = with(Options { electric_pair: true, ..Options::default() }, before);
+        let mut h = with(Settings { electric_pair: true, ..Settings::default() }, before);
         h.type_text(typed);
         h.state()
     };
@@ -141,7 +141,7 @@ fn electric_pairs() {
 
 #[test]
 fn electric_indent_opens_a_block() {
-    let options = Options { electric_pair: true, electric_indent: true, ..Options::default() };
+    let options = Settings { electric_pair: true, electric_indent: true, ..Settings::default() };
     assert_eq!(with(options.clone(), "  f {|}").keys("Enter").state(), "  f {\n      |\n  }");
     assert_eq!(with(options, "  ab|").keys("Enter").state(), "  ab\n  |");
 }

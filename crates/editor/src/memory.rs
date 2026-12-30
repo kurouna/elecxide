@@ -75,7 +75,7 @@ impl Editor {
 
     /// 今いる位置を覚える。先頭にいるなら、覚えるまでもない。
     pub(crate) fn note_places(&mut self, ids: &[BufferId]) {
-        if !self.options.save_place {
+        if !self.settings().save_place {
             return;
         }
         self.remember_point();
@@ -104,7 +104,7 @@ impl Editor {
 
     /// 前に開いていたときの位置。
     pub(crate) fn place_in(&self, path: &Path) -> Option<(usize, usize)> {
-        let places = self.memory.places.iter().filter(|_| self.options.save_place);
+        let places = self.memory.places.iter().filter(|_| self.settings().save_place);
         places.into_iter().find(|p| self.is_same(&p.path, path)).map(|p| (p.line, p.column))
     }
 

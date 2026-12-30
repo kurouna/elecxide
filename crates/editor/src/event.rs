@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
+use style::Face;
 use text::{LineEnding, Pattern, Text};
 
-use crate::display::face::Face;
 use crate::extension::{Edits, Invocation};
 use crate::input::key::Chord;
 use crate::model::buffer::{BufferId, FileStamp};
@@ -319,5 +319,7 @@ pub enum HostEvent {
     /// 拡張や AI エージェントからの編集。
     Edits(Edits),
     Message(String),
+    /// 入っている書体の名前。
+    Fonts(Vec<String>),
     CloseRequested,
 }

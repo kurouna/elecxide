@@ -1,0 +1,124 @@
+//! 配色。`Face` と `Part` に、実際の色を割り当てる。
+
+use std::collections::BTreeMap;
+
+use constants::style::MIN_CONTRAST;
+use serde_json::Value;
+
+use crate::{Color, Face, Part, Style};
+
+macro_rules! built_in {
+    ($($name:literal,)*) => {
+        &[$(($name, include_str!(concat!("../../../assets/themes/", $name, ".json"))),)*]
+    };
+}
+
+/// 組み込みの配色。先頭が標準。
+const BUILT_IN: &[(&str, &str)] = built_in![
+    "slate-dark",
+    "slate-light",
+    "classic",
+    "dark",
+    "light",
+    "cyber",
+    "cute",
+    "tokyo-night",
+    "rose-pine-dawn",
+    "gruvbox",
+    "nord",
+    "forest",
+    "e-paper",
+    "terminal-green",
+    "terminal-amber",
+    "terminal-white",
+];
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Theme {
+    parts: BTreeMap<Part, Color>,
+    faces: BTreeMap<Face, Style>,
+}
+
+impl Theme {
+    pub const DEFAULT: &str = BUILT_IN[0].0;
+
+    pub fn names() -> impl Iterator<Item = &'static str> {
+        BUILT_IN.iter().map(|(name, _)| *name)
+    }
+
+    /// 組み込みの配色。知らない名前なら標準のもの。
+    pub fn named(name: &str) -> Self {
+        let (_, json) = BUILT_IN.iter().find(|(n, _)| *n == name).unwrap_or(&BUILT_IN[0]);
+        let mut theme = Self::default();
+        theme.apply(&serde_json::from_str(json).unwrap_or_default());
+        theme
+    }
+
+    /// 書いてある色だけを替える。`extends` があれば、先にその配色にする。返すのは、読めなかった所の説明。
+    pub fn apply(&mut self, spec: &Value) -> Vec<String> {
+        let mut problems = Vec::new();
+        if let Some(parent) = spec["extends"].as_str() {
+            *self = Self::named(parent);
+        }
+        for (name, value) in entries(&spec["ui"]) {
+            match (Part::named(name), value.as_str().and_then(Color::parse)) {
+                (Some(part), Some(color)) => _ = self.parts.insert(part, color),
+                (None, _) => problems.push(format!("unknown color: ui.{name}")),
+                (_, None) => problems.push(format!("invalid color: ui.{name}")),
+            }
+        }
+        for (name, value) in entries(&spec["faces"]) {
+            match Face::named(name) {
+                Some(face) => {
+                    let style = self.faces.entry(face).or_default();
+                    problems.extend(
+                        restyle(style, value).map(|key| format!("invalid value: faces.{name}.{key}")),
+                    );
+                }
+                None => problems.push(format!("unknown face: faces.{name}")),
+            }
+        }
+        self.keep_readable();
+        problems
+    }
+
+    /// 地の色に埋もれる文字は、ふつうの文字の色で出す。
+    fn keep_readable(&mut self) {
+        let background = self.color(Part::Background);
+        for style in self.faces.values_mut().filter(|s| s.background.is_none()) {
+            style.color = style.color.filter(|c| c.contrast(background) >= MIN_CONTRAST);
+        }
+    }
+
+    pub fn color(&self, part: Part) -> Color {
+        self.parts.get(&part).copied().unwrap_or_default()
+    }
+
+    pub fn style(&self, face: Face) -> Style {
+        self.faces.get(&face).copied().unwrap_or_default()
+    }
+
+    pub fn is_dark(&self) -> bool {
+        self.color(Part::Background).luminance() < self.color(Part::Foreground).luminance()
+    }
+}
+
+fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    value.as_object().into_iter().flatten()
+}
+
+/// 書いてある所だけを替える。返すのは、読めなかった項目。
+fn restyle<'a>(style: &mut Style, spec: &'a Value) -> impl Iterator<Item = &'a String> {
+    entries(spec).filter_map(move |(key, value)| {
+        let color = || value.as_str().and_then(Color::parse);
+        let read = match key.as_str() {
+            "color" => color().map(|c| style.color = Some(c)),
+            "background" => color().map(|c| style.background = Some(c)),
+            "bold" => value.as_bool().map(|on| style.bold = on),
+            "italic" => value.as_bool().map(|on| style.italic = on),
+            "underline" => value.as_bool().map(|on| style.underline = on),
+            _ => None,
+        };
+        read.is_none().then_some(key)
+    })
+}

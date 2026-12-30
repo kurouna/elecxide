@@ -6,7 +6,7 @@ use std::cmp::Reverse;
 use std::ops::{ControlFlow, Range};
 
 use constants::syntax::MATCH_LIMIT;
-use editor::Face;
+use style::Face;
 use text::{Change, LineCol, Text};
 use tree_sitter::{
     InputEdit, Node, ParseOptions, Parser, Point, QueryCursor, StreamingIterator, TextProvider, Tree,

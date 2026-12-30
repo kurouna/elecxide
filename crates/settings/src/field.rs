@@ -1,0 +1,116 @@
+//! 値の種類ごとの、読み書きと検査。
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::values::Settings;
+
+/// `Settings` の欄の 1 つ。
+#[derive(Debug)]
+pub(crate) struct Field<T: 'static> {
+    pub get: fn(&Settings) -> &T,
+    pub get_mut: fn(&mut Settings) -> &mut T,
+}
+
+/// 値の種類と、しまう所。
+#[derive(Debug)]
+pub(crate) enum Kind {
+    Flag(Field<bool>),
+    /// 整数。下限と上限を含む。
+    Number(Field<usize>, usize, usize),
+    /// 空でない文字。
+    Text(Field<String>),
+    /// 決まったものから選ぶ。
+    Choice {
+        names: fn() -> Vec<&'static str>,
+        get: fn(&Settings) -> &str,
+        /// 渡すのは `names` にあるものだけ。
+        set: fn(&mut Settings, &'static str),
+    },
+    /// CSS の `font-family` と同じ書き方。
+    Fonts(Field<Vec<String>>),
+    Path(Field<Option<PathBuf>>),
+}
+
+/// 空の書体や置き場所を、打ち込むときと見せるときの言葉。
+const UNSET: &str = "default";
+
+impl Kind {
+    pub fn get(&self, settings: &Settings) -> Value {
+        match self {
+            Self::Flag(f) => (*(f.get)(settings)).into(),
+            Self::Number(f, ..) => (*(f.get)(settings)).into(),
+            Self::Text(f) => (f.get)(settings).as_str().into(),
+            Self::Choice { get, .. } => get(settings).into(),
+            Self::Fonts(f) => {
+                let quoted =
+                    |name: &String| if name.contains(' ') { format!("\"{name}\"") } else { name.clone() };
+                (f.get)(settings).iter().map(quoted).collect::<Vec<_>>().join(", ").into()
+            }
+            Self::Path(f) => {
+                (f.get)(settings).as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()).into()
+            }
+        }
+    }
+
+    pub fn set(&self, settings: &mut Settings, value: &Value) -> Option<()> {
+        match self {
+            Self::Flag(f) => *(f.get_mut)(settings) = value.as_bool()?,
+            Self::Number(f, min, max) => {
+                let n = value.as_u64().and_then(|n| usize::try_from(n).ok())?;
+                *(f.get_mut)(settings) = (*min..=*max).contains(&n).then_some(n)?;
+            }
+            Self::Text(f) => {
+                *(f.get_mut)(settings) = value.as_str().filter(|s| !s.trim().is_empty())?.to_owned();
+            }
+            Self::Choice { names, set, .. } => {
+                let wanted = value.as_str()?;
+                set(settings, names().into_iter().find(|name| *name == wanted)?);
+            }
+            Self::Fonts(f) => {
+                let names = value.as_str()?.split(',').map(|s| s.trim().trim_matches(['"', '\'']).trim());
+                *(f.get_mut)(settings) = names.filter(|s| !s.is_empty()).map(str::to_owned).collect();
+            }
+            Self::Path(f) => {
+                let path = value.as_str()?.trim();
+                *(f.get_mut)(settings) = (!path.is_empty()).then(|| path.into());
+            }
+        }
+        Some(())
+    }
+
+    pub fn parse(&self, typed: &str) -> Result<Value, String> {
+        let word = typed.trim();
+        match self {
+            Self::Flag(_) => match word.to_lowercase().as_str() {
+                "on" | "true" | "yes" | "1" | "t" => Ok(true.into()),
+                "off" | "false" | "no" | "0" | "nil" => Ok(false.into()),
+                _ => Err(format!("Invalid value: {typed}. Use on/off.")),
+            },
+            Self::Number(_, min, max) => match word.parse::<i64>() {
+                Err(_) => Err(format!("Invalid number: {typed}")),
+                Ok(n) if n < *min as i64 => Err(format!("Value must be at least {min}")),
+                Ok(n) if n > *max as i64 => Err(format!("Value must be at most {max}")),
+                Ok(n) => Ok(n.into()),
+            },
+            Self::Text(_) if word.is_empty() => Err("Type a value".into()),
+            Self::Text(_) => Ok(typed.into()),
+            Self::Choice { names, .. } => {
+                let found = names().into_iter().find(|name| name.eq_ignore_ascii_case(word));
+                found.map(Value::from).ok_or_else(|| format!("Use one of {}", names().join(", ")))
+            }
+            Self::Fonts(_) | Self::Path(_) if word == UNSET => Ok("".into()),
+            Self::Fonts(_) | Self::Path(_) => Ok(word.into()),
+        }
+    }
+
+    pub fn show(&self, value: &Value) -> String {
+        match value {
+            Value::Bool(on) => if *on { "on" } else { "off" }.into(),
+            Value::String(s) if s.is_empty() => UNSET.into(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        }
+    }
+}

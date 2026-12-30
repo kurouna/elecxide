@@ -1,6 +1,6 @@
 //! 元: elecxzy `utils/{searchUtils,isearchOrigin,isearchPrompt}.test.ts`
 
-use editor::Face;
+use style::Face;
 use testkit::Harness;
 
 #[test]

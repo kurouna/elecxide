@@ -35,8 +35,8 @@ enum Pair {
 fn self_insert(c: &mut Context<'_>) -> CommandResult {
     let count = c.count();
     let s = c.arg(0).to_owned();
-    let (pairs, overwrite) = (c.editor.options.electric_pair, c.editor.keyboard.overwrite);
-    let options = &c.editor.options;
+    let (pairs, overwrite) = (c.editor.settings().electric_pair, c.editor.keyboard.overwrite);
+    let options = c.editor.settings();
     let is_filling = options.auto_fill && c.editor.mode.prompt().is_none();
     let fill = is_filling.then_some((options.wrap_column, options.tab_width));
     let mut doc = c.doc();
@@ -137,9 +137,9 @@ fn apply_pair(doc: &mut Doc<'_>, pair: Pair) {
 /// 改行を入れる。`indent` なら、括弧の段に合わせて字下げする。
 pub(super) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
     let count = c.count();
-    let tab_width = c.editor.options.tab_width;
-    let electric = c.editor.options.electric_pair;
-    let indent = indent || c.editor.options.electric_indent;
+    let tab_width = c.editor.settings().tab_width;
+    let electric = c.editor.settings().electric_pair;
+    let indent = indent || c.editor.settings().electric_indent;
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
     let text = doc.text();

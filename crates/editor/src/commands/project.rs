@@ -45,7 +45,7 @@ const FILES: Picker = Picker {
     history: "",
     candidates: |ask: &Ask<'_>, typed| {
         let files = ask.editor.features.project.files.iter().map(String::as_str);
-        let found = completion::narrow(files, typed, ask.editor.options.case_sensitive_search);
+        let found = completion::narrow(files, typed, ask.editor.settings().case_sensitive_search);
         found.take(CANDIDATE_MAX).map(Candidate::from).collect()
     },
     accepts: Accepts::Selected,

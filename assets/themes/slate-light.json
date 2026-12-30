@@ -4,6 +4,8 @@
     "foreground": "#212830",
     "cursor": "#2f5f9e",
     "line-number": "#97a3b0",
+    "title-bar-background": "#43566d",
+    "title-bar-foreground": "#edf1f6",
     "mode-line-background": "#43566d",
     "mode-line-foreground": "#edf1f6",
     "inactive-mode-line-background": "#d9e0e8",

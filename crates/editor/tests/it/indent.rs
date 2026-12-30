@@ -1,11 +1,12 @@
 //! 元: elecxzy `utils/electricIndent.test.ts`、`hooks/useIndent.dom.test.ts`、`hooks/useShift.dom.test.ts`。
 //! 揃え方そのものは `transform` で確かめる。
 
-use editor::{Bottom, Options};
+use editor::Bottom;
+use settings::Settings;
 use testkit::{Harness, check};
 
 fn file(name: &str, marked: &str) -> Harness {
-    let mut h = Harness::with_options(Options { electric_indent: true, ..Options::default() });
+    let mut h = Harness::with_settings(Settings { electric_indent: true, ..Settings::default() });
     h.open(name, marked);
     h
 }

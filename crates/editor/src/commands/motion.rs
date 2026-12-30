@@ -59,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .check(check_number)]),
     CommandSpec::new("move-to-column", "Go to a column of this line", NONE, |c| {
         let column = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
-        let tab_width = c.editor.options.tab_width;
+        let tab_width = c.editor.settings().tab_width;
         let mut doc = c.doc();
         let line = doc.text().line_range(doc.text().line_of(doc.cursor()));
         let at = line.start + byte_at_column(&doc.text().slice(line), column, tab_width);
@@ -123,7 +123,7 @@ fn lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
 /// 折り返しによらず、行を単位に動く。横の位置は行頭からの桁で保つ。
 fn logical_lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let n = c.count() * direction;
-    let tab = c.editor.options.tab_width;
+    let tab = c.editor.settings().tab_width;
     let mut doc = c.doc();
     let text = doc.text();
     let at = text.line_col(doc.cursor());

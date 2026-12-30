@@ -43,6 +43,8 @@ pub mod editing {
     /// 段落を折る桁の上限。
     pub const WRAP_COLUMN_MAX: usize = 200;
     pub const TAB_WIDTH_MAX: usize = 16;
+    pub const FONT_SIZE_MIN: usize = 6;
+    pub const FONT_SIZE_MAX: usize = 72;
     /// undo とキルリングの件数に選べる上限。
     pub const UNDO_LIMIT: usize = 100_000;
     pub const KILL_RING_LIMIT: usize = 10_000;
@@ -120,6 +122,12 @@ pub mod listing {
     /// コマンドの一覧の、キーと名前の欄の幅の上限。
     pub const APROPOS_KEY_COLUMNS: usize = 20;
     pub const APROPOS_NAME_COLUMNS: usize = 40;
+}
+
+/// 配色。
+pub mod style {
+    /// 本文の文字と地の明るさの比の下限。これより埋もれる色は使わない。
+    pub const MIN_CONTRAST: f32 = 3.;
 }
 
 /// 描画。長さはピクセル。

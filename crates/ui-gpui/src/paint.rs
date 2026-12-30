@@ -3,13 +3,12 @@
 use std::rc::Rc;
 
 use constants::ui::{BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING};
-use editor::{Bottom, Face, Frame, ModeLine, Popup, Rect, Row, TextMeasure, WindowFrame};
+use editor::{Bottom, Frame, ModeLine, Popup, Rect, Row, TextMeasure, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
-use host::{Color, Style, Theme};
+use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::geometry::Geometry;
 use crate::measure::Metrics;
-use crate::style::segments;
 
 pub(crate) struct Painter {
     pub frame: Rc<Frame>,
@@ -31,7 +30,7 @@ fn bounds(r: Rect) -> Bounds<Pixels> {
 impl Painter {
     pub fn paint(&self, window: &mut Window, cx: &mut App) {
         let all = Rect { x: 0., y: 0., width: self.width, height: self.geometry.height };
-        window.paint_quad(fill(bounds(all), hsla(self.theme.background)));
+        window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
         for w in &self.frame.windows {
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
                 self.window(w, window, cx);
@@ -80,7 +79,7 @@ impl Painter {
                 let text = Rect { x: left, width: (body.x + body.width - left).max(0.), ..body };
                 window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
                     let x = w.rect.x + w.gutter - row.scroll_x;
-                    self.row(row, x, y, self.theme.foreground, window, cx);
+                    self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
                     if let Some(cursor) = w.cursor.filter(|c| c.row == i) {
                         let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
                         self.cursor(row, cursor.byte, x, y, is_typing, w.mode_line.is_overwrite, window);
@@ -94,7 +93,7 @@ impl Painter {
                         &number,
                         w.rect.x + w.gutter - digit - width,
                         y,
-                        self.theme.line_number,
+                        self.theme.color(Part::LineNumber),
                         window,
                         cx,
                     );
@@ -105,18 +104,26 @@ impl Painter {
                 let x = x + self.metrics.x_at(&w.rows[label.row].text, label.byte);
                 let spans = vec![(0..label.text.len(), Face::Label)];
                 let text = Row { text: label.text.clone(), spans, ..Row::default() };
-                self.row(&text, x, self.geometry.row_y(w, label.row), self.theme.foreground, window, cx);
+                self.row(
+                    &text,
+                    x,
+                    self.geometry.row_y(w, label.row),
+                    self.theme.color(Part::Foreground),
+                    window,
+                    cx,
+                );
             }
             if let Some(thumb) = self.geometry.thumb(w) {
                 let inset = Rect { x: thumb.x + 2., width: thumb.width - 4., ..thumb };
                 window.paint_quad(
-                    fill(bounds(inset), hsla(self.theme.scrollbar)).corner_radii(px(inset.width / 2.)),
+                    fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)))
+                        .corner_radii(px(inset.width / 2.)),
                 );
             }
         });
         if w.rect.x > 0. {
             let border = Rect { width: BORDER, ..w.rect };
-            window.paint_quad(fill(bounds(border), hsla(self.theme.popup_border)));
+            window.paint_quad(fill(bounds(border), hsla(self.theme.color(Part::PopupBorder))));
         }
         self.mode_line(w, body.y + body.height, window, cx);
     }
@@ -163,7 +170,7 @@ impl Painter {
             w if w > 0. => w,
             _ => self.metrics.x_at("0", 1),
         };
-        let color = hsla(self.theme.cursor);
+        let color = hsla(self.theme.color(Part::Cursor));
         let color = if is_active && !block { color } else { color.opacity(FAINT) };
         window.paint_quad(fill(bounds(self.line(left, y, width)), color));
     }
@@ -171,9 +178,9 @@ impl Painter {
     fn mode_line(&self, w: &WindowFrame, y: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
         let (background, foreground) = if w.is_active {
-            (t.mode_line_background, t.mode_line_foreground)
+            (t.color(Part::ModeLineBackground), t.color(Part::ModeLineForeground))
         } else {
-            (t.inactive_mode_line_background, t.inactive_mode_line_foreground)
+            (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
         };
         window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(background)));
         let (left, right) = mode_line_text(&w.mode_line);
@@ -187,8 +194,11 @@ impl Painter {
 
     fn bottom(&self, window: &mut Window, cx: &mut App) {
         let y = self.geometry.bottom_y();
-        let color = self.theme.minibuffer_foreground;
-        window.paint_quad(fill(bounds(self.line(0., y, self.width)), hsla(self.theme.minibuffer_background)));
+        let color = self.theme.color(Part::MinibufferForeground);
+        window.paint_quad(fill(
+            bounds(self.line(0., y, self.width)),
+            hsla(self.theme.color(Part::MinibufferBackground)),
+        ));
         match &self.frame.bottom {
             Bottom::Echo(message) => _ = self.label(message, 0., y, color, window, cx),
             Bottom::Prompt { label, input, cursor, notice, popup } => {
@@ -223,9 +233,9 @@ impl Painter {
         let t = &self.theme;
         window.with_content_mask(Some(ContentMask { bounds: bounds(rect) }), |window| {
             window.paint_quad(
-                fill(bounds(rect), hsla(t.popup_background))
+                fill(bounds(rect), hsla(t.color(Part::PopupBackground)))
                     .border_widths(px(BORDER))
-                    .border_color(hsla(t.popup_border)),
+                    .border_color(hsla(t.color(Part::PopupBorder))),
             );
             for (i, item) in popup.items.iter().enumerate() {
                 let y = rect.y + i as f32 * self.line_height();
@@ -234,7 +244,7 @@ impl Painter {
                 {
                     window.paint_quad(fill(bounds(self.line(rect.x, y, rect.width)), hsla(background)));
                 }
-                self.label(item, rect.x + PADDING, y, t.foreground, window, cx);
+                self.label(item, rect.x + PADDING, y, t.color(Part::Foreground), window, cx);
             }
         });
     }

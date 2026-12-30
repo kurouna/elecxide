@@ -34,7 +34,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", NONE, |c| {
-        let wrapping = c.editor.options.line_wrapping;
+        let wrapping = c.editor.settings().line_wrapping;
         let buffer = c.doc().buffer;
         let truncate = !buffer.truncate_lines.unwrap_or(!wrapping);
         buffer.truncate_lines = Some(truncate);

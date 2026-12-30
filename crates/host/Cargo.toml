@@ -18,10 +18,12 @@ ignore.workspace = true
 jiff.workspace = true
 platform.workspace = true
 serde_json.workspace = true
+settings.workspace = true
 syntax.workspace = true
 text.workspace = true
 
 [dev-dependencies]
+style.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 testkit.workspace = true

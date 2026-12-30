@@ -7,9 +7,10 @@ use std::path::PathBuf;
 
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
-    HostEvent, Input, Keymaps, LoadedFile, OpenError, Options, Renamed, Reply, SaveError, SaveGuard,
-    SavedFile, TextMeasure, WindowId,
+    HostEvent, Input, Keymaps, LoadedFile, OpenError, Renamed, Reply, SaveError, SaveGuard, SavedFile,
+    TextMeasure, WindowId,
 };
+use settings::Settings;
 use text::LineEnding;
 
 pub const DEFAULT_KEYMAP: &str = include_str!("../../../assets/keymaps/default.json");
@@ -78,22 +79,23 @@ pub fn root() -> PathBuf {
 
 impl Default for Harness {
     fn default() -> Self {
-        Self::with_options(Options::default())
+        Self::with_settings(Settings::default())
     }
 }
 
 impl Harness {
-    pub fn with_options(options: Options) -> Self {
+    pub fn with_settings(settings: Settings) -> Self {
         let env = Environment {
             home: root().join("home"),
             current_dir: root(),
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
+            fonts: vec!["Alpha Mono".into(), "Beta Mono".into()],
         };
         let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap");
-        let measure = Cells { tab_width: options.tab_width };
+        let measure = Cells { tab_width: settings.tab_width };
         Self {
-            editor: Editor::new(options, env, keymaps),
+            editor: Editor::new(settings, env, keymaps),
             host: FakeHost { clipboard: None, now: NOW, measure },
             files: BTreeMap::new(),
             hold: false,

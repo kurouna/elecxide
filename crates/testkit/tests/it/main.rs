@@ -76,3 +76,37 @@ fn the_editor_does_not_touch_the_outside_world() {
 fn tests_are_separated_from_sources() {
     only_in(&["testkit"], &["#[cfg(test)]", "#[test]"]);
 }
+
+/// クレートごとの、使ってよいこのリポジトリのクレート。
+const MAY_USE: &[(&str, &[&str])] = &[
+    ("constants", &[]),
+    ("text", &["constants"]),
+    ("style", &["constants"]),
+    ("transform", &["constants", "text"]),
+    ("settings", &["constants", "style"]),
+    ("syntax", &["constants", "style", "text"]),
+    ("platform", &[]),
+    ("editor", &["constants", "settings", "style", "text", "transform"]),
+    ("host", &["constants", "editor", "platform", "settings", "syntax", "text"]),
+    ("ui-gpui", &["constants", "editor", "host", "platform", "settings", "style"]),
+    ("app", &["host", "platform", "ui-gpui"]),
+    ("testkit", &["editor", "settings", "text"]),
+];
+
+#[test]
+fn crates_depend_in_one_direction() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut found = 0;
+    for entry in fs::read_dir(&crates).expect("crates").flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(manifest) = fs::read_to_string(entry.path().join("Cargo.toml")) else { continue };
+        let (_, allowed) = MAY_USE.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
+        let section = manifest.split("\n[").find_map(|s| s.strip_prefix("dependencies]"));
+        let used = section.unwrap_or_default().lines().filter_map(|l| l.split(['.', ' ']).next());
+        for used in used.filter(|u| MAY_USE.iter().any(|(n, _)| n == u)) {
+            assert!(allowed.contains(&used), "{name} から {used} は使わない");
+        }
+        found += 1;
+    }
+    assert_eq!(found, MAY_USE.len());
+}

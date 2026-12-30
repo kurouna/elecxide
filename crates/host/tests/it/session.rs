@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use editor::{Bottom, Chord, Face, Handled, Input};
+use editor::{Bottom, Chord, Handled, Input};
 use host::input_method::{Engine, Reply, StartEngine};
-use host::{Paths, Request, Session, Settings};
+use host::{ChooseEngine, Paths, Request, Session};
+use style::Face;
 use tempfile::TempDir;
 use testkit::FakeHost;
 
@@ -23,14 +24,10 @@ struct Running {
 const LIMIT: Duration = Duration::from_secs(20);
 
 fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
-    start_with(files, open, Session::engine_of)
+    start_with(files, open, Box::new(Session::engine_of))
 }
 
-fn start_with(
-    files: &[(&str, &str)],
-    open: &[&str],
-    engine: impl FnOnce(&Settings, &Paths) -> Option<StartEngine>,
-) -> Running {
+fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Running {
     let dir = tempfile::tempdir().expect("dir");
     for (name, content) in files {
         fs::write(dir.path().join(name), content).expect("write");
@@ -122,7 +119,7 @@ fn labels_come_up_after_a_pause() {
 #[test]
 fn a_changed_setting_is_written_back() {
     let mut r = start(&[("config.json", r#"{"mine": 1, "tabWidth": 2, "showParenMode": true}"#)], &[]);
-    assert_eq!(r.session.settings().options.tab_width, 2);
+    assert_eq!(r.session.editor().settings().tab_width, 2);
     r.session.handle_command("line-number-mode", &mut r.host);
     let path = r.dir.path().join("config.json");
     let expected =
@@ -191,7 +188,8 @@ fn with_slow_engine() -> (Running, Sender<()>) {
         gate.recv().map_err(io::Error::other)?;
         Ok(Box::new(Shout))
     });
-    (start_with(&[], &[], |_, _| Some(start)), go)
+    let mut start = Some(start);
+    (start_with(&[], &[], Box::new(move |_, _| Ok(start.take()))), go)
 }
 
 #[test]
@@ -213,6 +211,63 @@ fn waiting_for_the_engine_can_be_given_up() {
     drop(go);
     r.until("起動の失敗", |s| s.editor().buffer().text().len() == 2);
     assert_eq!(r.text(), "bc", "起動に失敗しても、打った分は残る");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
+}
+
+/// 消えるときに知らせるエンジン。
+struct Farewell(Sender<&'static str>);
+
+impl Engine for Farewell {
+    fn send(&mut self, _: &str) -> io::Result<Reply> {
+        Ok(Reply::default())
+    }
+}
+
+impl Drop for Farewell {
+    fn drop(&mut self) {
+        let _ = self.0.send("消えた");
+    }
+}
+
+#[test]
+fn the_engine_follows_the_settings() {
+    let (sender, log) = channel();
+    let choose: ChooseEngine = Box::new(move |settings, _| {
+        let sender = sender.clone();
+        let start: StartEngine = Box::new(move || {
+            let _ = sender.send("始まった");
+            Ok(Box::new(Farewell(sender)))
+        });
+        Ok((settings.input_method == settings::InputMethod::Mozc).then_some(start))
+    });
+    let next = || log.recv_timeout(LIMIT).expect("エンジンの出入り");
+    let mut r = start_with(&[], &[], choose);
+    r.keys("C-\\");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod], "初めは OS の IME");
+
+    r.keys("M-x s e t - j a p a n e s e - i n p u t - m e t h o d Enter m o z c");
+    assert!(log.try_recv().is_err(), "選んでいる間は始めない");
+    r.keys("Enter");
+    assert_eq!(next(), "始まった");
+    r.keys("C-\\");
+    r.until("起動", |s| s.is_composer_on());
+
+    r.session.handle_command("line-number-mode", &mut r.host);
+    assert!(r.session.is_composer_on(), "ほかの設定では入れ替えない");
+    r.keys("M-x s e t - m o z c - p r o f i l e - d i r Enter");
+    assert!(log.try_recv().is_err());
+    for c in "/tmp/p".chars() {
+        let _ = r.session.handle(Input::Text(c.into()), &mut r.host);
+    }
+    r.keys("Enter");
+    assert_eq!((next(), next()), ("消えた", "始まった"), "前のものが終わってから始める");
+}
+
+#[test]
+fn mozc_without_its_helper_is_explained() {
+    let mut r = start(&[("config.json", r#"{"japaneseInputMethod": "mozc"}"#)], &[]);
+    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("mozc-helper-path")));
+    r.keys("C-\\");
     assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
 }
 
@@ -288,4 +343,13 @@ fn a_broken_state_file_starts_empty() {
     let mut r = start(&[("a.txt", "one"), ("state.json", "[")], &["a.txt"]);
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
     assert_eq!(r.text(), "one");
+}
+
+#[test]
+fn colours_changed_by_the_user_are_used() {
+    let colors = r##"{"nord": {"ui": {"cursor": "#ff0000"}}, "nrod": {}}"##;
+    let mut r = start(&[("config.json", r#"{"theme": "nord"}"#), ("color-config.json", colors)], &[]);
+    let cursor = r.session.editor().settings().theme().color(style::Part::Cursor);
+    assert_eq!(cursor, style::Color(0xFF00_00FF));
+    r.until("知らせ", |s| s.editor().message() == Some("color-config.json: nrod: unknown theme"));
 }

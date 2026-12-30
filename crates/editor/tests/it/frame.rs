@@ -1,8 +1,10 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
 use constants::display::COLUMN_SCAN_BYTES;
-use editor::{Cursor, Face, HostEvent, Input, Options, WindowFrame};
+use editor::{Cursor, HostEvent, Input, WindowFrame};
 use proptest::prelude::*;
+use settings::Settings;
+use style::Face;
 use testkit::Harness;
 
 fn window(h: &Harness) -> WindowFrame {
@@ -155,7 +157,7 @@ fn colours_move_with_edits_until_new_ones_arrive() {
 
 #[test]
 fn line_numbers_make_room() {
-    let h = Harness::with_options(Options { line_numbers: true, ..Options::default() });
+    let h = Harness::with_settings(Settings { line_numbers: true, ..Settings::default() });
     let w = window(&h);
     assert_eq!((w.rows[0].number, w.gutter), (Some(1), 5.));
 }
