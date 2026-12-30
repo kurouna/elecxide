@@ -9,6 +9,7 @@ use constants::preview::DIAGRAM_TIMEOUT;
 use document::{Draw, Fault, Ink, Picture};
 use host::process::control::Control;
 use host::worker::preview::apart::Apart;
+use host::worker::preview::figures::load;
 use style::Color;
 
 fn draw(source: &str, control: &Control) -> Result<Picture, Fault> {
@@ -32,7 +33,7 @@ fn dense() -> String {
 #[test]
 fn a_diagram_comes_back_from_the_copy() {
     let picture = draw("flowchart LR\n A[開始] --> B", &Control::default()).expect("a picture");
-    let svg = String::from_utf8_lossy(&picture.bytes).into_owned();
+    let svg = String::from_utf8(load(&picture).expect("bytes")).expect("utf-8");
     assert!(svg.contains("開始") && svg.contains("#1e1e2e") && svg.contains("MS Gothic"), "{svg}");
     let Err(Fault::Source(reason)) = draw("nonsense", &Control::default()) else { panic!("誤りになる") };
     assert!(reason.starts_with("Mermaid: "), "{reason}");

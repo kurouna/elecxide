@@ -1,77 +1,6 @@
-//! 文書に置く絵。中身は OS にも UI にも依らないバイト列で、大きさだけを読む。
+//! SVG を、描くだけで外に触らないものにし、大きさを読む。
 
 use std::borrow::Cow;
-use std::sync::Arc;
-
-use constants::preview::{MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PictureFormat {
-    Svg,
-    Png,
-    Jpeg,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Picture {
-    pub format: PictureFormat,
-    pub bytes: Arc<[u8]>,
-    /// 縮めないときの大きさ (論理 px)。どちらも 0 より大きい。
-    pub width: f32,
-    pub height: f32,
-}
-
-impl Picture {
-    /// 描けないもの、大きすぎるものは `None`。SVG からは、外のファイルを指すものを除く。
-    pub fn read(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() > MAX_PICTURE_BYTES {
-            return None;
-        }
-        let raster = png(bytes).map(|size| (PictureFormat::Png, size));
-        if let Some((format, (width, height))) = raster.or_else(|| Some((PictureFormat::Jpeg, jpeg(bytes)?)))
-        {
-            let is_drawable =
-                width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MAX_PICTURE_PIXELS;
-            return is_drawable.then(|| Self {
-                format,
-                bytes: bytes.into(),
-                width: width as f32,
-                height: height as f32,
-            });
-        }
-        let svg = without_outside(std::str::from_utf8(bytes).ok()?)?;
-        let (width, height) = svg_size(&svg)?;
-        Some(Self { format: PictureFormat::Svg, bytes: svg.as_bytes().into(), width, height })
-    }
-}
-
-fn number<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
-    bytes.get(at..at + N)?.try_into().ok()
-}
-
-fn png(bytes: &[u8]) -> Option<(u32, u32)> {
-    let is_png = bytes.starts_with(b"\x89PNG\r\n\x1a\n") && bytes.get(12..16)? == b"IHDR";
-    let side = |at| Some(u32::from_be_bytes(number(bytes, at)?));
-    is_png.then(|| Some((side(16)?, side(20)?)))?
-}
-
-fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
-    bytes.starts_with(&[0xff, 0xd8]).then_some(())?;
-    let mut at = 2;
-    loop {
-        let [0xff, kind] = number(bytes, at)? else { return None };
-        if kind == 0xff {
-            at += 1;
-            continue;
-        }
-        let side = |from| Some(u32::from(u16::from_be_bytes(number(bytes, from)?)));
-        // 絵の大きさを書いた区切り。`C4` `C8` `CC` は別のもの
-        if matches!(kind, 0xc0..=0xcf) && !matches!(kind, 0xc4 | 0xc8 | 0xcc) {
-            return Some((side(at + 7)?, side(at + 5)?));
-        }
-        at += 2 + usize::from(u16::from_be_bytes(number(bytes, at + 2)?)).max(2);
-    }
-}
 
 /// 属性の値を引用符ごと。`text` は `=` の前から。
 fn quoted(text: &str) -> Option<&str> {
@@ -85,7 +14,7 @@ fn quoted(text: &str) -> Option<&str> {
 ///
 /// 描く側は `<image href>` に書かれた場所をそのまま読みに行く。`\\host\…` なら、開いただけで相手の PC に名乗ってしまう。
 /// 要素ごとには分けず、文書の中と、埋め込んだ絵のほかを指す `href` をすべて除く。
-fn without_outside(svg: &str) -> Option<Cow<'_, str>> {
+pub(super) fn without_outside(svg: &str) -> Option<Cow<'_, str>> {
     const HREF: &str = "href";
     // 実体の宣言があると、下で見る文字と、読まれる文字が違ってくる
     if svg.contains("<!ENTITY") {
@@ -116,7 +45,7 @@ fn without_outside(svg: &str) -> Option<Cow<'_, str>> {
 }
 
 /// 根の要素に書かれた大きさ。無ければ、描く範囲の大きさ。
-fn svg_size(svg: &str) -> Option<(f32, f32)> {
+pub(super) fn size(svg: &str) -> Option<(f32, f32)> {
     let start = svg.find("<svg")? + "<svg".len();
     let mut end = start;
     let mut quote = None;

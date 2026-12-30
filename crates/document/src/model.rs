@@ -55,11 +55,12 @@ pub enum Content {
         /// 先頭が見出し。
         rows: Vec<TableRow>,
     },
-    /// 本文とは別に置いた画像。
+    /// 画像だけの段落。
     Figure {
-        source: String,
+        /// 書かれたままの、画像のある所。
+        images: Vec<String>,
         /// 画像を見せられないときの文字。
-        label: String,
+        text: Rich,
     },
     Picture(Arc<Picture>),
     /// うまく見せられなかった理由。

@@ -47,6 +47,14 @@ pub(super) fn resolve(link: &str, dir: Option<&Path>) -> Option<Target> {
     (!is_far).then(|| Target::File(paths::clean(&path)))
 }
 
+/// 文書に書かれたリンクが指す、手元のファイル。ほかの PC を指すものは `None`。
+pub fn linked_file(link: &str, dir: Option<&Path>) -> Option<PathBuf> {
+    match resolve(link, dir)? {
+        Target::File(path) => Some(path),
+        Target::Anchor(_) | Target::Outside(_) => None,
+    }
+}
+
 /// `:` の前の、行き先の種類。1 文字なら、ドライブの名前。
 fn scheme(link: &str) -> Option<&str> {
     let (name, _) = link.split_once(':')?;

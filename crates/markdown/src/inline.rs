@@ -140,17 +140,14 @@ impl Inline {
     /// 段落の中身。画像だけの段落なら、その画像。空なら何も無い。
     pub fn contents(self) -> Vec<Content> {
         let mut covered = 0;
-        let mut is_only_images = !self.images.is_empty() && self.rich.links.is_empty();
+        let mut is_only_images = !self.images.is_empty();
         for image in &self.images {
             is_only_images &= self.rich.text[covered..image.start].trim().is_empty();
             covered = image.end;
         }
         if is_only_images && self.rich.text[covered..].trim().is_empty() {
-            let figure = |image: &Image| Content::Figure {
-                source: image.source.clone(),
-                label: self.rich.text[image.start..image.end].to_owned(),
-            };
-            return self.images.iter().map(figure).collect();
+            let images = self.images.iter().map(|image| image.source.clone()).collect();
+            return vec![Content::Figure { images, text: self.rich() }];
         }
         let rich = self.rich();
         if rich.is_blank() { Vec::new() } else { vec![Content::Paragraph(rich)] }
@@ -158,5 +155,8 @@ impl Inline {
 }
 
 fn name_of(source: &str) -> String {
+    if source.starts_with("data:") {
+        return "image".into();
+    }
     source.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or("image").to_owned()
 }

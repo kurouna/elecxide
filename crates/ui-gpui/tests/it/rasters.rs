@@ -2,13 +2,18 @@
 
 use std::sync::Arc;
 
-use editor::{Picture, PictureFormat};
+use editor::{Picture, PictureFormat, PictureSource};
 use gpui::SvgRenderer;
-use ui_gpui::draw::pictures::make;
+use ui_gpui::draw::pictures::{make, of};
 use ui_gpui::layout::rasters::{Rasters, Wanted};
 
 fn picture() -> Arc<Picture> {
-    Arc::new(Picture { format: PictureFormat::Svg, bytes: Arc::from(&b""[..]), width: 1., height: 1. })
+    Arc::new(Picture {
+        format: PictureFormat::Svg,
+        source: PictureSource::Bytes(Arc::from(&b""[..])),
+        width: 1.,
+        height: 1.,
+    })
 }
 
 fn want(picture: &Arc<Picture>, width: u32) -> Wanted {
@@ -63,6 +68,35 @@ fn hidden_pictures_are_kept_within_a_limit() {
 fn an_unwanted_late_picture_is_given_back() {
     let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
     assert_eq!(rasters.made(&a, Some("late")), Some("late"));
+}
+
+/// 8x8 の、赤 10 緑 20 青 30 の 1 色。同じコマが 2 つある。
+fn gif() -> Vec<u8> {
+    let head = b"GIF89a\x08\0\x08\0\x80\0\0\x0a\x14\x1e\0\0\0";
+    // 毎回「消す」を挟み、1 画素を 3 ビットの 0 で書く
+    let mut bits = String::new();
+    (0..64).for_each(|_| bits.insert_str(0, "000100"));
+    let bits = format!("101{bits}");
+    let padded = format!("{bits:0>w$}", w = bits.len().next_multiple_of(8));
+    let mut data: Vec<u8> = (0..padded.len() / 8)
+        .map(|i| u8::from_str_radix(&padded[i * 8..i * 8 + 8], 2).expect("bits"))
+        .collect();
+    data.reverse();
+    let frame = [&b"\x2c\0\0\0\0\x08\0\x08\0\0\x02"[..], &[data.len() as u8], &data, b"\0"].concat();
+    [&head[..], &frame, &frame, b"\x3b"].concat()
+}
+
+/// 写真は、見える大きさの近くまで縮める。色と透け方は変わらない。
+#[test]
+fn a_large_picture_is_shrunk_on_the_way() {
+    let picture = Picture::read(&gif()).map(Arc::new).expect("a picture");
+    let want = of(&picture, 2., 2., 1.);
+    assert_eq!((want.width, want.height), (2, 2));
+    let image = make(&want, SvgRenderer::new(Arc::new(()))).expect("pixels");
+    assert_eq!((image.size(0).width.0, image.size(0).height.0, image.frame_count()), (2, 2, 1));
+    assert_eq!(image.as_bytes(0).expect("pixels"), [30, 20, 10, 255].repeat(4), "青、緑、赤、濃さ");
+    let near = of(&picture, 5., 5., 1.);
+    assert_eq!((near.width, near.height), (8, 8), "少し小さいだけなら、元のまま");
 }
 
 /// 図は頼んだ大きさちょうどに、写真は元の大きさのまま画素にする。壊れたものは作れない。

@@ -32,6 +32,7 @@ use crate::input::key::{Chord, Key};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
+pub use self::preview::linked_file;
 pub(crate) use self::text::typing::SELF_INSERT;
 pub(crate) use panels::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 

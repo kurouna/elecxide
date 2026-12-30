@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use editor::{Diagrams, Effect, HostEvent, Input, Reply, Sheet, Task};
+use editor::{Drawings, Effect, HostEvent, Input, Reply, Sheet, Task};
 use proptest::prelude::*;
 use testkit::Harness;
 
@@ -73,6 +73,41 @@ fn a_mistake_is_told_and_the_code_can_be_copied() {
     assert_eq!(h.host.clipboard.as_deref(), Some("oops"));
 }
 
+/// 画像は、文書のファイルのある所から探す。
+#[test]
+fn an_image_of_its_own_is_shown() {
+    let mut h = Harness::default();
+    resize(&mut h, 40, 20);
+    h.write("docs/a.png", "10x5");
+    h.write("a.png", "7x7");
+    open(
+        &mut h,
+        "docs/a.md",
+        "![one](a.png)\n\nsee ![two](a.png)\n\n![three](none.png)\n\n![web](https://a/b.png)\n",
+    );
+    h.keys("C-c v");
+    assert_eq!(pictures(&h), [(0, 0., 10., 5.)]);
+    assert_eq!(h.text(), "\n\nsee two\n\nCannot find none.png\n\nthree\n\nweb");
+}
+
+/// 画像だけを直したときは、開き直せば新しくなる。
+#[test]
+fn opening_again_reads_images_again() {
+    let mut h = Harness::default();
+    resize(&mut h, 40, 20);
+    h.write("a.png", "10x5");
+    open(&mut h, "a.md", "![one](a.png)\n");
+    h.keys("C-c v");
+    h.write("a.png", "20x5");
+    h.keys("C-c v C-c v");
+    assert_eq!(pictures(&h), [(0, 0., 20., 5.)]);
+    // 文書の場所が変わっても
+    h.write("docs/a.png", "30x5");
+    h.keys("C-c v C-x C-w C-a C-k").type_text("docs/b.md");
+    h.keys("Enter C-c v");
+    assert_eq!(pictures(&h), [(0, 0., 30., 5.)]);
+}
+
 /// 頼んだ仕事の番号を、頼んだ順に。
 fn asked(h: &Harness) -> Vec<editor::Request> {
     let request = |e: &Effect| match e {
@@ -83,7 +118,7 @@ fn asked(h: &Harness) -> Vec<editor::Request> {
 }
 
 fn answer(h: &mut Harness, request: editor::Request, text: &str, done: bool) {
-    let reply = Reply::Typeset { sheet: Sheet::plain(text).into(), diagrams: Arc::new(Diagrams::default()) };
+    let reply = Reply::Typeset { sheet: Sheet::plain(text).into(), drawings: Arc::new(Drawings::default()) };
     let _ = h.send(Input::Host(HostEvent::Reply { request, reply, done }));
 }
 
@@ -153,6 +188,55 @@ proptest! {
                 let end = p.row + p.height.ceil() as i64;
                 prop_assert!(p.row < w.rows.len() as i64 && end > 0, "見えていない絵: {p:?}");
                 prop_assert!(p.height <= w.body.height && p.x + p.width <= 30.01, "はみ出す: {p:?}");
+            }
+        }
+    }
+}
+
+/// 全体が見えている絵の幅と、見えている文字。
+fn seen(h: &Harness) -> Vec<String> {
+    let window = window(h);
+    let rows = window.body.height;
+    let line = window.pictures.iter().filter(|p| p.row >= 0 && p.row as f32 + p.height <= rows);
+    let texts = window.rows.iter().map(|r| r.text.clone()).filter(|text| !text.is_empty());
+    line.map(|p| format!("{}", p.width)).chain(texts).collect()
+}
+
+/// 最後の行が背の高い絵でも、下まで見える。
+#[test]
+fn the_last_picture_is_shown_whole() {
+    let mut h = preview(40, 10, &format!("{}{}", "text\n\n".repeat(20), boxed("11x8")));
+    h.keys("M->");
+    assert!(seen(&h).contains(&"11".into()), "{:?}", pictures(&h));
+}
+
+proptest! {
+    /// 画面を送って読めば、どの絵も一度は全体が見え、飛ばされる文字も無い。
+    #[test]
+    fn paging_skips_nothing(parts in prop::collection::vec(prop::option::of(1..14u32), 1..14), rows in 5..14usize) {
+        let mut all = Vec::new();
+        let mut source = String::new();
+        for (n, part) in parts.iter().enumerate() {
+            // 幅と文字を、どれも違うものにして見分ける
+            all.push(part.map_or(format!("t{n}"), |_| format!("{}", n + 1)));
+            source += &part.map_or(format!("t{n}\n\n"), |height| boxed(&format!("{}x{height}", n + 1)) + "\n");
+        }
+        let mut h = preview(40, rows, &source);
+        for (key, end) in [("C-v", "End of buffer"), ("M-v", "Beginning of buffer")] {
+            let mut found = Vec::new();
+            let mut pages = 0;
+            loop {
+                found.extend(seen(&h));
+                if h.keys(key).message() == end {
+                    break;
+                }
+                pages += 1;
+                prop_assert!(pages < 100, "先へ進まない");
+            }
+            // 画面より高い絵は縮むので、幅では探せない
+            for (name, part) in all.iter().zip(&parts) {
+                let fits = part.is_none_or(|height| height as usize <= rows);
+                prop_assert!(!fits || found.contains(name), "{key} {name} {found:?}");
             }
         }
     }

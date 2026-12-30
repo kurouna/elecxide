@@ -43,7 +43,7 @@ fn shape_of(block: &Block) -> String {
             let rows: Vec<_> = rows.iter().map(|r| row(&r.cells)).collect();
             format!("table({})", rows.join("/"))
         }
-        Content::Figure { source, label } => format!("img({label}={source})"),
+        Content::Figure { images, text } => format!("img({}={})", text.text, images.join(",")),
         Content::Rule => "hr".into(),
         Content::Picture(_) | Content::Notice(_) | Content::Group(_) => unreachable!("読み手は作らない"),
     }

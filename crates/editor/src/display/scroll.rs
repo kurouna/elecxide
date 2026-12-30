@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL, REVEAL_CONTEXT};
 
-use super::rows::Rows;
+use super::rows::{Rows, VisualRow};
 use crate::model::view::{Anchor, Goal, View};
 
 /// カーソルの横の位置 (段の左端から)。
@@ -16,20 +16,91 @@ fn cursor_x(rows: &Rows<'_>, cursor: usize) -> f32 {
     rows.arrange(&row, &shown, &text).x_at(&text, at, &*rows.measure)
 }
 
-/// 縦に動く。横の位置は、続けて動く間は最初の位置を保つ。動けた段の数を返す。
-pub(crate) fn move_rows(rows: &Rows<'_>, view: &mut View, n: i64) -> usize {
-    let from = rows.row_at(view.cursor);
-    let (to, moved) = rows.walk_text(&from, n);
-    if moved == 0 {
-        return 0;
-    }
+/// カーソルを `to` の段へ。横の位置は、続けて動く間は最初の位置を保つ。
+fn put_cursor(rows: &Rows<'_>, view: &mut View, to: &VisualRow) {
     let x = match view.goal {
         Some(goal) if goal.cursor == view.cursor => goal.x,
         _ => cursor_x(rows, view.cursor),
     };
-    view.cursor = rows.byte_at(&to, view.cursor, x);
+    view.cursor = rows.byte_at(to, view.cursor, x);
     view.goal = Some(Goal { x, cursor: view.cursor });
+}
+
+/// 縦に動く。動けた段の数を返す。
+pub(crate) fn move_rows(rows: &Rows<'_>, view: &mut View, n: i64) -> usize {
+    let (to, moved) = rows.walk_text(&rows.row_at(view.cursor), n);
+    if moved != 0 {
+        put_cursor(rows, view, &to);
+    }
     moved.unsigned_abs() as usize
+}
+
+/// 画面を `n` 段送り、カーソルを画面の中の同じ高さに置く。もう先が無ければ `false`。
+///
+/// 送るのは画面で、カーソルは付いて行く。カーソルを本文の段で数えて送ると、絵や差分の空きを見せずに飛ばす。
+pub(crate) fn page(rows: &Rows<'_>, view: &mut View, n: i64) -> bool {
+    let cursor = rows.row_at(view.cursor);
+    if rows.walk_text(&cursor, n.signum()).1 == 0 {
+        return false;
+    }
+    let (from, was_whole) = (rows.top(&view.top), view.top.hidden == 0.);
+    let wanted = rows.walk(&cursor, n).0;
+    let to = clamp(rows, rows.step(&view.top, n as f64));
+    view.top = beside_picture(rows, &view.top, &to).unwrap_or(to);
+    let to = whole_row(rows, &view.top, &wanted).unwrap_or_else(|| {
+        // 大きな絵の途中になった。絵は 1 画面に収まるので、次の絵の頭まで送れば、飛ばす所は無い
+        let next = match n > 0 {
+            true => rows.walk_text(&from, 1).0,
+            false if from.is_text() && was_whole => rows.walk_text(&from, -1).0,
+            false => rows.row_at(rows.start_of(&from)),
+        };
+        view.top = rows.anchor(&next);
+        next
+    });
+    put_cursor(rows, view, &to);
+    true
+}
+
+/// 上端を `from` から `to` へ送ると、切れて見えていた絵がまた切れるとき、全体が見える上端。
+fn beside_picture(rows: &Rows<'_>, from: &Anchor, to: &Anchor) -> Option<Anchor> {
+    let (old, new) = (rows.top(from), rows.top(to));
+    let page = f64::from(rows.screen.rows);
+    let start = |line: usize| rows.anchor(&rows.row_at(rows.text.line_start(line)));
+    if rows.is_below(to, from) {
+        // 下の端で切れていた絵は、頭から
+        let is_cut = !new.is_text() && new.line() > old.line();
+        return (is_cut && rows.picture(new.line()).is_some()).then(|| start(new.line()));
+    }
+    // 上の端で切れていた絵は、下の端まで
+    let picture = rows.picture(old.line()).filter(|_| !old.is_text() || from.hidden > 0.)?;
+    let top = start(old.line());
+    let above = rows.distance(&new, &rows.top(&top), rows.screen.rows as usize)? as f64 - to.hidden;
+    let span = picture.rows as f64;
+    (above + span > page).then(|| rows.step(&top, span - page))
+}
+
+/// 画面に全体が見えている本文の段のうち、`wanted` にいちばん近いもの。
+fn whole_row(rows: &Rows<'_>, top: &Anchor, wanted: &VisualRow) -> Option<VisualRow> {
+    let end = top.hidden + f64::from(rows.screen.rows);
+    let first = rows.top(top);
+    let is_above = wanted.line() < first.line();
+    let mut best = None;
+    let shown = std::iter::successors(Some(first), |row| rows.next(row));
+    for (n, row) in shown.enumerate().take_while(|(n, _)| *n as f64 + 1. <= end) {
+        let is_wanted = row.key == wanted.key;
+        if row.is_text() && n as f64 >= top.hidden && (n + row_span(rows, &row)) as f64 <= end {
+            best = Some(row);
+        }
+        if best.is_some() && (is_wanted || is_above) {
+            break;
+        }
+    }
+    best
+}
+
+/// 本文の段が、付いている絵も含めて使う段の数。
+fn row_span(rows: &Rows<'_>, row: &VisualRow) -> usize {
+    rows.picture(row.line()).map_or(1, |picture| picture.rows)
 }
 
 /// 上端を、末尾を出しきる所までに抑える。
@@ -92,7 +163,7 @@ pub(crate) fn is_cursor_visible(rows: &Rows<'_>, view: &View) -> bool {
 }
 
 /// カーソルが見えるようにスクロールする。少し外れたら必要なだけ、1 画面より遠ければ中央に。
-/// 変換中の文字で段が伸びていれば、その下の端も見せる。
+/// 変換中の文字や絵で段が伸びていれば、その下の端も見せる。
 pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View) {
     let page = f64::from(rows.screen.rows);
     let room = (page - 1. - rows.tail(view.cursor) as f64).max(0.);

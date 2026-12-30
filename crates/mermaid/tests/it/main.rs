@@ -1,6 +1,6 @@
 //! mermaid の図。元: elecxzy `test/mermaidRendererContract.ts`、`src/utils/mermaid/peleRenderer.dom.test.ts`
 
-use document::{Fault, Ink, Picture};
+use document::{Fault, Ink, Picture, PictureSource};
 use proptest::prelude::*;
 use style::Color;
 
@@ -122,7 +122,8 @@ fn nothing_in_a_diagram_reaches_outside() {
                   click A \"javascript:alert(1)\"\n click B \"https://evil-host/\"";
     let svg = draw(source, &DARK);
     let picture = Picture::read(svg.as_bytes()).expect("a picture");
-    let safe = String::from_utf8_lossy(&picture.bytes).into_owned();
+    let PictureSource::Bytes(bytes) = &picture.source else { panic!("{picture:?}") };
+    let safe = String::from_utf8_lossy(bytes).into_owned();
     for bad in ["<script", "<img", "<foreignObject", "javascript:", "evil-host"] {
         assert!(!safe.contains(bad), "{bad}: {safe}");
     }

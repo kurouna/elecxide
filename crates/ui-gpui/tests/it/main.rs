@@ -6,5 +6,6 @@ mod keys;
 mod measure;
 mod places;
 mod rasters;
+mod shrink;
 mod speech;
 mod typing;

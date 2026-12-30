@@ -1,5 +1,6 @@
 mod background;
 mod codec;
+mod figures;
 mod files;
 mod folders;
 mod input_method;

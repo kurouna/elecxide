@@ -15,7 +15,7 @@ mod search;
 mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
-pub use commands::{Catalog, LAYERS, QUIT_KEY};
+pub use commands::{Catalog, LAYERS, QUIT_KEY, linked_file};
 pub use display::arrange::{Arrangement, Cell};
 pub use display::blocks::{BlockRow, Side};
 pub use display::form::{Stroke, StrokeKind};
@@ -45,7 +45,7 @@ pub use outside::host::{Cells, Host, TextMeasure};
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 
-pub use document::{Diagrams, Format, Ink, Picture, PictureFormat, Sheet};
+pub use document::{Drawings, Format, Ink, Picture, PictureFormat, PictureSource, Sheet};
 pub use outside::paths::is_network;
 pub use settings::CursorShape;
 pub use text::{char_width, grapheme_end, grapheme_start};

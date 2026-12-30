@@ -8,6 +8,8 @@
 
 mod columns;
 mod diagram;
+mod drawings;
+mod figure;
 mod format;
 mod model;
 mod picture;
@@ -16,8 +18,10 @@ mod typeset;
 
 pub use columns::share;
 pub use diagram::{Diagrams, Draw, Fault, Ink, typeset_with_diagrams};
+pub use drawings::{Drawings, Tools, typeset_with_drawings};
+pub use figure::{Fetch, Figure, Figures, FileMark, Unseen};
 pub use format::Format;
 pub use model::{Align, Block, Content, Document, Item, Rich, TableRow};
-pub use picture::{Picture, PictureFormat};
+pub use picture::{Picture, PictureFormat, PictureSource, first_frame};
 pub use sheet::{Code, Column, Form, LineKind, LineLook, Sheet, Table};
 pub use typeset::typeset;

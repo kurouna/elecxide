@@ -5,4 +5,5 @@ pub mod geometry;
 pub mod glyphs;
 pub mod places;
 pub mod rasters;
+pub mod shrink;
 pub mod typing;

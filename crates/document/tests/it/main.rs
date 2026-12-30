@@ -2,5 +2,6 @@
 
 mod columns;
 mod diagram;
+mod figure;
 mod picture;
 mod typeset;

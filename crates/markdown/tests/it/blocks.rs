@@ -84,9 +84,11 @@ fn an_image_of_its_own_is_a_figure() {
     for (source, expected) in [
         ("![logo](a.png)\n", "img(logo=a.png)"),
         ("![](dir/a.png)\n", "img(a.png=dir/a.png)"),
-        ("![a](a.png)\n![b](b.png)\n", "img(a=a.png) img(b=b.png)"),
+        ("![a](a.png)\n![b](b.png)\n", "img(a b=a.png,b.png)"),
         ("see ![a](a.png)\n", "p(see a)"),
-        ("[![a](a.png)](https://example.com)\n", "p(a)"),
+        ("[![a](a.png)](https://example.com)\n", "img(a=a.png)"),
+        ("[![a](a.png) more](https://example.com)\n", "p(a more)"),
+        ("![](data:image/png;base64,AAAA/BBBB)\n", "img(image=data:image/png;base64,AAAA/BBBB)"),
     ] {
         assert_eq!(shape(source), expected, "{source:?}");
     }

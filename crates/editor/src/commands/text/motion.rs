@@ -191,16 +191,11 @@ fn page_rows(screen: &Screen) -> i64 {
 
 fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let n = c.number();
-    let (rows, done) = c.on_screen(|rows, view| {
+    let (rows, is_moved) = c.on_screen(|rows, view| {
         let n = n.unwrap_or(page_rows(&rows.screen)) * direction;
-        let done = display::move_rows(rows, view, n);
-        if done > 0 {
-            // 画面の中でのカーソルの高さを保つ
-            view.top = display::clamp(rows, rows.step(&view.top, n as f64));
-        }
-        (n, done)
+        (n, display::page(rows, view, n))
     });
-    moved(done, rows)
+    moved(is_moved.into(), rows)
 }
 
 fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {

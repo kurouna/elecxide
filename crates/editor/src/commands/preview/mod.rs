@@ -20,6 +20,7 @@ use crate::outside::files::{OpenPlan, OpenUse, Pane};
 use crate::outside::host::Host;
 use link::Target;
 
+pub use link::linked_file;
 pub(crate) use session::Previews;
 
 pub(super) const LAYER: Layer = Layer("preview");

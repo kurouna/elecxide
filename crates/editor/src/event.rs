@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use compare::{Comparison, Options};
-use document::{Diagrams, Format, Ink, Sheet};
+use document::{Drawings, Format, Ink, Sheet};
 use git::Operation;
 use serde_json::Value;
 use shell::Ran;
@@ -244,8 +244,10 @@ pub enum Task {
         text: Text,
         format: Format,
         ink: Ink,
-        /// 前に描いた図。
-        diagrams: Arc<Diagrams>,
+        /// 本文の画像を探し始めるフォルダ。
+        dir: Option<PathBuf>,
+        /// 前に作った絵。
+        drawings: Arc<Drawings>,
     },
 }
 
@@ -475,7 +477,7 @@ pub enum Reply {
     /// `Task::CompareFolders` の返事。
     Folders(Result<FolderComparison, String>),
     /// `Task::Typeset` の返事。図を描く間は、描いていないままの途中の返事が 1 つ先に届く。
-    Typeset { sheet: Box<Sheet>, diagrams: Arc<Diagrams> },
+    Typeset { sheet: Box<Sheet>, drawings: Arc<Drawings> },
     /// `Task::Run` の返事。動かせなければ、その理由。
     Ran(Result<Ran, String>),
     /// `Task::Shell` の、届いた分の出力。

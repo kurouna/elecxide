@@ -62,7 +62,7 @@ impl Setter {
                 let look = LineLook { size, is_underlined: *level <= UNDERLINED_LEVELS, ..self.look() };
                 self.rich(text, &look, Some(Face::Heading));
             }
-            Content::Paragraph(text) => {
+            Content::Paragraph(text) | Content::Figure { text, .. } => {
                 let look = self.look();
                 self.rich(text, &look, None);
             }
@@ -77,16 +77,6 @@ impl Setter {
             }
             Content::List { first, is_loose, items } => self.list(*first, *is_loose, items),
             Content::Table { columns, rows } => self.table(columns, rows),
-            Content::Figure { source, label } => {
-                let whole = 0..label.len();
-                let text = Rich {
-                    text: label.clone(),
-                    spans: vec![(whole.clone(), Face::Link)],
-                    links: vec![(whole, source.clone())],
-                };
-                let look = self.look();
-                self.rich(&one_line(&text), &look, None);
-            }
             Content::Picture(picture) => {
                 self.flush_mark();
                 self.sheet.form.pictures.push((self.sheet.form.looks.len(), picture.clone()));

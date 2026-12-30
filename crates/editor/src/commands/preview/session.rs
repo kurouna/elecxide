@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use constants::preview::{COPIED_SECONDS, MAX_BYTES};
-use document::{Diagrams, Format, Ink};
+use document::{Drawings, Format, Ink};
 use serde_json::{Map, Value};
 use settings::Settings;
 use style::Part;
@@ -31,10 +32,10 @@ pub(crate) struct Previews {
 struct Preview {
     source: BufferId,
     format: Format,
-    /// 今見せている、元の本文の版と、図の見た目。
+    /// 今見せている、元の本文の版と、絵に関わるもの。
     drawn: Option<(u64, Looks)>,
     running: Option<Running>,
-    diagrams: Arc<Diagrams>,
+    drawings: Arc<Drawings>,
     place: Follow,
 }
 
@@ -47,29 +48,33 @@ struct Running {
     is_shown: bool,
 }
 
-/// 図の見た目に関わる設定。
+/// 本文のほかに、絵を変えるもの。
 #[derive(Clone, Debug, PartialEq)]
 struct Looks {
     theme: String,
     colors: Map<String, Value>,
     font: String,
     size: usize,
+    /// 画像を探し始めるフォルダ。
+    dir: Option<PathBuf>,
 }
 
 impl Looks {
-    fn is(&self, settings: &Settings) -> bool {
-        self.theme == settings.theme
+    fn is(&self, settings: &Settings, dir: Option<&Path>) -> bool {
+        self.dir.as_deref() == dir
+            && self.theme == settings.theme
             && self.colors == settings.colors
             && self.size == settings.font_size
             && self.font == font(settings)
     }
 
-    fn of(settings: &Settings) -> Self {
+    fn of(settings: &Settings, dir: Option<&Path>) -> Self {
         Self {
             theme: settings.theme.clone(),
             colors: settings.colors.clone(),
             font: font(settings).into(),
             size: settings.font_size,
+            dir: dir.map(ToOwned::to_owned),
         }
     }
 }
@@ -154,10 +159,12 @@ impl Editor {
             format,
             drawn: None,
             running: None,
-            diagrams: Arc::default(),
+            drawings: Arc::default(),
             place: Follow::Stale,
         };
         let preview = self.features.previews.shown.entry(id).or_insert(new);
+        // 本文が同じでも、画像のファイルは変わっているかもしれない
+        preview.drawn = None;
         preview.place = at.map_or(Follow::Stale, Follow::Next);
         self.show_buffer(id);
     }
@@ -192,7 +199,7 @@ impl Editor {
         let preview = self.features.previews.shown.get(&id).filter(|_| !self.windows_of(id).is_empty())?;
         let source = self.buffers.get(preview.source).filter(|b| !b.is_unread)?;
         let (seq, settings) = (source.log().seq(), self.settings());
-        let is_now = |drawn: u64, looks: &Looks| drawn == seq && looks.is(settings);
+        let is_now = |drawn: u64, looks: &Looks| drawn == seq && looks.is(settings, source.dir());
         let is_enough = match (&preview.running, &preview.drawn) {
             (Some(running), _) => !running.is_shown || is_now(running.seq, &running.looks),
             (None, Some((drawn, looks))) => is_now(*drawn, looks),
@@ -201,21 +208,23 @@ impl Editor {
         if is_enough {
             return None;
         }
+        let looks = Looks::of(settings, source.dir());
         let task = (source.text().len() <= MAX_BYTES).then(|| Task::Typeset {
             text: source.text().clone(),
             format: preview.format,
             ink: ink(settings),
-            diagrams: preview.diagrams.clone(),
+            dir: looks.dir.clone(),
+            drawings: preview.drawings.clone(),
         });
-        Some((task, seq, Looks::of(settings)))
+        Some((task, seq, looks))
     }
 
     fn typeset(&mut self, answer: Answer) {
         let Some(id) = answer.owner else { return };
         let Some(preview) = self.features.previews.shown.get_mut(&id) else { return };
         let Some(mut running) = preview.running.take_if(|r| r.request == answer.request) else { return };
-        let Reply::Typeset { sheet, diagrams } = answer.reply else { return };
-        preview.diagrams = diagrams;
+        let Reply::Typeset { sheet, drawings } = answer.reply else { return };
+        preview.drawings = drawings;
         if answer.is_last {
             preview.drawn = Some((running.seq, running.looks));
         } else {

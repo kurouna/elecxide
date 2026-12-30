@@ -177,7 +177,7 @@ fn answer_tasks(h: &mut Harness) {
                 [false, true].map(|is_last| (Reply::Folders(Err("no".into())), is_last))
             }
             Task::Typeset { .. } => [false, true].map(|is_last| {
-                (Reply::Typeset { sheet: Sheet::plain("a\nb").into(), diagrams: Arc::default() }, is_last)
+                (Reply::Typeset { sheet: Sheet::plain("a\nb").into(), drawings: Arc::default() }, is_last)
             }),
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))

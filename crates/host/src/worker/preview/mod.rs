@@ -2,10 +2,11 @@
 
 pub mod apart;
 pub mod engines;
+pub mod figures;
 
 use std::sync::Arc;
 
-use document::{Block, Content, Diagrams, Document, Draw, Format, Ink, Sheet, typeset_with_diagrams};
+use document::{Block, Content, Document, Drawings, Format, Ink, Sheet, Tools, typeset_with_drawings};
 use editor::{Language, Reply};
 use text::Text;
 
@@ -16,24 +17,24 @@ pub struct Source<'a> {
     pub text: &'a Text,
     pub format: Format,
     pub ink: &'a Ink,
-    /// 前に描いた図。
-    pub diagrams: &'a Arc<Diagrams>,
+    /// 前に作った絵。
+    pub drawings: &'a Arc<Drawings>,
 }
 
-pub fn typeset(source: &Source<'_>, engine: &dyn Draw, control: &Control, send: impl Fn(Reply, bool)) {
+pub fn typeset(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: impl Fn(Reply, bool)) {
     let mut document = match source.format {
         Format::Markdown => markdown::parse(source.text.to_string()),
         Format::Text => {
             let sheet = Sheet::plain(source.text.to_string()).into();
-            return send(Reply::Typeset { sheet, diagrams: source.diagrams.clone() }, true);
+            return send(Reply::Typeset { sheet, drawings: source.drawings.clone() }, true);
         }
     };
     color(&mut document, control);
     let is_stopped = || control.is_stopped();
-    let mut show = |sheet: Sheet, diagrams, is_last| {
-        send(Reply::Typeset { sheet: sheet.into(), diagrams: Arc::new(diagrams) }, is_last);
+    let mut show = |sheet: Sheet, drawings, is_last| {
+        send(Reply::Typeset { sheet: sheet.into(), drawings: Arc::new(drawings) }, is_last);
     };
-    typeset_with_diagrams(document, source.diagrams, source.ink, engine, &is_stopped, &mut show);
+    typeset_with_drawings(document, source.drawings, source.ink, tools, &is_stopped, &mut show);
 }
 
 /// コードに色を付ける。文法の無い言葉は、そのまま出す。

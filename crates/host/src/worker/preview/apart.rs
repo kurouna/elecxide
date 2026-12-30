@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use style::Color;
 
 use super::engines::{ENGINES, Engines};
+use super::figures;
 use crate::process::control::Control;
 use crate::process::gather::{Finish, Limits, gather};
 
@@ -83,7 +84,10 @@ pub fn serve(language: &str) -> i32 {
 fn answer(language: &str, request: &str) -> (i32, Vec<u8>) {
     let Some((source, ink)) = decode(request) else { return (FAILED, b"Cannot read the request".into()) };
     match Engines(ENGINES).draw(language, &source, &ink) {
-        Ok(picture) => (DRAWN, picture.bytes.to_vec()),
+        Ok(picture) => match figures::load(&picture) {
+            Some(bytes) => (DRAWN, bytes),
+            None => (FAILED, Vec::new()),
+        },
         Err(Fault::Source(reason)) => (MISTAKEN, reason.into()),
         Err(Fault::Engine(reason)) => (FAILED, reason.into()),
     }

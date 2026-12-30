@@ -3,11 +3,13 @@
 use std::path::Path;
 
 use compare::Comparison;
+use document::Tools;
 use editor::{FileList, Reply, Task};
 
 use crate::process::{control::Control, gather, live};
 use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
+use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
 use crate::{files, folders, search};
 
@@ -34,9 +36,10 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             send(Reply::Compared(found), true);
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
-        Task::Typeset { text, format, ink, diagrams } => {
-            let source = Source { text, format: *format, ink, diagrams };
-            preview::typeset(&source, &Apart { program, control }, control, send);
+        Task::Typeset { text, format, ink, dir, drawings } => {
+            let source = Source { text, format: *format, ink, drawings };
+            let tools = Tools { draw: &Apart { program, control }, fetch: &Folder(dir.as_deref()) };
+            preview::typeset(&source, &tools, control, send);
         }
         Task::ListFiles { dir } => {
             let root = repository::root(dir);

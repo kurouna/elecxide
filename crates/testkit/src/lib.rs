@@ -9,7 +9,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use compare::Comparison;
-use document::{Draw, Fault, Ink, Picture, typeset_with_diagrams};
+use document::{Draw, Fault, Fetch, Figure, Ink, Picture, Tools, Unseen, typeset_with_drawings};
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
     Format, Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project,
@@ -440,17 +440,19 @@ impl Harness {
                 let states = paths.iter().map(state).collect();
                 HostEvent::Reply { request, reply: Reply::States(states), done: true }
             }
-            Effect::Start(request, Task::Typeset { text, format, ink, diagrams }) => {
+            Effect::Start(request, Task::Typeset { text, format, ink, dir, drawings }) => {
                 let mut reply = Reply::Typeset {
                     sheet: Sheet::plain(text.to_string()).into(),
-                    diagrams: diagrams.clone(),
+                    drawings: drawings.clone(),
                 };
                 if format == Format::Markdown {
                     let document = markdown::parse(text.to_string());
-                    let mut show = |sheet: Sheet, diagrams, _| {
-                        reply = Reply::Typeset { sheet: sheet.into(), diagrams: Arc::new(diagrams) };
+                    let mut show = |sheet: Sheet, drawings, _| {
+                        reply = Reply::Typeset { sheet: sheet.into(), drawings: Arc::new(drawings) };
                     };
-                    typeset_with_diagrams(document, &diagrams, &ink, &Boxes, &|| false, &mut show);
+                    let shelf = Shelf { files: &self.files, dir };
+                    let tools = Tools { draw: &Boxes, fetch: &shelf };
+                    typeset_with_drawings(document, &drawings, &ink, &tools, &|| false, &mut show);
                 }
                 HostEvent::Reply { request, reply, done: true }
             }
@@ -540,11 +542,32 @@ impl Draw for Boxes {
     }
 
     fn draw(&self, _: &str, source: &str, _: &Ink) -> Result<Picture, Fault> {
-        let size = source.trim().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-        let (width, height): (u32, u32) =
-            size.ok_or_else(|| Fault::Source(format!("not a box: {source}")))?;
-        let svg =
-            format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\"/>");
-        Picture::read(svg.as_bytes()).ok_or_else(|| Fault::Engine("empty".into()))
+        boxed(source)
+    }
+}
+
+fn boxed(source: &str) -> Result<Picture, Fault> {
+    let size = source.trim().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    let (width, height): (u32, u32) = size.ok_or_else(|| Fault::Source(format!("not a box: {source}")))?;
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\"/>");
+    Picture::read(svg.as_bytes()).ok_or_else(|| Fault::Engine("empty".into()))
+}
+
+/// 画像のファイルの代わり。`Boxes` と同じ書き方の中身を、その大きさの絵にする。
+struct Shelf<'a> {
+    files: &'a BTreeMap<PathBuf, FakeFile>,
+    dir: Option<PathBuf>,
+}
+
+impl Fetch for Shelf<'_> {
+    fn fetch(&self, source: &str, _: Option<&Figure>) -> Figure {
+        let found = |path| self.files.get(&path).and_then(|f| boxed(&f.content).ok());
+        let shown = match editor::linked_file(source, self.dir.as_deref()) {
+            Some(path) => {
+                found(path).map(Arc::new).ok_or_else(|| Unseen::Broken(format!("Cannot find {source}")))
+            }
+            None => Err(Unseen::Elsewhere),
+        };
+        Figure { file: None, shown }
     }
 }

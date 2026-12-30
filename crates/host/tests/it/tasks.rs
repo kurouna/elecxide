@@ -8,6 +8,7 @@ use editor::{Format, GrepQuery, Ink, Reply, Task};
 use git::Operation;
 use host::process::control::Control;
 use host::worker::preview::engines::Engines;
+use host::worker::preview::figures::load;
 use host::worker::tasks;
 
 /// 仕事が返した、返事の数と、最後のものか。
@@ -47,7 +48,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
 
 fn typeset_task(source: &str) -> Task {
     let ink = ink();
-    Task::Typeset { text: source.into(), format: Format::Markdown, ink, diagrams: Arc::default() }
+    Task::Typeset { text: source.into(), format: Format::Markdown, ink, dir: None, drawings: Arc::default() }
 }
 
 fn ink() -> Ink {
@@ -92,7 +93,7 @@ fn an_engine_cannot_break_the_preview() {
     let engines = Engines(&[("good", good), ("stops", stops), ("empty", empty)]);
     let draw = |language: &str, source: &str| engines.draw(language, source, &ink());
     let picture = draw("good", "7").expect("a picture");
-    assert_eq!((picture.width, picture.bytes.windows(4).any(|b| b == b"host")), (7., false));
+    assert_eq!((picture.width, load(&picture).expect("bytes").windows(4).any(|b| b == b"host")), (7., false));
     let is_engine = |fault: Result<_, _>| matches!(fault, Err(Fault::Engine(_)));
     assert!(is_engine(draw("stops", "a")) && is_engine(draw("empty", "a")) && is_engine(draw("none", "a")));
     assert!(matches!(draw("good", &"a".repeat(100_000)), Err(Fault::Source(_))));

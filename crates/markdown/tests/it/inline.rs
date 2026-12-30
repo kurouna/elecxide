@@ -31,7 +31,7 @@ fn links_keep_their_targets() {
     assert_eq!(links, [("a", "x.md"), (bare, bare), ("b", "https://b.example")]);
     // 画像は、代わりの文字から開ける。リンクの中なら、そのリンク
     assert_eq!(paragraph("see ![a](a.png)").links, [(4..5, "a.png".to_owned())]);
-    assert_eq!(paragraph("[![a](a.png)](b)").links, [(0..1, "b".to_owned())]);
+    assert_eq!(paragraph("x [![a](a.png)](b)").links, [(2..3, "b".to_owned())]);
 }
 
 #[test]

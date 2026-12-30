@@ -1,0 +1,148 @@
+//! 文書に書かれた画像のファイル。元: elecxzy `components/previews/MarkdownPreview.dom.test.ts`
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use document::{Fetch, Figure, Picture, PictureFormat, PictureSource, Unseen};
+use host::local;
+use host::worker::preview::figures::{Folder, load};
+
+fn png(width: u32) -> Vec<u8> {
+    [&b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR"[..], &width.to_be_bytes(), &5u32.to_be_bytes(), &[8, 6, 0, 0, 0]]
+        .concat()
+}
+
+/// `docs/` の中の文書と、その周りの画像。
+fn shelf() -> (tempfile::TempDir, PathBuf) {
+    let root = tempfile::tempdir().expect("temp dir");
+    let docs = root.path().join("docs");
+    fs::create_dir_all(docs.join("img")).expect("dir");
+    for (name, width) in [("docs/a.png", 1), ("docs/img/b c.png", 2), ("top.png", 3), ("docs/写真.png", 4)]
+    {
+        fs::write(root.path().join(name), png(width)).expect("write");
+    }
+    fs::write(docs.join("a.svg"), "<svg width='6' height='5'><image href='//host/a'/></svg>").expect("write");
+    fs::write(docs.join("text.png"), "text").expect("write");
+    (root, docs)
+}
+
+fn fetch(docs: &Path, source: &str) -> Result<Arc<Picture>, Unseen> {
+    Folder(Some(docs)).fetch(source, None).shown
+}
+
+#[test]
+fn pictures_are_found_from_the_document() {
+    let (root, docs) = shelf();
+    let whole = root.path().join("top.png").display().to_string();
+    let url = format!("file:///{}", whole.replace('\\', "/").trim_start_matches('/'));
+    for (source, width) in [
+        ("a.png", 1.),
+        ("./img/b%20c.png", 2.),
+        ("img/../a.png?raw=true#x", 1.),
+        ("../top.png", 3.),
+        ("写真.png", 4.),
+        (&whole, 3.),
+        (&url, 3.),
+        ("a.svg", 6.),
+    ] {
+        let picture = fetch(&docs, source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+        assert_eq!(picture.width, width, "{source}");
+        // 写真の中身は、見せるときまで持たない
+        assert_eq!(matches!(picture.source, PictureSource::File(_)), source != "a.svg", "{source}");
+        let bytes = load(&picture).expect("bytes");
+        assert!(!String::from_utf8_lossy(&bytes).contains("host"), "{source}");
+    }
+}
+
+#[test]
+fn a_picture_written_in_the_document_is_read() {
+    let gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    let picture = fetch(Path::new("C:/none"), gif).expect("a picture");
+    assert_eq!((picture.format, picture.width), (PictureFormat::Gif, 1.));
+    for source in ["data:image/png;base64,AAAA", "data:image/png,x", "data:;base64,!!", "data:"] {
+        assert!(matches!(fetch(Path::new("C:/none"), source), Err(Unseen::Broken(_))), "{source}");
+    }
+}
+
+/// 動く GIF は何十 MB にもなる。最初のコマだけなら、すぐ読める。
+#[test]
+fn a_huge_animation_is_shown_by_its_first_frame() {
+    let (_root, docs) = shelf();
+    let sized = |name: &str, head: &[u8]| {
+        let file = fs::File::create(docs.join(name)).expect("create");
+        std::io::Write::write_all(&mut &file, head).expect("write");
+        file.set_len(60_000_000).expect("len");
+    };
+    let gif = b"GIF89a\x01\0\x01\0\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0";
+    sized("big.gif", gif);
+    let picture = fetch(&docs, "big.gif").expect("a picture");
+    assert_eq!(load(&picture), Some([&gif[..], b"\x3b"].concat()));
+    sized("big.png", &png(9));
+    assert!(fetch(&docs, "big.png").is_err(), "ほかの形式は、すべて読むことになる");
+}
+
+/// 開いただけで、ほかの PC に名乗ったり、知らせたりしない。
+#[test]
+fn nothing_is_fetched_from_elsewhere() {
+    let (_root, docs) = shelf();
+    let start = Instant::now();
+    for source in [
+        "https://example.com/a.png",
+        "//example.com/a.png",
+        r"\\host\share\a.png",
+        "%5C%5Chost/share/a.png",
+        "file://host/share/a.png",
+        "ftp://example.com/a.png",
+        "",
+    ] {
+        assert_eq!(fetch(&docs, source).expect_err(source), Unseen::Elsewhere, "{source}");
+    }
+    // 共有の上の文書は、使う人が開いたもの。それでも、画像は自分からは読みに行かない
+    assert!(fetch(Path::new(r"\\host\share"), "a.png").is_err());
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}
+
+#[test]
+fn what_cannot_be_shown_is_told() {
+    let (_root, docs) = shelf();
+    for source in ["none.png", "img", "text.png", "a.png/b.png", "NUL", "CON", "COM1.png"] {
+        let Err(Unseen::Broken(reason)) = fetch(&docs, source) else { panic!("{source}") };
+        assert!(reason.contains(source), "{reason}");
+    }
+    assert!(matches!(Folder(None).fetch("a.png", None).shown, Err(Unseen::Elsewhere)), "場所の無い文書");
+}
+
+/// リンクの先は、触らないと分からない。
+#[test]
+#[cfg(windows)]
+fn links_are_not_followed() {
+    let (root, docs) = shelf();
+    let (from, to) = (docs.join("away"), root.path().join("docs").join("img"));
+    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&from).arg(&to).output();
+    assert!(made.expect("mklink").status.success());
+    assert!(fs::exists(from.join("b c.png")).expect("exists"));
+    assert!(matches!(fetch(&docs, "away/b c.png"), Err(Unseen::Broken(_))));
+    // 文書を開いた道の途中のリンクは、使う人が選んだもの
+    assert!(fetch(&from, "b c.png").is_ok());
+    assert!(local::file_at(&docs, &docs.join("a.png")).is_some());
+}
+
+#[test]
+fn an_unchanged_file_is_not_read_again() {
+    let (_root, docs) = shelf();
+    let again = |known: &Figure, source: &str| Folder(Some(&docs)).fetch(source, Some(known));
+    for source in ["a.png", "a.svg"] {
+        let first = Folder(Some(&docs)).fetch(source, None);
+        let second = again(&first, source);
+        let (Ok(a), Ok(b)) = (&first.shown, &second.shown) else { panic!("{first:?} {second:?}") };
+        assert!(Arc::ptr_eq(a, b));
+        let new = if source == "a.png" { png(70) } else { b"<svg width='70' height='5'/>".to_vec() };
+        fs::write(docs.join(source), [new, b" ".to_vec()].concat()).expect("write");
+        assert_eq!(again(&first, source).shown.expect("a picture").width, 70., "{source}");
+    }
+    // 同じ書き方でも、文書の場所が変われば、別のファイル
+    let first = Folder(Some(&docs)).fetch("a.png", None);
+    assert!(Folder(Some(&docs.join("img"))).fetch("a.png", Some(&first)).shown.is_err());
+}

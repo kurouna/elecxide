@@ -451,9 +451,18 @@ impl<'a> Rows<'a> {
         None
     }
 
-    /// カーソルの段より下に、打っている途中の文字が続く段の数。
+    /// 行に置いた絵。
+    pub fn picture(&self, line: usize) -> Option<&FittedPicture> {
+        let at = self.pictures.binary_search_by_key(&line, |picture| picture.line).ok()?;
+        Some(&self.pictures[at])
+    }
+
+    /// カーソルの段より下に、行の絵か、打っている途中の文字が続く段の数。
     pub fn tail(&self, cursor: usize) -> usize {
         let number = self.text.line_of(cursor);
+        if let Some(picture) = self.picture(number) {
+            return picture.rows - 1;
+        }
         let line = self.line(number);
         let Some(inline) = line.inlines.iter().find(|i| i.at == cursor && i.caret.is_some()) else {
             return 0;

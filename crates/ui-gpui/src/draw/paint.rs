@@ -254,8 +254,13 @@ impl Painter {
     fn pictures(&self, w: &WindowFrame, images: &[&Option<Arc<RenderImage>>], window: &mut Window) {
         window.with_content_mask(Some(ContentMask { bounds: bounds(w.body) }), |window| {
             for (picture, image) in w.pictures.iter().zip(images) {
-                let Some(image) = image else { continue };
                 let at = bounds(self.geometry.picture(w, picture));
+                let Some(image) = image else {
+                    // 読んでいる間と、壊れていて開けないとき。空いているだけだと、何の場所か分からない
+                    let frame = fill(at, gpui::transparent_black()).border_widths(px(BORDER));
+                    window.paint_quad(frame.border_color(hsla(self.theme.color(Part::PopupBorder))));
+                    continue;
+                };
                 // 描けない絵があっても、ほかは描く
                 let _ = window.paint_image(at, at, Corners::default(), (*image).clone(), 0, false);
             }

@@ -405,8 +405,12 @@ pub mod preview {
     /// これより大きい本文は、プレビューしない。
     pub const MAX_BYTES: usize = 4 * 1024 * 1024;
     /// 1 つの絵の、中身の大きさと画素の数の上限。
-    pub const MAX_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+    pub const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
     pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
+    /// 1 辺の画素の数の上限。これより長いものは、画面を描く側が受け取れない。
+    pub const MAX_PICTURE_SIDE: u32 = 16_384;
+    /// 大きさを知るために読む、ファイルの頭。写真の頭には、縮小した写真や色の表が入っている。
+    pub const PICTURE_HEAD_BYTES: usize = 1024 * 1024;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
     /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。
