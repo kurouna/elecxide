@@ -6,8 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use compare::Comparison;
+use document::{Draw, Fault, Ink, Picture, typeset_with_diagrams};
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
     Format, Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project,
@@ -438,12 +440,19 @@ impl Harness {
                 let states = paths.iter().map(state).collect();
                 HostEvent::Reply { request, reply: Reply::States(states), done: true }
             }
-            Effect::Start(request, Task::Typeset { text, format }) => {
-                let sheet = match format {
-                    Format::Markdown => document::typeset(&markdown::parse(text.to_string())),
-                    Format::Text => Sheet::plain(text.to_string()),
+            Effect::Start(request, Task::Typeset { text, format, ink, diagrams }) => {
+                let mut reply = Reply::Typeset {
+                    sheet: Sheet::plain(text.to_string()).into(),
+                    diagrams: diagrams.clone(),
                 };
-                HostEvent::Reply { request, reply: Reply::Typeset(sheet), done: true }
+                if format == Format::Markdown {
+                    let document = markdown::parse(text.to_string());
+                    let mut show = |sheet: Sheet, diagrams, _| {
+                        reply = Reply::Typeset { sheet: sheet.into(), diagrams: Arc::new(diagrams) };
+                    };
+                    typeset_with_diagrams(document, &diagrams, &ink, &Boxes, &|| false, &mut show);
+                }
+                HostEvent::Reply { request, reply, done: true }
             }
             Effect::Start(request, Task::Compare { old, new, options }) => {
                 let found = Comparison::new(&old, &new, options, &|| false);
@@ -520,4 +529,22 @@ pub fn check(before: &str, keys: &str, after: &str) {
     let mut h = Harness::new(before);
     h.keys(keys);
     assert_eq!(h.state(), after, "{before:?} で {keys}");
+}
+
+/// 図を描く道具の代わり。`box` という言葉の `幅x高さ` を、その大きさの絵にする。
+pub struct Boxes;
+
+impl Draw for Boxes {
+    fn knows(&self, language: &str) -> bool {
+        language == "box"
+    }
+
+    fn draw(&self, _: &str, source: &str, _: &Ink) -> Result<Picture, Fault> {
+        let size = source.trim().split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+        let (width, height): (u32, u32) =
+            size.ok_or_else(|| Fault::Source(format!("not a box: {source}")))?;
+        let svg =
+            format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\"/>");
+        Picture::read(svg.as_bytes()).ok_or_else(|| Fault::Engine("empty".into()))
+    }
 }

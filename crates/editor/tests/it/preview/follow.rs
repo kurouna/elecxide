@@ -157,10 +157,16 @@ fn letters_are_keys_in_a_preview() {
     assert_eq!(window(&h).mode_line.language, "Markdown Preview");
 }
 
-/// 書き換えられるようにして書き換えたら、組み方はもう当てはまらない。
+/// 文字のキーは操作に使うので、書き換えられるようにはしない。中身が届く前も同じ。
 #[test]
-fn an_edited_preview_becomes_plain_text() {
-    let mut h = preview(40, 20, "# a\n");
-    h.command("read-only-mode").keys("C-e").type_text("x");
-    assert!(window(&h).rows[0].arrangement.cells.is_empty());
+fn a_preview_is_never_typed_into() {
+    let mut h = Harness::default();
+    h.open("a.md", "# a\n");
+    h.hold = true;
+    h.keys("C-c v");
+    assert!(!h.editor.accepts_text() && h.text().is_empty());
+    h.command("read-only-mode");
+    assert_eq!((h.message(), h.editor.buffer().read_only), ("Not available in a list", true));
+    h.keys("q");
+    assert_eq!(h.editor.buffer().name, "a.md");
 }

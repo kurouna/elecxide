@@ -1,5 +1,7 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
+use std::sync::Arc;
+
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
     OpenError, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
@@ -174,9 +176,9 @@ fn answer_tasks(h: &mut Harness) {
             Task::CompareFolders { .. } => {
                 [false, true].map(|is_last| (Reply::Folders(Err("no".into())), is_last))
             }
-            Task::Typeset { .. } => {
-                [false, true].map(|is_last| (Reply::Typeset(Sheet::plain("a\nb")), is_last))
-            }
+            Task::Typeset { .. } => [false, true].map(|is_last| {
+                (Reply::Typeset { sheet: Sheet::plain("a\nb").into(), diagrams: Arc::default() }, is_last)
+            }),
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
             }

@@ -16,6 +16,8 @@ pub(crate) struct Answer {
     /// 仕事の持ち主。
     pub owner: Option<BufferId>,
     pub reply: Reply,
+    /// この後に返事は無い。
+    pub is_last: bool,
 }
 
 pub(crate) type Receiver = fn(&mut Editor, Answer, &mut dyn Host);
@@ -126,6 +128,6 @@ impl Editor {
         if done {
             self.jobs.running.remove(&request);
         }
-        receiver(self, Answer { request, owner, reply }, host);
+        receiver(self, Answer { request, owner, reply, is_last: done }, host);
     }
 }

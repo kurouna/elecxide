@@ -6,13 +6,15 @@ use constants::display::{
     BOTTOM_LINES, FALLBACK_COLUMNS, FALLBACK_ROWS, MODE_LINE_LINES, TAB_BAR_LINES, TEXT_EDGE,
 };
 use constants::preview::MAX_COLUMNS;
+use document::Form;
 use serde_json::Value;
 use settings::{Setting, Settings};
 use style::Face;
 use text::Wrap;
 
 use crate::commands::{Catalog, Features};
-use crate::display::blocks::{BlockRow, Side};
+use crate::display::blocks::{BlockRow, Blocks, Side};
+use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
 use crate::event::{Effect, Store};
 use crate::input::keyboard::Keyboard;
@@ -393,8 +395,19 @@ impl Editor {
             wrap,
             tab_width: self.settings().tab_width,
         };
-        let blocks = if place == Place::Field { Rc::default() } else { view.added.placed(buffer) };
-        Layout { measure, screen, inlines: self.inlines(place), blocks, form: form.cloned() }
+        let column = measure.advance("0");
+        let fit = |form: &Rc<Form>| fit_pictures(form, column, &screen, line_height);
+        let pictures = form.map(fit).unwrap_or_default();
+        let blocks = match place {
+            Place::Field => Rc::default(),
+            Place::Window(_) if pictures.is_empty() => view.added.placed(buffer),
+            // 絵の 2 段目からは、本文に無い段
+            Place::Window(_) => Rc::new(Blocks::new(pictures.iter().map(|p| {
+                let rows = vec![BlockRow::default(); p.rows - 1];
+                (p.line, Side::Below, rows.into())
+            }))),
+        };
+        Layout { measure, screen, inlines: self.inlines(place), blocks, form: form.cloned(), pictures }
     }
 
     /// 本文に差し込んで見せる文字。

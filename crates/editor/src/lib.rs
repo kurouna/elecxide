@@ -19,7 +19,9 @@ pub use commands::{Catalog, LAYERS, QUIT_KEY};
 pub use display::arrange::{Arrangement, Cell};
 pub use display::blocks::{BlockRow, Side};
 pub use display::form::{Stroke, StrokeKind};
-pub use display::frame::{Bottom, CodeFrame, Cursor, Frame, Label, Popup, Row, Tab, TabBar, WindowFrame};
+pub use display::frame::{
+    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame,
+};
 pub use display::mode_line::{ModeLine, Segment, Selected, Tone, drop_segments};
 pub use editor::{Block, Editor};
 pub use event::{
@@ -43,7 +45,7 @@ pub use outside::host::{Cells, Host, TextMeasure};
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 
-pub use document::{Format, Sheet};
+pub use document::{Diagrams, Format, Ink, Picture, PictureFormat, Sheet};
 pub use outside::paths::is_network;
 pub use settings::CursorShape;
 pub use text::{char_width, grapheme_end, grapheme_start};

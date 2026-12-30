@@ -7,7 +7,8 @@ use editor::{FileList, Reply, Task};
 
 use crate::process::{control::Control, gather, live};
 use crate::repository::{self, git_process};
-use crate::worker::preview;
+use crate::worker::preview::engines::{ENGINES, Engines};
+use crate::worker::preview::{self, Source};
 use crate::{files, folders, search};
 
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
@@ -33,8 +34,9 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             send(Reply::Compared(found), true);
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
-        Task::Typeset { text, format } => {
-            send(Reply::Typeset(preview::typeset(text, *format, control)), true);
+        Task::Typeset { text, format, ink, diagrams } => {
+            let source = Source { text, format: *format, ink, diagrams };
+            preview::typeset(&source, &Engines(ENGINES), control, send);
         }
         Task::ListFiles { dir } => {
             let root = repository::root(dir);

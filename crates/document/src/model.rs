@@ -1,8 +1,11 @@
 //! 文書の木。元が何の書式だったかは残らない。
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use style::Face;
+
+use crate::Picture;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Document {
@@ -58,6 +61,11 @@ pub enum Content {
         /// 画像を見せられないときの文字。
         label: String,
     },
+    Picture(Arc<Picture>),
+    /// うまく見せられなかった理由。
+    Notice(String),
+    /// 1 つのものを分けて見せる。
+    Group(Vec<Block>),
     Rule,
 }
 
@@ -104,7 +112,7 @@ impl Rich {
 }
 
 impl Document {
-    /// どの深さのかたまりも、前から順に渡す。
+    /// どの深さのかたまりも、前から順に、中のものから渡す。
     pub fn each_block(&mut self, visit: &mut dyn FnMut(&mut Block)) {
         each(&mut self.blocks, visit);
     }
@@ -112,16 +120,18 @@ impl Document {
 
 fn each(blocks: &mut [Block], visit: &mut dyn FnMut(&mut Block)) {
     for block in blocks {
-        visit(block);
         match &mut block.content {
-            Content::Quote(blocks) => each(blocks, visit),
+            Content::Quote(blocks) | Content::Group(blocks) => each(blocks, visit),
             Content::List { items, .. } => items.iter_mut().for_each(|item| each(&mut item.blocks, visit)),
             Content::Heading { .. }
             | Content::Paragraph(_)
             | Content::Code { .. }
             | Content::Table { .. }
             | Content::Figure { .. }
+            | Content::Picture(_)
+            | Content::Notice(_)
             | Content::Rule => {}
         }
+        visit(block);
     }
 }

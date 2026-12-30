@@ -263,6 +263,8 @@ pub mod ui {
     /// 巨大なファイルでもつかめる大きさ。
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
     pub const PADDING: f32 = 6.;
+    /// 今の画面に無い絵を取っておく画素の数。1 画素は 4 バイト。
+    pub const SPARE_PIXELS: u64 = 8_000_000;
     pub const BORDER: f32 = 1.;
     /// 境目をつかめる幅の半分。
     pub const BORDER_GRIP: f32 = 4.;
@@ -402,6 +404,13 @@ pub mod preview {
 
     /// これより大きい本文は、プレビューしない。
     pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+    /// 1 つの絵の、中身の大きさと画素の数の上限。
+    pub const MAX_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+    pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
+    /// 図に描ける、書かれたものの大きさ。
+    pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
+    /// 図を描けなかった理由を見せる文字数。
+    pub const MAX_NOTICE: usize = 300;
     /// コードを写した印を見せておく間。
     pub const COPIED_SECONDS: Duration = Duration::from_millis(1500);
     /// 見出しの大きさ。ふつうの文字に対する割合で、H1 から。段の高さは変えないので、漢字が収まる所まで。

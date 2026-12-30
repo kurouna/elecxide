@@ -1,11 +1,12 @@
 //! 表示する内容。画面の作り方 (gpui かどうか) も実際の色も知らない。
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use constants::display::{
     BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN,
 };
-use document::LineKind;
+use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
 use text::{Pattern, Text};
@@ -16,7 +17,7 @@ use crate::display::arrange::Arrangement;
 use crate::display::blocks::BlockRow;
 use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
-use crate::display::{self, Piece, Rows, Shown, VisualRow};
+use crate::display::{self, Part, Piece, Rows, Shown, VisualRow};
 use crate::editor::{Editor, Place};
 use crate::event::{Action, Preedit};
 use crate::input::mode::Mode;
@@ -70,6 +71,7 @@ pub struct WindowFrame {
     pub is_wrapped: bool,
     pub cursor: Option<Cursor>,
     pub codes: Vec<CodeFrame>,
+    pub pictures: Vec<PictureFrame>,
     /// 本文の上に重ねる文字。
     pub labels: Vec<Label>,
     pub mode_line: ModeLine,
@@ -107,6 +109,18 @@ pub struct Row {
     pub strokes: Vec<Stroke>,
     /// 押せる文字。
     pub spots: Vec<(Range<usize>, Action)>,
+}
+
+/// 一部でも見えている絵。
+#[derive(Clone, Debug, PartialEq)]
+pub struct PictureFrame {
+    /// 絵の上端が、見えている段の何番目に当たるか。上に隠れていれば負。
+    pub row: i64,
+    /// 本文の左端から。
+    pub x: f32,
+    pub width: f32,
+    pub height: f32,
+    pub picture: Arc<Picture>,
 }
 
 /// 見えているコードのかたまり。
@@ -324,6 +338,7 @@ impl Editor {
             is_wrapped: visual.is_wrapping(),
             cursor,
             codes: self.codes(view.buffer, &places),
+            pictures: pictures(&visual, &places),
             labels,
             mode_line: self.mode_line(id, buffer, view, &visual),
             scroll: display::scroll_state(&visual, view),
@@ -620,4 +635,17 @@ fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<
         }
     }
     Some((cursor - close.len_utf8()..cursor, None))
+}
+
+fn pictures(visual: &Rows<'_>, places: &[(VisualRow, Shown)]) -> Vec<PictureFrame> {
+    let shown = visual.pictures.iter().filter_map(|p| {
+        let row = places.iter().position(|(row, _)| row.line() == p.line)?;
+        let within = match places[row].0.key.part {
+            Part::Below(n) => n as i64 + 1,
+            Part::Above(_) | Part::Text(_) => 0,
+        };
+        let (x, width, height) = (p.x, p.width, p.height);
+        Some(PictureFrame { row: row as i64 - within, x, width, height, picture: p.picture.clone() })
+    });
+    shown.collect()
 }

@@ -62,7 +62,7 @@ impl EditorView {
         let before = self.pointed_code();
         self.pointer = (e.position.x.into(), e.position.y.into());
         if self.pointed_code() != before {
-            self.show_layers(cx);
+            self.show_layers(window, cx);
             cx.notify();
         }
         if e.dragging() {
@@ -124,7 +124,7 @@ impl EditorView {
         if let Some(bar) = frame.tabs.as_ref().filter(|bar| contains(bar.rect, x, y)) {
             self.tab_scroll += rows * self.metrics.line_height;
             self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, false);
-            self.show_layers(cx);
+            self.show_layers(window, cx);
         } else if let Some(id) = self.pane_at(x, y) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }

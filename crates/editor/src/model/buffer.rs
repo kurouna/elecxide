@@ -237,7 +237,7 @@ impl Buffer {
 
     /// 一覧やプレビューのように、文字のキーで操作する。
     pub(crate) fn is_driven_by_keys(&self) -> bool {
-        self.listing.is_some() || self.kind == BufferKind::Listing && self.form().is_some()
+        self.listing.is_some() || self.kind == BufferKind::Listing && self.layer.is_some()
     }
 
     /// 書式のある文書にする。違う所だけを変えるので、見ている位置は残る。

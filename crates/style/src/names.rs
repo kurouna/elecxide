@@ -51,6 +51,8 @@ named! {
         Line = "line",
         Link = "link",
         ListMark = "list-mark",
+        /// うまく見せられなかった理由。
+        Notice = "notice",
         // 変更の種類
         Added = "added",
         Removed = "removed",

@@ -9,7 +9,7 @@ use text::{Text, Wrap, wrap_breaks};
 
 use super::arrange::{Arrangement, Cell};
 use super::blocks::{BlockRow, Blocks, Side};
-use super::form::{FittedForm, Stroke};
+use super::form::{FittedForm, FittedPicture, Stroke};
 use super::line::{Inline, Line};
 use crate::model::view::Anchor;
 use crate::outside::host::Measure;
@@ -39,6 +39,8 @@ pub(crate) struct Layout<'a> {
     pub blocks: Rc<Blocks>,
     /// 書式のある文書の見せ方。
     pub form: Option<Rc<Form>>,
+    /// 行の順。
+    pub pictures: Vec<FittedPicture>,
 }
 
 /// 行の中での段の位置。書いた順が、上から下の順。
@@ -164,6 +166,7 @@ pub(crate) struct Rows<'a> {
     /// 折り返す幅。折り返さないなら `None`。
     wrap: Option<(Wrap, f32)>,
     form: Option<FittedForm>,
+    pub pictures: Vec<FittedPicture>,
     /// 折り直したことのある区切り。行の番号と、行の中の番号で引く。
     segments: RefCell<BTreeMap<(usize, usize), Segment>>,
     /// 欄に分けたことのある表の行。
@@ -174,14 +177,26 @@ pub(crate) struct Rows<'a> {
 
 impl<'a> Rows<'a> {
     pub fn new(text: &'a Text, layout: Layout<'a>) -> Self {
-        let Layout { measure, screen, inlines, blocks, form } = layout;
+        let Layout { measure, screen, inlines, blocks, form, pictures } = layout;
         let cell = measure.advance(" ");
         // 行末のカーソルを置く 1 桁を残す。狭すぎるペインでは、折り返しても読めないので切る
         let width = screen.width - cell;
         let wrap = screen.wrap.filter(|_| width >= cell * MIN_WRAP_COLUMNS).map(|wrap| (wrap, width));
         let form = form.map(|form| FittedForm::new(form, measure.advance("0"), width));
         let (segments, folds) = Default::default();
-        Self { text, measure, screen, inlines, blocks, wrap, form, segments, folds, tail: OnceCell::new() }
+        Self {
+            text,
+            measure,
+            screen,
+            inlines,
+            blocks,
+            wrap,
+            form,
+            pictures,
+            segments,
+            folds,
+            tail: OnceCell::new(),
+        }
     }
 
     /// `at` のある行の番号を、足した段も数えて求める。

@@ -1,12 +1,13 @@
 use std::rc::Rc;
+use std::sync::Arc;
 
-use constants::ui::WINDOW_TITLE;
+use constants::ui::{SPARE_PIXELS, WINDOW_TITLE};
 use editor::{Frame, Handled, HostEvent, Input, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
     Context, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton, Pixels, Render,
-    Role, Size, StyleRefinement, Window, canvas, div, prelude::*, size,
+    RenderImage, Role, Size, StyleRefinement, Window, canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
 use settings::Settings;
@@ -15,9 +16,11 @@ use style::{Part, Theme};
 use crate::draw::layers::{CursorLayer, TextLayer};
 use crate::draw::measure::{Metrics, UiHost};
 use crate::draw::paint::{Painter, bounds};
+use crate::draw::pictures;
 use crate::input::keys;
 use crate::input::mouse::Drag;
 use crate::layout::geometry::Geometry;
+use crate::layout::rasters::Rasters;
 use crate::speech::{Notice, Speech};
 
 pub(crate) struct EditorView {
@@ -39,6 +42,7 @@ pub(crate) struct EditorView {
     pub(crate) tab_scroll: f32,
     /// ポインタのある所。
     pub(crate) pointer: (f32, f32),
+    pictures: Rasters<Arc<RenderImage>>,
 }
 
 impl EditorView {
@@ -100,6 +104,7 @@ impl EditorView {
             geometry: Geometry { width: 0., height: 0., line_height: metrics.line_height, tab_scroll: 0. },
             preedit_popup: None,
             pointed_code: None,
+            pictures: Rc::default(),
         };
         Self {
             text: cx.new(|_| TextLayer::new(painter.clone())),
@@ -116,6 +121,7 @@ impl EditorView {
             drag: None,
             tab_scroll: 0.,
             pointer: (-1., -1.),
+            pictures: Rasters::new(SPARE_PIXELS),
         }
     }
 
@@ -151,7 +157,7 @@ impl EditorView {
         }
         self.follow_settings(window, cx);
         self.show_frame();
-        self.show_layers(cx);
+        self.show_layers(window, cx);
         let title = self.title();
         if title != self.title {
             window.set_window_title(&title);
@@ -174,7 +180,8 @@ impl EditorView {
     }
 
     /// 今の表示を 2 枚の層に渡す。
-    pub(crate) fn show_layers(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn show_layers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pictures = self.pictures(window, cx);
         let painter = Painter {
             frame: self.frame.clone(),
             theme: self.theme.clone(),
@@ -182,9 +189,33 @@ impl EditorView {
             geometry: self.geometry(),
             preedit_popup: self.session.editor().preedit_popup().map(Rc::new),
             pointed_code: self.pointed_code(),
+            pictures,
         };
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));
+    }
+
+    /// 今の表示に出す絵。まだ画素にしていないものは裏で作り、できたら描き直す。
+    fn pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Rc<[Option<Arc<RenderImage>>]> {
+        let wanted = pictures::wanted(&self.frame, window.scale_factor());
+        let (making, gone) = self.pictures.show(&wanted);
+        gone.into_iter().for_each(|image| _ = window.drop_image(image));
+        for want in making {
+            let (renderer, making) = (cx.svg_renderer(), want.clone());
+            let made = cx.background_spawn(async move { pictures::make(&making, renderer) });
+            cx.spawn_in(window, async move |this, cx| {
+                let image = made.await;
+                let _ = this.update_in(cx, |view, window, cx| {
+                    if let Some(late) = view.pictures.made(&want, image) {
+                        let _ = window.drop_image(late);
+                    }
+                    view.show_layers(window, cx);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        wanted.iter().map(|want| self.pictures.find(want).cloned()).collect()
     }
 
     /// 変わった設定を見た目に移す。文字の寸法が変われば、画面に入る段の数も数え直させる。
@@ -254,7 +285,7 @@ impl Render for EditorView {
             self.size = window.viewport_size();
             self.resize(cx);
             self.show_frame();
-            self.show_layers(cx);
+            self.show_layers(window, cx);
         }
         // 読み上げるソフトが動いていなければ、作らない
         let speech = if window.is_a11y_active() { Speech::of(&self.frame) } else { Speech::default() };

@@ -2,10 +2,11 @@
 
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use compare::{Comparison, Options};
-use document::{Format, Sheet};
+use document::{Diagrams, Format, Ink, Sheet};
 use git::Operation;
 use serde_json::Value;
 use shell::Ran;
@@ -242,6 +243,9 @@ pub enum Task {
     Typeset {
         text: Text,
         format: Format,
+        ink: Ink,
+        /// 前に描いた図。
+        diagrams: Arc<Diagrams>,
     },
 }
 
@@ -470,8 +474,8 @@ pub enum Reply {
     Compared(Option<Comparison>),
     /// `Task::CompareFolders` の返事。
     Folders(Result<FolderComparison, String>),
-    /// `Task::Typeset` の返事。
-    Typeset(Sheet),
+    /// `Task::Typeset` の返事。図を描く間は、描いていないままの途中の返事が 1 つ先に届く。
+    Typeset { sheet: Box<Sheet>, diagrams: Arc<Diagrams> },
     /// `Task::Run` の返事。動かせなければ、その理由。
     Ran(Result<Ran, String>),
     /// `Task::Shell` の、届いた分の出力。

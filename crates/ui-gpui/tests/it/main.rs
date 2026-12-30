@@ -5,5 +5,6 @@ mod glyphs;
 mod keys;
 mod measure;
 mod places;
+mod rasters;
 mod speech;
 mod typing;

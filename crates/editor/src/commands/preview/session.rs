@@ -2,9 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use constants::preview::{COPIED_SECONDS, MAX_BYTES};
-use document::Format;
+use document::{Diagrams, Format, Ink};
+use serde_json::{Map, Value};
+use settings::Settings;
+use style::Part;
 
 use super::{ACTIONS, LAYER};
 use crate::display::{self, Rows};
@@ -27,10 +31,63 @@ pub(crate) struct Previews {
 struct Preview {
     source: BufferId,
     format: Format,
-    /// 今見せている、元の本文の版。
-    drawn: Option<u64>,
-    running: Option<(Request, u64)>,
+    /// 今見せている、元の本文の版と、図の見た目。
+    drawn: Option<(u64, Looks)>,
+    running: Option<Running>,
+    diagrams: Arc<Diagrams>,
     place: Follow,
+}
+
+#[derive(Debug)]
+struct Running {
+    request: Request,
+    seq: u64,
+    looks: Looks,
+    /// 途中の返事を見せた。残りは図だけなので、本文が変わればやめて、頼み直す。
+    is_shown: bool,
+}
+
+/// 図の見た目に関わる設定。
+#[derive(Clone, Debug, PartialEq)]
+struct Looks {
+    theme: String,
+    colors: Map<String, Value>,
+    font: String,
+    size: usize,
+}
+
+impl Looks {
+    fn is(&self, settings: &Settings) -> bool {
+        self.theme == settings.theme
+            && self.colors == settings.colors
+            && self.size == settings.font_size
+            && self.font == font(settings)
+    }
+
+    fn of(settings: &Settings) -> Self {
+        Self {
+            theme: settings.theme.clone(),
+            colors: settings.colors.clone(),
+            font: font(settings).into(),
+            size: settings.font_size,
+        }
+    }
+}
+
+/// 空なら、OS の標準の書体。
+fn font(settings: &Settings) -> &str {
+    settings.fonts.first().map_or("", String::as_str)
+}
+
+fn ink(settings: &Settings) -> Ink {
+    let theme = settings.theme();
+    Ink {
+        background: theme.color(Part::Background),
+        foreground: theme.color(Part::Foreground),
+        is_dark: theme.is_dark(),
+        font: font(settings).into(),
+        size: settings.font_size as f32,
+    }
 }
 
 /// 元のどこを見せるか。
@@ -92,7 +149,14 @@ impl Editor {
         let Some(buffer) = self.buffers.get_mut(id) else { return };
         (buffer.name, buffer.folder) = (name, folder);
         (buffer.layer, buffer.actions) = (Some(LAYER), ACTIONS);
-        let new = Preview { source, format, drawn: None, running: None, place: Follow::Stale };
+        let new = Preview {
+            source,
+            format,
+            drawn: None,
+            running: None,
+            diagrams: Arc::default(),
+            place: Follow::Stale,
+        };
         let preview = self.features.previews.shown.entry(id).or_insert(new);
         preview.place = at.map_or(Follow::Stale, Follow::Next);
         self.show_buffer(id);
@@ -102,46 +166,69 @@ impl Editor {
         self.features.previews.shown.get(&id).map(|p| label(p.format))
     }
 
-    /// 見えているプレビューの元が変わっていれば、読み直す。続けて打つ間は、前の返事が来てから次を頼む。
+    /// 見えているプレビューの元か配色が変わっていれば、読み直す。続けて打つ間は、前の返事が来てから次を頼む。
     pub(crate) fn keep_previews(&mut self) {
         let ids: Vec<_> = self.features.previews.shown.keys().copied().collect();
         for id in ids {
-            let is_shown = !self.windows_of(id).is_empty();
-            let Some(preview) = self.features.previews.shown.get_mut(&id).filter(|_| is_shown) else {
-                continue;
-            };
-            let Some(source) = self.buffers.get(preview.source).filter(|b| !b.is_unread) else { continue };
-            let seq = source.log().seq();
-            if preview.running.is_some() || preview.drawn == Some(seq) {
-                continue;
-            }
-            if source.text().len() > MAX_BYTES {
-                preview.drawn = Some(seq);
+            let Some((task, seq, looks)) = self.next_typeset(id) else { continue };
+            let Some(preview) = self.features.previews.shown.get_mut(&id) else { continue };
+            let Some(task) = task else {
+                preview.drawn = Some((seq, looks));
                 self.echo("Too large to preview");
                 continue;
+            };
+            if let Some(old) = preview.running.take() {
+                self.cancel(old.request);
             }
-            let task = Task::Typeset { text: source.text().clone(), format: preview.format };
             let request = self.start(task, Some(id), |e, answer, _| e.typeset(answer));
-            let preview = self.features.previews.shown.get_mut(&id);
-            preview.into_iter().for_each(|p| p.running = Some((request, seq)));
+            if let Some(preview) = self.features.previews.shown.get_mut(&id) {
+                preview.running = Some(Running { request, seq, looks, is_shown: false });
+            }
         }
+    }
+
+    /// 頼み直すなら、何の版をどの見た目で。大きすぎるなら、頼むものは無い。
+    fn next_typeset(&self, id: BufferId) -> Option<(Option<Task>, u64, Looks)> {
+        let preview = self.features.previews.shown.get(&id).filter(|_| !self.windows_of(id).is_empty())?;
+        let source = self.buffers.get(preview.source).filter(|b| !b.is_unread)?;
+        let (seq, settings) = (source.log().seq(), self.settings());
+        let is_now = |drawn: u64, looks: &Looks| drawn == seq && looks.is(settings);
+        let is_enough = match (&preview.running, &preview.drawn) {
+            (Some(running), _) => !running.is_shown || is_now(running.seq, &running.looks),
+            (None, Some((drawn, looks))) => is_now(*drawn, looks),
+            (None, None) => false,
+        };
+        if is_enough {
+            return None;
+        }
+        let task = (source.text().len() <= MAX_BYTES).then(|| Task::Typeset {
+            text: source.text().clone(),
+            format: preview.format,
+            ink: ink(settings),
+            diagrams: preview.diagrams.clone(),
+        });
+        Some((task, seq, Looks::of(settings)))
     }
 
     fn typeset(&mut self, answer: Answer) {
         let Some(id) = answer.owner else { return };
         let Some(preview) = self.features.previews.shown.get_mut(&id) else { return };
-        let Some((_, seq)) = preview.running.take_if(|(request, _)| *request == answer.request) else {
-            return;
-        };
-        let Reply::Typeset(sheet) = answer.reply else { return };
-        preview.drawn = Some(seq);
+        let Some(mut running) = preview.running.take_if(|r| r.request == answer.request) else { return };
+        let Reply::Typeset { sheet, diagrams } = answer.reply else { return };
+        preview.diagrams = diagrams;
+        if answer.is_last {
+            preview.drawn = Some((running.seq, running.looks));
+        } else {
+            running.is_shown = true;
+            preview.running = Some(running);
+        }
         if let Follow::Seen(_) = preview.place {
             preview.place = Follow::Stale;
         }
         // 並びが変わったので、番号で覚えたものは当てにならない
         self.features.previews.copied.take_if(|(buffer, ..)| *buffer == id);
         if let Some(buffer) = self.buffers.get_mut(id) {
-            buffer.show_sheet(sheet);
+            buffer.show_sheet(*sheet);
         }
         self.follow_edits();
     }

@@ -1,0 +1,64 @@
+//! 絵を画素にしたものの置き場。
+
+use std::sync::Arc;
+
+use editor::{Picture, PictureFormat};
+use ui_gpui::layout::rasters::{Rasters, Wanted};
+
+fn picture() -> Arc<Picture> {
+    Arc::new(Picture { format: PictureFormat::Svg, bytes: Arc::from(&b""[..]), width: 1., height: 1. })
+}
+
+fn want(picture: &Arc<Picture>, width: u32) -> Wanted {
+    Wanted { picture: picture.clone(), width, height: 1 }
+}
+
+#[test]
+fn a_picture_is_made_once() {
+    let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
+    let (making, _) = rasters.show(&[a.clone(), a.clone()]);
+    assert_eq!((making.len(), rasters.find(&a)), (1, None));
+    assert!(rasters.show(std::slice::from_ref(&a)).0.is_empty(), "作っている間は、重ねて頼まない");
+    assert_eq!(rasters.made(&a, Some("a")), None);
+    assert_eq!((rasters.show(std::slice::from_ref(&a)).0.len(), rasters.find(&a)), (0, Some(&"a")));
+}
+
+#[test]
+fn a_broken_picture_is_not_tried_forever() {
+    let (a, mut rasters) = (want(&picture(), 10), Rasters::<()>::new(0));
+    let _ = rasters.show(std::slice::from_ref(&a));
+    let _ = rasters.made(&a, None);
+    assert!(rasters.show(std::slice::from_ref(&a)).0.is_empty());
+}
+
+/// 広さを変える間も、消えない。
+#[test]
+fn the_old_size_is_shown_until_the_new_one_is_ready() {
+    let (p, mut rasters) = (picture(), Rasters::new(0));
+    let (old, new) = (want(&p, 10), want(&p, 20));
+    let _ = rasters.show(std::slice::from_ref(&old));
+    let _ = rasters.made(&old, Some("old"));
+    assert!(rasters.show(std::slice::from_ref(&new)).1.is_empty());
+    assert_eq!(rasters.find(&new), Some(&"old"));
+    let _ = rasters.made(&new, Some("new"));
+    assert_eq!(rasters.find(&new), Some(&"new"));
+    assert_eq!(rasters.show(std::slice::from_ref(&new)).1, ["old"], "要らなくなったものを返す");
+}
+
+#[test]
+fn hidden_pictures_are_kept_within_a_limit() {
+    let all: Vec<_> = (0..3).map(|_| want(&picture(), 10)).collect();
+    let mut rasters = Rasters::new(20);
+    for (n, a) in all.iter().enumerate() {
+        let _ = rasters.show(std::slice::from_ref(a));
+        let _ = rasters.made(a, Some(n));
+    }
+    assert!(rasters.show(&[]).1 == [0], "古いものから捨てる");
+    assert_eq!(all.iter().map(|a| rasters.find(a)).collect::<Vec<_>>(), [None, Some(&1), Some(&2)]);
+}
+
+#[test]
+fn an_unwanted_late_picture_is_given_back() {
+    let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
+    assert_eq!(rasters.made(&a, Some("late")), Some("late"));
+}

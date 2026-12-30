@@ -87,6 +87,17 @@ impl Setter {
                 let look = self.look();
                 self.rich(&one_line(&text), &look, None);
             }
+            Content::Picture(picture) => {
+                self.flush_mark();
+                self.sheet.form.pictures.push((self.sheet.form.looks.len(), picture.clone()));
+                let look = self.look();
+                self.line(&Rich::default(), look);
+            }
+            Content::Notice(reason) => {
+                let look = self.look();
+                self.rich(&Rich::plain(reason.clone()), &look, Some(Face::Notice));
+            }
+            Content::Group(blocks) => self.blocks(blocks, true),
             Content::Rule => {
                 self.flush_mark();
                 let look = LineLook { kind: LineKind::Rule, ..self.look() };

@@ -1,10 +1,13 @@
 //! 裏の仕事と、その返事。
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
-use editor::{Format, GrepQuery, Reply, Task};
+use document::{Draw, Fault};
+use editor::{Format, GrepQuery, Ink, Reply, Task};
 use git::Operation;
 use host::process::control::Control;
+use host::worker::preview::engines::Engines;
 use host::worker::tasks;
 
 /// 仕事が返した、返事の数と、最後のものか。
@@ -35,19 +38,28 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         Task::ListFiles { dir: root.clone() },
         Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() },
         Task::CompareFolders { old: root.clone(), new: root.clone() },
-        Task::Typeset { text: "# a".into(), format: Format::Markdown },
+        typeset_task("# a"),
         Task::Stat(vec![root]),
     ] {
         assert_eq!(replies(&task), [true], "{task:?}");
     }
 }
 
+fn typeset_task(source: &str) -> Task {
+    let ink = ink();
+    Task::Typeset { text: source.into(), format: Format::Markdown, ink, diagrams: Arc::default() }
+}
+
+fn ink() -> Ink {
+    let (background, foreground) = (style::Color(0xff), style::Color(0xffff_ffff));
+    Ink { background, foreground, is_dark: true, font: String::new(), size: 14. }
+}
+
 fn typeset(source: &str) -> editor::Sheet {
     let found = RefCell::new(None);
-    let task = Task::Typeset { text: source.into(), format: Format::Markdown };
-    tasks::run(&task, None, &Control::default(), |reply, _| {
-        if let Reply::Typeset(sheet) = reply {
-            found.replace(Some(sheet));
+    tasks::run(&typeset_task(source), None, &Control::default(), |reply, _| {
+        if let Reply::Typeset { sheet, .. } = reply {
+            found.replace(Some(*sheet));
         }
     });
     found.into_inner().expect("a sheet")
@@ -63,4 +75,26 @@ fn code_blocks_are_colored_by_their_language() {
         assert!(colored, "{language}: {:?}", sheet.spans);
     }
     assert!(typeset("```nothing\n\"text\"\n```\n").spans.is_empty());
+}
+
+/// 道具がどう失敗しても、理由になって返る。
+#[test]
+fn an_engine_cannot_break_the_preview() {
+    fn good(source: &str, _: &Ink) -> Result<String, Fault> {
+        Ok(format!("<svg width='{source}' height='5'><image href='//host/a'/></svg>"))
+    }
+    fn stops(_: &str, _: &Ink) -> Result<String, Fault> {
+        panic!("a bug of the engine")
+    }
+    fn empty(_: &str, _: &Ink) -> Result<String, Fault> {
+        Ok(String::new())
+    }
+    let engines = Engines(&[("good", good), ("stops", stops), ("empty", empty)]);
+    let draw = |language: &str, source: &str| engines.draw(language, source, &ink());
+    let picture = draw("good", "7").expect("a picture");
+    assert_eq!((picture.width, picture.bytes.windows(4).any(|b| b == b"host")), (7., false));
+    let is_engine = |fault: Result<_, _>| matches!(fault, Err(Fault::Engine(_)));
+    assert!(is_engine(draw("stops", "a")) && is_engine(draw("empty", "a")) && is_engine(draw("none", "a")));
+    assert!(matches!(draw("good", &"a".repeat(100_000)), Err(Fault::Source(_))));
+    assert!(engines.knows("good") && !engines.knows("none"));
 }

@@ -118,6 +118,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::yes_or_no(|ask| format!("Save {}? (y or n) ", ask.editor.modified_names()))
         .needed(|ask| !ask.editor.modified().is_empty())]),
     CommandSpec::new("read-only-mode", "Toggle read-only mode", TEXT, |c| {
+        // 文字のキーが操作になっているので、書き換えられるようにしても打てない
+        if c.editor.buffer().is_driven_by_keys() {
+            return Err("Not available in a list".into());
+        }
         let buffer = c.doc().buffer;
         buffer.read_only = !buffer.read_only;
         let read_only = buffer.read_only;

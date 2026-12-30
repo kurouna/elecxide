@@ -45,6 +45,7 @@ fn shape_of(block: &Block) -> String {
         }
         Content::Figure { source, label } => format!("img({label}={source})"),
         Content::Rule => "hr".into(),
+        Content::Picture(_) | Content::Notice(_) | Content::Group(_) => unreachable!("読み手は作らない"),
     }
 }
 

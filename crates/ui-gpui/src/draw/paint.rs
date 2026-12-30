@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use constants::style::RECORDING;
 use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
@@ -9,7 +10,10 @@ use editor::{
     Bottom, CodeFrame, CursorShape, Frame, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, Tone,
     WindowFrame, WindowId,
 };
-use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
+use gpui::{
+    App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign, Window, fill, point,
+    px, size,
+};
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, places};
@@ -24,6 +28,8 @@ pub(crate) struct Painter {
     pub preedit_popup: Option<Rc<Popup>>,
     /// ポインタのあるコードのかたまり。
     pub pointed_code: Option<(WindowId, usize)>,
+    /// 画素にし終えた絵。`Frame` に出てくる順で、まだのものは `None`。
+    pub pictures: Rc<[Option<Arc<RenderImage>>]>,
 }
 
 pub(crate) fn hsla(color: Color) -> Hsla {
@@ -59,6 +65,12 @@ impl Painter {
             && self.geometry == other.geometry
             && self.metrics.is(&other.metrics)
             && self.pointed_code == other.pointed_code
+            && self.pictures.len() == other.pictures.len()
+            && self.pictures.iter().zip(other.pictures.iter()).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            })
             && self.frame == other.frame
     }
 
@@ -67,10 +79,13 @@ impl Painter {
         let Geometry { width, height, .. } = self.geometry;
         let all = Rect { x: 0., y: 0., width, height };
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
+        let mut pictures = self.pictures.iter();
         for w in &self.frame.windows {
+            let pictures: Vec<_> = pictures.by_ref().take(w.pictures.len()).collect();
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
                 // 書体が違うのは本文だけで、モードラインはどのペインも同じにする
                 Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, window, cx);
+                self.pictures(w, &pictures, window);
                 self.mode_line(w, window, cx);
             });
         }
@@ -234,6 +249,17 @@ impl Painter {
         let button = button.corner_radii(px(BADGE_RADIUS)).border_widths(px(BORDER));
         window.paint_quad(button.border_color(hsla(t.color(Part::PopupBorder))));
         self.label(copy_label(code), at.x + PADDING, at.y, t.color(Part::Foreground), window, cx);
+    }
+
+    fn pictures(&self, w: &WindowFrame, images: &[&Option<Arc<RenderImage>>], window: &mut Window) {
+        window.with_content_mask(Some(ContentMask { bounds: bounds(w.body) }), |window| {
+            for (picture, image) in w.pictures.iter().zip(images) {
+                let Some(image) = image else { continue };
+                let at = bounds(self.geometry.picture(w, picture));
+                // 描けない絵があっても、ほかは描く
+                let _ = window.paint_image(at, at, Corners::default(), (*image).clone(), 0, false);
+            }
+        });
     }
 
     /// カーソルの形。`is_lit` でなければ、打っている所ではないと分かるように控えめに描く。

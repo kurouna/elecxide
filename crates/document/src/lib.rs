@@ -7,13 +7,17 @@
 //! 読む所は `Document` を作るだけ、見せる所は `Sheet` を読むだけなので、どちらも片方だけを差し替えられる。
 
 mod columns;
+mod diagram;
 mod format;
 mod model;
+mod picture;
 mod sheet;
 mod typeset;
 
 pub use columns::share;
+pub use diagram::{Diagrams, Draw, Fault, Ink, typeset_with_diagrams};
 pub use format::Format;
 pub use model::{Align, Block, Content, Document, Item, Rich, TableRow};
+pub use picture::{Picture, PictureFormat};
 pub use sheet::{Code, Column, Form, LineKind, LineLook, Sheet, Table};
 pub use typeset::typeset;

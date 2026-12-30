@@ -2,8 +2,8 @@
 
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
 use editor::{
-    Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, Rect, Row,
-    Segment, TabBar, TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
+    Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
+    Rect, Row, Segment, TabBar, TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
 };
 
 use crate::layout::follow::Place;
@@ -264,6 +264,12 @@ impl Geometry {
         contains(w.body, x, y).then_some(())?;
         let top = |row: usize| self.row_y(w, row);
         w.codes.iter().position(|code| (top(code.rows.start)..top(code.rows.end)).contains(&y))
+    }
+
+    /// 絵の場所。上の端は、隠れていることもある。
+    pub fn picture(&self, w: &WindowFrame, picture: &PictureFrame) -> Rect {
+        let y = self.row_y(w, 0) + picture.row as f32 * self.line_height;
+        Rect { x: w.rect.x + w.gutter + picture.x, y, width: picture.width, height: picture.height }
     }
 
     /// 写すボタン。かたまりの見えている所の、右上に置く。

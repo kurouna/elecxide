@@ -3,11 +3,14 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use constants::preview::{BAR_COLUMNS, CELL_GAP, CODE_MARGIN, LEAST_COLUMNS};
-use document::{Align, Form, LineKind, LineLook, share};
+use document::{Align, Form, LineKind, LineLook, Picture, share};
 use style::Face;
 use text::Wrap;
+
+use super::rows::Screen;
 
 /// 段に添える線か地。
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +39,40 @@ pub(crate) struct Place {
     pub align: Align,
     /// 欄の中で折り返す。
     pub is_narrowed: bool,
+}
+
+/// 画面に合わせた絵。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FittedPicture {
+    pub line: usize,
+    pub x: f32,
+    pub width: f32,
+    pub height: f32,
+    /// 使う段の数。1 段目は、行そのもの。
+    pub rows: usize,
+    pub picture: Arc<Picture>,
+}
+
+/// 絵を、`width` と 1 画面に収まるまで縮める。大きくはしない。
+pub(crate) fn fit_pictures(
+    form: &Form,
+    column: f32,
+    screen: &Screen,
+    line_height: f32,
+) -> Vec<FittedPicture> {
+    // 段の数は端数を切り捨てる。絵の下の端まで、1 度に見える
+    let tallest = screen.rows.floor().max(1.) * line_height;
+    let fit = |(line, picture): &(usize, Arc<Picture>)| {
+        let indent = form.looks.get(*line).map_or(0, |look| look.indent);
+        let x = indent as f32 * column;
+        // 本文と同じく、右端にカーソルの 1 桁を残す
+        let room = (screen.width - column - x).max(column);
+        let scale = (room / picture.width).min(tallest / picture.height).min(1.);
+        let (width, height) = (picture.width * scale, picture.height * scale);
+        let rows = ((height / line_height).ceil() as usize).max(1);
+        FittedPicture { line: *line, x, width, height, rows, picture: picture.clone() }
+    };
+    form.pictures.iter().map(fit).collect()
 }
 
 pub(crate) struct FittedForm {

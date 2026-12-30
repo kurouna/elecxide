@@ -118,7 +118,7 @@ impl Theme {
         };
         let absent = || match face {
             Face::Added => text(ADDED),
-            Face::Removed => text(REMOVED),
+            Face::Removed | Face::Notice => text(REMOVED),
             Face::Modified => text(MODIFIED),
             Face::AddedLine => ground(ADDED, CHANGED_LINE[nth]),
             Face::RemovedLine => ground(REMOVED, CHANGED_LINE[nth]),

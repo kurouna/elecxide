@@ -1,10 +1,11 @@
 //! 行に並べた文書。本文は普通の文字で、行ごとの組み方が横に付く。
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use style::Face;
 
-use crate::Align;
+use crate::{Align, Picture};
 
 /// 普通のバッファの本文と、その見せ方。
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -21,6 +22,8 @@ pub struct Form {
     pub looks: Vec<LineLook>,
     pub tables: Vec<Table>,
     pub codes: Vec<Code>,
+    /// 絵と、その行。上から順。行には文字が無く、絵はそこから下へ広がる。
+    pub pictures: Vec<(usize, Arc<Picture>)>,
     /// 始まりの順。
     pub links: Vec<(Range<usize>, String)>,
     /// 名前と、その行。

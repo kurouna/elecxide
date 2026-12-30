@@ -30,6 +30,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         signs: 0.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
         codes: Vec::new(),
+        pictures: Vec::new(),
         hidden: 0.5,
         is_wrapped: false,
         cursor: Some(Cursor { row: 1, byte: 3, shape: CursorShape::Bar }),

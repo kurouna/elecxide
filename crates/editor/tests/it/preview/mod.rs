@@ -4,6 +4,7 @@
 
 mod follow;
 mod links;
+mod pictures;
 mod rows;
 
 use editor::{Input, WindowFrame};
