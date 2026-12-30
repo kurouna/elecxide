@@ -4,10 +4,10 @@ use constants::files::ENCODINGS;
 use text::LineEnding;
 
 use super::{NONE, WINDOWS, prompt};
-use crate::buffer::BufferId;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::editor::Editor;
 use crate::files::{OpenPlan, OpenUse};
+use crate::model::buffer::BufferId;
 
 const BUFFER: ArgSpec = ArgSpec::new(Source::Buffer, |e, _| {
     format!("Switch to buffer (default {}): ", e.buffers[&e.other_buffer()].name)
@@ -153,7 +153,7 @@ fn existing_or_other(e: &Editor, _: &[String], typed: String) -> Result<String, 
     if e.buffer_named(&name).is_some() {
         return Ok(name);
     }
-    crate::completion::resolve(e.buffers.values().map(|b| b.name.as_str()), &name)
+    crate::input::completion::resolve(e.buffers.values().map(|b| b.name.as_str()), &name)
         .map(str::to_owned)
         .map_err(str::to_owned)
 }

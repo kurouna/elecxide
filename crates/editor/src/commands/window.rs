@@ -1,6 +1,6 @@
 use super::{NONE, WINDOWS};
 use crate::command::{CommandResult, CommandSpec, Context};
-use crate::layout::{Axis, Rearrange};
+use crate::window::layout::{Axis, Rearrange};
 
 /// 1 回で動かす境目の幅 (重みに対する割合)。
 const RESIZE_STEP: f32 = 0.1;

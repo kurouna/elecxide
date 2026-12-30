@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use text::{Direction, Pattern};
 
-use crate::buffer::Buffer;
-use crate::marker::{Marker, Span};
+use crate::model::buffer::Buffer;
+use crate::model::marker::{Marker, Span};
 
 #[derive(Debug)]
 pub(crate) struct Search {

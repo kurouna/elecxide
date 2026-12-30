@@ -20,7 +20,7 @@ mod window;
 use std::collections::BTreeMap;
 
 use crate::command::{CommandSpec, Traits};
-use crate::key::{Chord, Key};
+use crate::input::key::{Chord, Key};
 
 pub(crate) use dabbrev::Dabbrev;
 pub(crate) use kill::Yank;

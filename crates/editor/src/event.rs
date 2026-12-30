@@ -5,11 +5,11 @@ use std::path::PathBuf;
 
 use text::{LineEnding, Text};
 
-use crate::buffer::{BufferId, FileStamp};
+use crate::display::face::Face;
 use crate::extension::{Edits, Invocation};
-use crate::face::Face;
-use crate::key::Chord;
-use crate::layout::WindowId;
+use crate::input::key::Chord;
+use crate::model::buffer::{BufferId, FileStamp};
+use crate::window::layout::WindowId;
 
 #[derive(Clone, Debug)]
 pub enum Input {

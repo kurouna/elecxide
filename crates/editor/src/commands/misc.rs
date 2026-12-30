@@ -1,8 +1,8 @@
 use super::{NONE, TRANSPARENT};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::dispatch::Argument;
 use crate::event::Effect;
-use crate::keymap::Layer;
+use crate::input::dispatch::Argument;
+use crate::input::keymap::Layer;
 use crate::options::Options;
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(Source::Command, |_, _| "M-x ".into())];

@@ -3,7 +3,7 @@ use std::ops::Range;
 use constants::editing::MARK_RING_MAX;
 use text::{Bias, Patch, Text};
 
-use crate::buffer::{Buffer, BufferId};
+use crate::model::buffer::{Buffer, BufferId};
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。
 #[derive(Clone, Copy, Debug)]

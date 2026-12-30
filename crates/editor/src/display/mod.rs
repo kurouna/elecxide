@@ -3,6 +3,8 @@
 //! 折り返しの有無にも本文の大きさにもよらず、同じ道を通る。段の数や高さの合計は数えず、見えている所の
 //! 前後だけを歩く。
 
+pub(crate) mod face;
+pub(crate) mod frame;
 mod rows;
 mod scroll;
 

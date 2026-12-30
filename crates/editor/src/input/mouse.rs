@@ -7,8 +7,8 @@ use text::Text;
 use crate::display::Rows;
 use crate::editor::Editor;
 use crate::host::TextMeasure;
-use crate::layout::WindowId;
-use crate::marker::Span;
+use crate::model::marker::Span;
+use crate::window::layout::WindowId;
 
 #[derive(Clone, Copy, Debug)]
 enum Unit {

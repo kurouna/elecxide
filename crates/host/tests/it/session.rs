@@ -150,3 +150,22 @@ fn a_missing_helper_falls_back() {
     r.keys("a");
     assert_eq!(r.text(), "a");
 }
+
+/// 変換エンジンを使っている間も、終了の確認に答えられ、すぐに終われる。
+#[test]
+fn quitting_with_the_real_helper_is_quick() {
+    let Some(helper) = std::env::var_os("GPUIXZY_MOZC_HELPER") else {
+        return eprintln!("GPUIXZY_MOZC_HELPER is not set; skipped");
+    };
+    let config = serde_json::json!({ "japaneseInputMethod": "mozc", "mozcHelperPath": helper.to_str() });
+    let mut r = start(&[("a.txt", ""), ("config.json", &config.to_string())], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("C-\\ n i h o n g o Space Enter");
+    assert!(r.session.is_composer_on());
+    assert!(!r.text().is_empty(), "{:?}", r.session.editor().message());
+    r.keys("C-x C-c n");
+    assert_eq!(r.session.take_requests(), [Request::Quit]);
+    let start = std::time::Instant::now();
+    r.session.shut_down();
+    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}

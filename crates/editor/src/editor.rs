@@ -5,25 +5,25 @@ use std::collections::{BTreeMap, VecDeque};
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use text::Wrap;
 
-use crate::buffer::{Buffer, BufferId};
 use crate::command::{CommandSpec, Prefix};
 use crate::commands::{Catalog, Dabbrev, Register, Yank};
-use crate::dispatch::{Argument, Step};
 use crate::display::Screen;
-use crate::doc::Doc;
 use crate::event::{Effect, Input, Preedit, Request};
 use crate::files::{Opening, Saving};
-use crate::highlight::Highlights;
 use crate::host::TextMeasure;
-use crate::key::Chord;
-use crate::keymap::Keymaps;
-use crate::kill_ring::KillRing;
-use crate::layout::{Rect, WindowId};
-use crate::mode::Mode;
-use crate::mouse::Grab;
+use crate::input::dispatch::{Argument, Step};
+use crate::input::key::Chord;
+use crate::input::keymap::Keymaps;
+use crate::input::mode::Mode;
+use crate::input::mouse::Grab;
+use crate::model::buffer::{Buffer, BufferId};
+use crate::model::doc::Doc;
+use crate::model::highlight::Highlights;
+use crate::model::kill_ring::KillRing;
+use crate::model::view::View;
 use crate::options::{Environment, Options};
-use crate::view::View;
-use crate::windows::{Configuration, Windows};
+use crate::window::layout::{Rect, WindowId};
+use crate::window::windows::{Configuration, Windows};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Viewport {

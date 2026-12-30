@@ -6,8 +6,8 @@ use text::Text;
 
 use super::{EDITS, NO_REGION, motion::indentation_end};
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, repeated};
-use crate::doc::{Doc, Point};
-use crate::undo::EditKind;
+use crate::model::doc::{Doc, Point};
+use crate::model::undo::EditKind;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(

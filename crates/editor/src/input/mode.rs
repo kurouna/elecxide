@@ -1,9 +1,9 @@
 //! いま何に打っているか。どれか 1 つにしかならないので、キーや文字の行き先が食い違わない。
 
-use crate::keymap::Layer;
-use crate::minibuffer::Minibuffer;
-use crate::replace::QueryReplace;
-use crate::search::Search;
+use crate::input::keymap::Layer;
+use crate::input::minibuffer::Minibuffer;
+use crate::search::isearch::Search;
+use crate::search::replace::QueryReplace;
 
 #[derive(Debug, Default)]
 pub(crate) enum Mode {

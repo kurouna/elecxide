@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::key::{Chord, describe};
+use crate::input::key::{Chord, describe};
 
 /// 1 つの層のキー割り当て。あるキー列に割り当てがあれば、それより長いキー列には割り当てられない。
 #[derive(Clone, Debug, Default)]

@@ -4,11 +4,11 @@ use text::Pattern;
 
 use super::{EDITS, NO_REGION, TRANSPARENT};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::doc::Point;
 use crate::editor::Editor;
-use crate::mode::Mode;
-use crate::replace::{QueryReplace, Template, replace_all};
-use crate::undo::EditKind;
+use crate::input::mode::Mode;
+use crate::model::doc::Point;
+use crate::model::undo::EditKind;
+use crate::search::replace::{QueryReplace, Template, replace_all};
 
 const FROM_TO: &[ArgSpec] = &[
     ArgSpec::new(Source::Text, |_, _| "Replace string: ".into()).check(not_empty),

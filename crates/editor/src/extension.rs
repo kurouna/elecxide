@@ -7,13 +7,13 @@ use std::ops::Range;
 
 use text::Text;
 
-use crate::buffer::BufferId;
 use crate::command::{CommandResult, CommandSpec, Traits};
-use crate::doc::{Doc, Point};
 use crate::editor::Editor;
 use crate::event::{Effect, Request};
-use crate::undo::EditKind;
-use crate::view::View;
+use crate::model::buffer::BufferId;
+use crate::model::doc::{Doc, Point};
+use crate::model::undo::EditKind;
+use crate::model::view::View;
 
 /// 拡張に渡す、頼んだ時点の写し。
 #[derive(Clone, Debug)]

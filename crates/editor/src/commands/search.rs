@@ -1,11 +1,11 @@
 use text::Direction;
 
 use super::{NONE, TRANSPARENT};
-use crate::buffer::Buffer;
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::editor::Editor;
-use crate::mode::Mode;
-use crate::search::Search;
+use crate::input::mode::Mode;
+use crate::model::buffer::Buffer;
+use crate::search::isearch::Search;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("isearch-forward", "Search forward as you type", NONE, |c| {

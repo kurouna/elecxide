@@ -3,7 +3,7 @@
 use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL};
 
 use super::rows::Rows;
-use crate::view::{Anchor, Goal, View};
+use crate::model::view::{Anchor, Goal, View};
 
 /// カーソルの横の位置 (段の左端から)。
 fn cursor_x(rows: &Rows<'_>, cursor: usize) -> f32 {

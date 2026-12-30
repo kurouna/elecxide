@@ -5,17 +5,17 @@ use std::path::{Path, PathBuf};
 use constants::files::UTF8;
 use text::LineEnding;
 
-use crate::buffer::{Buffer, BufferId, SavePoint};
-use crate::dispatch::Step;
 use crate::editor::Editor;
 use crate::event::{
     Effect, HostEvent, LoadedFile, OpenError, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
 };
-use crate::highlight::Highlights;
 use crate::host::Host;
-use crate::layout::Axis;
+use crate::input::dispatch::Step;
+use crate::model::buffer::{Buffer, BufferId, SavePoint};
+use crate::model::highlight::Highlights;
+use crate::model::undo::EditKind;
 use crate::paths;
-use crate::undo::EditKind;
+use crate::window::layout::Axis;
 
 /// 読んだ内容の使い道。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

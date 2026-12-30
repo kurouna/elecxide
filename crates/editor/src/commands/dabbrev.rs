@@ -4,9 +4,9 @@ use constants::editing::DABBREV_SCAN_BYTES;
 use text::Text;
 
 use super::EDITS;
-use crate::buffer::BufferId;
 use crate::command::{CommandResult, CommandSpec, Context};
-use crate::marker::Span;
+use crate::model::buffer::BufferId;
+use crate::model::marker::Span;
 
 pub(super) const COMMANDS: &[CommandSpec] =
     &[CommandSpec::new("dabbrev-expand", "Complete the word from words nearby", EDITS, dabbrev)];

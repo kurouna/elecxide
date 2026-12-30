@@ -5,10 +5,10 @@ use std::ops::Range;
 
 use text::{Bias, Text, normalize_newlines};
 
-use crate::buffer::Buffer;
-use crate::marker::Span;
-use crate::undo::{EditKind, Op};
-use crate::view::View;
+use crate::model::buffer::Buffer;
+use crate::model::marker::Span;
+use crate::model::undo::{EditKind, Op};
+use crate::model::view::View;
 
 /// 編集の後のカーソル。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

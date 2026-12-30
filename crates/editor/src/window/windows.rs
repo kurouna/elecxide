@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use constants::display::WINNER_RING_MAX;
 
-use crate::buffer::{Buffer, BufferId};
-use crate::layout::{Axis, Layout, Rearrange, Rect, WindowId};
-use crate::view::View;
+use crate::model::buffer::{Buffer, BufferId};
+use crate::model::view::View;
+use crate::window::layout::{Axis, Layout, Rearrange, Rect, WindowId};
 
 #[derive(Debug)]
 struct Window {

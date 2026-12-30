@@ -6,9 +6,9 @@ use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
 
-use crate::language::Language;
-use crate::marker::{Marker, Markers, Span};
-use crate::undo::{History, Version};
+use crate::model::language::Language;
+use crate::model::marker::{Marker, Markers, Span};
+use crate::model::undo::{History, Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub u32);

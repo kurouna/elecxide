@@ -1,7 +1,7 @@
 use super::{EDITS, EDITS_FIELD, FIELD, NONE, typing};
 use crate::command::{CommandResult, CommandSpec, Context, repeated};
-use crate::doc::Doc;
-use crate::undo::EditKind;
+use crate::model::doc::Doc;
+use crate::model::undo::EditKind;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("newline", "Insert a newline", EDITS, |c| typing::newline(c, false)),

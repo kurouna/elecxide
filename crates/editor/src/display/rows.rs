@@ -6,7 +6,7 @@ use constants::display::{MAX_ROW_BYTES, MIN_WRAP_COLUMNS, WRAP_SEGMENT_BYTES};
 use text::{Text, Wrap, wrap_breaks};
 
 use crate::host::TextMeasure;
-use crate::view::Anchor;
+use crate::model::view::Anchor;
 
 /// 本文を出す場所。
 #[derive(Clone, Copy, Debug)]

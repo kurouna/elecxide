@@ -2,10 +2,10 @@ use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, normalize_newlines};
 
 use super::{EDITS_FIELD, KILLS, NO_REGION};
-use crate::buffer::BufferId;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
-use crate::kill_ring::KillSide;
-use crate::marker::Span;
+use crate::model::buffer::BufferId;
+use crate::model::kill_ring::KillSide;
+use crate::model::marker::Span;
 
 /// 本文は変えないが、続けて実行すると 1 つにつながる。
 const SAVES: Traits = Traits::FIELD.union(Traits::KILLS);

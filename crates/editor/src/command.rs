@@ -6,11 +6,11 @@ use bitflags::bitflags;
 use constants::editing::{MAX_REPEAT, MAX_REPEAT_BYTES};
 
 use crate::display::Rows;
-use crate::doc::Doc;
 use crate::editor::Editor;
 use crate::host::{Host, TextMeasure};
-use crate::kill_ring::KillSide;
-use crate::view::View;
+use crate::model::doc::Doc;
+use crate::model::kill_ring::KillSide;
+use crate::model::view::View;
 
 /// 失敗の理由。エコー行に出すのは dispatcher だけ。
 pub type CommandResult = Result<(), String>;

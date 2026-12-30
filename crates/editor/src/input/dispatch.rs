@@ -2,22 +2,22 @@
 
 use constants::editing::{MAX_REPEAT_BYTES, PROMPT_HISTORY_MAX};
 
-use crate::buffer::BufferId;
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
-use crate::completion;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
 use crate::event::{Effect, Handled, Input, Preedit};
 use crate::files::OpenPlan;
 use crate::host::{Host, TextMeasure};
-use crate::key::{Chord, Key, describe};
-use crate::keymap::{Layer, Lookup};
-use crate::layout::WindowId;
-use crate::minibuffer::{Listing, Minibuffer};
-use crate::mode::Mode;
+use crate::input::completion;
+use crate::input::key::{Chord, Key, describe};
+use crate::input::keymap::{Layer, Lookup};
+use crate::input::minibuffer::{Listing, Minibuffer};
+use crate::input::mode::Mode;
+use crate::model::buffer::BufferId;
+use crate::model::view::View;
 use crate::paths;
-use crate::view::View;
+use crate::window::layout::WindowId;
 
 /// 順に行う仕事。ファイルを開いている間はここで待つ。
 #[derive(Debug)]
@@ -391,7 +391,7 @@ impl Editor {
             let single = mb.spec().source.is_single();
             let mut doc = self.doc();
             let selected = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
-            doc.replace(selected, s, crate::undo::EditKind::Insert);
+            doc.replace(selected, s, crate::model::undo::EditKind::Insert);
             if single {
                 self.accept(host);
             }

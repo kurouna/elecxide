@@ -1,9 +1,9 @@
 use super::{EDITS, NO_REGION, NONE, WINDOWS};
-use crate::buffer::BufferId;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::marker::Marker;
-use crate::undo::EditKind;
-use crate::windows::Configuration;
+use crate::model::buffer::BufferId;
+use crate::model::marker::Marker;
+use crate::model::undo::EditKind;
+use crate::window::windows::Configuration;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Register {

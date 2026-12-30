@@ -5,15 +5,15 @@ use std::ops::Range;
 use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
 use text::{Pattern, Text};
 
-use crate::buffer::{Buffer, BufferId};
+use crate::display::face::Face;
 use crate::display::{self, Rows, VisualRow};
 use crate::editor::Editor;
 use crate::event::Preedit;
-use crate::face::Face;
 use crate::host::TextMeasure;
-use crate::layout::{Rect, WindowId};
-use crate::mode::Mode;
-use crate::view::{Anchor, View};
+use crate::input::mode::Mode;
+use crate::model::buffer::{Buffer, BufferId};
+use crate::model::view::{Anchor, View};
+use crate::window::layout::{Rect, WindowId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {

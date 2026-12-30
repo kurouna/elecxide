@@ -5,7 +5,7 @@ use super::{FIELD, NONE, TRANSPARENT, VERTICAL, prompt};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source};
 use crate::display::{self, Rows, Screen};
 use crate::host::TextMeasure;
-use crate::layout::WindowId;
+use crate::window::layout::WindowId;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("forward-char", "Move point right one character", FIELD, |c| chars(c, 1)),

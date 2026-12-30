@@ -5,11 +5,11 @@ use std::path::PathBuf;
 use constants::files::UTF8;
 use text::LineEnding;
 
-use crate::buffer::{Buffer, BufferId};
 use crate::command::{ArgSpec, CommandSpec, Prefix};
-use crate::completion;
 use crate::event::{DirEntry, Request};
-use crate::view::View;
+use crate::input::completion;
+use crate::model::buffer::{Buffer, BufferId};
+use crate::model::view::View;
 
 /// 一覧を取ったフォルダ。
 #[derive(Debug)]
@@ -79,8 +79,8 @@ impl Minibuffer {
 
     pub fn set_input(&mut self, input: &str) {
         let len = self.buffer.text().len();
-        let mut doc = crate::doc::Doc { buffer: &mut self.buffer, view: &mut self.view };
-        doc.replace_to(0..len, input, crate::undo::EditKind::Paste, input.len());
+        let mut doc = crate::model::doc::Doc { buffer: &mut self.buffer, view: &mut self.view };
+        doc.replace_to(0..len, input, crate::model::undo::EditKind::Paste, input.len());
     }
 
     pub fn select(&mut self, steps: i64) {

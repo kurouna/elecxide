@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use text::{Bias, ChangeLog};
 
-use crate::face::Face;
+use crate::display::face::Face;
 
 #[derive(Debug, Default)]
 pub(crate) struct Highlights {
