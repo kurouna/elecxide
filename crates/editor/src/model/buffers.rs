@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::ops::Index;
 
+use constants::editing::UNDO_MAX_BYTES;
+
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 
 #[derive(Debug, Default)]
@@ -117,6 +119,23 @@ impl Buffers {
             return name.to_owned();
         }
         (2..).map(|n| format!("{name}<{n}>")).find(|n| !taken(n)).unwrap_or_default()
+    }
+
+    /// 古い undo を捨てる。回数はバッファごとに、持つ量はすべてのバッファの合計で抑える。
+    ///
+    /// 大きな編集でも、今のバッファの直前の 1 回は必ず戻せる。
+    pub fn trim_undo(&mut self, max: usize) {
+        self.all.values_mut().for_each(|b| b.history.keep(max));
+        let total: usize = self.all.values().map(|b| b.history.bytes()).sum();
+        let mut excess = total.saturating_sub(UNDO_MAX_BYTES);
+        for (age, id) in self.recent.iter().enumerate().rev() {
+            if excess == 0 {
+                return;
+            }
+            let keep = usize::from(age == 0);
+            let buffer = self.all.get_mut(id);
+            excess = excess.saturating_sub(buffer.map_or(0, |b| b.history.shed(excess, keep)));
+        }
     }
 
     /// 本文の合計。

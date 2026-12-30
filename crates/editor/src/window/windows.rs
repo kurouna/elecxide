@@ -312,6 +312,25 @@ impl Windows {
         for (id, view) in self.windows.values_mut().flat_map(|w| &mut w.views) {
             view.catch_up(&buffers[*id]);
         }
+        // winner の写しも。戻すときまで放っておくと、編集の記録が先に捨てられる
+        for (_, view) in self.past.iter_mut().chain(&mut self.future).flat_map(|c| &mut c.shown) {
+            buffers.get(view.buffer).into_iter().for_each(|b| view.catch_up(b));
+        }
+    }
+
+    /// 読み直した本文にする。違う所だけを 1 回の編集として加えるので、undo で戻れ、見ている所も変わらない。
+    pub(crate) fn reload(&mut self, id: BufferId, buffer: &mut Buffer, content: String, encoding: String) {
+        for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
+            view.catch_up(buffer);
+        }
+        // undo で戻ったときのカーソル
+        let cursor = self.windows[&self.target].views.get(&id).map_or(buffer.last_point, |v| v.cursor);
+        let Some(changed) = buffer.reload(content, encoding, cursor) else { return };
+        for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
+            let kept = changed.place(buffer.text(), view.cursor);
+            view.catch_up(buffer);
+            view.cursor = kept.unwrap_or(view.cursor);
+        }
     }
 
     pub(crate) fn split(&mut self, axis: Axis) -> WindowId {

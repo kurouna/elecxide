@@ -15,6 +15,7 @@ const CELLS: Cells = Cells { tab_width: 4 };
 fn frame(scroll: Option<(f64, f64)>) -> Frame {
     let row = |line, text: &str| Row { line, text: text.into(), ..Row::default() };
     let window = WindowFrame {
+        line_count: 1,
         id: WindowId(7),
         buffer: BufferId(1),
         is_active: true,

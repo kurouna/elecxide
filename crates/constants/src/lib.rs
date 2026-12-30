@@ -27,8 +27,8 @@ pub mod editing {
     pub const JUMP_MAX_PLACES: usize = 500;
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
     pub const TYPING_GROUP_MAX_OPS: usize = 30;
-    /// 1 つのバッファの undo が持つ文字の量の上限。超えたら古い方から捨てる。
-    pub const UNDO_MAX_BYTES: usize = 256 * 1024 * 1024;
+    /// undo が持つ文字の量の、すべてのバッファの合計の上限。超えたら、しばらく使っていないバッファの古い方から捨てる。
+    pub const UNDO_MAX_BYTES: usize = 64 * 1024 * 1024;
     pub const MARK_RING_MAX: usize = 16;
     /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
     pub const MAX_REPEAT: i64 = 10_000;

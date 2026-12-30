@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
+use text::{Bias, ChangeLog, Difference, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
 
@@ -11,7 +11,7 @@ use crate::model::highlight::Highlights;
 use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
-use crate::model::undo::{History, Version};
+use crate::model::undo::{EditKind, History, Op, Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub u32);
@@ -33,6 +33,24 @@ pub enum BufferKind {
     Listing,
     /// サイドバーの中身。バッファの一覧にも、使った順にも、外からも見えない。
     Panel,
+}
+
+/// 読み直して変わった所。
+pub(crate) struct Reloaded {
+    pub before: Text,
+    pub changes: Vec<Difference>,
+}
+
+impl Reloaded {
+    /// 書き換わった中にあった位置を、同じ行と桁に置く。外なら `None`。
+    pub fn place(&self, now: &Text, at: usize) -> Option<usize> {
+        let change = self.changes.iter().find(|c| c.old.contains(&at))?;
+        let (from, line) = (self.before.line_of(change.old.start), self.before.line_of(at));
+        let last = now.line_of(change.new.end.max(change.new.start + 1) - 1);
+        let line = now.line_range((now.line_of(change.new.start) + line - from).min(last));
+        let column = at - self.before.line_start(self.before.line_of(at));
+        Some(now.floor((line.start + column).min(line.end)))
+    }
 }
 
 /// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
@@ -88,10 +106,9 @@ impl Buffer {
         content: String,
         encoding: String,
         default_ending: LineEnding,
-        max_undo: usize,
     ) -> Self {
         let line_ending = LineEnding::detect(&content).unwrap_or(default_ending);
-        let history = History::new(max_undo);
+        let history = History::new();
         Self {
             kind: BufferKind::File,
             name: name.into(),
@@ -118,31 +135,28 @@ impl Buffer {
         }
     }
 
-    pub fn scratch(line_ending: LineEnding, max_undo: usize) -> Self {
-        Self {
-            kind: BufferKind::Scratch,
-            ..Self::new("*scratch*", String::new(), UTF8.into(), line_ending, max_undo)
-        }
+    pub fn scratch(line_ending: LineEnding) -> Self {
+        Self { kind: BufferKind::Scratch, ..Self::new("*scratch*", String::new(), UTF8.into(), line_ending) }
     }
 
-    pub(crate) fn listing(name: &str, line_ending: LineEnding, max_undo: usize) -> Self {
+    pub(crate) fn listing(name: &str, line_ending: LineEnding) -> Self {
         Self {
             kind: BufferKind::Listing,
             read_only: true,
             truncate_lines: Some(true),
-            ..Self::new(name, String::new(), UTF8.into(), line_ending, max_undo)
+            ..Self::new(name, String::new(), UTF8.into(), line_ending)
         }
     }
 
     /// サイドバーの中身。
     pub(crate) fn panel(title: &str, line_ending: LineEnding) -> Self {
-        Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending, 1) }
+        Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending) }
     }
 
     /// 一覧の中身を入れ替える。
-    pub(crate) fn fill(&mut self, page: Page, layer: Layer, max_undo: usize) {
+    pub(crate) fn fill(&mut self, page: Page, layer: Layer) {
         let (content, spans, listing) = page.finish();
-        self.reset(content, UTF8.into(), max_undo);
+        self.reset(content, UTF8.into());
         self.highlights = Highlights::new(self.log.seq(), spans);
         (self.layer, self.listing) = (Some(layer), Some(listing));
     }
@@ -216,18 +230,37 @@ impl Buffer {
         self.history.len()
     }
 
-    /// 本文を丸ごと入れ替え、履歴を捨てる (読み直し)。読み取り専用でも効く。
-    pub fn reset(&mut self, content: String, encoding: String, max_undo: usize) {
+    /// 本文を丸ごと入れ替え、履歴を捨てる (一覧の作り直し)。読み取り専用でも効く。
+    pub(crate) fn reset(&mut self, content: String, encoding: String) {
         self.encoding = encoding;
         self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
         self.text = normalize_newlines(content).into();
         self.protected.clear();
         self.log.reset();
         self.highlights = Highlights::default();
-        self.history = History::new(max_undo);
+        self.history = History::new();
         self.last_point = self.text.floor(self.last_point);
         self.markers.follow(|at, _| self.text.floor(at));
         self.saved = self.save_point();
+    }
+
+    /// 読み直した本文にし、保存済みにする。違う所だけを 1 回の編集にする。変わらなければ `None`。
+    pub(crate) fn reload(&mut self, content: String, encoding: String, cursor: usize) -> Option<Reloaded> {
+        self.encoding = encoding;
+        self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
+        let content = normalize_newlines(content);
+        let before = self.text.clone();
+        let changes = before.difference(&content);
+        if !changes.is_empty() {
+            let edits: Vec<_> = changes.iter().map(|c| (c.old.clone(), &content[c.new.clone()])).collect();
+            self.history.finish_group();
+            self.history.record(EditKind::Paste, Op::new(&self.text, &edits, cursor));
+            self.history.finish_group();
+            self.apply(&edits);
+        }
+        let now = self.save_point();
+        self.mark_saved(now);
+        (!changes.is_empty()).then_some(Reloaded { before, changes })
     }
 
     /// 範囲を書き換えられなくする。頭に入れることも断り、終わりに続けて打つことは断らない。

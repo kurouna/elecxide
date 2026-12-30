@@ -63,7 +63,7 @@ impl Minibuffer {
     pub const ID: BufferId = BufferId(u32::MAX);
 
     pub fn new(command: &'static CommandSpec, args: Vec<String>, label: String, initial: String) -> Self {
-        let mut buffer = Buffer::new("*minibuffer*", initial, UTF8.into(), LineEnding::Lf, usize::MAX);
+        let mut buffer = Buffer::new("*minibuffer*", initial, UTF8.into(), LineEnding::Lf);
         buffer.last_point = buffer.text().len();
         Self {
             view: View::new(Self::ID, &buffer),

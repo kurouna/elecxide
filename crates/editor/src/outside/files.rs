@@ -254,15 +254,6 @@ impl Editor {
                     self.renamed(id, result);
                 }
             }
-            HostEvent::Listed(request, mut entries) => {
-                entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
-                if let Some(mb) = self.mode.prompt_mut()
-                    && let Some(listing) = mb.listing.as_mut().filter(|l| l.request == request)
-                {
-                    listing.entries = entries;
-                    mb.completed_at = None;
-                }
-            }
             HostEvent::Highlighted { buffer, seq, language, spans } => {
                 if let Some(buffer) = self.buffers.get_mut(buffer).filter(|b| b.language.name == language) {
                     buffer.highlights = Highlights::new(seq, spans);
@@ -320,7 +311,7 @@ impl Editor {
         let content = loaded.as_mut().map(|l| std::mem::take(&mut l.content)).unwrap_or_default();
         let is_mixed = LineEnding::is_mixed(&content);
         let encoding = loaded.as_ref().map_or(UTF8.into(), |l| l.encoding.clone());
-        let mut buffer = Buffer::new("", content, encoding, self.env.line_ending, self.settings().max_undo);
+        let mut buffer = Buffer::new("", content, encoding, self.env.line_ending);
         buffer.set_path(path.to_owned());
         buffer.name = self.buffers.unique_name(&buffer.name, None);
         buffer.read_only = read_only;
@@ -346,10 +337,9 @@ impl Editor {
     }
 
     fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
-        let max_undo = self.settings().max_undo;
         let Some(buffer) = self.buffers.get_mut(id) else { return };
         let is_mixed = LineEnding::is_mixed(&loaded.content);
-        buffer.reset(loaded.content, loaded.encoding, max_undo);
+        self.windows.reload(id, buffer, loaded.content, loaded.encoding);
         buffer.stamp = Some(loaded.stamp);
         buffer.read_only = loaded.read_only || loaded.lossy;
         let ending = buffer.line_ending;

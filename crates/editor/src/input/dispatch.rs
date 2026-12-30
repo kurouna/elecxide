@@ -188,6 +188,10 @@ impl Editor {
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる
         self.buffers.touch(self.windows.target_view().buffer);
+        // マクロの途中で捨てると、終わってから 1 回にまとめられない
+        if !self.keyboard.is_running_macro() {
+            self.buffers.trim_undo(self.settings().max_undo);
+        }
         self.refresh_panels();
         self.refresh_minibuffer();
         if std::mem::take(&mut self.display.reveal) {

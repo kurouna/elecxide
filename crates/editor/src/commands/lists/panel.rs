@@ -40,9 +40,10 @@ pub(crate) struct PanelSpec {
     pub edge: Edge,
     /// このサイドバーだけのキー。
     pub layer: Option<Layer>,
-    /// 中身の元になる状態の版。違っていれば作り直す。
-    pub stamp: fn(&Editor) -> u64,
-    pub build: fn(&Editor) -> Page,
+    /// 中身の元になる状態の版を並べたもの。1 つでも違っていれば作り直す。
+    pub stamp: fn(&Editor) -> Vec<u64>,
+    /// 時間の掛かるものは、ここで裏の仕事を頼み、届くまでは手元にあるものを見せる。届けば版が変わる。
+    pub build: fn(&mut Editor) -> Page,
 }
 
 #[derive(Debug)]
@@ -52,7 +53,7 @@ struct Panel {
     /// 出ているなら、そのペイン。
     window: Option<WindowId>,
     /// 中身を作ったときの版。
-    stamp: Option<u64>,
+    stamp: Option<Vec<u64>>,
     /// 確定しても、やめても、出したままにする。
     is_pinned: bool,
 }
@@ -193,37 +194,44 @@ impl Editor {
         }
         for spec in PANELS {
             let panel = self.features.panels.all.get(spec.name);
-            let Some((window, buffer, old)) = panel.and_then(|p| Some((p.window?, p.buffer, p.stamp))) else {
+            let Some((window, buffer, old)) =
+                panel.and_then(|p| Some((p.window?, p.buffer, p.stamp.clone())))
+            else {
                 continue;
             };
             let stamp = (spec.stamp)(self);
-            if old == Some(stamp) {
+            if old.as_ref() == Some(&stamp) {
                 continue;
             }
             let page = (spec.build)(self);
             self.refill(window, buffer, page, spec.layer.unwrap_or(LAYER));
-            self.features.panels.all.get_mut(spec.name).into_iter().for_each(|p| p.stamp = Some(stamp));
+            if let Some(panel) = self.features.panels.all.get_mut(spec.name) {
+                panel.stamp = Some(stamp);
+            }
         }
     }
 
-    /// 中身を入れ替え、選んでいた行をまた選ぶ。無くなっていれば、同じ高さの行。
+    /// 中身を入れ替える。選んでいた行も、上端に見えていた行も、行き先で見つけ直す。無ければ同じ番号の行。
+    ///
+    /// スクロールはしない。カーソルから離れた所を読んでいるかもしれない。
     fn refill(&mut self, window: WindowId, id: BufferId, page: Page, layer: Layer) {
         let (Some(buffer), Some(view)) = (self.buffers.get_mut(id), self.windows.view_mut(window)) else {
             return;
         };
-        let line = buffer.text().line_of(view.cursor);
-        let above = line - buffer.text().line_of(view.top.at).min(line);
-        let chosen = buffer.listing.as_ref().and_then(|l| l.get(l.at_line(line)?)).map(|(_, t)| t.clone());
-        buffer.fill(page, layer, 1);
-        let same = chosen.and_then(|t| buffer.listing.as_ref()?.line_of(&t));
-        let text = buffer.text();
-        let line = same.unwrap_or(line).min(text.line_count() - 1);
+        let line = |at| buffer.text().line_of(at);
+        let target =
+            |line| buffer.listing.as_ref().and_then(|l| l.get(l.at_line(line)?)).map(|(_, t)| t.clone());
+        let old = [view.cursor, view.top.at].map(|at| (line(at), target(line(at))));
         // 先頭が見えていたなら、増えた分も見せる
-        let top = if view.top.at == 0 { 0 } else { line.saturating_sub(above) };
-        let (cursor, top) = (text.line_start(line), text.line_start(top));
+        let is_at_top = view.top.at == 0;
+        buffer.fill(page, layer);
+        let text = buffer.text();
+        let [cursor, top] = old.map(|(line, target)| {
+            let same = target.and_then(|t| buffer.listing.as_ref()?.line_of(&t));
+            text.line_start(same.unwrap_or(line).min(text.line_count() - 1))
+        });
         view.catch_up(buffer);
-        (view.cursor, view.top.at) = (cursor, top);
-        self.display.reveals.push(window);
+        (view.cursor, view.top.at) = (cursor, if is_at_top { 0 } else { top });
     }
 
     fn remember_pinned(&mut self) {

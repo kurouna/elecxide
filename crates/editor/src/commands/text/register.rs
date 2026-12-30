@@ -47,7 +47,7 @@ pub(in crate::commands) const PANEL: PanelSpec = PanelSpec {
             Register::Point { buffer, .. } => Some(e.buffers.get(*buffer)?.log().seq()),
             _ => None,
         });
-        e.features.registers.version.wrapping_add(edited.fold(0, u64::wrapping_add))
+        std::iter::once(e.features.registers.version).chain(edited).collect()
     },
     build: |e| {
         let mut page = Page::default();

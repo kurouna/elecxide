@@ -123,10 +123,6 @@ pub enum Effect {
         from: PathBuf,
         to: PathBuf,
     },
-    List {
-        request: Request,
-        dir: PathBuf,
-    },
     /// 時間の掛かる仕事を始める。
     Start(Request, Task),
     /// 始めた仕事をやめる。終わっていれば何も起こらない。
@@ -154,6 +150,10 @@ pub enum Effect {
 /// 裏で行う仕事。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Task {
+    /// フォルダの中身を 1 段だけ並べる。
+    ListDir {
+        dir: PathBuf,
+    },
     /// `dir` を含むプロジェクトのファイルを並べる。
     ListFiles {
         dir: PathBuf,
@@ -325,6 +325,8 @@ pub struct DirEntry {
 /// 裏の仕事の結果。何度かに分けて届くことがある。
 #[derive(Clone, Debug)]
 pub enum Reply {
+    /// `Task::ListDir` の返事。
+    Entries(Vec<DirEntry>),
     /// `Task::ListFiles` で見つけた分。
     Files(FileList),
     /// `Task::Grep` で見つけた分。
@@ -340,7 +342,6 @@ pub enum HostEvent {
     Opened(Request, Result<LoadedFile, OpenError>),
     Saved(Request, Result<SavedFile, SaveError>),
     Renamed(Request, Result<Renamed, String>),
-    Listed(Request, Vec<DirEntry>),
     /// `seq` の版での色。前の色と入れ替える。
     Highlighted {
         buffer: BufferId,

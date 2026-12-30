@@ -309,7 +309,6 @@ impl Session {
             Effect::Open { request, path } => Job::Open(request, path),
             Effect::Save(request, save) => Job::Save(request, save),
             Effect::Rename { request, from, to } => Job::Rename { request, from, to },
-            Effect::List { request, dir } => Job::List(request, dir),
             Effect::Remember { store, key, value } => {
                 let path = match store {
                     Store::Settings => &self.config_file,

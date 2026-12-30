@@ -36,9 +36,20 @@ fn pane(frame: &Frame, place: Place) -> Option<&WindowFrame> {
 fn shift(old: (&WindowFrame, Geometry), new: (&WindowFrame, Geometry)) -> Point {
     let ((was, before), (now, after)) = (old, new);
     let across = (now.rect.x + now.gutter) - (was.rect.x + was.gutter);
+    let grown = now.line_count.wrapping_sub(was.line_count);
+    // 画面より上で行が増減したら、見えている行の番号だけが変わる
+    let renumbered = match (was.rows.first(), now.rows.first()) {
+        (Some(a), Some(b))
+            if b.line == a.line.wrapping_add(grown) && (&a.text, a.start) == (&b.text, b.start) =>
+        {
+            grown
+        }
+        _ => 0,
+    };
     let kept = was.rows.iter().enumerate().find_map(|(i, row)| {
+        let line = row.line.wrapping_add(renumbered);
         let is_same =
-            |r: &editor::Row| (r.line, r.start, r.is_inserted) == (row.line, row.start, row.is_inserted);
+            |r: &editor::Row| (r.line, r.start, r.is_inserted) == (line, row.start, row.is_inserted);
         let j = now.rows.iter().position(is_same)?;
         Some(after.row_y(now, j) - before.row_y(was, i))
     });

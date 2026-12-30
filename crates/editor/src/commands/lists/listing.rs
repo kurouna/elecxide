@@ -225,12 +225,10 @@ impl Editor {
 
     /// 一覧を別のペインに出して選ぶ。同じ名前の一覧があれば中身を入れ替える。
     pub(in crate::commands) fn show_listing(&mut self, name: &str, layer: Layer, page: Page) -> BufferId {
-        let max_undo = self.settings().max_undo;
         let old = self.buffers.find(|b| b.kind == BufferKind::Listing && b.name == name);
-        let id =
-            old.unwrap_or_else(|| self.buffers.add(Buffer::listing(name, self.env.line_ending, max_undo)));
+        let id = old.unwrap_or_else(|| self.buffers.add(Buffer::listing(name, self.env.line_ending)));
         let Some(buffer) = self.buffers.get_mut(id) else { return id };
-        buffer.fill(page, layer, max_undo);
+        buffer.fill(page, layer);
         let first = buffer.listing.as_ref().and_then(|l| l.get(0)).map_or(0, |(line, _)| line);
         let at = buffer.text().line_start(first);
         self.follow_edits();

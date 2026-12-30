@@ -21,7 +21,6 @@ pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
     Rename { request: Request, from: PathBuf, to: PathBuf },
-    List(Request, PathBuf),
     Start { request: Request, task: Task, stop: Arc<Stop> },
     Remember { path: PathBuf, key: &'static str, value: Value },
 }
@@ -59,11 +58,6 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
                 }
                 Job::Save(request, save) => HostEvent::Saved(request, files::save(&save)),
                 Job::Rename { request, from, to } => HostEvent::Renamed(request, files::rename(&from, &to)),
-                Job::List(request, dir) => {
-                    let list = move || HostEvent::Listed(request, files::list(&dir));
-                    read(events.clone(), wake.clone(), list);
-                    continue;
-                }
                 Job::Start { request, task, stop } => {
                     let (events, wake) = (events.clone(), wake.clone());
                     thread::spawn(move || run_task(request, &task, &stop, &events, &wake));
@@ -98,6 +92,7 @@ fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEven
         wake();
     };
     match task {
+        Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
         Task::ListFiles { dir } => {
             let root = search::project_root(dir);
             let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });

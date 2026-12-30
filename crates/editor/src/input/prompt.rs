@@ -6,12 +6,13 @@ use constants::editing::PROMPT_HISTORY_MAX;
 
 use crate::command::{Accepts, Ask, Candidate, CommandResult, CommandSpec, Prefix, Source};
 use crate::editor::Editor;
-use crate::event::{Effect, Input, Request};
+use crate::event::{Input, Reply, Request, Task};
 use crate::input::completion;
 use crate::input::key::{Chord, Key};
 use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
 use crate::outside::host::Host;
+use crate::outside::jobs::Answer;
 use crate::outside::paths;
 
 /// 前に答えた文字。種類ごとに、新しいものが先。
@@ -89,7 +90,7 @@ impl Editor {
     pub(crate) fn close_minibuffer(&mut self) -> Option<Minibuffer> {
         self.show_origin();
         let mb = self.mode.take_prompt()?;
-        for request in [mb.task, mb.pause].into_iter().flatten() {
+        for request in [mb.task, mb.pause, mb.listing.as_ref().map(|l| l.request)].into_iter().flatten() {
             self.cancel(request);
         }
         self.keyboard.last_command = mb.previous;
@@ -247,8 +248,10 @@ impl Editor {
         let dir = paths::resolve(dir, &self.base_dir(), &self.env);
         let Some(mb) = self.mode.prompt() else { return Vec::new() };
         if mb.listing.as_ref().is_none_or(|l| l.dir != dir) {
-            let request = self.request();
-            self.effects.push(Effect::List { request, dir: dir.clone() });
+            if let Some(old) = mb.listing.as_ref().map(|l| l.request) {
+                self.cancel(old);
+            }
+            let request = self.start(Task::ListDir { dir: dir.clone() }, None, Self::listed);
             if let Some(mb) = self.mode.prompt_mut() {
                 mb.listing = Some(Listing { dir, request, entries: Vec::new() });
             }
@@ -263,6 +266,17 @@ impl Editor {
                 Candidate::from(format!("{}{end}", e.name))
             })
             .collect()
+    }
+
+    fn listed(&mut self, answer: Answer, _: &mut dyn Host) {
+        let Reply::Entries(mut entries) = answer.reply else { return };
+        entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
+        if let Some(mb) = self.mode.prompt_mut()
+            && let Some(listing) = mb.listing.as_mut().filter(|l| l.request == answer.request)
+        {
+            listing.entries = entries;
+            mb.completed_at = None;
+        }
     }
 
     /// 打つのが止まった。待っていた問いなら確定する。変換の途中なら、確定した文字が届くまで待つ。

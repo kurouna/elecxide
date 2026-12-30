@@ -55,7 +55,7 @@ pub(in crate::commands) const RING: PanelSpec = PanelSpec {
     title: "Kill Ring",
     edge: Edge::Right,
     layer: None,
-    stamp: |e| e.kill_ring.version(),
+    stamp: |e| vec![e.kill_ring.version()],
     build: |e| {
         let mut page = Page::default();
         for (number, kill) in e.kill_ring.numbered() {

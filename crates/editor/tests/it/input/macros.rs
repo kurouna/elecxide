@@ -1,5 +1,6 @@
 //! elecxzy のマクロは undo の履歴から作るので、ここは新しく書いた。
 
+use settings::Settings;
 use testkit::Harness;
 
 #[test]
@@ -71,4 +72,14 @@ fn a_macro_does_not_call_itself() {
     let mut h = Harness::new("|");
     h.keys("C-x ( a C-x e C-x ) C-u 3 C-x e");
     assert_eq!((h.text().as_str(), h.message()), ("aa", "A keyboard macro cannot run itself"));
+}
+
+#[test]
+fn a_long_macro_is_undone_at_once() {
+    let mut h = Harness::new("|");
+    h.editor.configure(Settings { max_undo: 10, ..h.editor.settings().clone() });
+    h.keys("C-x ( a Enter C-x ) C-u 2 0 C-x e");
+    assert_eq!(h.text().len(), 42);
+    h.keys("C-/");
+    assert_eq!(h.text(), "a\n");
 }

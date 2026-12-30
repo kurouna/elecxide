@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
-    HostEvent, Input, Keymaps, LoadedFile, OpenError, Renamed, Reply, SaveError, SaveGuard, SavedFile,
+    HostEvent, Input, Keymaps, LoadedFile, OpenError, Renamed, Reply, SaveError, SaveGuard, SavedFile, Task,
     TextMeasure, WindowId,
 };
 use settings::Settings;
@@ -253,14 +253,18 @@ impl Harness {
             }
             for effect in effects {
                 match effect {
-                    Effect::Open { .. } | Effect::Save(..) | Effect::Rename { .. } | Effect::List { .. }
+                    Effect::Open { .. }
+                    | Effect::Save(..)
+                    | Effect::Rename { .. }
+                    | Effect::Start(_, Task::ListDir { .. })
                         if self.hold =>
                     {
                         self.held.push(effect)
                     }
-                    Effect::Open { .. } | Effect::Save(..) | Effect::Rename { .. } | Effect::List { .. } => {
-                        self.answer(effect)
-                    }
+                    Effect::Open { .. }
+                    | Effect::Save(..)
+                    | Effect::Rename { .. }
+                    | Effect::Start(_, Task::ListDir { .. }) => self.answer(effect),
                     other => self.effects.push(other),
                 }
             }
@@ -315,7 +319,7 @@ impl Harness {
                 };
                 HostEvent::Renamed(request, result)
             }
-            Effect::List { request, dir } => {
+            Effect::Start(request, Task::ListDir { dir }) => {
                 let names = self.files.keys().filter_map(|p| p.strip_prefix(&dir).ok());
                 let mut entries: Vec<_> = names
                     .filter_map(|p| {
@@ -324,7 +328,7 @@ impl Harness {
                     })
                     .collect();
                 entries.dedup();
-                HostEvent::Listed(request, entries)
+                HostEvent::Reply { request, reply: Reply::Entries(entries), done: true }
             }
             _ => return,
         };

@@ -290,3 +290,26 @@ proptest! {
         }
     }
 }
+
+/// 留めたサイドバーを送って読んでいる間に中身が増えても、読んでいる所は動かない。
+#[test]
+fn a_refresh_does_not_scroll_a_panel() {
+    let mut h = Harness::new(&format!("|{}", (0..100).map(|n| format!("w{n}\n")).collect::<String>()));
+    for _ in 0..50 {
+        h.keys("C-Space C-e M-w C-n C-a");
+    }
+    h.keys("C-c y s C-x o");
+    let window = frame_of(&h, "Kill Ring").id;
+    let _ = h.send(Input::Scroll { window, rows: 20. });
+    let first = lines(&h, "Kill Ring")[0].clone();
+    h.keys("C-Space C-e M-w");
+    assert_eq!(lines(&h, "Kill Ring")[0], first);
+}
+
+/// 版を足し合わせると、違う変わり方が同じ値になることがある。
+#[test]
+fn the_register_panel_notices_every_change() {
+    let mut h = Harness::new("a\nb\n|c");
+    h.keys("C-x r Space p C-c r s C-x o M-<").type_text("\n").type_text("\n");
+    assert!(lines(&h, "Registers")[0].contains(":5"), "{:?}", lines(&h, "Registers"));
+}

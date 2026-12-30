@@ -145,6 +145,7 @@ fn answer_tasks(h: &mut Harness) {
                 let list = FileList { root: root(), files: vec![name.into()], is_cut: false };
                 (Reply::Files(list), name == "none")
             }),
+            Task::ListDir { .. } => [false, true].map(|is_last| (Reply::Entries(Vec::new()), is_last)),
             Task::Grep(_) => {
                 let line = |line, found| MatchedLine {
                     line,

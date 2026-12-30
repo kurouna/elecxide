@@ -1,6 +1,6 @@
 //! 表示の移り変わりから、カーソルと演出の動きを求める。
 
-use editor::{Cells, Frame, Input};
+use editor::{Cells, Edits, Frame, HostEvent, Input, Request};
 use effects::{Point, Seen};
 use style::Color;
 use testkit::Harness;
@@ -89,4 +89,15 @@ fn a_split_pane_has_its_own_place() {
     let other = after(&mut h, "C-x o");
     assert_ne!(first.key, other.key);
     assert!(other.scene.pane.y > first.scene.pane.y);
+}
+
+#[test]
+fn lines_added_above_the_screen_move_nothing() {
+    let mut h = harness(200);
+    h.keys("M->");
+    let old = h.frame();
+    let (buffer, seq) = (h.editor.view().buffer, h.editor.buffer().log().seq());
+    let edits = vec![(0..0, "a\nb\nc\n".to_owned())];
+    let _ = h.send(Input::Host(HostEvent::Edits(Edits { request: Request(0), buffer, seq, edits })));
+    assert_eq!(follow(&old, &h.frame()).shift, Point::default());
 }

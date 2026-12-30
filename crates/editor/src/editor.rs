@@ -84,7 +84,7 @@ pub struct Editor {
 impl Editor {
     pub fn new(settings: Settings, env: Environment, keymaps: Keymaps) -> Self {
         let mut buffers = Buffers::default();
-        let id = buffers.add(Buffer::scratch(env.line_ending, settings.max_undo));
+        let id = buffers.add(Buffer::scratch(env.line_ending));
         let viewport = Viewport { width: FALLBACK_COLUMNS, height: FALLBACK_ROWS, line_height: 1. };
         Self {
             windows: Windows::new(id, &buffers[id]),
@@ -120,7 +120,6 @@ impl Editor {
 
     pub fn configure(&mut self, settings: Settings) {
         self.kill_ring.set_max(settings.kill_ring_max);
-        self.buffers.iter_mut().for_each(|b| b.history.set_max(settings.max_undo));
         self.settings = settings;
     }
 
@@ -248,7 +247,7 @@ impl Editor {
     }
 
     fn add_scratch(&mut self) -> BufferId {
-        self.buffers.add(Buffer::scratch(self.env.line_ending, self.settings().max_undo))
+        self.buffers.add(Buffer::scratch(self.env.line_ending))
     }
 
     /// バッファを消す。バッファに付いて回るものは、すべてここで片付ける。

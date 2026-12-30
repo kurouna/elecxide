@@ -4,6 +4,7 @@
 
 mod boundary;
 mod change_log;
+mod difference;
 mod newline;
 mod patch;
 mod piece_tree;
@@ -15,6 +16,7 @@ mod word;
 mod wrap;
 
 pub use change_log::ChangeLog;
+pub use difference::Difference;
 pub use newline::{LineEnding, normalize_newlines};
 pub use patch::{Bias, Change, Patch};
 pub use search::{Direction, Match, Pattern, PatternError, is_case_sensitive};

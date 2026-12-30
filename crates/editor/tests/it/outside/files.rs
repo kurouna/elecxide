@@ -343,3 +343,38 @@ fn quitting_while_renaming_never_drops_the_text() {
     assert!(h.has_quit());
     assert_eq!(h.disk("new.txt"), "ab");
 }
+
+/// 読み直しは編集の 1 つなので、戻せて、見ている所も動かない。
+#[test]
+fn reverting_changes_only_what_differs() {
+    let body: String = (0..200).map(|n| format!("line {n}\n")).collect();
+    let mut h = Harness::new(&format!("{body}|"));
+    h.keys("C-x 2 M-< C-u 1 0 0 C-n C-l");
+    let top = |h: &Harness| h.frame().windows[1].rows[0].text.clone();
+    let (cursor, before) = (h.state(), top(&h));
+    h.write("test.txt", &format!("first\n{body}last\n"));
+    h.keys("C-x x g");
+    if h.editor.prompt().is_some() {
+        h.keys("y");
+    }
+    assert!(h.text().starts_with("first\n") && h.text().ends_with("last\n"));
+    assert!(!h.editor.buffer().is_modified());
+    assert_eq!(h.frame().windows[1].rows[0].text, before, "もう一方のペインも動かない");
+    h.keys("C-/");
+    assert_eq!(h.state(), cursor);
+    assert!(h.editor.buffer().is_modified(), "戻せば、ディスクとは違う");
+}
+
+#[test]
+fn undo_of_all_buffers_stays_within_the_limit() {
+    let mut h = Harness::new("|");
+    let big = "x".repeat(constants::editing::UNDO_MAX_BYTES / 3 * 2);
+    h.type_text("old");
+    let _ = h.send(Input::Text(big.clone()));
+    h.open("two.txt", "|");
+    h.type_text("new");
+    let _ = h.send(Input::Text(big));
+    assert_eq!(h.editor.buffer().undo_steps(), 2, "今のバッファは戻せる");
+    h.keys("C-x b Enter");
+    assert_eq!(h.editor.buffer().undo_steps(), 0, "しばらく使っていない方から忘れる");
+}

@@ -6,7 +6,7 @@ use text::LineEnding;
 
 /// `$ ` が出力で、その後ろに打つ。
 fn shell(body: impl FnOnce(&mut Doc<'_>)) -> String {
-    let mut buffer = Buffer::new("*shell*", "$ ".into(), "utf-8".into(), LineEnding::Lf, 100);
+    let mut buffer = Buffer::new("*shell*", "$ ".into(), "utf-8".into(), LineEnding::Lf);
     buffer.protect(0..2);
     let mut view = View::new(BufferId(1), &buffer);
     let mut doc = Doc { buffer: &mut buffer, view: &mut view };

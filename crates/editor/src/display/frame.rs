@@ -41,6 +41,8 @@ pub struct WindowFrame {
     pub fonts: Vec<String>,
     /// 本文の左の余白 (行番号を含む)。
     pub gutter: f32,
+    /// 本文の全体の行数。
+    pub line_count: usize,
     pub rows: Vec<Row>,
     /// 最初の段が上に隠れている高さ。段の高さに対する割合。
     pub hidden: f32,
@@ -298,6 +300,7 @@ impl Editor {
             is_panel: buffer.kind == BufferKind::Panel,
             rect,
             fonts: buffer.fonts.clone(),
+            line_count: buffer.text().line_count(),
             gutter: visual.screen.gutter,
             rows,
             hidden: view.top.hidden as f32,

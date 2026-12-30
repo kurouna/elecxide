@@ -63,7 +63,7 @@ pub(in crate::commands) const BOOKMARKS: PanelSpec = PanelSpec {
     title: "Bookmarks",
     edge: Edge::Left,
     layer: Some(LAYER),
-    stamp: |e| e.memory.version,
+    stamp: |e| vec![e.memory.version],
     build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)"),
 };
 
@@ -72,7 +72,7 @@ pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
     title: "Recent Files",
     edge: Edge::Left,
     layer: Some(LAYER),
-    stamp: |e| e.memory.version,
+    stamp: |e| vec![e.memory.version],
     build: |e| files(&e.memory.recent, "No recent files"),
 };
 

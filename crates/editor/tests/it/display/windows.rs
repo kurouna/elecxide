@@ -187,3 +187,20 @@ fn buffers_move_around_and_the_active_pane_follows() {
     h.keys("C-x 1 C-x w o ArrowLeft");
     assert_eq!(h.message(), "Only one window");
 }
+
+/// 画面の構成の写しも編集に付いて行く。後でまとめて追うと、編集の記録が先に捨てられている。
+#[test]
+fn winner_undo_comes_back_to_the_same_text_after_many_edits() {
+    let mut h = Harness::new(&format!("{}|here\n", "x\n".repeat(50)));
+    h.keys("C-x 2 C-x 1 M-<");
+    for _ in 0..constants::text::CHANGE_LOG_MAX_ENTRIES + 10 {
+        h.type_text("a").keys("C-b");
+    }
+    h.command("winner-undo");
+    let views: Vec<_> = h.editor.windows().ids().into_iter().collect();
+    assert_eq!(views.len(), 2);
+    h.keys("C-x o");
+    let state = h.state();
+    let other = h.keys("C-x o").state();
+    assert!(state.contains("|here") || other.contains("|here"), "{}", &state[..40]);
+}

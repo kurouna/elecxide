@@ -3,6 +3,7 @@
 
 mod boundary;
 mod change_log;
+mod difference;
 mod newline;
 mod patch;
 mod piece_tree;

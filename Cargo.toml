@@ -33,6 +33,7 @@ gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 icu_segmenter = "2.4"
 ignore = "0.4"
+imara-diff = { version = "0.2", default-features = false }
 jiff = "0.2"
 memchr = "2"
 proptest = "1.12"

@@ -27,7 +27,7 @@ fn call(c: &mut Context<'_>) -> CommandResult {
     if c.editor.keyboard.macros.is_recording() {
         return Err("Cannot run a macro while defining one".into());
     }
-    if c.editor.keyboard.steps.iter().any(|s| matches!(s, Step::MacroEnd { .. })) {
+    if c.editor.keyboard.is_running_macro() {
         return Err("A keyboard macro cannot run itself".into());
     }
     if c.editor.keyboard.macros.last().is_empty() {

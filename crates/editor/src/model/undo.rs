@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::editing::{TYPING_GROUP_MAX_OPS, UNDO_MAX_BYTES};
+use constants::editing::TYPING_GROUP_MAX_OPS;
 use text::Text;
 
 /// 編集の種類。同じ種類の続きだけが 1 回の undo にまとまる。
@@ -121,13 +121,12 @@ pub(crate) struct History {
     base: u64,
     saved: Version,
     depth: usize,
-    max: usize,
     /// 持っている操作の大きさの合計。
     bytes: usize,
 }
 
 impl History {
-    pub fn new(max: usize) -> Self {
+    pub fn new() -> Self {
         Self {
             done: VecDeque::new(),
             undone: Vec::new(),
@@ -136,14 +135,8 @@ impl History {
             base: 0,
             saved: Version(0),
             depth: 0,
-            max,
             bytes: 0,
         }
-    }
-
-    pub fn set_max(&mut self, max: usize) {
-        self.max = max;
-        self.trim();
     }
 
     /// すべて忘れる。
@@ -155,13 +148,31 @@ impl History {
         self.next_id += 1;
     }
 
-    fn trim(&mut self) {
-        // 大きな編集でも、直前の 1 回は必ず戻せる
-        while self.done.len() > self.max || self.bytes > UNDO_MAX_BYTES && self.done.len() > 1 {
-            let Some(group) = self.done.pop_front() else { return };
-            self.bytes -= bytes(&group);
-            self.base = group.id;
+    /// 新しい方から `max` 回分だけを残す。
+    pub fn keep(&mut self, max: usize) {
+        while self.len() > max && !self.done.is_empty() {
+            self.drop_oldest();
         }
+    }
+
+    fn drop_oldest(&mut self) {
+        let Some(group) = self.done.pop_front() else { return };
+        self.bytes -= bytes(&group);
+        self.base = group.id;
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// 古い方から `excess` 以上を捨て、捨てた量を返す。新しい方から `keep` 回分は残す。
+    pub fn shed(&mut self, excess: usize, keep: usize) -> usize {
+        self.finish_group();
+        let before = self.bytes;
+        while before - self.bytes < excess && self.done.len() > keep {
+            self.drop_oldest();
+        }
+        before - self.bytes
     }
 
     pub fn len(&self) -> usize {
@@ -188,7 +199,6 @@ impl History {
             && let Some(group) = self.current.take()
         {
             self.done.push_back(group);
-            self.trim();
         }
     }
 

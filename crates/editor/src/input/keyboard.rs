@@ -29,6 +29,10 @@ pub(crate) struct Keyboard {
 }
 
 impl Keyboard {
+    pub fn is_running_macro(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s, Step::MacroEnd { .. }))
+    }
+
     /// コマンドに渡す前置引数。渡したら消える。
     pub fn take_prefix(&mut self) -> Option<Prefix> {
         self.argument.take().map(|a| a.prefix())
