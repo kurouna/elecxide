@@ -113,7 +113,7 @@ pub(crate) const LANGUAGES: &[Language] = &[
     language("Makefile", &["makefile-mode"], &["mk", "mak"], HASH, None).named(&["makefile", "gnumakefile"]),
     language("Dockerfile", &["dockerfile-mode"], &["dockerfile"], HASH, None)
         .named(&["dockerfile", "containerfile"]),
-    // ここから下は、色分けの文法をまだ持たない。コメントの操作だけが効く
+    // 色分けの文法がある言語は、`syntax` が決める。無ければ、コメントの操作だけが効く
     language("AsciiDoc", &["adoc-mode", "asciidoc-mode"], &["adoc", "asciidoc"], SLASH, None),
     language("Apache", &["apache-mode"], &[], HASH, None).named(&[".htaccess"]),
     language("Batch", &["bat-mode", "batch-mode", "cmd-mode"], &["bat", "cmd"], Some("REM"), None),
