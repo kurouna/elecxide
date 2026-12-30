@@ -365,6 +365,19 @@ pub mod git {
     pub const BORROW_DEPTH: usize = 5;
 }
 
+/// クリップボード。
+pub mod clipboard {
+    use std::time::Duration;
+
+    /// ほかのアプリが開いているとき、やり直す回数と間隔。
+    pub const ATTEMPTS: u32 = 10;
+    pub const RETRY_PAUSE: Duration = Duration::from_millis(20);
+    /// 貼り付けるとき、前に写したアプリの応答を待つ上限。画面が止まるので、長くしない。
+    pub const READ_LIMIT: Duration = Duration::from_secs(2);
+    /// 終わるとき、書き終えるのを待つ上限。
+    pub const FINISH_LIMIT: Duration = Duration::from_secs(2);
+}
+
 /// 子プロセス。
 pub mod process {
     use std::time::Duration;

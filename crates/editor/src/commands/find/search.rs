@@ -46,8 +46,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("isearch-yank-kill", "Add the last kill to the search string", INTERNAL, |c| {
-        let kill = c.host.clipboard().or(c.editor.kill_ring.current().map(|k| k.text.clone()));
-        c.editor.extend_search(&kill.ok_or("Kill ring is empty")?);
+        c.import_kill();
+        let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.text.clone();
+        c.editor.extend_search(&kill);
         Ok(())
     }),
     CommandSpec::new("isearch-exit", "End the search here", INTERNAL, |c| {

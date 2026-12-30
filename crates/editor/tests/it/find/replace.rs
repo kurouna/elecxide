@@ -36,10 +36,8 @@ fn the_rest_at_once() {
 }
 
 #[test]
-fn last_one_and_unknown_answers() {
+fn the_last_one() {
     let mut h = ask("|a a", "M-%", "a", "b");
-    h.keys("x");
-    assert_eq!((h.text().as_str(), h.message()), ("a a", "Type y, n, !, . or q"));
     h.keys(".");
     assert_eq!(h.text(), "b a");
     assert!(!h.editor.is_searching());
@@ -87,9 +85,9 @@ fn replacing_without_asking() {
     };
     assert_eq!(
         run("a |a a", "replace-string"),
-        ("a |b b".into(), "Replaced 2 occurrences for \"a\".".into())
+        ("a b b|".into(), "Replaced 2 occurrences for \"a\".".into())
     );
-    assert_eq!(run("a |a a", "replace-string-buffer").0, "b |b b");
+    assert_eq!(run("a |a a", "replace-string-buffer").0, "b b b|");
     assert_eq!(run("a ¦a| a", "replace-string-region").0, "a b| a");
     assert_eq!(run("|c", "replace-string").1, "No matches found for \"a\" in the requested range.");
 }
@@ -104,4 +102,65 @@ fn a_click_ends_the_replacement() {
     assert_eq!(h.state(), "x a a\n|b");
     h.type_text("y");
     assert_eq!(h.text(), "x a a\nyb");
+}
+
+/// Emacs と同じく、答えでないキーは、置換を終えてからいつもどおり働く。
+#[test]
+fn any_other_key_ends_it_and_does_its_work() {
+    let start = || {
+        let mut h = ask("|a a a", "M-%", "a", "b");
+        h.keys("y");
+        assert!(h.editor.is_searching());
+        assert_eq!(h.state(), "b a| a");
+        h
+    };
+    for (keys, state) in [
+        ("C-f", "b a |a"),
+        ("x", "b ax| a"),
+        ("ArrowLeft", "b |a a"),
+        ("C-x C-x", "|b a a"),
+        ("M-x", "b a| a"),
+        ("C-c C-c C-c", "b a| a"),
+        ("Z", "b aZ| a"),
+    ] {
+        let mut h = start();
+        h.keys(keys);
+        assert!(!h.editor.is_searching(), "{keys}");
+        h.editor.prompt().is_some().then(|| h.keys("C-g"));
+        assert_eq!(h.state().replace('¦', ""), state, "{keys} {}", h.message());
+    }
+    let mut h = start();
+    h.keys("C-SPC".replace("SPC", "Space").as_str());
+    assert!(!h.editor.is_searching());
+    // 日本語の入力も、終えてから入る
+    let mut h = start();
+    let _ = h.send(editor::Input::Text("漢字".into()));
+    assert_eq!(h.state(), "b a漢字| a");
+}
+
+/// 元: elecxzy `Buffer.replaceRange`。まとめて置き換えると、カーソルは範囲の終わりへ動く。
+#[test]
+fn the_cursor_goes_to_the_end_of_what_was_replaced() {
+    for (before, command, after) in [
+        ("a |a a\nz", "replace-string-buffer", "bb bb bb\nz|"),
+        ("|a a\nz", "replace-string-buffer", "bb bb\nz|"),
+        ("a a\nz|", "replace-string-buffer", "bb bb\nz|"),
+        ("a |a a\nz", "replace-string", "a bb bb\nz|"),
+        ("¦a a |a\nz", "replace-string-region", "bb bb |a\nz"),
+        ("|a a ¦a\nz", "replace-string-region", "bb bb |a\nz"),
+    ] {
+        let mut h = Harness::new(before);
+        h.execute(command, &["a", "bb"]);
+        assert_eq!(h.state(), after, "{command} {before}");
+        h.keys("C-/");
+        assert_eq!(h.text(), Harness::new(before).text(), "1 回で戻る");
+    }
+    let mut h = Harness::new("x |a z");
+    h.execute("replace-string-buffer", &["a", "bb"]);
+    h.keys("C-u C-Space");
+    assert_eq!(h.state(), "x |bb z", "元の位置へ戻れる");
+    // 一致が無ければ動かない
+    let mut h = Harness::new("x |a z");
+    h.execute("replace-string-buffer", &["q", "bb"]);
+    assert_eq!(h.state(), "x |a z");
 }

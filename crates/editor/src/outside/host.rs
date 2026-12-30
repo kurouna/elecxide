@@ -53,7 +53,9 @@ impl<'a> Deref for Measure<'a> {
 }
 
 pub trait Host: TextMeasure {
+    /// ほかのアプリがクリップボードに写した文字。最後に `set_clipboard` で入れたものなら、`None` でよい。
     fn clipboard(&mut self) -> Option<String>;
+    /// 終わるのを待たずに戻る。
     fn set_clipboard(&mut self, text: &str);
     /// その土地の今の時刻。
     fn now(&self) -> DateTime;

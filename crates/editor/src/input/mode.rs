@@ -73,10 +73,6 @@ impl Mode {
         if let Self::Search(s) = self { Some(s) } else { None }
     }
 
-    pub fn replace(&self) -> Option<&QueryReplace> {
-        if let Self::Replace(r) = self { Some(r) } else { None }
-    }
-
     /// ミニバッファなら閉じて返す。
     pub fn take_prompt(&mut self) -> Option<Minibuffer> {
         match std::mem::take(self) {

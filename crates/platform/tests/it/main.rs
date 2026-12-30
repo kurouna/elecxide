@@ -1,4 +1,6 @@
 #[cfg(windows)]
+mod clipboard;
+#[cfg(windows)]
 mod windows;
 
 mod process;

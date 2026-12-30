@@ -119,3 +119,27 @@ fn killed_text_can_lose_its_indentation() {
     h.keys("M-w");
     assert_eq!(h.host.clipboard.as_deref(), Some("  a\n  b\n"), "行頭からなら変えない");
 }
+
+/// 自分で入れたものを、ほかで写されたものとして積み直さない。
+#[test]
+fn an_older_kill_can_be_yanked_again() {
+    let mut h = Harness::new("|a b");
+    h.keys("M-d C-d M-d C-y M-y C-y");
+    assert_eq!(h.text(), "aa");
+    h.host.clipboard = Some("new".into());
+    h.keys("C-y");
+    assert_eq!(h.text(), "aanew");
+}
+
+/// 連動させない設定なら、どの貼り付けもクリップボードを見ない。
+#[test]
+fn nothing_reads_the_clipboard_when_it_is_off() {
+    let mut h = Harness::with_settings(Settings { clipboard_integration: false, ..Settings::default() });
+    h.open("t", "|kill z outside");
+    h.host.clipboard = Some("outside".into());
+    h.keys("M-d C-y C-s C-y Enter C-s");
+    assert!(h.message().is_empty(), "{}", h.message());
+    // 検索語は、切り取った `kill` のほう
+    h.keys("C-s");
+    assert!(h.editor.is_searching() && h.state().starts_with("kill| "), "{}", h.state());
+}

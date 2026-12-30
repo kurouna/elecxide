@@ -6,9 +6,10 @@ use std::rc::Rc;
 use constants::ui::{ADVANCE_CACHE_MAX, BORDER, LINE_HEIGHT};
 use editor::{DateTime, Host, TextMeasure, grapheme_start};
 use gpui::{
-    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine,
+    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Global, Hsla, Pixels, ShapedLine,
     StrikethroughStyle, TextRun, UnderlineStyle, WindowTextSystem, black, font, px,
 };
+use host::clipboard::Clipboard;
 use settings::Settings;
 use style::Style;
 
@@ -207,6 +208,11 @@ impl TextMeasure for Metrics {
     }
 }
 
+/// 裏で読み書きするクリップボード。gpui のものは画面のスレッドで待つので、使える OS ではこちらを使う。
+pub(crate) struct OsClipboard(pub Clipboard);
+
+impl Global for OsClipboard {}
+
 /// 編集器に貸す外の世界。
 pub(crate) struct UiHost<'a> {
     pub metrics: &'a Metrics,
@@ -241,11 +247,17 @@ impl TextMeasure for UiHost<'_> {
 
 impl Host for UiHost<'_> {
     fn clipboard(&mut self) -> Option<String> {
-        self.cx.read_from_clipboard()?.text()
+        match self.cx.try_global::<OsClipboard>() {
+            Some(OsClipboard(clipboard)) => clipboard.read_others(),
+            None => self.cx.read_from_clipboard()?.text(),
+        }
     }
 
     fn set_clipboard(&mut self, text: &str) {
-        self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        match self.cx.try_global::<OsClipboard>() {
+            Some(OsClipboard(clipboard)) => clipboard.write(text.to_owned()),
+            None => self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned())),
+        }
     }
 
     fn now(&self) -> DateTime {

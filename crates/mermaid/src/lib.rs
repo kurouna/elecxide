@@ -2,6 +2,8 @@
 //!
 //! 道具は、入れ子の深いものでスタックが溢れ、線の多いものでは何十秒も終わらない。編集器の中では呼ばず、別のプロセスで動かす。
 
+use std::panic::catch_unwind;
+
 use document::{Fault, Ink};
 use mermaid_rs_renderer::{
     DiagramKind, LayoutConfig, ParseError, Theme, compute_layout, parse_mermaid, render_svg, validator,
@@ -21,8 +23,17 @@ const SLICES: [&str; 12] = [
 ];
 const ON_SLICE: &str = "#222222";
 
+/// 絵か、読めない理由。道具は、書きかけの図で落ちることがある。それも、読めないものとして返す。
 pub fn draw(source: &str, ink: &Ink) -> Result<String, Fault> {
-    let mistake = |reason: String| Fault::Source(format!("Mermaid: {reason}"));
+    catch_unwind(|| draw_with_tool(source, ink))
+        .unwrap_or_else(|_| Err(mistake("this diagram cannot be read".into())))
+}
+
+fn mistake(reason: String) -> Fault {
+    Fault::Source(format!("Mermaid: {reason}"))
+}
+
+fn draw_with_tool(source: &str, ink: &Ink) -> Result<String, Fault> {
     match validator::validate(source) {
         // 宣言した人のほかに、後から出てくる人がいてもよい。道具の検査だけが断る
         Ok(()) | Err(ParseError::UnknownParticipant { .. }) => {}

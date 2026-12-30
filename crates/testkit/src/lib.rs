@@ -25,6 +25,8 @@ const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 
 
 pub struct FakeHost {
     pub clipboard: Option<String>,
+    /// `set_clipboard` で最後に入ったもの。
+    ours: Option<String>,
     pub now: DateTime,
     pub seed: u64,
     measure: Cells,
@@ -32,7 +34,7 @@ pub struct FakeHost {
 
 impl Default for FakeHost {
     fn default() -> Self {
-        Self { clipboard: None, now: NOW, seed: 0, measure: Cells { tab_width: 4 } }
+        Self { clipboard: None, ours: None, now: NOW, seed: 0, measure: Cells { tab_width: 4 } }
     }
 }
 
@@ -84,11 +86,12 @@ impl TextMeasure for Doubled {
 
 impl Host for FakeHost {
     fn clipboard(&mut self) -> Option<String> {
-        self.clipboard.clone()
+        self.clipboard.clone().filter(|text| self.ours.as_ref() != Some(text))
     }
 
     fn set_clipboard(&mut self, text: &str) {
         self.clipboard = Some(text.to_owned());
+        self.ours = self.clipboard.clone();
     }
 
     fn now(&self) -> DateTime {
@@ -162,7 +165,7 @@ impl Harness {
         let measure = Cells { tab_width: settings.tab_width };
         Self {
             editor: Editor::new(settings, env, keymaps),
-            host: FakeHost { clipboard: None, now: NOW, seed: 0, measure },
+            host: FakeHost { measure, ..FakeHost::default() },
             files: BTreeMap::new(),
             hold: false,
             held: Vec::new(),

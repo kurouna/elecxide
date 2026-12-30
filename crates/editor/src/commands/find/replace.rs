@@ -4,6 +4,7 @@ use text::{Pattern, normalize_newlines};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{EDITS, INTERNAL, NO_REGION};
+use crate::editor::Editor;
 use crate::input::mode::Mode;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
@@ -63,17 +64,23 @@ fn not_empty(_: &Ask<'_>, typed: String) -> Result<String, String> {
     if typed.is_empty() { Err("Type the text to replace".into()) } else { Ok(typed) }
 }
 
+/// 範囲の一致をすべて置き換え、カーソルを範囲の終わりへ移す。
 fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
     let from = c.arg(0).to_owned();
     let pattern = Pattern::literal(&from, c.editor.settings().case_sensitive_search);
     let template = Template::literal(c.arg(1));
+    let end = range.end;
     let mut doc = c.doc();
     let edits = replace_all(doc.text(), range, &pattern, &template);
     let count = edits.len();
     if count == 0 {
         return Err(format!("No matches found for \"{from}\" in the requested range."));
     }
-    doc.edit(&edits, EditKind::Paste, Point::Before);
+    // 元の位置には `C-u C-SPC` で戻れる
+    doc.push_mark();
+    let grown = edits.iter().map(|(_, with)| with.len()).sum::<usize>();
+    let shrunk = edits.iter().map(|(at, _)| at.len()).sum::<usize>();
+    doc.edit(&edits, EditKind::Paste, Point::At(end + grown - shrunk));
     c.echo(format!("Replaced {count} occurrences for \"{from}\"."));
     Ok(())
 }
@@ -140,7 +147,14 @@ fn all(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn finish(c: &mut Context<'_>) {
-    if let Some(session) = c.editor.mode.take_replace() {
-        c.echo(format!("Replaced {} occurrences", session.done));
+    c.editor.finish_replace();
+}
+
+impl Editor {
+    /// 問い合わせ置換の途中なら終えて、置き換えた数を知らせる。
+    pub(crate) fn finish_replace(&mut self) {
+        if let Some(session) = self.mode.take_replace() {
+            self.echo(format!("Replaced {} occurrences", session.done));
+        }
     }
 }

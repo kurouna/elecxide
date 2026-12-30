@@ -67,11 +67,6 @@ impl Layer {
     pub(crate) const SEARCH: Self = Self("isearch");
     pub(crate) const REPLACE: Self = Self("query-replace");
     pub(crate) const JUMP: Self = Self("jump");
-
-    /// 割り当ての無いキーを下の層へ渡さない。
-    fn is_modal(self) -> bool {
-        self == Self::REPLACE
-    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -142,7 +137,7 @@ impl Keymaps {
     pub fn lookup(&self, stack: &[Layer], keys: &[Chord]) -> (Lookup<'_>, Layer) {
         for &layer in stack.iter().rev() {
             let found = self.layer(layer).lookup(keys);
-            if found != Lookup::Unbound || layer.is_modal() {
+            if found != Lookup::Unbound {
                 return (found, layer);
             }
         }

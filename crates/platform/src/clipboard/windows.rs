@@ -1,0 +1,133 @@
+use std::io;
+
+use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
+use windows_sys::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber, IsClipboardFormatAvailable,
+    OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+};
+use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
+
+const TEXT: u32 = CF_UNICODETEXT as u32;
+
+/// 開いている間だけ、ほかのアプリは触れない。
+struct Opened;
+
+impl Opened {
+    fn new() -> io::Result<Self> {
+        // SAFETY: ウィンドウは要らない。
+        if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        // SAFETY: このスレッドが開いている。
+        unsafe { CloseClipboard() };
+    }
+}
+
+/// OS に渡せるメモリ。渡すまでは、こちらが放す。
+struct Memory(HGLOBAL);
+
+impl Memory {
+    fn new(units: &[u16]) -> io::Result<Self> {
+        // SAFETY: 大きさは 0 でない。失敗は次で確かめる。
+        let memory = Self(unsafe { GlobalAlloc(GMEM_MOVEABLE, size_of_val(units)) });
+        // SAFETY: 今確保したもの。確保に失敗していれば NULL が返る。
+        let to = unsafe { GlobalLock(memory.0) }.cast::<u16>();
+        if to.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `to` は `units` と同じ大きさで、重ならない。書き終えたら固定を外す。
+        unsafe {
+            to.copy_from_nonoverlapping(units.as_ptr(), units.len());
+            GlobalUnlock(memory.0);
+        }
+        Ok(memory)
+    }
+
+    /// クリップボードに入れる。`Opened` がある間だけ呼ぶ。
+    fn hand_over(self, format: u32) -> io::Result<()> {
+        // SAFETY: 中身は形式に合い、固定していない。
+        if unsafe { SetClipboardData(format, self.0) }.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        // 受け取った OS が放す
+        std::mem::forget(self);
+        Ok(())
+    }
+}
+
+impl Drop for Memory {
+    fn drop(&mut self) {
+        // SAFETY: OS に渡していない。NULL なら何もしない。
+        unsafe { GlobalFree(self.0) };
+    }
+}
+
+/// 中身が変わるたびに変わる番号。`None` なら、この読み書きは使えない。
+pub fn clipboard_version() -> Option<u32> {
+    // SAFETY: 引数は無い。
+    Some(unsafe { GetClipboardSequenceNumber() })
+}
+
+/// 文字が無ければ `None`。
+pub fn read_clipboard() -> io::Result<Option<String>> {
+    // SAFETY: 番号を渡すだけ。
+    if unsafe { IsClipboardFormatAvailable(TEXT) } == 0 {
+        return Ok(None);
+    }
+    let _opened = Opened::new()?;
+    // SAFETY: 開いている間は、OS の持つメモリが生きている。
+    let memory = unsafe { GetClipboardData(TEXT) };
+    // SAFETY: 上で得たもの。NULL なら NULL が返る。
+    let from = unsafe { GlobalLock(memory) }.cast::<u16>();
+    if from.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: 固定している間、OS の言う大きさまで読める。写してから固定を外す。
+    let text = unsafe {
+        let units = std::slice::from_raw_parts(from, GlobalSize(memory) / size_of::<u16>());
+        let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
+        let text = String::from_utf16_lossy(&units[..end]);
+        GlobalUnlock(memory);
+        text
+    };
+    Ok(Some(text))
+}
+
+/// 文字を入れ、入れた後の番号を返す。すぐに別のアプリが写していれば `None`。
+///
+/// 番号は閉じるときにも進む (OS がほかの形式を足す) ので、閉じてから読む。その間に別のアプリが写していないかは、
+/// 一緒に入れた印が残っているかで分かる。
+pub fn write_clipboard(text: &str) -> io::Result<Option<u32>> {
+    let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let (text, mark) = (Memory::new(&units)?, Memory::new(&[0])?);
+    let mark_format = mark_format()?;
+    let opened = Opened::new()?;
+    // SAFETY: 開いている。前の持ち主に知らせるので、その応答を待つことがある。
+    if unsafe { EmptyClipboard() } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    text.hand_over(TEXT)?;
+    mark.hand_over(mark_format)?;
+    drop(opened);
+    let version = clipboard_version();
+    // SAFETY: 番号を渡すだけ。
+    let is_ours = unsafe { IsClipboardFormatAvailable(mark_format) } != 0;
+    Ok(version.filter(|_| is_ours))
+}
+
+/// 自分が入れたことを示す形式。同じ名前なら、いつも同じ番号が返る。
+fn mark_format() -> io::Result<u32> {
+    let name: Vec<u16> = "gpuixzy\0".encode_utf16().collect();
+    // SAFETY: 名前は NUL で終わり、呼び出しの間生きている。
+    match unsafe { RegisterClipboardFormatW(name.as_ptr()) } {
+        0 => Err(io::Error::last_os_error()),
+        format => Ok(format),
+    }
+}

@@ -335,6 +335,7 @@ impl Editor {
     /// 検索や置換の途中なら終えて、本文に戻る。ミニバッファには触らない。
     pub(crate) fn finish_mode(&mut self) {
         self.finish_search();
+        self.finish_replace();
         if self.mode.prompt().is_none() {
             self.mode = Mode::Edit;
         }
@@ -342,13 +343,11 @@ impl Editor {
 
     fn unbound(&mut self, host: &mut dyn Host) -> Handled {
         let keys = std::mem::take(&mut self.keyboard.pending);
+        // Emacs と同じく、答えでないキーで終わり、そのキーはいつもどおり働く
+        self.finish_replace();
         if let [chord] = keys[..] {
             if matches!(self.mode, Mode::Jump(_)) {
                 chord.printable().into_iter().for_each(|c| self.type_label(c));
-                return Handled::Yes;
-            }
-            if self.mode.replace().is_some() {
-                self.echo("Type y, n, !, . or q");
                 return Handled::Yes;
             }
             if chord.printable().is_some() {

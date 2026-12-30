@@ -1,4 +1,5 @@
 mod background;
+mod clipboard;
 mod codec;
 mod figures;
 mod files;

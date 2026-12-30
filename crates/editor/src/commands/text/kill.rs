@@ -1,6 +1,6 @@
 use constants::display::SUMMARY_CHARS;
 use constants::editing::MAX_YANK_REPEAT;
-use text::{Direction, Pattern, normalize_newlines};
+use text::{Direction, Pattern};
 use transform::insert_rectangle;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
@@ -216,12 +216,7 @@ fn zap(c: &mut Context<'_>, through: bool) -> CommandResult {
 
 /// `C-u` だけなら入れた文字の前にカーソルを残し、数なら繰り返す。
 fn yank(c: &mut Context<'_>) -> CommandResult {
-    if c.editor.settings().clipboard_integration
-        && let Some(outside) = c.host.clipboard().map(normalize_newlines)
-        && c.editor.kill_ring.current().is_none_or(|k| k.text != outside)
-    {
-        c.editor.kill_ring.push(outside);
-    }
+    c.import_kill();
     let times = match c.prefix {
         Some(Prefix::Number(n)) => n.max(0),
         _ => 1,

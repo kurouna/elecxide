@@ -13,7 +13,7 @@ use crate::display::Rows;
 use crate::editor::Editor;
 use crate::event::Request;
 use crate::model::doc::Doc;
-use crate::model::kill_ring::KillSide;
+use crate::model::kill_ring::{Kill, KillSide};
 use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::outside::host::{Host, TextMeasure};
@@ -358,6 +358,16 @@ impl Context<'_> {
             self.editor.kill_ring.push(killed);
         }
         self.export_kill();
+    }
+
+    /// ほかのアプリが写したものがあれば、キルリングの先頭に積む。貼り付ける前に呼ぶ。
+    pub fn import_kill(&mut self) {
+        if self.editor.settings().clipboard_integration
+            && let Some(outside) = self.host.clipboard().map(Kill::from)
+            && self.editor.kill_ring.current().is_none_or(|k| k.text != outside.text)
+        {
+            self.editor.kill_ring.push(outside);
+        }
     }
 
     /// キルリングの先頭を OS のクリップボードへ送る。
