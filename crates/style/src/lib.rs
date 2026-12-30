@@ -18,4 +18,6 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    /// 取り消し線。
+    pub strike: bool,
 }

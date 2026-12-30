@@ -3,7 +3,9 @@
 //! 折り返しの有無にも本文の大きさにもよらず、同じ道を通る。段の数や高さの合計は数えず、見えている所の
 //! 前後だけを歩く。
 
+pub(crate) mod arrange;
 pub(crate) mod blocks;
+pub(crate) mod form;
 pub(crate) mod frame;
 mod line;
 pub(crate) mod mode_line;
@@ -11,7 +13,7 @@ mod rows;
 mod scroll;
 
 pub(crate) use line::{Inline, Piece};
-pub(crate) use rows::{Layout, Part, Rows, Screen, VisualRow};
+pub(crate) use rows::{Layout, Part, Rows, Screen, Shown, VisualRow};
 pub(crate) use scroll::{
     clamp, is_cursor_visible, move_rows, pull_cursor, reveal_cursor, reveal_lines, scroll_state, set_progress,
 };

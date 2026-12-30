@@ -14,10 +14,12 @@ publish = false
 calc = { path = "crates/calc" }
 compare = { path = "crates/compare" }
 constants = { path = "crates/constants" }
+document = { path = "crates/document" }
 effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
 git = { path = "crates/git" }
 host = { path = "crates/host" }
+markdown = { path = "crates/markdown" }
 platform = { path = "crates/platform" }
 settings = { path = "crates/settings" }
 style = { path = "crates/style" }
@@ -42,6 +44,7 @@ jiff = "0.2"
 memchr = "2"
 notify = "9"
 proptest = "1.12"
+pulldown-cmark = { version = "0.13", default-features = false }
 raw-window-handle = "0.6.2"
 regex = "1.13"
 serde_json = { version = "1", features = ["preserve_order"] }

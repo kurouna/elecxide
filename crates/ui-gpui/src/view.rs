@@ -37,6 +37,8 @@ pub(crate) struct EditorView {
     pub(crate) drag: Option<Drag>,
     /// タブの並びを左へずらす幅。
     pub(crate) tab_scroll: f32,
+    /// ポインタのある所。
+    pub(crate) pointer: (f32, f32),
 }
 
 impl EditorView {
@@ -97,6 +99,7 @@ impl EditorView {
             metrics: metrics.clone(),
             geometry: Geometry { width: 0., height: 0., line_height: metrics.line_height, tab_scroll: 0. },
             preedit_popup: None,
+            pointed_code: None,
         };
         Self {
             text: cx.new(|_| TextLayer::new(painter.clone())),
@@ -112,6 +115,7 @@ impl EditorView {
             title: String::new(),
             drag: None,
             tab_scroll: 0.,
+            pointer: (-1., -1.),
         }
     }
 
@@ -138,6 +142,7 @@ impl EditorView {
         for request in self.session.take_requests() {
             match request {
                 Request::ToggleOsInputMethod => platform::toggle_ime(window),
+                Request::Browse(address) => cx.open_url(&address),
                 Request::Quit => {
                     self.session.shut_down();
                     cx.quit();
@@ -176,6 +181,7 @@ impl EditorView {
             metrics: self.metrics.clone(),
             geometry: self.geometry(),
             preedit_popup: self.session.editor().preedit_popup().map(Rc::new),
+            pointed_code: self.pointed_code(),
         };
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));

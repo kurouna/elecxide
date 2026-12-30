@@ -260,9 +260,13 @@ impl Editor {
         });
         ModeLine {
             pinned: None,
-            is_list: buffer.listing.is_some(),
+            is_list: buffer.is_driven_by_keys(),
             actions: self.actions_of(buffer),
-            wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
+            wrap: rows
+                .screen
+                .wrap
+                .filter(|_| buffer.form().is_none())
+                .map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
             name: buffer.name.clone(),
             dir: buffer
                 .dir()
@@ -278,7 +282,7 @@ impl Editor {
             branch: self.branch_of(buffer),
             encoding: buffer.encoding.clone(),
             line_ending: buffer.line_ending.label(),
-            language: buffer.language.name,
+            language: self.preview_label(view.buffer).unwrap_or(buffer.language.name),
             is_overwrite: self.keyboard.overwrite,
             is_recording: is_active && self.keyboard.macros.is_recording(),
             input_method: self.notes.input_method.clone().filter(|_| is_active),

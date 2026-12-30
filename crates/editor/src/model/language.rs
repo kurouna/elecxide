@@ -103,6 +103,13 @@ impl Language {
         LANGUAGES.iter().find(|l| l.name == name).unwrap_or(Self::plain())
     }
 
+    /// 名前か拡張子から。コードのかたまりに書く、`rust` や `rs` のような言葉。
+    pub fn of_tag(tag: &str) -> Option<&'static Self> {
+        let tag = tag.to_ascii_lowercase();
+        let is_named = |l: &&Self| l.name.eq_ignore_ascii_case(&tag) || l.extensions.contains(&&*tag);
+        LANGUAGES.iter().find(is_named)
+    }
+
     pub fn of_path(path: &Path) -> &'static Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();

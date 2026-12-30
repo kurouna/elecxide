@@ -11,7 +11,9 @@ use crate::model::view::{Anchor, Goal, View};
 fn cursor_x(rows: &Rows<'_>, cursor: usize) -> f32 {
     let row = rows.row_at(cursor);
     let shown = rows.shown(&row, cursor);
-    rows.measure.x_at(&rows.slice(&row, shown.clone()), rows.caret_in(&row, &shown, cursor))
+    let text = rows.slice(&row, &shown);
+    let at = rows.caret_in(&row, &shown, cursor);
+    rows.arrange(&row, &shown, &text).x_at(&text, at, &*rows.measure)
 }
 
 /// 縦に動く。横の位置は、続けて動く間は最初の位置を保つ。動けた段の数を返す。

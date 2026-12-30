@@ -7,6 +7,7 @@ mod input;
 mod lists;
 mod monkey;
 mod outside;
+mod preview;
 mod settings;
 mod shell;
 mod text;

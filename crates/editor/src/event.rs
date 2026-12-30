@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use compare::{Comparison, Options};
+use document::{Format, Sheet};
 use git::Operation;
 use serde_json::Value;
 use shell::Ran;
@@ -88,6 +89,10 @@ pub enum Action {
     Command(&'static str),
     Show(BufferId),
     Close(BufferId),
+    /// 押したペインの、本文のこの位置にあるリンクを開く。
+    Follow(usize),
+    /// 押したペインの、この番号のコードを写す。
+    CopyCode(usize),
 }
 
 /// 変換中の表示。
@@ -153,6 +158,8 @@ pub enum Effect {
     Watch(Vec<PathBuf>),
     /// OS のファイルの一覧で見せる。
     Reveal(PathBuf),
+    /// OS の標準のブラウザなどで開く。
+    Browse(String),
     Quit,
 }
 
@@ -230,6 +237,11 @@ pub enum Task {
     CompareFolders {
         old: PathBuf,
         new: PathBuf,
+    },
+    /// 書式を読み、見せる行に並べる。
+    Typeset {
+        text: Text,
+        format: Format,
     },
 }
 
@@ -458,6 +470,8 @@ pub enum Reply {
     Compared(Option<Comparison>),
     /// `Task::CompareFolders` の返事。
     Folders(Result<FolderComparison, String>),
+    /// `Task::Typeset` の返事。
+    Typeset(Sheet),
     /// `Task::Run` の返事。動かせなければ、その理由。
     Ran(Result<Ran, String>),
     /// `Task::Shell` の、届いた分の出力。

@@ -1,0 +1,127 @@
+//! 文書の木。元が何の書式だったかは残らない。
+
+use std::ops::Range;
+
+use style::Face;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Document {
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// 元の本文の、0 から始まる行。元の本文と一緒に送るのに使う。
+    pub line: usize,
+    /// 文書の中のリンクの行き先になる名前。
+    pub id: Option<String>,
+    pub content: Content,
+}
+
+impl Block {
+    pub fn new(line: usize, content: Content) -> Self {
+        Self { line, id: None, content }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Content {
+    Heading {
+        /// 1 から 6。
+        level: usize,
+        text: Rich,
+    },
+    Paragraph(Rich),
+    Code {
+        /// 空なら、書いていない。
+        language: String,
+        /// 終わりの改行を除いたもの。
+        text: String,
+        spans: Vec<(Range<usize>, Face)>,
+    },
+    Quote(Vec<Block>),
+    List {
+        /// 番号を付けるなら、最初の番号。
+        first: Option<u64>,
+        /// 項目の間を空ける。
+        is_loose: bool,
+        items: Vec<Item>,
+    },
+    Table {
+        columns: Vec<Align>,
+        /// 先頭が見出し。
+        rows: Vec<TableRow>,
+    },
+    /// 本文とは別に置いた画像。
+    Figure {
+        source: String,
+        /// 画像を見せられないときの文字。
+        label: String,
+    },
+    Rule,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub line: usize,
+    /// 済んだかを示す四角。
+    pub check: Option<bool>,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableRow {
+    pub line: usize,
+    pub cells: Vec<Rich>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Align {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// 飾りとリンクのある文字。改行は、書いた人が折った所。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rich {
+    pub text: String,
+    /// 後のものほど手前。
+    pub spans: Vec<(Range<usize>, Face)>,
+    /// リンクと、その行き先。
+    pub links: Vec<(Range<usize>, String)>,
+}
+
+impl Rich {
+    pub fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), ..Self::default() }
+    }
+
+    pub fn is_blank(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+}
+
+impl Document {
+    /// どの深さのかたまりも、前から順に渡す。
+    pub fn each_block(&mut self, visit: &mut dyn FnMut(&mut Block)) {
+        each(&mut self.blocks, visit);
+    }
+}
+
+fn each(blocks: &mut [Block], visit: &mut dyn FnMut(&mut Block)) {
+    for block in blocks {
+        visit(block);
+        match &mut block.content {
+            Content::Quote(blocks) => each(blocks, visit),
+            Content::List { items, .. } => items.iter_mut().for_each(|item| each(&mut item.blocks, visit)),
+            Content::Heading { .. }
+            | Content::Paragraph(_)
+            | Content::Code { .. }
+            | Content::Table { .. }
+            | Content::Figure { .. }
+            | Content::Rule => {}
+        }
+    }
+}

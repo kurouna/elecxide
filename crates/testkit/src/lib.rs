@@ -10,8 +10,8 @@ use std::rc::Rc;
 use compare::Comparison;
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
-    Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project, Renamed,
-    Reply, Request, SaveError, SaveGuard, SavedFile, Task, TextMeasure, WindowId,
+    Format, Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project,
+    Renamed, Reply, Request, SaveError, SaveGuard, SavedFile, Sheet, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
 use text::LineEnding;
@@ -319,7 +319,8 @@ impl Harness {
                         | Task::Load { .. }
                         | Task::Git { .. }
                         | Task::Compare { .. }
-                        | Task::CompareFolders { .. },
+                        | Task::CompareFolders { .. }
+                        | Task::Typeset { .. },
                     ) if self.hold => self.held.push(effect),
                     Effect::Open { .. }
                     | Effect::Save(..)
@@ -334,7 +335,8 @@ impl Harness {
                         | Task::Stat(_)
                         | Task::Load { .. }
                         | Task::Compare { .. }
-                        | Task::CompareFolders { .. },
+                        | Task::CompareFolders { .. }
+                        | Task::Typeset { .. },
                     ) => self.answer(effect),
                     Effect::Cancel(gone) => {
                         let is_gone =
@@ -435,6 +437,13 @@ impl Harness {
                 };
                 let states = paths.iter().map(state).collect();
                 HostEvent::Reply { request, reply: Reply::States(states), done: true }
+            }
+            Effect::Start(request, Task::Typeset { text, format }) => {
+                let sheet = match format {
+                    Format::Markdown => document::typeset(&markdown::parse(text.to_string())),
+                    Format::Text => Sheet::plain(text.to_string()),
+                };
+                HostEvent::Reply { request, reply: Reply::Typeset(sheet), done: true }
             }
             Effect::Start(request, Task::Compare { old, new, options }) => {
                 let found = Comparison::new(&old, &new, options, &|| false);

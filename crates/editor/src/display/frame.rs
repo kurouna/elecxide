@@ -5,17 +5,20 @@ use std::ops::Range;
 use constants::display::{
     BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN,
 };
+use document::LineKind;
 use settings::CursorShape;
 use style::Face;
 use text::{Pattern, Text};
 use transform::Rectangle;
 
 use crate::command::Candidate;
+use crate::display::arrange::Arrangement;
 use crate::display::blocks::BlockRow;
+use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
-use crate::display::{self, Piece, Rows, VisualRow};
+use crate::display::{self, Piece, Rows, Shown, VisualRow};
 use crate::editor::{Editor, Place};
-use crate::event::Preedit;
+use crate::event::{Action, Preedit};
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::line_marks::LineMarks;
@@ -63,7 +66,10 @@ pub struct WindowFrame {
     pub rows: Vec<Row>,
     /// 最初の段が上に隠れている高さ。段の高さに対する割合。
     pub hidden: f32,
+    /// 段は、幅に収まるように折り返してある。
+    pub is_wrapped: bool,
     pub cursor: Option<Cursor>,
+    pub codes: Vec<CodeFrame>,
     /// 本文の上に重ねる文字。
     pub labels: Vec<Label>,
     pub mode_line: ModeLine,
@@ -96,6 +102,22 @@ pub struct Row {
     pub tail: Option<(String, Face)>,
     /// 選択が次の行へ続く。空の行でも選ばれていることが見えるようにする。
     pub region_continues: bool,
+    pub arrangement: Arrangement,
+    /// 文字の後ろに描く線と地。横位置は、段の左端から。
+    pub strokes: Vec<Stroke>,
+    /// 押せる文字。
+    pub spots: Vec<(Range<usize>, Action)>,
+}
+
+/// 見えているコードのかたまり。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeFrame {
+    /// 見えている段の番号。
+    pub rows: Range<usize>,
+    /// 写すとき。
+    pub action: Action,
+    /// 写したばかり。
+    pub is_copied: bool,
 }
 
 /// 段の中の位置に重ねる文字。
@@ -137,7 +159,7 @@ pub enum Bottom {
     Prompt {
         label: String,
         /// 打ち込んでいる内容。
-        input: Row,
+        input: Box<Row>,
         /// `input` の中のカーソル。
         cursor: usize,
         shape: CursorShape,
@@ -250,11 +272,16 @@ impl Editor {
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
     pub(crate) fn gutter(&self, buffer: &Buffer, view: &View, measure: &dyn TextMeasure) -> f32 {
         let margin = self.margin(measure) + self.signs(view, measure);
-        if !self.settings().line_numbers || buffer.kind == BufferKind::Panel {
+        if !self.has_numbers(buffer) {
             return margin;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
         measure.advance("0") * digits.max(3) as f32 + self.margin(measure) + margin
+    }
+
+    /// 行番号を出すか。書式のある文書の行は、元のファイルの行と違う。
+    fn has_numbers(&self, buffer: &Buffer) -> bool {
+        self.settings().line_numbers && buffer.kind != BufferKind::Panel && buffer.form().is_none()
     }
 
     /// 行の印に使う幅。
@@ -277,8 +304,8 @@ impl Editor {
         let place = Place::Window(id);
         let visual = Rows::new(buffer.text(), self.layout(place, measure));
         let marks = self.marks(view, is_active);
-        let (rows, cursor) = self.visible_rows(&visual, view, &marks, self.cursor_shape(place));
-        let labels = self.labels(id, buffer.text(), &rows);
+        let (rows, places, cursor) = self.visible_rows(&visual, view, &marks, self.cursor_shape(place));
+        let labels = self.labels(id, &visual, &places);
         Some(WindowFrame {
             id,
             buffer: view.buffer,
@@ -294,24 +321,42 @@ impl Editor {
             signs: self.signs(view, measure),
             rows,
             hidden: view.top.hidden as f32,
+            is_wrapped: visual.is_wrapping(),
             cursor,
+            codes: self.codes(view.buffer, &places),
             labels,
             mode_line: self.mode_line(id, buffer, view, &visual),
             scroll: display::scroll_state(&visual, view),
         })
     }
 
-    /// `rows` の中にある、飛び先のラベル。
-    fn labels(&self, window: WindowId, text: &Text, rows: &[Row]) -> Vec<Label> {
+    /// 見えているコードのかたまり。
+    fn codes(&self, id: BufferId, places: &[(VisualRow, Shown)]) -> Vec<CodeFrame> {
+        let Some(form) = self.buffers[id].form() else { return Vec::new() };
+        let code_of = |(row, _): &(VisualRow, Shown)| match form.looks.get(row.line())?.kind {
+            LineKind::Code(code) if row.is_text() => Some(code),
+            _ => None,
+        };
+        let mut start = 0;
+        let runs = places.chunk_by(|a, b| code_of(a) == code_of(b)).filter_map(|run| {
+            let rows = start..start + run.len();
+            start = rows.end;
+            let code = code_of(&run[0])?;
+            Some(CodeFrame { rows, action: Action::CopyCode(code), is_copied: self.is_copied(id, code) })
+        });
+        runs.collect()
+    }
+
+    /// 見えている段の中にある、飛び先のラベル。
+    fn labels(&self, window: WindowId, visual: &Rows<'_>, shown: &[(VisualRow, Shown)]) -> Vec<Label> {
         let Mode::Jump(jump) = &self.mode else { return Vec::new() };
-        let shown: Vec<_> = rows.iter().enumerate().filter(|(_, r)| !r.is_inserted).collect();
-        let starts: Vec<_> = shown.iter().map(|(_, r)| text.line_start(r.line) + r.start).collect();
         let places = jump.remaining().filter(|(_, place)| place.window == window);
         let labels = places.filter_map(|(label, place)| {
-            let at = place.at.at();
-            let nearest = starts.partition_point(|start| *start <= at).checked_sub(1)?;
-            let (byte, (row, shown)) = (at - starts[nearest], shown[nearest]);
-            (byte < shown.text.len()).then(|| Label { row, byte, text: label.to_owned() })
+            let at = visual.row_at(place.at.at());
+            let row = shown.binary_search_by_key(&at.key, |(row, _)| row.key).ok()?;
+            let (at, shown) = &shown[row];
+            let byte = visual.caret_in(at, shown, place.at.at());
+            (byte < visual.slice(at, shown).len()).then(|| Label { row, byte, text: label.to_owned() })
         });
         labels.collect()
     }
@@ -333,17 +378,18 @@ impl Editor {
         view: &View,
         marks: &Marks<'_>,
         shape: CursorShape,
-    ) -> (Vec<Row>, Option<Cursor>) {
+    ) -> (Vec<Row>, Vec<(VisualRow, Shown)>, Option<Cursor>) {
         // 下の余白にも、続きの段がのぞく
         let count = (view.top.hidden + f64::from(visual.screen.rows + visual.screen.edge)).ceil() as usize;
         let at_cursor = visual.row_at(view.cursor);
         let mut rows = Vec::with_capacity(count);
+        let mut places = Vec::with_capacity(count);
         let mut cursor = None;
         let mut next = Some(visual.top(&view.top));
         while let Some(at) = next.take_if(|_| rows.len() < count) {
             next = visual.next(&at);
             let shown = visual.shown(&at, view.cursor);
-            let mut row = self.row(visual, &at, shown.clone(), &self.buffers[view.buffer], marks);
+            let mut row = self.row(visual, &at, &shown, &self.buffers[view.buffer], marks);
             row.tail = self.tail(view.buffer, &at);
             if at == at_cursor {
                 row.scroll_x = view.scroll_x;
@@ -351,8 +397,9 @@ impl Editor {
                 cursor = Some(Cursor { row: rows.len(), byte, shape });
             }
             rows.push(row);
+            places.push((at, shown));
         }
-        (rows, cursor)
+        (rows, places, cursor)
     }
 
     fn tail(&self, id: BufferId, at: &VisualRow) -> Option<(String, Face)> {
@@ -360,12 +407,12 @@ impl Editor {
         listing.item(listing.at_line(at.line())?)?.1.tail().cloned()
     }
 
-    /// 段の中身。`shown` は、つないだ行の中の範囲。
+    /// 段の中身。
     fn row(
         &self,
         visual: &Rows<'_>,
         at: &VisualRow,
-        shown: Range<usize>,
+        shown: &Shown,
         buffer: &Buffer,
         marks: &Marks<'_>,
     ) -> Row {
@@ -376,20 +423,23 @@ impl Editor {
         let line = visual.line(at.line());
         let mark = marks.lines.and_then(|lines| lines.at(line.start));
         let current = marks.current_line.filter(|(line, _)| *line == at.line()).map(|(_, face)| face);
+        let text = visual.slice(at, shown);
+        let selected = |end: usize| marks.region.as_ref().is_some_and(|r| r.contains(&end));
         let mut row = Row {
             line: at.line(),
-            start: line.to_text(shown.start) - line.start,
-            text: line.slice(shown.clone()).into_owned(),
+            start: line.to_text(shown.start()) - line.start,
+            arrangement: visual.arrange(at, shown, &text),
+            strokes: visual.strokes(at),
+            text,
             wraps: at.wraps(),
-            number: (self.settings().line_numbers && at.is_first() && buffer.kind != BufferKind::Panel)
-                .then_some(at.line() + 1),
+            number: (self.has_numbers(buffer) && at.is_first()).then_some(at.line() + 1),
             sign: mark.filter(|_| at.is_first()).map(|mark| mark.sign),
             tint: mark.map(|mark| mark.tint).or(current),
-            region_continues: marks.region.as_ref().is_some_and(|r| r.contains(&line.to_text(shown.end))),
+            region_continues: visual.close_of(at, shown).is_some_and(selected),
             ..Row::default()
         };
         let mut offset = 0;
-        for piece in line.pieces(shown) {
+        for piece in shown.ranges().flat_map(|range| line.pieces(range)) {
             let len = match piece {
                 Piece::Text(range) => {
                     self.paint(&mut row, offset, buffer, &range, marks);
@@ -461,11 +511,18 @@ impl Editor {
     /// 段の `offset` から始まる本文に色を付ける。後に加えたものほど手前に出る。
     fn paint(&self, row: &mut Row, offset: usize, buffer: &Buffer, range: &Range<usize>, marks: &Marks<'_>) {
         let text = buffer.text();
+        // 段に出す文字の中の範囲
+        let within = |at: &Range<usize>| {
+            let (start, end) = (at.start.max(range.start), at.end.min(range.end));
+            (start < end).then(|| offset + start - range.start..offset + end - range.start)
+        };
+        if let Some(form) = buffer.form() {
+            let links = form.links_from(range.start).iter().take_while(|(at, _)| at.start < range.end);
+            let spots = links.filter_map(|(at, _)| Some((within(at)?, Action::Follow(at.start))));
+            row.spots.extend(spots);
+        }
         let mut add = |at: Range<usize>, face: Face| {
-            let at = at.start.max(range.start)..at.end.min(range.end);
-            if at.start < at.end {
-                row.spans.push((offset + at.start - range.start..offset + at.end - range.start, face));
-            }
+            row.spans.extend(within(&at).map(|at| (at, face)));
         };
         // 一覧の色は中身の一部なので、色分けを切っても残す
         let is_colored =
@@ -500,7 +557,7 @@ impl Editor {
             let at = visual.row_at(mb.view.cursor);
             let shown = visual.shown(&at, mb.view.cursor);
             let marks = Marks { region: mb.view.region(mb.buffer.text()), ..Marks::default() };
-            let mut input = self.row(&visual, &at, shown.clone(), &mb.buffer, &marks);
+            let mut input = self.row(&visual, &at, &shown, &mb.buffer, &marks);
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
             // 長く打っても、カーソルはいつも見える
             let (_, width) = self.field(measure);
@@ -512,7 +569,7 @@ impl Editor {
             }
             return Bottom::Prompt {
                 label: mb.label.clone(),
-                input,
+                input: Box::new(input),
                 cursor,
                 shape: self.cursor_shape(Place::Field),
                 notice: mb.notice.clone(),

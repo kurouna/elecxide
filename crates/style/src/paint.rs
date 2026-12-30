@@ -31,5 +31,6 @@ fn over(under: Style, style: Style) -> Style {
         bold: under.bold || style.bold,
         italic: under.italic || style.italic,
         underline: under.underline || style.underline,
+        strike: under.strike || style.strike,
     }
 }

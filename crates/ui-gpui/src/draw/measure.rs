@@ -6,8 +6,8 @@ use std::rc::Rc;
 use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
 use editor::{DateTime, Host, TextMeasure, grapheme_start};
 use gpui::{
-    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
-    UnderlineStyle, WindowTextSystem, black, font, px,
+    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine,
+    StrikethroughStyle, TextRun, UnderlineStyle, WindowTextSystem, black, font, px,
 };
 use settings::Settings;
 use style::Style;
@@ -94,6 +94,15 @@ impl Metrics {
         self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
     }
 
+    /// 大きさだけを替えたもの。段の高さは変えない。
+    pub fn scaled(&self, size: f32) -> Self {
+        if size == 1. {
+            return self.clone();
+        }
+        let (advances, others) = Default::default();
+        Self { font_size: self.font_size * size, advances, others, ..self.clone() }.with_baseline()
+    }
+
     /// 使う順に並べた書体。
     fn families(&self) -> Vec<String> {
         let fallbacks = self.font.fallbacks.iter().flat_map(|f| f.fallback_list().iter().cloned());
@@ -123,7 +132,9 @@ impl Metrics {
                     color: Some(color),
                     wavy: false,
                 });
-                TextRun { len: *len, font, color, background_color: None, underline, strikethrough: None }
+                let strikethrough =
+                    style.strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) });
+                TextRun { len: *len, font, color, background_color: None, underline, strikethrough }
             })
             .collect();
         self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)

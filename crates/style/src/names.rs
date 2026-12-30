@@ -39,6 +39,18 @@ named! {
         Tag = "tag",
         Attribute = "attribute",
         Heading = "heading",
+        // 書式のある文書
+        Strong = "strong",
+        Emphasis = "emphasis",
+        Strike = "strike",
+        /// 文の中のコード。
+        Code = "code",
+        /// コードのかたまりの地。
+        CodeBlock = "code-block",
+        /// 引用の縦の線と、区切りの線。
+        Line = "line",
+        Link = "link",
+        ListMark = "list-mark",
         // 変更の種類
         Added = "added",
         Removed = "removed",

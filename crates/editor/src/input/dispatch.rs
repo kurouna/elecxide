@@ -116,7 +116,7 @@ impl Editor {
             && self.keyboard.quoting.is_none()
             && !asks_for_a_key
             // 一覧のキーは文字なので、変換を通すと効かなくなる
-            && !(self.mode.is_edit() && self.buffer().listing.is_some())
+            && !(self.mode.is_edit() && self.buffer().is_driven_by_keys())
             && !self.refuses_text()
     }
 
@@ -224,6 +224,7 @@ impl Editor {
         self.refresh_minibuffer();
         self.read_shown();
         self.keep_diff();
+        self.keep_previews();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();
@@ -239,6 +240,7 @@ impl Editor {
             self.with_rows(window, host, |rows, view| display::reveal_lines(rows, view, lines));
         }
         self.align_sides(host);
+        self.align_previews(host);
         self.quit_when_ready();
     }
 

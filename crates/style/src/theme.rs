@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use constants::style::{ADDED, CHANGED_LINE, CHANGED_TEXT, FILLER, MIN_CONTRAST, MODIFIED, REMOVED};
+use constants::style::{
+    ADDED, CHANGED_LINE, CHANGED_TEXT, CODE_GROUND, FILLER, LINE, MIN_CONTRAST, MODIFIED, REMOVED,
+};
 use serde_json::Value;
 
 use crate::{Color, Face, Part, Style};
@@ -126,6 +128,19 @@ impl Theme {
                 let line = self.color(Part::LineNumber).faded(FILLER);
                 Style { background: Some(self.color(Part::Background).under(line)), ..Style::default() }
             }
+            Face::Strong => Style { bold: true, ..Style::default() },
+            Face::Emphasis => Style { italic: true, ..Style::default() },
+            Face::Strike => Style { strike: true, ..Style::default() },
+            Face::Code | Face::CodeBlock => {
+                let over = self.color(Part::Foreground).faded(CODE_GROUND);
+                Style { background: Some(self.color(Part::Background).under(over)), ..Style::default() }
+            }
+            Face::Line => {
+                let line = self.color(Part::LineNumber).faded(LINE);
+                Style { color: Some(self.color(Part::Background).under(line)), ..Style::default() }
+            }
+            Face::Link => Style { underline: true, ..self.style(Face::Function) },
+            Face::ListMark => self.style(Face::Keyword),
             // 本文と見間違えないよう、行番号と同じ薄さにする
             Face::Suggestion => Style { color: Some(self.color(Part::LineNumber)), ..Style::default() },
             _ => Style::default(),
@@ -152,6 +167,7 @@ fn restyle<'a>(style: &mut Style, spec: &'a Value) -> impl Iterator<Item = &'a S
             "bold" => value.as_bool().map(|on| style.bold = on),
             "italic" => value.as_bool().map(|on| style.italic = on),
             "underline" => value.as_bool().map(|on| style.underline = on),
+            "strike" => value.as_bool().map(|on| style.strike = on),
             _ => None,
         };
         read.is_none().then_some(key)

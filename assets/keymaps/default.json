@@ -48,6 +48,7 @@
     "C-c 1": "set-cursor-vfx-light-particle",
     "C-c 2": "set-cursor-vfx-cyber-trace",
     "C-c 3": "set-cursor-vfx-elenyan",
+    "C-c v": "preview-dispatch",
     "C-c w": "toggle-workspace-sidebar",
     "C-c g": "toggle-git-sidebar",
     "C-c s": "open-config",
@@ -418,6 +419,19 @@
     "Space": "scroll-up-command",
     "Backspace": "scroll-down-command",
     "q": "quit-window"
+  },
+  "preview": {
+    "Enter": "preview-follow-link",
+    "Tab": "preview-next-link",
+    "S-Tab": "preview-previous-link",
+    "n": "next-line",
+    "p": "previous-line",
+    "j": "next-line",
+    "k": "previous-line",
+    "Space": "scroll-up-command",
+    "Backspace": "scroll-down-command",
+    "w": "preview-copy-code",
+    "q": "preview-quit"
   },
   "buffer-menu": {
     "Enter": "listing-visit",

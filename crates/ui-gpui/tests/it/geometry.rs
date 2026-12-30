@@ -2,8 +2,9 @@
 
 use constants::ui::CURSOR_WIDTH;
 use editor::{
-    Axis, Border, BorderId, Bottom, BufferId, Cells, Cursor, CursorShape, Edge, Frame, ModeLine, Rect, Row,
-    TabBar, TextMeasure, WindowFrame, WindowId,
+    Action, Arrangement, Axis, Border, BorderId, Bottom, BufferId, Cell, Cells, CodeFrame, Cursor,
+    CursorShape, Edge, Frame, ModeLine, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, WindowFrame,
+    WindowId,
 };
 use settings::Settings;
 use testkit::Harness;
@@ -28,7 +29,9 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         gutter: 5.,
         signs: 0.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
+        codes: Vec::new(),
         hidden: 0.5,
+        is_wrapped: false,
         cursor: Some(Cursor { row: 1, byte: 3, shape: CursorShape::Bar }),
         labels: Vec::new(),
         mode_line: ModeLine { language: "Text", line_ending: "LF", ..ModeLine::default() },
@@ -57,11 +60,19 @@ fn the_caret_is_where_the_text_is() {
     let f = frame(None);
     assert_eq!(
         G.caret_row(&f, &CELLS),
-        Some(CaretRow { text: "あいう", byte: 3, x: 5., y: 5., fonts: &[], shape: CursorShape::Bar })
+        Some(CaretRow {
+            text: "あいう",
+            arrangement: &Arrangement::default(),
+            byte: 3,
+            x: 5.,
+            y: 5.,
+            fonts: &[],
+            shape: CursorShape::Bar
+        })
     );
     let bottom = Bottom::Prompt {
         label: "Find: ".into(),
-        input: Row { text: "x".into(), ..Row::default() },
+        input: Box::new(Row { text: "x".into(), ..Row::default() }),
         cursor: 1,
         shape: CursorShape::Bar,
         notice: None,
@@ -69,7 +80,15 @@ fn the_caret_is_where_the_text_is() {
     };
     assert_eq!(
         G.caret_row(&Frame { bottom, ..f }, &CELLS),
-        Some(CaretRow { text: "x", byte: 1, x: 8., y: 108., fonts: &[], shape: CursorShape::Bar })
+        Some(CaretRow {
+            text: "x",
+            arrangement: &Arrangement::default(),
+            byte: 1,
+            x: 8.,
+            y: 108.,
+            fonts: &[],
+            shape: CursorShape::Bar
+        })
     );
 }
 
@@ -207,7 +226,7 @@ fn a_long_row_is_cut_between_letters() {
     w.rows[0].scroll_x = 3.;
     let (rect, cuts) = clip(w);
     assert_eq!((rect.x, rect.x + rect.width, cuts), (8., 86., [true, true]));
-    w.mode_line.wrap = Some("Wrap");
+    w.is_wrapped = true;
     assert_eq!(clip(w).1, [true, false], "折り返した段の終わりの空白");
 }
 
@@ -224,7 +243,15 @@ fn text_starts_below_the_upper_margin() {
 fn a_block_covers_a_whole_letter() {
     for letter in ["あ", "👨‍👩‍👧‍👦", "e\u{301}"] {
         let text = format!("{letter}x");
-        let row = CaretRow { text: &text, byte: 0, x: 0., y: 0., fonts: &[], shape: CursorShape::Block };
+        let row = CaretRow {
+            text: &text,
+            arrangement: &Arrangement::default(),
+            byte: 0,
+            x: 0.,
+            y: 0.,
+            fonts: &[],
+            shape: CursorShape::Block,
+        };
         assert_eq!(G.cursor(&row, &CELLS).width, CELLS.span(&text, 0..letter.len()).1, "{letter}");
     }
 }
@@ -233,7 +260,15 @@ fn a_block_covers_a_whole_letter() {
 #[test]
 fn a_cursor_on_a_letter_without_width_is_seen() {
     for shape in [CursorShape::Block, CursorShape::Underline] {
-        let row = CaretRow { text: "\u{200b}x", byte: 0, x: 0., y: 0., fonts: &[], shape };
+        let row = CaretRow {
+            text: "\u{200b}x",
+            arrangement: &Arrangement::default(),
+            byte: 0,
+            x: 0.,
+            y: 0.,
+            fonts: &[],
+            shape,
+        };
         assert_eq!(CELLS.span(row.text, 0..3), (0., 0.));
         assert_eq!(G.cursor(&row, &CELLS).width, CURSOR_WIDTH);
     }
@@ -285,4 +320,44 @@ fn joints_are_dropped_with_the_parts_before_them() {
     assert_eq!(shown(w)[..2], ["--", " a.rs"]);
     w.rect.width = 80.;
     assert_eq!(shown(w)[..3], ["--", " ~/some/where/", "a.rs"]);
+}
+
+/// 離して置いた文字の上でだけ押せる。大きい文字では、その分だけ広い。
+#[test]
+fn links_are_pressed_on_their_letters() {
+    let mut f = frame(None);
+    let cells = vec![Cell { start: 0, x: 0. }, Cell { start: 2, x: 20. }];
+    f.windows[0].rows[0] = Row {
+        text: "a\tlink".into(),
+        arrangement: Arrangement { size: 2., cells },
+        spots: vec![(2..4, Action::Follow(7))],
+        ..Row::default()
+    };
+    let hit = |x: f32, y: f32| G.hit(&f, &CELLS, x, y);
+    let press = || Some(Hit::Press { window: WindowId(7), action: Action::Follow(7) });
+    let text = || Some(Hit::Text(WindowId(7)));
+    // 左の余白が 5、欄の左端が 20、2 文字で 4
+    let hits = [24.9, 25., 28.9, 29.].map(|x| hit(x, 2.));
+    assert_eq!(hits, [text(), press(), press(), text()]);
+    assert_eq!([hit(26., 6.), hit(26., 60.)], [text(), text()], "ほかの段と、段の無い所");
+}
+
+#[test]
+fn the_copy_button_is_at_the_top_right_of_the_code() {
+    let mut f = frame(None);
+    let code = CodeFrame { rows: 0..2, action: Action::CopyCode(3), is_copied: false };
+    f.windows[0].codes = vec![code.clone()];
+    let ground = |width| Stroke { kind: StrokeKind::Fill, x: 0., width, face: style::Face::CodeBlock };
+    f.windows[0].rows[0].strokes = vec![ground(60.)];
+    let w = &f.windows[0];
+    let button = G.copy_button(w, &code, &CELLS);
+    // 1 段目は半分隠れている
+    assert_eq!((button.y, button.x + button.width), (0., 65.));
+    let codes = [(50., 2.), (50., 14.9), (50., 15.1), (200., 2.)].map(|(x, y)| G.code_at(w, x, y));
+    assert_eq!(codes, [Some(0), Some(0), None, None]);
+    let press = Some(Hit::Press { window: WindowId(7), action: Action::CopyCode(3) });
+    assert_eq!(G.hit(&f, &CELLS, 60., 5.), press);
+    f.windows[0].rows[0].strokes = vec![ground(500.)];
+    let button = G.copy_button(&f.windows[0], &code, &CELLS);
+    assert_eq!(button.x + button.width, 88., "スクロールバーに重ねない");
 }

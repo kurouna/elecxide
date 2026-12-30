@@ -10,6 +10,7 @@ mod macros;
 mod minibuffer;
 mod misc;
 mod panels;
+mod preview;
 mod prompt;
 mod settings;
 mod shell;
@@ -63,6 +64,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     find::COMMANDS,
     lists::COMMANDS,
     panels::COMMANDS,
+    preview::COMMANDS,
     files::COMMANDS,
     shell::COMMANDS,
     &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
@@ -84,6 +86,7 @@ pub(crate) struct Features {
     pub(crate) panels: panel::Panels,
     pub(crate) tree: file_tree::Tree,
     outline: outline::Outline,
+    pub(crate) previews: preview::Previews,
     project: project::Project,
     registers: register::Registers,
     /// `next-error` がたどる一覧。
@@ -98,12 +101,14 @@ impl Features {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
+        self.previews.forget(id);
         self.release(id);
     }
 
     /// 一覧やシェルでなくなったバッファから、手を離す。
     pub fn release(&mut self, id: BufferId) {
         self.diff.forget(id);
+        self.previews.release(id);
         self.results.take_if(|r| *r == id);
         self.shell.take_if(|shell| shell.is_of(id));
     }
@@ -135,6 +140,7 @@ pub const LAYERS: &[Layer] = &[
     occur::LAYER,
     once::LAYER,
     panel::LAYER,
+    preview::LAYER,
 ];
 
 /// 名前からコマンドを引く表。拡張のコマンドも同じ表に入る。

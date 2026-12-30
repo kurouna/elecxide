@@ -59,6 +59,12 @@ impl EditorView {
     }
 
     pub(crate) fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let before = self.pointed_code();
+        self.pointer = (e.position.x.into(), e.position.y.into());
+        if self.pointed_code() != before {
+            self.show_layers(cx);
+            cx.notify();
+        }
         if e.dragging() {
             self.drag_to(e.position.x.into(), e.position.y.into(), false, window, cx);
         } else {
@@ -122,6 +128,13 @@ impl EditorView {
         } else if let Some(id) = self.pane_at(x, y) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
+    }
+
+    /// ポインタのあるコードのかたまり。
+    pub(crate) fn pointed_code(&self) -> Option<(WindowId, usize)> {
+        let (x, y) = self.pointer;
+        let w = self.frame.windows.iter().find(|w| contains(w.body, x, y))?;
+        Some((w.id, self.geometry().code_at(w, x, y)?))
     }
 
     /// ポインタの形が変わる所。後のものほど手前。

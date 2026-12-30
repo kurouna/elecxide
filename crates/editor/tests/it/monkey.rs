@@ -2,7 +2,7 @@
 
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
-    OpenError, Project, Reply, Request, SearchSummary, Side, Task,
+    OpenError, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -173,6 +173,9 @@ fn answer_tasks(h: &mut Harness) {
             Task::Compare { .. } => [false, true].map(|is_last| (Reply::Compared(None), is_last)),
             Task::CompareFolders { .. } => {
                 [false, true].map(|is_last| (Reply::Folders(Err("no".into())), is_last))
+            }
+            Task::Typeset { .. } => {
+                [false, true].map(|is_last| (Reply::Typeset(Sheet::plain("a\nb")), is_last))
             }
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))

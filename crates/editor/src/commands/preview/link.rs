@@ -1,0 +1,83 @@
+//! リンクの行き先。
+
+use std::path::{Path, PathBuf};
+
+use crate::outside::paths;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// 同じ文書の中の名前。
+    Anchor(String),
+    /// OS の標準のブラウザに任せるもの。
+    Outside(String),
+    File(PathBuf),
+}
+
+/// OS に渡してよいもの。ほかのものは、プログラムを動かすことがある。
+const OUTSIDE: &[&str] = &["http", "https", "mailto", "tel"];
+
+/// `dir` は、元のファイルのあるフォルダ。行き先が決められないか、開いてはならないなら `None`。
+pub(super) fn resolve(link: &str, dir: Option<&Path>) -> Option<Target> {
+    if link.is_empty() || link.chars().any(char::is_control) {
+        return None;
+    }
+    if let Some(name) = link.strip_prefix('#') {
+        return Some(Target::Anchor(decode(name)));
+    }
+    let path = match scheme(link) {
+        Some(scheme) if OUTSIDE.iter().any(|s| s.eq_ignore_ascii_case(scheme)) => {
+            return Some(Target::Outside(link.to_owned()));
+        }
+        Some(scheme) if scheme.eq_ignore_ascii_case("file") => {
+            // `file:///C:/a` は `C:/a`、`file:///a` は `/a`。ホストの名前のあるものは、ほかの PC を指す
+            let path = link[scheme.len() + 1..].strip_prefix("///")?;
+            if scheme_or_drive(path) { path.to_owned() } else { format!("/{path}") }
+        }
+        Some(_) => return None,
+        None => link.to_owned(),
+    };
+    let path = decode(path.split(['#', '?']).next().unwrap_or_default());
+    // リンクを押しただけで、ほかの PC に名乗らせない
+    if path.is_empty() || paths::is_network(&path) {
+        return None;
+    }
+    let path = Path::new(&path);
+    let path = if path.is_absolute() { path.to_owned() } else { dir?.join(path) };
+    let is_far = paths::is_network(&path) && !dir.is_some_and(paths::is_network);
+    (!is_far).then(|| Target::File(paths::clean(&path)))
+}
+
+/// `:` の前の、行き先の種類。1 文字なら、ドライブの名前。
+fn scheme(link: &str) -> Option<&str> {
+    let (name, _) = link.split_once(':')?;
+    let is_name = name.len() > 1
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    is_name.then_some(name)
+}
+
+fn scheme_or_drive(path: &str) -> bool {
+    path.as_bytes().get(1) == Some(&b':')
+}
+
+/// `%E6` のような形を元に戻す。戻すと文字にならないなら、そのまま。
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |at: usize| char::from(*bytes.get(at)?).to_digit(16);
+        let byte = (bytes[i] == b'%').then(|| Some(hex(i + 1)? * 16 + hex(i + 2)?)).flatten();
+        match byte {
+            Some(byte) => {
+                out.push(byte as u8);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}

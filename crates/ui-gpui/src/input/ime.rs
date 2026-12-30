@@ -5,7 +5,7 @@
 use std::ops::Range;
 
 use constants::ui::BORDER;
-use editor::{Input, Preedit, TextMeasure};
+use editor::{Input, Preedit};
 use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, Window, point, px, size};
 use platform::Area;
 
@@ -96,10 +96,10 @@ impl EntityInputHandler for EditorView {
         let target = selected.map(|r| byte_of(text, r.start)..byte_of(text, r.end)).filter(|r| !r.is_empty());
         self.preedit(Preedit { text: text.to_owned(), target, ..Preedit::default() }, window, cx);
         // gpui が渡すのは行の中の 1 点だけで、画面の下端では候補が変換中の文字に重なる
-        if let Some(CaretRow { text: row, byte, x, y, fonts, .. }) = self.caret_row() {
+        if let Some(CaretRow { text: row, arrangement, byte, x, y, fonts, .. }) = self.caret_row() {
             let marked = marked(row, byte, self.session.editor().preedit());
             let metrics = self.metrics.of(fonts);
-            let (left, right) = metrics.span(row, marked);
+            let (left, right) = arrangement.span(row, marked, &metrics);
             let scale = |v: f32| (v * window.scale_factor()).round() as i32;
             let area = Area {
                 left: scale(x + left),
@@ -118,9 +118,10 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let CaretRow { text: row, x, y, fonts, .. } = self.caret_row()?;
+        let CaretRow { text: row, arrangement, x, y, fonts, .. } = self.caret_row()?;
         let metrics = self.metrics.of(fonts);
-        let (left, right) = metrics.span(row, byte_of(row, range.start)..byte_of(row, range.end));
+        let (left, right) =
+            arrangement.span(row, byte_of(row, range.start)..byte_of(row, range.end), &metrics);
         let extent = size(px((right - left).max(BORDER)), px(self.metrics.line_height));
         Some(Bounds { origin: point(px(x + left), px(y)), size: extent })
     }
@@ -131,7 +132,8 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let CaretRow { text: row, x, fonts, .. } = self.caret_row()?;
-        Some(utf16_len(&row[..self.metrics.of(fonts).byte_at(row, f32::from(at.x) - x)]))
+        let CaretRow { text: row, arrangement, x, fonts, .. } = self.caret_row()?;
+        let byte = arrangement.byte_at(row, f32::from(at.x) - x, &self.metrics.of(fonts));
+        Some(utf16_len(&row[..byte]))
     }
 }

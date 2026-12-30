@@ -2,8 +2,8 @@
 
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
 use editor::{
-    Action, Axis, Border, Bottom, BufferId, Cursor, CursorShape, Frame, Rect, Row, Segment, TabBar,
-    TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
+    Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, Rect, Row,
+    Segment, TabBar, TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
 };
 
 use crate::layout::follow::Place;
@@ -41,6 +41,7 @@ pub enum Hit {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaretRow<'a> {
     pub text: &'a str,
+    pub arrangement: &'a Arrangement,
     /// 段の中のカーソルの位置。
     pub byte: usize,
     pub x: f32,
@@ -74,6 +75,11 @@ pub struct TabPlace {
 
 pub(crate) fn contains(r: Rect, x: f32, y: f32) -> bool {
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
+/// 写すボタンの文字。
+pub fn copy_label(code: &CodeFrame) -> &'static str {
+    if code.is_copied { "Copied" } else { "Copy" }
 }
 
 /// 段が続いているのに切れている印。
@@ -230,20 +236,56 @@ impl Geometry {
             let grab = if inside(thumb) { y - thumb.y } else { thumb.height / 2. };
             return Some(Hit::Thumb { window: w.id, grab });
         }
+        if let Some(code) = w.codes.iter().find(|code| inside(self.copy_button(w, code, measure))) {
+            return Some(Hit::Press { window: w.id, action: code.action.clone() });
+        }
+        if let Some(action) = self.spot(w, measure, x, y) {
+            return Some(Hit::Press { window: w.id, action });
+        }
         Some(Hit::Text(w.id))
+    }
+
+    /// 点にある、押せる文字。
+    fn spot(&self, w: &WindowFrame, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<Action> {
+        let row = ((y - w.body.y - w.edge) / self.line_height + w.hidden).floor();
+        let row = w.rows.get((row >= 0.).then_some(row as usize)?).filter(|row| !row.spots.is_empty())?;
+        let own = measure.in_fonts(&w.fonts);
+        let measure = own.as_deref().unwrap_or(measure);
+        let x = x - self.row_x(w, row);
+        let found = row.spots.iter().find(|(at, _)| {
+            let (left, right) = row.arrangement.span(&row.text, at.clone(), measure);
+            (left..right).contains(&x)
+        });
+        found.map(|(_, action)| action.clone())
+    }
+
+    /// 点のあるコードのかたまりの番号。
+    pub fn code_at(&self, w: &WindowFrame, x: f32, y: f32) -> Option<usize> {
+        contains(w.body, x, y).then_some(())?;
+        let top = |row: usize| self.row_y(w, row);
+        w.codes.iter().position(|code| (top(code.rows.start)..top(code.rows.end)).contains(&y))
+    }
+
+    /// 写すボタン。かたまりの見えている所の、右上に置く。
+    pub fn copy_button(&self, w: &WindowFrame, code: &CodeFrame, measure: &dyn TextMeasure) -> Rect {
+        let width = measure.width(copy_label(code)) + PADDING * 2.;
+        let ground = w.rows[code.rows.start].strokes.iter().map(|s| s.x + s.width).fold(0., f32::max);
+        let right = (w.rect.x + w.gutter + ground).min(w.body.x + w.body.width - w.right);
+        let y = self.row_y(w, code.rows.start).max(w.body.y);
+        Rect { x: right - width, y, width, height: self.line_height }
     }
 
     /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
     pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
-        let CaretRow { text, byte, x, y, fonts, shape } = *row;
+        let CaretRow { text, arrangement, byte, x, y, fonts, shape } = *row;
         let own = measure.in_fonts(fonts);
         let measure = own.as_deref().unwrap_or(measure);
         let (left, width) = match shape {
-            CursorShape::Bar => (measure.x_at(text, byte), CURSOR_WIDTH),
+            CursorShape::Bar => (arrangement.x_at(text, byte, measure), CURSOR_WIDTH),
             // 行の終わりには文字が無い
-            _ if byte >= text.len() => (measure.x_at(text, byte), measure.advance("0")),
+            _ if byte >= text.len() => (arrangement.x_at(text, byte, measure), measure.advance("0")),
             _ => {
-                let (left, right) = measure.span(text, byte..grapheme_end(text, byte));
+                let (left, right) = arrangement.span(text, byte..grapheme_end(text, byte), measure);
                 // 幅の無い文字の上でも見えるようにする
                 (left, if right > left { right - left } else { CURSOR_WIDTH })
             }
@@ -257,6 +299,7 @@ impl Geometry {
         let row = w.rows.get(at)?;
         Some(CaretRow {
             text: &row.text,
+            arrangement: &row.arrangement,
             byte,
             x: self.row_x(w, row),
             y: self.row_y(w, at),
@@ -280,16 +323,16 @@ impl Geometry {
         let start = w.rect.x + w.gutter;
         let origin = self.row_x(w, row);
         // 折り返した段の終わりの空白は、はみ出していてよい
-        let is_cut = w.mode_line.wrap.is_none() && {
+        let is_cut = !w.is_wrapped && {
             // どの文字も行の高さより広くないので、短い段は測らずに済む
             origin + row.text.len() as f32 * self.line_height > limit
-                && origin + measure.width(&row.text) > limit
+                && origin + row.arrangement.width(&row.text, measure) > limit
         };
         let mark = measure.advance(CUT);
         // `x` にある文字の左端と右端
         let span_at = |x: f32| {
-            let at = measure.byte_at(&row.text, x - origin);
-            let (left, right) = measure.span(&row.text, at..grapheme_end(&row.text, at));
+            let at = row.arrangement.byte_at(&row.text, x - origin, measure);
+            let (left, right) = row.arrangement.span(&row.text, at..grapheme_end(&row.text, at), measure);
             (origin + left, origin + right)
         };
         let is_scrolled = row.scroll_x > 0.;
@@ -331,8 +374,15 @@ impl Geometry {
     pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
         if let Bottom::Prompt { label, input, cursor, shape, .. } = &frame.bottom {
             let x = frame.bottom_rect.x + frame.margin + measure.width(label) - input.scroll_x;
-            let y = self.text_y(frame.bottom_rect);
-            return Some(CaretRow { text: &input.text, byte: *cursor, x, y, fonts: &[], shape: *shape });
+            return Some(CaretRow {
+                text: &input.text,
+                arrangement: &input.arrangement,
+                byte: *cursor,
+                x,
+                y: self.text_y(frame.bottom_rect),
+                fonts: &[],
+                shape: *shape,
+            });
         }
         self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }

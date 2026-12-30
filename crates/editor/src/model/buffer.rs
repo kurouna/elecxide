@@ -1,7 +1,9 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::SystemTime;
 
+use document::{Form, Sheet};
 use text::{Bias, ChangeLog, Difference, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
@@ -113,6 +115,8 @@ pub struct Buffer {
     /// 一覧なら、行ごとの行き先。
     pub(crate) listing: Option<Listing>,
     pub(crate) highlights: Highlights,
+    /// 書式のある文書の見せ方と、それを作ったときの本文の版。
+    form: Option<(u64, Rc<Form>)>,
     /// 書き換えられない範囲。
     protected: Vec<Span>,
     /// 書き足される出力の終わりにいるカーソルを、出力の後ろへ動かすか。
@@ -159,6 +163,7 @@ impl Buffer {
             actions: &[],
             listing: None,
             highlights: Highlights::default(),
+            form: None,
             protected: Vec::new(),
             has_output: false,
             refused: false,
@@ -230,6 +235,27 @@ impl Buffer {
         (self.layer, self.listing) = (Some(layer), Some(listing));
     }
 
+    /// 一覧やプレビューのように、文字のキーで操作する。
+    pub(crate) fn is_driven_by_keys(&self) -> bool {
+        self.listing.is_some() || self.kind == BufferKind::Listing && self.form().is_some()
+    }
+
+    /// 書式のある文書にする。違う所だけを変えるので、見ている位置は残る。
+    pub(crate) fn show_sheet(&mut self, sheet: Sheet) {
+        let edits = self.text.difference(&sheet.text);
+        let edits: Vec<_> = edits.iter().map(|c| (c.old.clone(), &sheet.text[c.new.clone()])).collect();
+        if !edits.is_empty() {
+            self.write_as_owner(&edits);
+        }
+        self.highlights = Highlights::new(self.log.seq(), sheet.spans);
+        self.form = Some((self.log.seq(), Rc::new(sheet.form)));
+    }
+
+    /// 書式のある文書の見せ方。本文が書き換えられたら、もう当てはまらない。
+    pub(crate) fn form(&self) -> Option<&Rc<Form>> {
+        self.form.as_ref().filter(|(seq, _)| *seq == self.log.seq()).map(|(_, form)| form)
+    }
+
     /// 一覧の、最初の項目の行頭。
     pub(crate) fn first_item(&self) -> usize {
         let first = self.listing.as_ref().and_then(|l| l.get(0)).map_or(0, |(line, _)| line);
@@ -249,6 +275,7 @@ impl Buffer {
     }
 
     pub fn set_path(&mut self, path: PathBuf) {
+        self.form = None;
         self.name = paths::name_of(&path);
         self.language = Language::of_path(&path);
         self.highlights = Highlights::default();

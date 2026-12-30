@@ -5,6 +5,7 @@ use std::rc::Rc;
 use constants::display::{
     BOTTOM_LINES, FALLBACK_COLUMNS, FALLBACK_ROWS, MODE_LINE_LINES, TAB_BAR_LINES, TEXT_EDGE,
 };
+use constants::preview::MAX_COLUMNS;
 use serde_json::Value;
 use settings::{Setting, Settings};
 use style::Face;
@@ -364,13 +365,21 @@ impl Editor {
         let buffer = &self.buffers[view.buffer];
         let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
         let measure = Measure::new(measure, fonts);
-        let gutter = self.gutter(buffer, view, &*measure);
+        let form = buffer.form().filter(|_| place != Place::Field);
+        let mut gutter = self.gutter(buffer, view, &*measure);
+        let mut width = body.width - gutter - self.right_margin(&*measure);
+        if form.is_some() {
+            let most = MAX_COLUMNS * measure.advance("0");
+            // 半端な所に置くと、文字がにじむ
+            gutter += ((width - most).max(0.) / 2.).floor();
+            width = width.min(most);
+        }
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
         // 比べている間も、左右の行がずれるので折り返さない
         let is_aligned = view.is_rectangle() || view.line_marks.is_some();
         let wrap = if place == Place::Field || is_aligned || buffer.kind == BufferKind::Panel {
             None
-        } else if buffer.visual_line {
+        } else if buffer.visual_line || form.is_some() {
             Some(Wrap::Word)
         } else {
             (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
@@ -380,16 +389,12 @@ impl Editor {
             rows: ((body.height - edge * 2.) / line_height).max(1.),
             edge: edge / line_height,
             gutter,
-            width: if place == Place::Field {
-                self.field(&*measure).1
-            } else {
-                body.width - gutter - self.right_margin(&*measure)
-            },
+            width: if place == Place::Field { self.field(&*measure).1 } else { width },
             wrap,
             tab_width: self.settings().tab_width,
         };
         let blocks = if place == Place::Field { Rc::default() } else { view.added.placed(buffer) };
-        Layout { measure, screen, inlines: self.inlines(place), blocks }
+        Layout { measure, screen, inlines: self.inlines(place), blocks, form: form.cloned() }
     }
 
     /// 本文に差し込んで見せる文字。

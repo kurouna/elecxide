@@ -78,6 +78,10 @@ impl Editor {
             return;
         }
         self.keyboard.macros.end_sequence();
+        if let (Action::CopyCode(code), Some(view)) = (&action, window.and_then(|w| self.windows.view(w))) {
+            // 写すだけなので、選んでいるペインを変えない
+            return self.copy_code(view.buffer, *code, host);
+        }
         window.into_iter().for_each(|w| self.enter(w));
         let (name, args) = match action {
             Action::Show(id) => return self.show_buffer(id),
@@ -86,6 +90,11 @@ impl Editor {
                 ("kill-buffer", vec![buffer.name.clone()])
             }
             Action::Command(name) => (name, Vec::new()),
+            Action::Follow(at) => {
+                self.doc().set_cursor(at);
+                return self.follow_link(at, host).unwrap_or_else(|reason| self.fail(reason));
+            }
+            Action::CopyCode(_) => return,
         };
         if let Some(spec) = self.catalog.get(name) {
             self.run(spec, None, args, host);

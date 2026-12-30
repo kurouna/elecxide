@@ -36,9 +36,11 @@ pub struct Paths {
 }
 
 /// UI にしかできないこと。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     ToggleOsInputMethod,
+    /// OS の標準のもので開く。
+    Browse(String),
     Quit,
 }
 
@@ -380,6 +382,7 @@ impl Session {
                 return self.timers.set(request, after);
             }
             Effect::Reveal(path) => return platform::reveal(&path),
+            Effect::Browse(address) => return self.requests.push(Request::Browse(address)),
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);
             }

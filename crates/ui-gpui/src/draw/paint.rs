@@ -1,15 +1,19 @@
 //! `Frame` を描く。何も決めず、覚えもしない。
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use constants::style::RECORDING;
 use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
-use editor::{Bottom, CursorShape, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
+use editor::{
+    Bottom, CodeFrame, CursorShape, Frame, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, Tone,
+    WindowFrame, WindowId,
+};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, places};
-use crate::layout::geometry::{CUT, Geometry};
+use crate::layout::geometry::{CUT, Geometry, copy_label};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -18,6 +22,8 @@ pub(crate) struct Painter {
     pub metrics: Metrics,
     pub geometry: Geometry,
     pub preedit_popup: Option<Rc<Popup>>,
+    /// ポインタのあるコードのかたまり。
+    pub pointed_code: Option<(WindowId, usize)>,
 }
 
 pub(crate) fn hsla(color: Color) -> Hsla {
@@ -28,12 +34,31 @@ pub(crate) fn bounds(r: Rect) -> Bounds<Pixels> {
     Bounds { origin: point(px(r.x), px(r.y)), size: size(px(r.width), px(r.height)) }
 }
 
+/// 段の一部を組む。`styles` は段の全体のもので、返すのは一部の分の、描く文字の長さと見た目。
+fn shape(
+    metrics: &Metrics,
+    text: &str,
+    part: Range<usize>,
+    styles: &[(Range<usize>, Style)],
+    color: Hsla,
+) -> (ShapedLine, Vec<(usize, Style)>) {
+    let glyphs = metrics.glyphs(&text[part.clone()]);
+    let runs = styles.iter().filter_map(|(at, style)| {
+        let (start, end) = (at.start.max(part.start), at.end.min(part.end));
+        let shown = |at: usize| glyphs.to_shown(at - part.start);
+        (start < end).then(|| (shown(end) - shown(start), *style))
+    });
+    let runs: Vec<_> = runs.collect();
+    (metrics.shape(&glyphs.text, &runs, color), runs)
+}
+
 impl Painter {
     /// `paint` が同じ絵になる。
     pub fn looks_like(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.theme, &other.theme)
             && self.geometry == other.geometry
             && self.metrics.is(&other.metrics)
+            && self.pointed_code == other.pointed_code
             && self.frame == other.frame
     }
 
@@ -164,13 +189,20 @@ impl Painter {
                     );
                 }
             }
+            // 写した印は、ポインタがよそへ動いても見せる
+            for (n, code) in w.codes.iter().enumerate() {
+                if code.is_copied || self.pointed_code == Some((w.id, n)) {
+                    self.copy_button(w, code, window, cx);
+                }
+            }
             let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
             if let Some(row) = self.geometry.cursor_row(w).filter(|_| !is_typing) {
                 self.cursor(row.shape, self.geometry.cursor(&row, &self.metrics), false, window);
             }
             for label in &w.labels {
                 let Some(row) = w.rows.get(label.row) else { continue };
-                let x = self.geometry.row_x(w, row) + self.metrics.x_at(&row.text, label.byte);
+                let x =
+                    self.geometry.row_x(w, row) + row.arrangement.x_at(&row.text, label.byte, &self.metrics);
                 let spans = vec![(0..label.text.len(), Face::Label)];
                 let text = Row { text: label.text.clone(), spans, ..Row::default() };
                 self.row(
@@ -195,6 +227,15 @@ impl Painter {
         }
     }
 
+    fn copy_button(&self, w: &WindowFrame, code: &CodeFrame, window: &mut Window, cx: &mut App) {
+        let t = &self.theme;
+        let at = self.geometry.copy_button(w, code, &self.metrics);
+        let button = fill(bounds(at), hsla(t.color(Part::PopupBackground)));
+        let button = button.corner_radii(px(BADGE_RADIUS)).border_widths(px(BORDER));
+        window.paint_quad(button.border_color(hsla(t.color(Part::PopupBorder))));
+        self.label(copy_label(code), at.x + PADDING, at.y, t.color(Part::Foreground), window, cx);
+    }
+
     /// カーソルの形。`is_lit` でなければ、打っている所ではないと分かるように控えめに描く。
     pub fn cursor(&self, shape: CursorShape, at: Rect, is_lit: bool, window: &mut Window) {
         let color = hsla(self.theme.color(Part::Cursor));
@@ -215,51 +256,65 @@ impl Painter {
     pub fn under_cursor(&self, at: Rect, window: &mut Window, cx: &mut App) {
         let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
         let row = match &self.frame.bottom {
-            Bottom::Prompt { input, .. } => Some(input),
+            Bottom::Prompt { input, .. } => Some(&**input),
             Bottom::Echo(_) => {
                 let active = self.frame.windows.iter().find(|w| w.is_active);
                 active.and_then(|w| w.rows.get(w.cursor?.row))
             }
         };
         let Some(row) = row else { return };
-        let metrics = self.metrics.of(caret.fonts);
-        let glyphs = metrics.glyphs(&row.text);
-        let runs = segments(row.text.len(), &row.spans, &self.theme).into_iter().map(|(range, style)| {
-            let plain = Style { color: None, ..style };
-            (glyphs.to_shown(range.end) - glyphs.to_shown(range.start), plain)
-        });
+        let styles = segments(row.text.len(), &row.spans, &self.theme).into_iter();
+        let styles: Vec<_> = styles.map(|(at, style)| (at, Style { color: None, ..style })).collect();
         let ink = hsla(self.theme.color(Part::Background));
-        let shaped = metrics.shape(&glyphs.text, &runs.collect::<Vec<_>>(), ink);
+        let metrics = self.metrics.of(caret.fonts).scaled(row.arrangement.size);
         window.with_content_mask(Some(ContentMask { bounds: bounds(at) }), |window| {
-            self.glyphs(&shaped, caret.x, caret.y + metrics.drop_of(&shaped), window, cx);
+            for (part, x) in row.arrangement.parts(row.text.len()) {
+                let shaped = shape(&metrics, &row.text, part, &styles, ink).0;
+                self.glyphs(&shaped, caret.x + x, caret.y + metrics.drop_of(&shaped), window, cx);
+            }
         });
     }
 
     fn row(&self, row: &Row, x: f32, y: f32, color: Color, window: &mut Window, cx: &mut App) {
+        row.strokes.iter().for_each(|stroke| self.stroke(stroke, x, y, window));
         let segments = segments(row.text.len(), &row.spans, &self.theme);
-        let glyphs = self.metrics.glyphs(&row.text);
-        let runs: Vec<_> = segments
-            .iter()
-            .map(|(r, style)| (glyphs.to_shown(r.end) - glyphs.to_shown(r.start), *style))
-            .collect();
-        let shaped = self.metrics.shape(&glyphs.text, &runs, hsla(color));
-        // 字を飾るだけの段が多いので、要るときだけ求める
-        let places = std::cell::LazyCell::new(|| places(&shaped));
-        for (range, style) in &segments {
-            if let Some(background) = style.background {
-                for (left, right) in places.spans(&(glyphs.to_shown(range.start)..glyphs.to_shown(range.end)))
-                {
+        let metrics = self.metrics.scaled(row.arrangement.size);
+        let mut end = x;
+        for (part, left) in row.arrangement.parts(row.text.len()) {
+            let x = x + left;
+            let (shaped, runs) = shape(&metrics, &row.text, part, &segments, hsla(color));
+            // 字を飾るだけの段が多いので、要るときだけ求める
+            let places = std::cell::LazyCell::new(|| places(&shaped));
+            let mut start = 0;
+            for (len, style) in runs {
+                let at = start..start + len;
+                start = at.end;
+                let Some(background) = style.background else { continue };
+                for (left, right) in places.spans(&at) {
                     window.paint_quad(fill(bounds(self.line(x + left, y, right - left)), hsla(background)));
                 }
             }
+            end = x + f32::from(shaped.width());
+            self.glyphs(&shaped, x, y + metrics.drop_of(&shaped), window, cx);
         }
         if row.region_continues
             && let Some(background) = self.theme.style(Face::Region).background
         {
-            let newline = self.line(x + f32::from(shaped.width()), y, self.metrics.advance("0") / 2.);
+            let newline = self.line(end, y, self.metrics.advance("0") / 2.);
             window.paint_quad(fill(bounds(newline), hsla(background)));
         }
-        self.text(&shaped, x, y, window, cx);
+    }
+
+    fn stroke(&self, stroke: &Stroke, x: f32, y: f32, window: &mut Window) {
+        let style = self.theme.style(stroke.face);
+        let Some(color) = style.background.or(style.color) else { return };
+        let line = self.line(x + stroke.x, y, stroke.width);
+        let rect = match stroke.kind {
+            StrokeKind::Fill => line,
+            StrokeKind::Middle => Rect { y: y + (line.height / 2.).floor(), height: BORDER, ..line },
+            StrokeKind::Bottom => Rect { y: y + line.height - BORDER, height: BORDER, ..line },
+        };
+        window.paint_quad(fill(bounds(rect), hsla(color)));
     }
 
     fn mode_line(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {

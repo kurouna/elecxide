@@ -1,13 +1,15 @@
-use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
 use constants::display::{MAX_ROW_BYTES, MIN_WRAP_COLUMNS, WRAP_SEGMENT_BYTES};
+use document::{Align, Form};
 use text::{Text, Wrap, wrap_breaks};
 
+use super::arrange::{Arrangement, Cell};
 use super::blocks::{BlockRow, Blocks, Side};
+use super::form::{FittedForm, Stroke};
 use super::line::{Inline, Line};
 use crate::model::view::Anchor;
 use crate::outside::host::Measure;
@@ -35,6 +37,8 @@ pub(crate) struct Layout<'a> {
     /// 位置の順。
     pub inlines: Vec<Inline>,
     pub blocks: Rc<Blocks>,
+    /// 書式のある文書の見せ方。
+    pub form: Option<Rc<Form>>,
 }
 
 /// 行の中での段の位置。書いた順が、上から下の順。
@@ -58,10 +62,14 @@ pub(crate) struct RowKey {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VisualRow {
     pub key: RowKey,
-    /// 本文の段なら、つないだ行の中の範囲。改行を含まない。足した段なら空。
+    /// 本文の段なら、つないだ行の中の範囲。改行を含まない。足した段なら空。表の段なら、最初の欄の分。
     pub range: Range<usize>,
+    /// 同じ行の次の段の始まり。
+    next: Option<usize>,
     /// つないだ行の長さ。
     len: usize,
+    /// 表の行の何段目かと、行の段の数。
+    turn: Option<(usize, usize)>,
 }
 
 impl VisualRow {
@@ -81,7 +89,7 @@ impl VisualRow {
 
     /// 同じ行が次の段へ続く。
     pub fn wraps(&self) -> bool {
-        self.is_text() && self.range.end < self.len
+        self.next.is_some()
     }
 
     /// 行の終わりの改行も数えた大きさ。空の行も 0 にならない。
@@ -97,6 +105,52 @@ struct Segment {
     starts: Rc<[usize]>,
 }
 
+/// 表の 1 つの欄。段の始まりと、文字の終わり。位置はつないだ行の中。
+#[derive(Clone, Debug)]
+struct Fold {
+    starts: Vec<usize>,
+    end: usize,
+}
+
+/// 段に出す、つないだ行の中の範囲。表の段では、欄ごとに離れる。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Shown(Vec<Range<usize>>);
+
+impl Shown {
+    pub fn ranges(&self) -> impl Iterator<Item = Range<usize>> {
+        self.0.iter().cloned()
+    }
+
+    pub fn start(&self) -> usize {
+        self.0.first().map_or(0, |r| r.start)
+    }
+
+    fn end(&self) -> usize {
+        self.0.last().map_or(0, |r| r.end)
+    }
+
+    /// 段に出す文字の中での、範囲ごとの始まり。
+    fn offsets(&self) -> impl Iterator<Item = (usize, &Range<usize>)> {
+        self.0.iter().scan(0, |total, range| {
+            let start = *total;
+            *total += range.len();
+            Some((start, range))
+        })
+    }
+
+    /// つないだ行の中の位置を、段に出す文字の中の位置にする。
+    fn offset(&self, joined: usize) -> usize {
+        let found = self.offsets().take_while(|(_, range)| range.start <= joined).last();
+        found.map_or(0, |(start, range)| start + joined - range.start)
+    }
+
+    /// 段に出す文字の `start` から始まる範囲。
+    fn at(&self, start: usize) -> (usize, &Range<usize>) {
+        const NONE: &Range<usize> = &(0..0);
+        self.offsets().take_while(|(from, _)| *from <= start).last().unwrap_or((0, NONE))
+    }
+}
+
 /// 本文と差し込みを、段の並びとして見る。呼び出しの間だけ使い、本文が変わったら作り直す。
 ///
 /// 長い行は `WRAP_SEGMENT_BYTES` ごとの区切りで折り直すので、1 行がどれだけ長くても手間は変わらない。
@@ -109,21 +163,25 @@ pub(crate) struct Rows<'a> {
     blocks: Rc<Blocks>,
     /// 折り返す幅。折り返さないなら `None`。
     wrap: Option<(Wrap, f32)>,
+    form: Option<FittedForm>,
     /// 折り直したことのある区切り。行の番号と、行の中の番号で引く。
     segments: RefCell<BTreeMap<(usize, usize), Segment>>,
+    /// 欄に分けたことのある表の行。
+    folds: RefCell<BTreeMap<usize, Rc<[Fold]>>>,
     /// 折り返すとき、最後の段から上へ 1 画面分。
     tail: OnceCell<Vec<VisualRow>>,
 }
 
 impl<'a> Rows<'a> {
     pub fn new(text: &'a Text, layout: Layout<'a>) -> Self {
-        let Layout { measure, screen, inlines, blocks } = layout;
+        let Layout { measure, screen, inlines, blocks, form } = layout;
         let cell = measure.advance(" ");
         // 行末のカーソルを置く 1 桁を残す。狭すぎるペインでは、折り返しても読めないので切る
         let width = screen.width - cell;
         let wrap = screen.wrap.filter(|_| width >= cell * MIN_WRAP_COLUMNS).map(|wrap| (wrap, width));
-        let segments = RefCell::default();
-        Self { text, measure, screen, inlines, blocks, wrap, segments, tail: OnceCell::new() }
+        let form = form.map(|form| FittedForm::new(form, measure.advance("0"), width));
+        let (segments, folds) = Default::default();
+        Self { text, measure, screen, inlines, blocks, wrap, form, segments, folds, tail: OnceCell::new() }
     }
 
     /// `at` のある行の番号を、足した段も数えて求める。
@@ -155,7 +213,7 @@ impl<'a> Rows<'a> {
     // --- 段を求める ---
 
     /// 折り直す単位のうち、`at` を含むもの。行の終わりは最後の単位に入る。
-    fn segment(&self, number: usize, line: &Line<'_>, (wrap, width): (Wrap, f32), at: usize) -> Segment {
+    fn segment(&self, number: usize, line: &Line<'_>, whole: (Wrap, f32), at: usize) -> Segment {
         let len = line.len();
         let index = at.min(len.saturating_sub(1)) / WRAP_SEGMENT_BYTES;
         if let Some(known) = self.segments.borrow().get(&(number, index)) {
@@ -163,17 +221,79 @@ impl<'a> Rows<'a> {
         }
         let edge = |i: usize| line.ceil(i * WRAP_SEGMENT_BYTES).min(len);
         let range = edge(index)..edge(index + 1);
-        let source = line.slice(range.clone());
-        let breaks = wrap_breaks(&source, width, wrap, self.screen.tab_width, &|g| self.measure.advance(g));
-        let starts = [0].into_iter().chain(breaks).map(|b| range.start + b).collect();
+        let look = self.form.as_ref().map(|form| (form, form.look(number)));
+        let (wrap, width) = look.map_or(whole, |(form, look)| form.wrap(look));
+        // 印は、折り返す幅の外に置く
+        let first = if index == 0 { self.mark(number, line) } else { range.start };
+        let breaks = self.breaks(&line.slice(first..range.end), (wrap, width));
+        let starts = [range.start].into_iter().chain(breaks.into_iter().map(|b| first + b)).collect();
         let segment = Segment { range, starts };
         self.segments.borrow_mut().insert((number, index), segment.clone());
         segment
     }
 
-    /// つないだ行の `at` のある段。折り返した所は次の段の始まり。
+    fn breaks(&self, source: &str, (wrap, width): (Wrap, f32)) -> Vec<usize> {
+        wrap_breaks(source, width, wrap, self.screen.tab_width, &|g| self.measure.advance(g))
+    }
+
+    /// 行の頭の、項目の印の長さ。
+    fn mark(&self, number: usize, line: &Line<'_>) -> usize {
+        self.form.as_ref().map_or(0, |form| line.floor(form.look(number).mark))
+    }
+
+    /// 表の行なら、欄ごとの折り返し。長すぎる行は、ふつうの行として見せる。
+    fn folds(&self, number: usize, line: &Line<'_>) -> Option<Rc<[Fold]>> {
+        let form = self.form.as_ref()?;
+        let columns = form.columns(form.look(number)).filter(|_| line.len() <= WRAP_SEGMENT_BYTES)?;
+        if let Some(known) = self.folds.borrow().get(&number) {
+            return Some(known.clone());
+        }
+        let source = line.slice(0..line.len());
+        let mut start = 0;
+        let folds = source.split('\t').enumerate().map(|(n, cell)| {
+            let from = start;
+            start += cell.len() + 1;
+            let width = columns.get(n).filter(|c| c.is_narrowed && self.wrap.is_some()).map(|c| c.width);
+            let breaks = width.map(|width| self.breaks(cell, (Wrap::Word, width))).unwrap_or_default();
+            let starts = [from].into_iter().chain(breaks.into_iter().map(|b| from + b)).collect();
+            Fold { starts, end: from + cell.len() }
+        });
+        let folds: Rc<[Fold]> = folds.collect();
+        self.folds.borrow_mut().insert(number, folds.clone());
+        Some(folds)
+    }
+
+    /// 表の行の `turn` 段目の、欄の番号と範囲。欄の終わりの段は、区切りも含む。
+    fn cells(folds: &[Fold], turn: usize, len: usize) -> impl Iterator<Item = (usize, Range<usize>)> {
+        folds.iter().enumerate().filter_map(move |(n, fold)| {
+            let start = *fold.starts.get(turn)?;
+            Some((n, start..fold.starts.get(turn + 1).copied().unwrap_or((fold.end + 1).min(len))))
+        })
+    }
+
+    fn table_row(&self, number: usize, folds: &[Fold], turn: usize, len: usize) -> VisualRow {
+        let count = folds.iter().map(|f| f.starts.len()).max().unwrap_or(1);
+        let turn = turn.min(count - 1);
+        let first = |turn| Self::cells(folds, turn, len).next();
+        let range = first(turn).map_or(0..0, |(n, range)| range.start..range.end.min(folds[n].end));
+        VisualRow {
+            key: RowKey { line: number, part: Part::Text(range.start) },
+            range,
+            next: first(turn + 1).map(|(_, range)| range.start),
+            len,
+            turn: Some((turn, count)),
+        }
+    }
+
+    /// つないだ行の `at` のある段。折り返した所は次の段の始まり。行の長さを越えていれば、最後の段。
     fn text_row(&self, number: usize, at: usize) -> VisualRow {
         let line = self.line(number);
+        if let Some(folds) = self.folds(number, &line) {
+            let fold = folds.partition_point(|f| f.starts[0] <= at).checked_sub(1).map(|n| &folds[n]);
+            let turn = fold.map_or(0, |f| f.starts.partition_point(|s| *s <= at) - 1);
+            let turn = if at > line.len() { usize::MAX } else { turn };
+            return self.table_row(number, &folds, turn, line.len());
+        }
         let len = line.len();
         let range = match self.wrap {
             None => 0..len,
@@ -184,12 +304,19 @@ impl<'a> Rows<'a> {
                 segment.starts[next - 1]..end
             }
         };
-        VisualRow { key: RowKey { line: number, part: Part::Text(range.start) }, range, len }
+        let next = (range.end < len).then_some(range.end);
+        VisualRow {
+            key: RowKey { line: number, part: Part::Text(range.start) },
+            range,
+            next,
+            len,
+            turn: None,
+        }
     }
 
     /// 今ある段のうち、`key` のものか、いちばん近いもの。
     fn row(&self, key: RowKey) -> VisualRow {
-        let block = VisualRow { key, range: 0..0, len: 0 };
+        let block = VisualRow { key, range: 0..0, next: None, len: 0, turn: None };
         match key.part {
             Part::Above(n) if n < self.blocks.count(key.line, Side::Above) => block,
             Part::Above(_) => self.text_row(key.line, 0),
@@ -219,11 +346,11 @@ impl<'a> Rows<'a> {
 
     pub fn next(&self, row: &VisualRow) -> Option<VisualRow> {
         let line = row.key.line;
-        let part = match row.key.part {
-            Part::Above(n) => Part::Above(n + 1),
-            Part::Text(_) if row.wraps() => Part::Text(row.range.end),
-            Part::Text(_) => Part::Below(0),
-            Part::Below(n) => Part::Below(n + 1),
+        let part = match (row.key.part, row.next) {
+            (Part::Above(n), _) => Part::Above(n + 1),
+            (Part::Text(_), Some(next)) => Part::Text(next),
+            (Part::Text(_), None) => Part::Below(0),
+            (Part::Below(n), _) => Part::Below(n + 1),
         };
         if let Part::Below(n) = part
             && n >= self.blocks.count(line, Side::Below)
@@ -236,6 +363,10 @@ impl<'a> Rows<'a> {
 
     fn previous(&self, row: &VisualRow) -> Option<VisualRow> {
         let line = row.key.line;
+        if let Some((turn, _)) = row.turn.filter(|(turn, _)| *turn > 0) {
+            let joined = self.line(line);
+            return Some(self.table_row(line, &self.folds(line, &joined)?, turn - 1, joined.len()));
+        }
         let part = match row.key.part {
             Part::Below(0) => Part::Text(usize::MAX),
             Part::Below(n) => Part::Below(n - 1),
@@ -337,58 +468,124 @@ impl<'a> Rows<'a> {
     pub fn end_of(&self, row: &VisualRow) -> usize {
         let row = self.beside(row);
         let line = self.line(row.line());
-        if !row.wraps() {
-            return line.end;
+        let shown = self.whole(&row, &line);
+        shown.0.last().map_or(line.end, |last| line.to_text(self.limit(&row, &line, last)))
+    }
+
+    /// 範囲の中でカーソルを置ける、いちばん右。続きが次の段にあるなら、最後の文字の前。
+    fn limit(&self, row: &VisualRow, line: &Line<'_>, range: &Range<usize>) -> usize {
+        let shown = line.slice(range.clone());
+        let is_folded = match row.turn {
+            Some(_) => !shown.ends_with('\t') && range.end < line.len(),
+            None => row.wraps() && range.end == row.range.end,
+        };
+        if is_folded {
+            let text = Text::from(&*shown);
+            return range.start + text.prev_grapheme(text.len()).unwrap_or(0);
         }
-        let shown = Text::from(&*line.slice(row.range.clone()));
-        line.to_text(row.range.start + shown.prev_grapheme(shown.len()).unwrap_or(0))
+        // 欄の区切りの上には置かない
+        range.end - usize::from(row.turn.is_some() && shown.ends_with('\t'))
     }
 
     /// 次の段が始まる本文の位置。
     pub fn next_start(&self, row: &VisualRow) -> usize {
-        self.line(row.line()).to_text(row.range.end)
+        self.line(row.line()).to_text(row.next.unwrap_or(row.range.end))
     }
 
-    /// 1 段に出す、つないだ行の中の範囲。折り返さない長い行は、`cursor` のある付近だけにする。
-    pub fn shown(&self, row: &VisualRow, cursor: usize) -> Range<usize> {
+    /// 段の全体。
+    fn whole(&self, row: &VisualRow, line: &Line<'_>) -> Shown {
+        let cells = row.turn.and_then(|(turn, _)| {
+            let folds = self.folds(row.line(), line)?;
+            Some(Self::cells(&folds, turn, line.len()).map(|(_, range)| range).collect())
+        });
+        Shown(cells.unwrap_or_else(|| vec![row.range.clone()]))
+    }
+
+    /// 1 段に出す範囲。折り返さない長い行は、`cursor` のある付近だけにする。
+    pub fn shown(&self, row: &VisualRow, cursor: usize) -> Shown {
         let range = row.range.clone();
-        if range.len() <= MAX_ROW_BYTES {
-            return range;
+        let line = self.line(row.line());
+        if range.len() <= MAX_ROW_BYTES || row.turn.is_some() {
+            return self.whole(row, &line);
         }
         // 始まりを半分の単位でそろえ、カーソルが 1 文字動くたびに段の中身が変わらないようにする
         let step = MAX_ROW_BYTES / 2;
-        let line = self.line(row.line());
         let caret = (line.start..=line.end).contains(&cursor).then(|| line.caret(cursor));
         let col = caret.filter(|c| (range.start..=range.end).contains(c)).map_or(0, |c| c - range.start);
         let from = range.start + (col / step).saturating_sub(1) * step;
         // どちらの端も文字の途中なら外へ広げる。縮めると、端にいるカーソルが外に出る
-        line.floor(from)..line.ceil((from + MAX_ROW_BYTES).min(range.end))
+        let shown = line.floor(from)..line.ceil((from + MAX_ROW_BYTES).min(range.end));
+        Shown(vec![shown])
     }
 
-    /// 段に出す本文の範囲。
+    /// 段に出す本文の範囲。表の段では、間にある見えない所も含む。
     pub fn shown_text(&self, row: &VisualRow, cursor: usize) -> Range<usize> {
         let row = self.beside(row);
         let (line, shown) = (self.line(row.line()), self.shown(&row, cursor));
-        line.to_text(shown.start)..line.to_text(shown.end)
+        line.to_text(shown.start())..line.to_text(shown.end())
     }
 
     /// 段に出す文字。
-    pub fn slice(&self, row: &VisualRow, shown: Range<usize>) -> Cow<'_, str> {
+    pub fn slice(&self, row: &VisualRow, shown: &Shown) -> String {
         let line = self.line(row.line());
-        Cow::Owned(line.slice(shown).into_owned())
+        shown.ranges().map(|range| line.slice(range).into_owned()).collect()
+    }
+
+    /// 段に出す文字の置き方。`text` は `slice` のもの。
+    pub fn arrange(&self, row: &VisualRow, shown: &Shown, text: &str) -> Arrangement {
+        let Some(form) = self.form.as_ref().filter(|_| row.is_text()) else { return Arrangement::default() };
+        let look = form.look(row.line());
+        let (size, left) = (look.size, form.left(look));
+        let line = self.line(row.line());
+        let width = |text: &str| size * self.measure.width(text);
+        if let Some(((turn, _), columns)) = row.turn.zip(form.columns(look)) {
+            let folds = self.folds(row.line(), &line);
+            let numbers = folds.iter().flat_map(|f| Self::cells(f, turn, line.len()).map(|(n, _)| n));
+            let cells = numbers.zip(shown.offsets()).filter_map(|(n, (start, range))| {
+                let column = columns.get(n)?;
+                let room = || column.width - width(text[start..start + range.len()].trim_end());
+                let shift = match column.align {
+                    Align::Left => 0.,
+                    Align::Center => room().max(0.) / 2.,
+                    Align::Right => room().max(0.),
+                };
+                Some(Cell { start, x: column.x + shift })
+            });
+            return Arrangement { size, cells: cells.collect() };
+        }
+        let mark = if row.is_first() { self.mark(row.line(), &line).min(text.len()) } else { 0 };
+        let mut cells = vec![Cell { start: mark, x: left }];
+        if mark > 0 {
+            cells.insert(0, Cell { start: 0, x: (left - width(&text[..mark])).max(0.) });
+        }
+        Arrangement { size, cells }
+    }
+
+    /// 段に添える線と地。
+    pub fn strokes(&self, row: &VisualRow) -> Vec<Stroke> {
+        let form = self.form.as_ref().filter(|_| row.is_text());
+        form.map(|form| form.strokes(form.look(row.line()), !row.wraps())).unwrap_or_default()
     }
 
     /// カーソルの、段に出す文字の中の位置。
-    pub fn caret_in(&self, row: &VisualRow, shown: &Range<usize>, cursor: usize) -> usize {
-        self.line(row.line()).caret(cursor) - shown.start
+    pub fn caret_in(&self, row: &VisualRow, shown: &Shown, cursor: usize) -> usize {
+        shown.offset(self.line(row.line()).caret(cursor))
+    }
+
+    /// 段に続きが無いか、折り返した所で切れているときの、段の終わりの本文の位置。表の途中の段には無い。
+    pub fn close_of(&self, row: &VisualRow, shown: &Shown) -> Option<usize> {
+        (row.turn.is_none() || !row.wraps()).then(|| self.line(row.line()).to_text(shown.end()))
     }
 
     /// 段の左端から `x` にある本文の位置。次の段へ続くなら、段の右は最後の文字の前になる。
     pub fn byte_at(&self, row: &VisualRow, cursor: usize, x: f32) -> usize {
         let row = self.beside(row);
         let shown = self.shown(&row, cursor);
-        let at = shown.start + self.measure.byte_at(&self.slice(&row, shown.clone()), x);
-        if row.wraps() && at >= row.range.end { self.end_of(&row) } else { self.line(row.line()).to_text(at) }
+        let text = self.slice(&row, &shown);
+        let (part, within) = self.arrange(&row, &shown, &text).place_at(&text, x, &*self.measure);
+        let line = self.line(row.line());
+        let (start, range) = shown.at(part);
+        line.to_text((range.start + part - start + within).min(self.limit(&row, &line, range)))
     }
 
     // --- 画面の上端 ---
@@ -465,6 +662,8 @@ impl<'a> Rows<'a> {
     pub fn position(&self, top: &Anchor) -> f64 {
         let row = self.top(top);
         let within = match row.key.part {
+            // 表の行では、段の始まりが本文の順に並ばない
+            Part::Text(_) if let Some((turn, count)) = row.turn => (turn as f64 + top.hidden) / count as f64,
             Part::Text(start) => (start as f64 + top.hidden * row.weight()) / (row.len + 1) as f64,
             _ => top.hidden,
         };
@@ -482,6 +681,12 @@ impl<'a> Rows<'a> {
             return Anchor { hidden: whole(within), ..self.anchor(&self.row(key)) };
         }
         let line = self.line(key.line);
+        if let Some(folds) = self.folds(key.line, &line) {
+            let count = folds.iter().map(|f| f.starts.len()).max().unwrap_or(1);
+            let within = within * count as f64;
+            let row = self.table_row(key.line, &folds, within as usize, line.len());
+            return Anchor { hidden: whole(within.fract()), ..self.anchor(&row) };
+        }
         let within = within * (line.len() + 1) as f64;
         let row = self.text_row(key.line, line.floor(within as usize));
         let hidden = ((within - row.range.start as f64) / row.weight()).clamp(0., 1.);
