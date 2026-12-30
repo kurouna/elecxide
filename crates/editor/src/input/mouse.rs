@@ -131,8 +131,12 @@ impl Editor {
             let mut doc = self.doc();
             doc.clear_mark();
             doc.set_cursor(at);
+            // 開け閉めの印を押したら、行は選ばずに開け閉めだけをする
+            let start = self.buffer().text().line_range(self.buffer().text().line_of(at)).start;
+            let is_mark = self.item_here().is_some_and(|item| at - start < item.mark_end());
+            let name = if is_mark { "panel-toggle-fold" } else { "listing-visit" };
             if self.is_on_item()
-                && let Some(visit) = self.catalog.get("listing-visit")
+                && let Some(visit) = self.catalog.get(name)
             {
                 self.run(visit, None, Vec::new(), host);
             }

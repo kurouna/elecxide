@@ -46,6 +46,10 @@
     "C-c 1": "set-cursor-vfx-light-particle",
     "C-c 2": "set-cursor-vfx-cyber-trace",
     "C-c 3": "set-cursor-vfx-elenyan",
+    "C-c w": "toggle-workspace-sidebar",
+    "C-,": "toggle-workspace-sidebar",
+    "C-c a": "add-folder-to-workspace",
+    "C-x d": "dired",
     "C-c c": "browse-recent-files",
     "C-x p f": "project-find-file",
     "C-c b": "bookmark-bmenu-list",
@@ -279,11 +283,15 @@
   "panel": {
     "Enter": "listing-visit",
     "f": "listing-visit",
-    "Space": "listing-display",
-    "Tab": "listing-display",
-    "C-f": "listing-display",
-    "l": "listing-display",
-    "ArrowRight": "listing-display",
+    "Space": "panel-forward",
+    "Tab": "panel-forward",
+    "C-f": "panel-forward",
+    "l": "panel-forward",
+    "ArrowRight": "panel-forward",
+    "h": "panel-back",
+    "b": "panel-back",
+    "C-b": "panel-back",
+    "ArrowLeft": "panel-back",
     "j": "next-line",
     "k": "previous-line",
     "s": "panel-toggle-pin",
@@ -293,7 +301,19 @@
     "Escape": "panel-leave"
   },
   "file-panel": {
-    "m": "panel-toggle-bookmark"
+    "m": "panel-toggle-bookmark",
+    "e": "panel-reveal"
+  },
+  "file-tree": {
+    "a": "add-folder-to-workspace",
+    "c": "tree-new-file",
+    "C": "tree-new-folder",
+    "R": "tree-rename",
+    "d": "tree-trash",
+    "g": "tree-reload",
+    "m": "panel-toggle-bookmark",
+    "e": "panel-reveal",
+    "Q": "close-workspace"
   },
   "buffer-menu": {
     "Enter": "listing-visit",

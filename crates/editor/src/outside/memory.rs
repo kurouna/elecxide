@@ -51,6 +51,7 @@ impl Editor {
             version: self.memory.version + 1,
             places: list(PLACES).filter_map(Place::parse).collect(),
         };
+        self.restore_folders(state);
         self.restore_panels(state);
     }
 

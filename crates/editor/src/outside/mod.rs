@@ -7,6 +7,7 @@ pub(crate) mod environment;
 pub(crate) mod files;
 pub(crate) mod host;
 pub(crate) mod jobs;
+pub(crate) mod lookup;
 pub(crate) mod memory;
 pub(crate) mod paths;
 pub(crate) mod projects;

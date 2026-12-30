@@ -1,4 +1,5 @@
 use std::fs::FileType;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -9,6 +10,8 @@ use crate::Area;
 pub const HOME_VARIABLE: &str = "HOME";
 pub const LINE_ENDING: &str = "\n";
 pub const IGNORE_PATH_CASE: bool = true;
+/// 見張っているフォルダの、上のフォルダの名前を変えられないか。
+pub const WATCH_BLOCKS_RENAME: bool = false;
 pub const FONTS: &[&str] = &["JetBrains Mono", "Menlo", "Hiragino Sans"];
 
 pub(crate) fn config_root() -> PathBuf {
@@ -34,3 +37,14 @@ pub fn ime_writes_japanese(_window: &impl HasWindowHandle) -> Option<bool> {
 pub fn on_ime_change(_window: &impl HasWindowHandle, _notify: impl Fn() + 'static) {}
 
 pub fn color_title_bar(_window: &impl HasWindowHandle, _background: [u8; 3], _text: [u8; 3], _dark: bool) {}
+
+/// OS のファイルの一覧で見せる。
+pub fn reveal(path: &Path) {
+    let _ = Command::new("open").arg("-R").arg(path).spawn();
+}
+
+/// ごみ箱に入れる。
+pub(crate) fn trash(path: &Path) -> io::Result<()> {
+    let done = Command::new("/usr/bin/trash").arg(path).status()?;
+    if done.success() { Ok(()) } else { Err(io::Error::other("trash failed")) }
+}

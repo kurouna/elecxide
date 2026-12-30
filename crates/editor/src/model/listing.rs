@@ -8,7 +8,7 @@ use crate::model::marker::Marker;
 use crate::outside::files::Spot;
 use style::Face;
 
-/// 行を選んだときに起こること。
+/// 行を選んだときに起こること。一覧の中で行を見分けるのにも使う。
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     Place {
@@ -31,14 +31,67 @@ pub(crate) enum Target {
         name: &'static str,
         arg: String,
     },
+    /// 下の行を開け閉めする行。
+    Folder(PathBuf),
 }
+
+/// 項目。
+#[derive(Clone, Debug)]
+pub(crate) struct Item {
+    pub target: Target,
+    /// 使わない一覧が多く、行の数も多いので、使うときだけ持つ。
+    more: Option<Box<More>>,
+}
+
+/// 木や表の形をした一覧の項目が、ほかに持つもの。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct More {
+    /// 0 から始まる深さ。
+    pub depth: usize,
+    /// 下に行を持てる行なら、開いているか。
+    pub is_open: Option<bool>,
+    /// 段の右端に寄せて出す文字。
+    pub tail: Option<(String, Face)>,
+    /// 選んでいる間、エコー行に出す説明。
+    pub hint: String,
+}
+
+impl Item {
+    pub fn depth(&self) -> usize {
+        self.more.as_ref().map_or(0, |m| m.depth)
+    }
+
+    /// 下に行を持てる行なら、開いているか。
+    pub fn is_open(&self) -> Option<bool> {
+        self.more.as_ref()?.is_open
+    }
+
+    /// 行の中の、開け閉めの印の終わり。印が無ければ 0。
+    pub fn mark_end(&self) -> usize {
+        self.is_open().map_or(0, |_| INDENT.len() * self.depth() + OPEN.len())
+    }
+
+    pub fn tail(&self) -> Option<&(String, Face)> {
+        self.more.as_ref()?.tail.as_ref()
+    }
+
+    pub fn hint(&self) -> Option<&str> {
+        self.more.as_ref().map(|m| m.hint.as_str()).filter(|h| !h.is_empty())
+    }
+}
+
+/// 深さ 1 つ分の字下げと、開け閉めの印。幅はどれも同じにして、名前をそろえる。
+const INDENT: &str = "  ";
+const OPEN: &str = "▾ ";
+const CLOSED: &str = "▸ ";
+const LEAF: &str = "  ";
 
 #[derive(Debug)]
 pub(crate) struct Listing {
     /// `next-error` で順に訪ねるもの。
     pub is_results: bool,
     /// 行き先のある行と、その行き先。上から順。
-    items: Vec<(usize, Target)>,
+    items: Vec<(usize, Item)>,
     /// 最後に訪ねた項目。
     pub current: Option<usize>,
 }
@@ -46,17 +99,25 @@ pub(crate) struct Listing {
 impl Listing {
     /// `line` の行から続く項目を足す。
     pub fn extend(&mut self, line: usize, page: Page) {
-        self.items.extend(page.items.into_iter().map(|(l, target)| (line + l, target)));
+        self.items.extend(page.items.into_iter().map(|(l, item)| (line + l, item)));
     }
-}
 
-impl Listing {
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
     pub fn get(&self, index: usize) -> Option<(usize, &Target)> {
-        self.items.get(index).map(|(line, target)| (*line, target))
+        self.item(index).map(|(line, item)| (line, &item.target))
+    }
+
+    pub fn item(&self, index: usize) -> Option<(usize, &Item)> {
+        self.items.get(index).map(|(line, item)| (*line, item))
+    }
+
+    /// 1 つ上の深さの項目。
+    pub fn parent_of(&self, index: usize) -> Option<usize> {
+        let depth = self.item(index)?.1.depth();
+        (0..index).rev().find(|i| self.items[*i].1.depth() < depth)
     }
 
     /// その行の項目。無ければ、次の項目を `Err` で返す。
@@ -70,7 +131,7 @@ impl Listing {
 
     /// 同じ行き先の行。
     pub fn line_of(&self, target: &Target) -> Option<usize> {
-        self.items.iter().find(|(_, t)| t == target).map(|(line, _)| *line)
+        self.items.iter().find(|(_, item)| item.target == *target).map(|(line, _)| *line)
     }
 
     /// 今の行を示すための、最後に訪ねた行。
@@ -85,11 +146,16 @@ pub(crate) struct Page {
     pub text: String,
     pub spans: Vec<(Range<usize>, Face)>,
     lines: usize,
-    items: Vec<(usize, Target)>,
+    items: Vec<(usize, Item)>,
     is_results: bool,
 }
 
 impl Page {
+    /// 次に足す項目の番号。
+    pub fn next_index(&self) -> usize {
+        self.items.len()
+    }
+
     /// `next-error` で順に訪ねる一覧。
     pub fn results() -> Self {
         Self { is_results: true, ..Self::default() }
@@ -107,9 +173,28 @@ impl Page {
         }
         let start = self.text.len();
         self.spans.extend(spans.into_iter().map(|(r, face)| (start + r.start..start + r.end, face)));
-        self.items.extend(target.map(|t| (self.lines, t)));
+        self.items.extend(target.map(|target| (self.lines, Item { target, more: None })));
         self.text.push_str(line);
         self.lines += 1;
+    }
+
+    /// 木の 1 行を足す。字下げと印は `more` から作る。
+    pub fn node(
+        &mut self,
+        name: &str,
+        spans: impl IntoIterator<Item = (Range<usize>, Face)>,
+        target: Target,
+        more: More,
+    ) {
+        let mark = more.is_open.map_or(LEAF, |open| if open { OPEN } else { CLOSED });
+        let before = INDENT.repeat(more.depth) + mark;
+        let start = before.len();
+        let spans = spans.into_iter().map(|(r, face)| (start + r.start..start + r.end, face));
+        let mark = [(0..start, Face::Comment)];
+        self.line(&(before + name), mark.into_iter().chain(spans), Some(target));
+        if let Some((_, item)) = self.items.last_mut() {
+            item.more = Some(Box::new(more));
+        }
     }
 
     /// 1 行も無ければ、そのことを書く。

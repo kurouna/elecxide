@@ -229,11 +229,19 @@ impl Geometry {
         Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
     }
 
-    /// 横に送った段が、行番号の上に出ない範囲。
-    pub fn row_clip(&self, w: &WindowFrame, row: &Row) -> Rect {
+    /// 横に送った段が行番号の上に、長い段が右の端の文字の上に出ない範囲。
+    pub fn row_clip(&self, w: &WindowFrame, row: &Row, margin: f32, measure: &dyn TextMeasure) -> Rect {
         let body = w.body;
         let left = if row.scroll_x > 0. { w.rect.x + w.gutter } else { w.rect.x };
-        Rect { x: left, width: (body.x + body.width - left).max(0.), ..body }
+        let right = self.tail(w, row, margin, measure).map_or(body.x + body.width, |x| x - margin);
+        Rect { x: left, width: (right - left).max(0.), ..body }
+    }
+
+    /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
+    pub fn tail(&self, w: &WindowFrame, row: &Row, margin: f32, measure: &dyn TextMeasure) -> Option<f32> {
+        let (tail, _) = row.tail.as_ref()?;
+        let right = w.body.x + w.body.width - margin;
+        Some((right - measure.x_at(tail, tail.len())).max(w.body.x + w.body.width / 2.))
     }
 
     /// 打った文字が入る所のカーソル。
@@ -250,7 +258,7 @@ impl Geometry {
             place: Place::Pane(w.id, w.buffer),
             rect: self.cursor(&row, is_block, measure),
             is_block,
-            clip: self.row_clip(w, &w.rows[w.cursor?.row]),
+            clip: self.row_clip(w, &w.rows[w.cursor?.row], frame.margin, measure),
             pane: w.body,
         })
     }

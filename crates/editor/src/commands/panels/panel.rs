@@ -4,18 +4,22 @@
 //! 選んでいた行は行き先で見つけ直す。
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::commands::lists::bookmark;
+use crate::commands::lists::listing::here;
+use crate::commands::panels::files;
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
+use crate::event::Effect;
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::listing::Page;
+use crate::model::listing::{Listing, Page, Target};
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 use crate::window::windows::Edge;
@@ -30,7 +34,8 @@ const PINNED: &str = "pinnedPanels";
 pub(crate) const WIDTHS: &str = "panelWidths";
 
 /// サイドバーの種類。並びは、起動したときに出す順。
-const PANELS: &[&PanelSpec] = &[&bookmark::BOOKMARKS, &bookmark::RECENT, &kill::RING, &register::PANEL];
+const PANELS: &[&PanelSpec] =
+    &[&files::FILES, &bookmark::BOOKMARKS, &bookmark::RECENT, &kill::RING, &register::PANEL];
 
 #[derive(Debug)]
 pub(crate) struct PanelSpec {
@@ -44,7 +49,12 @@ pub(crate) struct PanelSpec {
     pub stamp: fn(&Editor) -> Vec<u64>,
     /// 時間の掛かるものは、ここで裏の仕事を頼み、届くまでは手元にあるものを見せる。届けば版が変わる。
     pub build: fn(&mut Editor) -> Page,
+    /// 本文で今いる所に当たる項目。変わるたびに、選んでいないサイドバーの行を合わせる。
+    pub follow: fn(&Editor, &Listing) -> Option<usize>,
 }
+
+/// 本文に合わせて動くことのない一覧。
+pub(crate) const STAYS: fn(&Editor, &Listing) -> Option<usize> = |_, _| None;
 
 #[derive(Debug)]
 struct Panel {
@@ -54,6 +64,8 @@ struct Panel {
     window: Option<WindowId>,
     /// 中身を作ったときの版。
     stamp: Option<Vec<u64>>,
+    /// 最後に合わせた項目。
+    followed: Option<Target>,
     /// 確定しても、やめても、出したままにする。
     is_pinned: bool,
 }
@@ -61,6 +73,10 @@ struct Panel {
 #[derive(Debug, Default)]
 pub(crate) struct Panels {
     all: BTreeMap<&'static str, Panel>,
+    /// 標準と違う向きにした、行の開け閉め。行き先で見分ける。
+    folds: Vec<(Target, bool)>,
+    /// 開け閉めするたびに増える。
+    fold_version: u64,
     /// 試しに見せる前の、本文のペイン。
     origin: Option<(WindowId, View)>,
 }
@@ -79,6 +95,33 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             Ok(())
         },
     ),
+    CommandSpec::new("panel-forward", "Open this line, go into it, or show its item", INTERNAL, |c| {
+        let (index, item) = here(c.editor).zip(c.editor.item_here()).ok_or("Nothing on this line")?;
+        match item.is_open() {
+            Some(false) => c.editor.toggle_fold(),
+            Some(true) => return go(c, index + 1),
+            None => return run(c, "listing-display"),
+        }
+        Ok(())
+    }),
+    CommandSpec::new("panel-back", "Close this line, or go to the line above it", INTERNAL, |c| {
+        let (index, item) = here(c.editor).zip(c.editor.item_here()).ok_or("Nothing on this line")?;
+        if item.is_open() == Some(true) {
+            c.editor.toggle_fold();
+            return Ok(());
+        }
+        let parent = c.editor.buffer().listing.as_ref().and_then(|l| l.parent_of(index));
+        parent.map_or(Ok(()), |parent| go(c, parent))
+    }),
+    CommandSpec::new("panel-toggle-fold", "Open or close this line", INTERNAL, |c| {
+        c.editor.toggle_fold();
+        Ok(())
+    }),
+    CommandSpec::new("panel-reveal", "Show this file in the file manager", INTERNAL, |c| {
+        let path = path_here(c.editor).ok_or("No file here")?;
+        c.editor.effects.push(Effect::Reveal(path));
+        Ok(())
+    }),
     CommandSpec::new("panel-toggle-pin", "Keep this panel open, or stop keeping it", INTERNAL, |c| {
         let window = c.editor.windows.focus();
         let panel = c.editor.features.panels.at_mut(window).ok_or("Not in a panel")?;
@@ -90,17 +133,36 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     }),
 ];
 
+/// カーソルを、その番号の項目へ動かす。
+fn go(c: &mut Context<'_>, index: usize) -> CommandResult {
+    let buffer = c.editor.buffer();
+    let line = buffer.listing.as_ref().and_then(|l| l.item(index)).map(|(line, _)| line);
+    let at = line.map(|line| buffer.text().line_start(line));
+    at.into_iter().for_each(|at| c.doc().set_cursor(at));
+    Ok(())
+}
+
+fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
+    let spec = c.editor.catalog.get(name).ok_or("No such command")?;
+    (spec.run)(c)
+}
+
+/// カーソルのある行のファイルかフォルダ。
+pub(in crate::commands) fn path_here(editor: &Editor) -> Option<PathBuf> {
+    match &editor.item_here()?.target {
+        Target::File { path, .. } => Some(path.clone()),
+        Target::Folder(path) => Some(path.clone()),
+        _ => None,
+    }
+}
+
 /// 隠れていれば出して選び、出ていれば選び、選んでいれば隠す。
 pub(in crate::commands) fn toggle(c: &mut Context<'_>, spec: &'static PanelSpec) -> CommandResult {
     let window = c.editor.features.panels.all.get(spec.name).and_then(|p| p.window);
     match window {
         Some(window) if window == c.editor.windows.focus() => c.editor.close_panel(),
         Some(window) => c.editor.windows.select(window),
-        None => {
-            c.editor.remember_point();
-            let window = c.editor.show_panel(spec);
-            c.editor.windows.select(window);
-        }
+        None => c.editor.open_panel(spec),
     }
     Ok(())
 }
@@ -108,6 +170,29 @@ pub(in crate::commands) fn toggle(c: &mut Context<'_>, spec: &'static PanelSpec)
 impl Panels {
     pub(crate) fn is_pinned(&self, window: WindowId) -> bool {
         self.at(window).is_some_and(|p| p.is_pinned)
+    }
+
+    /// 行を開けておくか。使う人が変えていなければ `standard`。
+    pub(in crate::commands) fn is_open(&self, target: &Target, standard: bool) -> bool {
+        self.folds.iter().find(|(t, _)| t == target).map_or(standard, |(_, is_open)| *is_open)
+    }
+
+    pub(in crate::commands) fn set_open(&mut self, target: Target, is_open: bool) {
+        match self.folds.iter_mut().find(|(t, _)| *t == target) {
+            Some((_, old)) if *old == is_open => return,
+            Some((_, old)) => *old = is_open,
+            None => self.folds.push((target, is_open)),
+        }
+        self.fold_version += 1;
+    }
+
+    /// 選んでいるサイドバーでも、次に作るときに行を合わせ直す。
+    pub(in crate::commands) fn follow_again(&mut self, spec: &PanelSpec) {
+        self.all.get_mut(spec.name).into_iter().for_each(|p| p.followed = None);
+    }
+
+    pub(crate) fn is_shown(&self, spec: &PanelSpec) -> bool {
+        self.all.get(spec.name).is_some_and(|p| p.window.is_some())
     }
 
     fn at(&self, window: WindowId) -> Option<&Panel> {
@@ -120,6 +205,13 @@ impl Panels {
 }
 
 impl Editor {
+    /// 出して選ぶ。もう出ていれば選ぶだけ。
+    pub(in crate::commands) fn open_panel(&mut self, spec: &'static PanelSpec) {
+        self.remember_point();
+        let window = self.show_panel(spec);
+        self.windows.select(window);
+    }
+
     /// 出して、中身を作る。前に隠したときの行は忘れ、いつも先頭から選ぶ。
     fn show_panel(&mut self, spec: &'static PanelSpec) -> WindowId {
         if let Some(window) = self.features.panels.all.get(spec.name).and_then(|p| p.window) {
@@ -129,9 +221,9 @@ impl Editor {
         let buffer = self.buffers.add_hidden(buffer);
         let window = self.windows.dock(spec.edge, buffer, &self.buffers[buffer]);
         let panel = self.features.panels.all.entry(spec.name);
-        let new = Panel { spec, buffer, window: None, stamp: None, is_pinned: false };
+        let new = Panel { spec, buffer, window: None, stamp: None, followed: None, is_pinned: false };
         let panel = panel.or_insert(new);
-        (panel.buffer, panel.window, panel.stamp) = (buffer, Some(window), None);
+        (panel.buffer, panel.window, panel.stamp, panel.followed) = (buffer, Some(window), None, None);
         window
     }
 
@@ -186,6 +278,39 @@ impl Editor {
         }
     }
 
+    /// 選んでいる行を開けるか閉じる。
+    pub(in crate::commands) fn toggle_fold(&mut self) {
+        let Some(item) = self.item_here() else { return };
+        if let Some(is_open) = item.is_open() {
+            let target = item.target.clone();
+            self.features.panels.set_open(target, !is_open);
+        }
+    }
+
+    /// サイドバーの行を、本文で今いる所に合わせる。選んでいるサイドバーは、出したときにだけ合わせる。
+    fn follow_text(&mut self, spec: &'static PanelSpec) {
+        let Some(panel) = self.features.panels.all.get(spec.name) else { return };
+        let Some(window) = panel.window.filter(|w| *w != self.windows.focus() || panel.followed.is_none())
+        else {
+            return;
+        };
+        let Some(buffer) = self.buffers.get(panel.buffer) else { return };
+        let Some(listing) = &buffer.listing else { return };
+        let found = (spec.follow)(self, listing).and_then(|index| listing.get(index));
+        let Some((line, target)) = found.filter(|(_, target)| panel.followed.as_ref() != Some(target)) else {
+            return;
+        };
+        let (at, target) = (buffer.text().line_start(line), target.clone());
+        self.windows.view_mut(window).into_iter().for_each(|view| view.cursor = at);
+        self.display.reveals.push(window);
+        self.features
+            .panels
+            .all
+            .get_mut(spec.name)
+            .into_iter()
+            .for_each(|p| p.followed = Some(target.clone()));
+    }
+
     /// 出ているサイドバーの中身を、今の状態に合わせる。
     pub(crate) fn refresh_panels(&mut self) {
         if self.windows.focused_dock().is_none() {
@@ -199,15 +324,16 @@ impl Editor {
             else {
                 continue;
             };
-            let stamp = (spec.stamp)(self);
-            if old.as_ref() == Some(&stamp) {
-                continue;
+            let mut stamp = (spec.stamp)(self);
+            stamp.push(self.features.panels.fold_version);
+            if old.as_ref() != Some(&stamp) {
+                let page = (spec.build)(self);
+                self.refill(window, buffer, page, spec.layer.unwrap_or(LAYER));
+                if let Some(panel) = self.features.panels.all.get_mut(spec.name) {
+                    panel.stamp = Some(stamp);
+                }
             }
-            let page = (spec.build)(self);
-            self.refill(window, buffer, page, spec.layer.unwrap_or(LAYER));
-            if let Some(panel) = self.features.panels.all.get_mut(spec.name) {
-                panel.stamp = Some(stamp);
-            }
+            self.follow_text(spec);
         }
     }
 

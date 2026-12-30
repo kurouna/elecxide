@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
-use host::files::{list, load, rename, save};
+use host::files::{create, list, load, rename, save};
 use text::LineEnding;
 
 fn request(path: &Path, text: &str, guard: SaveGuard) -> SaveRequest {
@@ -94,4 +94,18 @@ fn renaming_moves_but_never_replaces() {
     assert_eq!(rename(&at("A.txt"), &at("sub")), moved(at("sub").join("A.txt")), "フォルダの中へ");
     assert_eq!(rename(&at("none"), &at("new")), Ok(Renamed { path: at("new"), moved: false }));
     assert!(rename(&at("none"), &at("b.txt")).is_err());
+}
+
+#[test]
+fn files_and_folders_are_made_but_never_over_others() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file = dir.path().join("a").join("b.txt");
+    assert_eq!(create(&file, false), Ok(file.clone()));
+    fs::write(&file, "x").expect("write");
+    let refused = Err(format!("File already exists: {}", file.display()));
+    assert_eq!((create(&file, false), create(&file, true)), (refused.clone(), refused));
+    assert_eq!(fs::read_to_string(&file).expect("read"), "x");
+    let folder = dir.path().join("c");
+    assert_eq!(create(&folder, true), Ok(folder.clone()));
+    assert!(folder.is_dir());
 }

@@ -118,6 +118,23 @@ pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io
     written
 }
 
+/// 空のファイルかフォルダを作る。途中のフォルダも作る。
+pub fn create(path: &Path, is_dir: bool) -> Result<PathBuf, String> {
+    let made = (|| {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if is_dir { fs::create_dir(path) } else { File::create_new(path).map(|_| ()) }
+    })();
+    match made {
+        Ok(()) => Ok(path.to_owned()),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            Err(format!("File already exists: {}", path.display()))
+        }
+        Err(e) => Err(format!("Cannot create {}: {e}", path.display())),
+    }
+}
+
 /// 名前を変える。行き先に別のファイルがあれば断る。
 pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
     let mut to = to.to_owned();

@@ -60,7 +60,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         if c.editor.buffer_visiting(&to).is_some_and(|other| other != id) {
             return Err(format!("Another buffer is visiting {}", to.display()));
         }
-        c.editor.rename(id, from, to);
+        c.editor.rename(from, to);
         Ok(())
     })
     .requires(|e| e.buffer().path.as_ref().map(|_| ()).ok_or(NO_FILE.into()))

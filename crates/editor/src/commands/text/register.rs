@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use style::Face;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::commands::lists::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::text::kill;
 use crate::commands::text::kill::summary;
 use crate::commands::text::rectangle;
@@ -65,6 +65,7 @@ pub(in crate::commands) const PANEL: PanelSpec = PanelSpec {
         }
         page.or_note("No registers yet (C-x r s to save one)")
     },
+    follow: panel::STAYS,
 };
 
 const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_| "Register: ".into())];

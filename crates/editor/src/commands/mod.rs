@@ -7,6 +7,7 @@ mod lists;
 mod macros;
 mod minibuffer;
 mod misc;
+mod panels;
 mod prompt;
 mod settings;
 mod text;
@@ -18,7 +19,8 @@ use std::ops::Range;
 use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{grep, occur};
-use lists::{apropos, bookmark, buffer_menu, panel};
+use lists::{apropos, bookmark, buffer_menu};
+use panels::{files as file_tree, panel};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
@@ -26,7 +28,7 @@ use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
 pub(crate) use self::text::typing::SELF_INSERT;
-pub(crate) use lists::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
+pub(crate) use panels::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
 pub(crate) const PROTECTED: &str = "Text is read-only";
@@ -53,6 +55,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     text::COMMANDS,
     find::COMMANDS,
     lists::COMMANDS,
+    panels::COMMANDS,
     files::COMMANDS,
     &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
 ];
@@ -67,6 +70,7 @@ pub(crate) struct Features {
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
     pub(crate) panels: panel::Panels,
+    pub(crate) tree: file_tree::Tree,
     project: project::Project,
     registers: register::Registers,
     /// `next-error` がたどる一覧。
@@ -94,6 +98,7 @@ pub const LAYERS: &[Layer] = &[
     bookmark::LAYER,
     buffer_menu::LAYER,
     completion::LAYER,
+    file_tree::LAYER,
     grep::LAYER,
     indent::LAYER,
     occur::LAYER,

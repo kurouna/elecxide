@@ -32,6 +32,16 @@ pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {
     a == b || env.ignore_path_case && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
+/// `path` が `dir` 自身か、その中にあるなら、`dir` からの相対パス。
+pub(crate) fn below(path: &Path, dir: &Path, env: &Environment) -> Option<PathBuf> {
+    let mut inner = path.components();
+    for part in dir.components() {
+        let same = |a: Component<'_>| same_file(Path::new(&a), Path::new(&part), env);
+        inner.next().filter(|a| same(*a))?;
+    }
+    Some(inner.as_path().to_owned())
+}
+
 /// 家の中なら `~` から始める。
 pub(crate) fn abbreviate(path: &Path, env: &Environment) -> String {
     match path.strip_prefix(&env.home) {

@@ -35,3 +35,21 @@ fn changes_in_a_folder_are_told_once() {
     fs::write(&file, "y").expect("write");
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "もう見張らない");
 }
+
+#[test]
+fn watched_folders_can_still_be_renamed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (upper, lower, other) =
+        (dir.path().join("a"), dir.path().join("a").join("b"), dir.path().join("a/b/c/d"));
+    fs::create_dir_all(&other).expect("dir");
+    let (watcher, told) = start();
+    watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
+    while told.recv_timeout(Duration::from_millis(300)).is_err() {
+        fs::write(lower.join("x.txt"), "x").expect("write");
+    }
+    while told.recv_timeout(QUIET).is_ok() {}
+    fs::write(other.join("x.txt"), "xy").expect("write");
+    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
+    fs::rename(&upper, dir.path().join("renamed")).expect("rename");
+    assert_eq!(told.recv_timeout(LIMIT), Ok(()));
+}

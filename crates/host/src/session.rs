@@ -372,6 +372,7 @@ impl Session {
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);
             }
+            Effect::Reveal(path) => return platform::reveal(&path),
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);
             }

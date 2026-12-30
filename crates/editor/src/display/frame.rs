@@ -80,6 +80,8 @@ pub struct Row {
     pub tint: Option<Face>,
     /// 本文に無い、足した段。
     pub is_inserted: bool,
+    /// 右の端に寄せて出す文字。
+    pub tail: Option<(String, Face)>,
     /// 選択が次の行へ続く。空の行でも選ばれていることが見えるようにする。
     pub region_continues: bool,
 }
@@ -293,6 +295,7 @@ impl Editor {
             next = visual.next(&at);
             let shown = visual.shown(&at, view.cursor);
             let mut row = self.row(visual, &at, shown.clone(), &self.buffers[view.buffer], marks);
+            row.tail = self.tail(view.buffer, &at);
             if at == at_cursor {
                 row.scroll_x = view.scroll_x;
                 cursor = Some(Cursor { row: rows.len(), byte: visual.caret_in(&at, &shown, view.cursor) });
@@ -300,6 +303,11 @@ impl Editor {
             rows.push(row);
         }
         (rows, cursor)
+    }
+
+    fn tail(&self, id: BufferId, at: &VisualRow) -> Option<(String, Face)> {
+        let listing = self.buffers[id].listing.as_ref().filter(|_| at.is_first())?;
+        listing.item(listing.at_line(at.line())?)?.1.tail().cloned()
     }
 
     /// 段の中身。`shown` は、つないだ行の中の範囲。
@@ -456,7 +464,8 @@ impl Editor {
             let error = search.error.as_ref().map(|e| format!("  [{e}]")).unwrap_or_default();
             return Bottom::Echo(format!("{}{}{error}", search.label(), search.query));
         }
-        Bottom::Echo(self.mode.hint().to_owned())
+        let hint = self.windows.focused_dock().and_then(|_| self.item_here()?.hint());
+        Bottom::Echo(hint.unwrap_or(self.mode.hint()).to_owned())
     }
 }
 

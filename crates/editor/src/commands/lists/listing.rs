@@ -5,7 +5,7 @@ use crate::commands::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
-use crate::model::listing::{Page, Target};
+use crate::model::listing::{Item, Page, Target};
 use crate::outside::files::{OpenPlan, OpenUse, Pane, Spot};
 
 const NO_ITEM: &str = "Nothing to visit on this line";
@@ -60,7 +60,7 @@ fn visit_here(c: &mut Context<'_>, stay: bool) -> CommandResult {
 }
 
 /// カーソルのある行の項目。
-fn here(editor: &Editor) -> Option<usize> {
+pub(in crate::commands) fn here(editor: &Editor) -> Option<usize> {
     let buffer = editor.buffer();
     buffer.listing.as_ref()?.at_line(buffer.text().line_of(editor.view().cursor))
 }
@@ -160,13 +160,17 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
-        Target::Run { .. } => {}
+        Target::Run { .. } | Target::Folder(_) => {}
     }
     Ok(())
 }
 
 /// サイドバーの項目を使う。`stay` なら、本文のペインに見せるだけ。
 fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
+    if let Target::Folder(_) = target {
+        c.editor.toggle_fold();
+        return Ok(());
+    }
     let pane = if stay { Pane::Peek } else { Pane::Here };
     if !stay {
         c.editor.leave_panel(true);
@@ -178,6 +182,7 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
         Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
+        Target::Folder(_) => {}
         Target::Command { name, .. } => run_named(c, name, Vec::new())?,
         Target::Run { name, arg } => run_named(c, name, vec![arg])?,
     }
@@ -192,11 +197,15 @@ fn run_named(c: &mut Context<'_>, name: &str, args: Vec<String>) -> CommandResul
 
 /// カーソルのある行の行き先。
 pub(in crate::commands) fn item_here(editor: &Editor) -> Option<Target> {
-    let (_, target) = editor.buffer().listing.as_ref()?.get(here(editor)?)?;
-    Some(target.clone())
+    editor.item_here().map(|item| item.target.clone())
 }
 
 impl Editor {
+    /// カーソルのある行の項目。
+    pub(crate) fn item_here(&self) -> Option<&Item> {
+        self.buffer().listing.as_ref()?.item(here(self)?).map(|(_, item)| item)
+    }
+
     /// カーソルのある行に行き先がある。
     pub(crate) fn is_on_item(&self) -> bool {
         here(self).is_some()

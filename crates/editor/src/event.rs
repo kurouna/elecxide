@@ -146,6 +146,8 @@ pub enum Effect {
     },
     /// これらのフォルダだけを見張る。前に頼んだ分は、もう見張らなくてよい。
     Watch(Vec<PathBuf>),
+    /// OS のファイルの一覧で見せる。
+    Reveal(PathBuf),
     Quit,
 }
 
@@ -165,6 +167,13 @@ pub enum Task {
         dir: PathBuf,
     },
     Grep(GrepQuery),
+    /// 空のファイルかフォルダを作る。もうあれば断る。
+    Create {
+        path: PathBuf,
+        is_dir: bool,
+    },
+    /// ごみ箱に入れる。
+    Trash(PathBuf),
     /// ファイルの今の様子を見る。
     Stat(Vec<PathBuf>),
     /// 裏で読む。使う人が待つなら `Effect::Open`。
@@ -367,6 +376,8 @@ pub enum Reply {
     Project(Project),
     /// `Task::Stat` の返事。頼んだ順。
     States(Vec<FileState>),
+    /// `Task::Create` と `Task::Trash` の返事。手を付けたパスか、できなかった理由。
+    Done(Result<PathBuf, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
     /// `Effect::Timer` の時間が来た。

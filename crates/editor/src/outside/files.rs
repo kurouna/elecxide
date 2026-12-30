@@ -12,7 +12,7 @@ use crate::event::{
     Effect, HostEvent, LoadedFile, OpenError, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
 };
 use crate::input::dispatch::Step;
-use crate::model::buffer::{BufferId, Outside, SavePoint};
+use crate::model::buffer::{Buffer, BufferId, Outside, SavePoint};
 use crate::model::highlight::Highlights;
 use crate::model::marker::Marker;
 use crate::model::undo::EditKind;
@@ -103,8 +103,8 @@ struct Quitting {
 pub(crate) struct Files {
     opening: Option<Opening>,
     saving: Vec<Saving>,
-    /// 名前を変えている途中のバッファ。
-    renaming: Vec<(Request, BufferId)>,
+    /// 名前を変えている途中のファイルかフォルダ。
+    renaming: Vec<(Request, PathBuf)>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     conflicts: VecDeque<(BufferId, PathBuf)>,
     /// 入力の数がこのままなら、もう尋ねてよい。
@@ -265,8 +265,8 @@ impl Editor {
             }
             HostEvent::Renamed(request, result) => {
                 if let Some(at) = self.files.renaming.iter().position(|(r, _)| *r == request) {
-                    let (_, id) = self.files.renaming.remove(at);
-                    self.renamed(id, result);
+                    let (_, from) = self.files.renaming.remove(at);
+                    self.renamed(&from, result);
                 }
             }
             HostEvent::Highlighted { buffer, seq, language, spans } => {
@@ -305,6 +305,7 @@ impl Editor {
     /// 外で何かが変わったかもしれない。
     fn touched(&mut self) {
         self.projects.doubt();
+        self.features.tree.listed.doubt();
         self.check_files();
     }
 
@@ -317,6 +318,7 @@ impl Editor {
             (Ok(loaded), _) => Some(loaded),
             (Err(OpenError::NotFound), OpenUse::Visit { .. }) => None,
             (Err(OpenError::NotFound), _) => return self.fail(format!("File not found: {shown}")),
+            (Err(OpenError::IsDirectory), OpenUse::Visit { .. }) => return self.visit_dir(plan.path),
             (Err(OpenError::IsDirectory), _) => return self.fail(format!("{shown} is a directory")),
             (Err(OpenError::Other(reason)), _) => return self.fail(format!("Cannot open {shown}: {reason}")),
         };
@@ -423,7 +425,10 @@ impl Editor {
 
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
     pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
-        if self.files.renaming.iter().any(|(_, b)| *b == id) {
+        let old = self.buffers.get(id).and_then(|b| b.path.as_deref());
+        let is_in =
+            |(_, from): &(_, PathBuf)| old.is_some_and(|p| paths::below(p, from, &self.env).is_some());
+        if self.files.renaming.iter().any(is_in) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
             return Err("Not saved: the file is being renamed".into());
         }
@@ -511,18 +516,26 @@ impl Editor {
 
     // --- 名前を変える ---
 
-    pub(crate) fn rename(&mut self, id: BufferId, from: PathBuf, to: PathBuf) {
+    /// ファイルかフォルダの名前を変え、そこにあるファイルのバッファも付いて行かせる。
+    pub(crate) fn rename(&mut self, from: PathBuf, to: PathBuf) {
         let request = self.request();
-        self.effects.push(Effect::Rename { request, from, to });
-        self.files.renaming.push((request, id));
+        self.effects.push(Effect::Rename { request, from: from.clone(), to });
+        self.files.renaming.push((request, from));
     }
 
-    fn renamed(&mut self, id: BufferId, result: Result<Renamed, String>) {
+    fn renamed(&mut self, from: &Path, result: Result<Renamed, String>) {
         match result {
             Ok(Renamed { path, moved }) => {
                 let done = if moved { "Renamed to" } else { "Now visiting" };
                 self.echo(format!("{done} {}", path.display()));
-                self.set_path(id, path);
+                let inside = |(id, b): (BufferId, &Buffer)| {
+                    let rest = paths::below(b.path.as_deref()?, from, &self.env)?;
+                    Some((id, if rest.as_os_str().is_empty() { path.clone() } else { path.join(rest) }))
+                };
+                for (id, path) in self.buffers.iter().filter_map(inside).collect::<Vec<_>>() {
+                    self.set_path(id, path);
+                }
+                self.features.tree.listed.doubt();
             }
             Err(reason) => self.fail(reason),
         }

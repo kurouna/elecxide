@@ -4,7 +4,7 @@ use text::{Direction, Pattern, normalize_newlines};
 use transform::insert_rectangle;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
-use crate::commands::lists::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::text::rectangle;
 use crate::commands::{EDITS_FIELD, KILLS, NO_REGION, NONE};
 use crate::model::buffer::BufferId;
@@ -64,6 +64,7 @@ pub(in crate::commands) const RING: PanelSpec = PanelSpec {
         }
         page.or_note("Kill ring is empty")
     },
+    follow: panel::STAYS,
 };
 
 /// 長い文字を 1 行で見せる。初めの空でない行と、残りの行数。

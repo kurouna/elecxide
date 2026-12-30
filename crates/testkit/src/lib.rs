@@ -274,7 +274,12 @@ impl Harness {
                     | Effect::Rename { .. }
                     | Effect::Start(
                         _,
-                        Task::ListDir { .. } | Task::Project { .. } | Task::Stat(_) | Task::Load { .. },
+                        Task::ListDir { .. }
+                        | Task::Project { .. }
+                        | Task::Create { .. }
+                        | Task::Trash(_)
+                        | Task::Stat(_)
+                        | Task::Load { .. },
                     ) => self.answer(effect),
                     Effect::Cancel(gone) => {
                         let is_gone =
@@ -320,9 +325,10 @@ impl Harness {
                 let result = if self.files.contains_key(&to) {
                     Err(format!("File already exists: {}", to.display()))
                 } else {
-                    let file = self.files.remove(&from);
-                    let moved = file.is_some();
-                    self.files.extend(file.map(|f| (to.clone(), f)));
+                    let moved: Vec<_> = self.files.extract_if(.., |p, _| p.starts_with(&from)).collect();
+                    let new = |p: &Path| p.strip_prefix(&from).map_or(to.clone(), |r| to.join(r));
+                    self.files.extend(moved.iter().map(|(p, f)| (new(p), f.clone())));
+                    let moved = !moved.is_empty();
                     Ok(Renamed { path: to, moved })
                 };
                 HostEvent::Renamed(request, result)
@@ -337,6 +343,20 @@ impl Harness {
                     .collect();
                 entries.dedup();
                 HostEvent::Reply { request, reply: Reply::Entries(entries), done: true }
+            }
+            Effect::Start(request, Task::Create { path, is_dir }) => {
+                let reply = if self.files.keys().any(|p| p.starts_with(&path)) {
+                    Err(format!("File already exists: {}", path.display()))
+                } else {
+                    // フォルダは、中のファイルでしか表せない
+                    self.put(if is_dir { path.join("empty") } else { path.clone() }, String::new());
+                    Ok(path)
+                };
+                HostEvent::Reply { request, reply: Reply::Done(reply), done: true }
+            }
+            Effect::Start(request, Task::Trash(path)) => {
+                self.files.retain(|p, _| !p.starts_with(&path));
+                HostEvent::Reply { request, reply: Reply::Done(Ok(path)), done: true }
             }
             Effect::Start(request, Task::Stat(paths)) => {
                 let state =
@@ -358,7 +378,9 @@ impl Harness {
     }
 
     fn load(&self, path: &Path) -> Result<LoadedFile, OpenError> {
-        let file = self.files.get(path).ok_or(OpenError::NotFound)?;
+        let is_dir = || self.files.keys().any(|p| p.starts_with(path));
+        let file = self.files.get(path);
+        let file = file.ok_or_else(|| if is_dir() { OpenError::IsDirectory } else { OpenError::NotFound })?;
         Ok(LoadedFile {
             content: file.content.clone(),
             encoding: "utf-8".into(),

@@ -95,6 +95,11 @@ fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEven
     match task {
         Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
         Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
+        Task::Create { path, is_dir } => send(Reply::Done(files::create(path, *is_dir)), true),
+        Task::Trash(path) => {
+            let trashed = platform::trash(path).map(|()| path.clone());
+            send(Reply::Done(trashed.map_err(|e| format!("Cannot trash {}: {e}", path.display()))), true);
+        }
         Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
         Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
         Task::ListFiles { dir } => {

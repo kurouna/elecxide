@@ -4,17 +4,18 @@
 //! 知らせは抜けることがあるので、受け取る側が自分で見て確かめる。
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
 use constants::files::{WATCH_LIMIT, WATCH_QUIET};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
+use platform::WATCH_BLOCKS_RENAME;
 
 enum Order {
     Watch(Vec<PathBuf>),
-    Changed,
+    Changed(Vec<PathBuf>),
 }
 
 /// 初めて頼まれるまで、OS には何も頼まない。
@@ -36,9 +37,21 @@ impl Watcher {
     }
 }
 
+/// OS に見張ってもらうフォルダ。中のフォルダを別に見張ると上の名前を変えられなくなる OS では、
+/// 上のフォルダだけを、中まで見張ってもらう。
+fn outermost(wanted: &BTreeSet<PathBuf>) -> BTreeSet<PathBuf> {
+    let is_covered = |dir: &&PathBuf| dir.ancestors().skip(1).any(|above| wanted.contains(above));
+    wanted.iter().filter(|dir| !WATCH_BLOCKS_RENAME || !is_covered(dir)).cloned().collect()
+}
+
 fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> bool) {
     let mut watcher: Option<RecommendedWatcher> = None;
     let mut watched = BTreeSet::new();
+    let mut wanted = BTreeSet::new();
+    // 頼んだフォルダのすぐ中か、そのフォルダ自身。中まで見張ると、ほかの変更も届く
+    let concerns = |wanted: &BTreeSet<PathBuf>, path: &Path| {
+        !WATCH_BLOCKS_RENAME || wanted.contains(path) || path.parent().is_some_and(|dir| wanted.contains(dir))
+    };
     // 変わり始めた時
     let mut since: Option<Instant> = None;
     loop {
@@ -49,28 +62,36 @@ fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> boo
             None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match order {
-            Ok(Order::Changed) => _ = since.get_or_insert_with(Instant::now),
+            // どこが変わったか分からない知らせも、逃さない
+            Ok(Order::Changed(paths)) => {
+                if paths.is_empty() || paths.iter().any(|path| concerns(&wanted, path)) {
+                    since.get_or_insert_with(Instant::now);
+                }
+            }
             Ok(Order::Watch(dirs)) => {
-                let wanted: BTreeSet<_> = dirs.into_iter().collect();
+                wanted = dirs.into_iter().collect();
+                let outer = outermost(&wanted);
                 if watcher.is_none() {
                     let events = events.clone();
                     let changed = move |event: notify::Result<notify::Event>| {
-                        if event.is_ok_and(|e| !e.kind.is_access()) {
-                            let _ = events.send(Order::Changed);
+                        if let Ok(event) = event
+                            && !event.kind.is_access()
+                        {
+                            let _ = events.send(Order::Changed(event.paths));
                         }
                     };
                     // 見張れない所でも、ウィンドウに戻ったときには調べるので、困るほどではない
                     watcher = notify::recommended_watcher(changed).ok();
                 }
                 let Some(watcher) = &mut watcher else { continue };
-                for dir in watched.difference(&wanted) {
+                for dir in watched.difference(&outer) {
                     let _ = watcher.unwatch(dir);
                 }
                 // 消えていたフォルダは覚えずにおき、次に頼まれたときにもう一度試す
-                let is_watched = |dir: &PathBuf| {
-                    watched.contains(dir) || watcher.watch(dir, RecursiveMode::NonRecursive).is_ok()
-                };
-                watched = wanted.into_iter().filter(is_watched).collect();
+                let mode =
+                    if WATCH_BLOCKS_RENAME { RecursiveMode::Recursive } else { RecursiveMode::NonRecursive };
+                let is_watched = |dir: &PathBuf| watched.contains(dir) || watcher.watch(dir, mode).is_ok();
+                watched = outer.into_iter().filter(is_watched).collect();
             }
             Err(RecvTimeoutError::Timeout) => {
                 since = None;

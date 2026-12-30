@@ -26,8 +26,11 @@ impl Editor {
     /// 見張るフォルダを、今開いているものに合わせる。
     pub(crate) fn keep_watch(&mut self) {
         let files = self.buffers.iter().filter_map(|(_, b)| b.dir());
-        let repositories = self.projects.git_dirs();
-        let dirs = files.chain(repositories).filter(|dir| !paths::is_network(&dir.to_string_lossy()));
+        let repositories = self.projects.answers().filter_map(|p| p.git_dir.as_deref());
+        let dirs = files
+            .chain(repositories)
+            .chain(self.tree_dirs())
+            .filter(|dir| !paths::is_network(&dir.to_string_lossy()));
         let dirs: BTreeSet<&Path> = dirs.collect();
         if !dirs.iter().copied().eq(self.changes.watched.iter().map(PathBuf::as_path)) {
             self.changes.watched = dirs.into_iter().map(Path::to_owned).collect();
@@ -100,6 +103,15 @@ impl Editor {
     }
 
     /// 印を付ける。変わったときだけ知らせる。
+    /// 自分で消した。知っていることなので、知らせない。
+    pub(crate) fn mark_thrown_away(&mut self, path: &Path) {
+        for buffer in self.buffers.iter_mut() {
+            if buffer.path.as_deref().is_some_and(|p| paths::below(p, path, &self.env).is_some()) {
+                buffer.outside = Outside::Gone;
+            }
+        }
+    }
+
     pub(crate) fn mark_outside(&mut self, id: BufferId, outside: Outside) {
         let Some(buffer) = self.buffers.get_mut(id).filter(|b| b.outside != outside) else { return };
         buffer.outside = outside;

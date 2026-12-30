@@ -124,7 +124,14 @@ impl Painter {
                 {
                     window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
                 }
-                let text = self.geometry.row_clip(w, row);
+                let margin = self.frame.margin;
+                if let Some((tail, face)) = &row.tail
+                    && let Some(x) = self.geometry.tail(w, row, margin, &self.metrics)
+                {
+                    let color = self.theme.style(*face).color.unwrap_or(self.theme.color(Part::Foreground));
+                    self.label(tail, x, y, color, window, cx);
+                }
+                let text = self.geometry.row_clip(w, row, margin, &self.metrics);
                 window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
                     let x = w.rect.x + w.gutter - row.scroll_x;
                     self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);

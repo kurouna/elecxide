@@ -6,7 +6,7 @@ use style::Face;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Context, Picker, Source};
 use crate::commands::lists::listing::item_here;
-use crate::commands::lists::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT};
 use crate::input::completion;
 use crate::input::keymap::Layer;
@@ -65,6 +65,7 @@ pub(in crate::commands) const BOOKMARKS: PanelSpec = PanelSpec {
     layer: Some(LAYER),
     stamp: |e| vec![e.memory.version],
     build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)"),
+    follow: panel::STAYS,
 };
 
 pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
@@ -74,6 +75,7 @@ pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
     layer: Some(LAYER),
     stamp: |e| vec![e.memory.version],
     build: |e| files(&e.memory.recent, "No recent files"),
+    follow: panel::STAYS,
 };
 
 fn files(paths: &[String], none: &str) -> Page {

@@ -1,4 +1,7 @@
+use std::ffi::OsString;
 use std::fs::FileType;
+use std::io;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::FileTypeExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -16,7 +19,10 @@ use windows_sys::Win32::UI::Input::Ime::{
     ImmSetCandidateWindow, ImmSetOpenStatus,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
-use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
+    FOF_WANTNUKEWARNING, RemoveWindowSubclass, SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY};
 
 use crate::Area;
@@ -24,6 +30,8 @@ use crate::Area;
 pub const HOME_VARIABLE: &str = "USERPROFILE";
 pub const LINE_ENDING: &str = "\r\n";
 pub const IGNORE_PATH_CASE: bool = true;
+/// 見張っているフォルダの、上のフォルダの名前を変えられないか。
+pub const WATCH_BLOCKS_RENAME: bool = true;
 /// 先にあるものを使う。elecxzy と同じ並び。
 pub const FONTS: &[&str] =
     &["JetBrains Mono", "Consolas", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic"];
@@ -161,4 +169,39 @@ unsafe extern "system" fn watch_ime(
         }
     }
     result
+}
+
+/// OS のファイルの一覧で見せる。
+pub fn reveal(path: &Path) {
+    // explorer は、引用符が `/select,` の後ろだけを囲んでいないと読めない。パスに引用符は使えない
+    let mut select = OsString::from("/select,\"");
+    select.push(path);
+    select.push("\"");
+    // 開けなくても、編集には差し支えない
+    let _ = Command::new("explorer.exe").raw_arg(select).spawn();
+}
+
+/// ごみ箱に入れる。ごみ箱に入れられず消えてしまうときは、OS が確かめる。
+pub(crate) fn trash(path: &Path) -> io::Result<()> {
+    // 名前の並びなので、最後に NUL をもう 1 つ置く
+    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
+    let flags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING;
+    let mut order = SHFILEOPSTRUCTW {
+        hwnd: std::ptr::null_mut(),
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        pTo: std::ptr::null(),
+        fFlags: flags as u16,
+        fAnyOperationsAborted: 0,
+        hNameMappings: std::ptr::null_mut(),
+        lpszProgressTitle: std::ptr::null(),
+    };
+    // SAFETY: `from` は 2 つの NUL で終わり、呼び出しの間生きている。`hwnd` の NULL は「親は無い」。
+    let failed = unsafe { SHFileOperationW(&mut order) };
+    match (failed, order.fAnyOperationsAborted) {
+        (0, 0) => Ok(()),
+        (0, _) => Err(io::Error::from(io::ErrorKind::Interrupted)),
+        // 返るのは、この関数だけの番号
+        (code, _) => Err(io::Error::other(format!("the shell refused ({code:#x})"))),
+    }
 }
