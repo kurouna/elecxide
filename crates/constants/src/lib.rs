@@ -268,6 +268,8 @@ pub mod ui {
     pub const ADVANCE_CACHE_MAX: usize = 16 * 1024;
     pub const WINDOW_TITLE: &str = super::APP_NAME;
     pub const WINDOW_SIZE: (f32, f32) = (1000., 750.);
+    /// 覚えておいた大きさがこれより小さければ、ここまで広げて開く。
+    pub const WINDOW_MIN: (f32, f32) = (300., 200.);
     /// 文字の大きさに対する行の高さ。
     pub const LINE_HEIGHT: f32 = 1.5;
     pub const CURSOR_WIDTH: f32 = 2.;

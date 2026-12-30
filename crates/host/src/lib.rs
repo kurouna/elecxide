@@ -8,6 +8,7 @@ pub mod clipboard;
 mod clock;
 mod disk;
 pub mod input_method;
+pub mod placement;
 pub mod process;
 pub mod repository;
 mod session;

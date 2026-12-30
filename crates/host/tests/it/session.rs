@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use editor::{Action, Bottom, Chord, Handled, HostEvent, Input};
 use host::input_method::{Engine, Reply, StartEngine};
+use host::placement::Placement;
 use host::{ChooseEngine, Paths, Request, Session};
 use style::Face;
 use tempfile::TempDir;
@@ -579,6 +580,21 @@ fn the_question_of_closing_is_answered_while_a_file_is_still_opening() {
     let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
     r.until("問い", |s| s.editor().prompt().is_some());
     assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("nb", 0));
+}
+
+/// 閉じる直前に覚えたものも、書き終えてから終わる。
+#[test]
+fn the_place_of_the_window_is_kept() {
+    let mut r = start(&[("state.json", r#"{"bookmarks": ["/x"]}"#)], &[]);
+    assert_eq!(r.session.placement(), None);
+    let area = editor::Rect { x: 10., y: 20., width: 640., height: 480. };
+    let placement = Placement { screen: Some("s".into()), area, is_maximized: true };
+    r.session.remember_placement(placement.clone());
+    r.session.shut_down();
+    let again = start_in(r.dir, &[], Box::new(host::engine_of));
+    assert_eq!(again.session.placement(), Some(&placement));
+    let state = fs::read_to_string(again.dir.path().join("state.json")).expect("read");
+    assert!(state.contains("/x"), "{state}");
 }
 
 fn instant_engine() -> ChooseEngine {

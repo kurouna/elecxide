@@ -7,16 +7,17 @@
 pub mod draw;
 pub mod input;
 pub mod layout;
+mod place;
 pub mod speech;
 mod view;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use constants::ui::{WINDOW_SIZE, WINDOW_TITLE};
+use constants::ui::WINDOW_TITLE;
 use futures_channel::mpsc::unbounded;
 use gpui::prelude::*;
-use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{App, TitlebarOptions, WindowOptions};
 use host::{Paths, Session};
 
 use draw::measure::{Board, Ours};
@@ -35,9 +36,10 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
             std::future::ready(())
         })
         .detach();
-        let (width, height) = WINDOW_SIZE;
+        let (display_id, window_bounds) = place::restored(session.placement(), cx);
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),
+            display_id,
+            window_bounds,
             titlebar: Some(TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..Default::default() }),
             ..Default::default()
         };

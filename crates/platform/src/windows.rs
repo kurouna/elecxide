@@ -31,7 +31,9 @@ use windows_sys::Win32::UI::Shell::{
     FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, RemoveWindowSubclass,
     SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    IsIconic, WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY,
+};
 
 use crate::Area;
 
@@ -63,6 +65,12 @@ fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
         _ => None,
     }
+}
+
+/// 最小化している間は、ウィンドウの場所も最大化していたかも、読めない。
+pub fn is_minimized(window: &impl HasWindowHandle) -> bool {
+    // SAFETY: `hwnd` は借りている間は生きているウィンドウ。
+    hwnd(window).is_some_and(|hwnd| unsafe { IsIconic(hwnd) } != 0)
 }
 
 /// 次の画面更新を待たずに描かせる。

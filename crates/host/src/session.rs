@@ -16,6 +16,7 @@ use text::LineEnding;
 use crate::analyst::Analyst;
 use crate::disk::store;
 use crate::input_method::conversion::{self, ChooseEngine, Conversion, Said};
+use crate::placement::Placement;
 use crate::process::control::Control;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
@@ -49,6 +50,9 @@ pub enum Request {
 const JAPANESE: &str = "あ";
 const LATIN: &str = "A";
 
+/// `state.json` の中の、ウィンドウの場所の名前。
+const WINDOW: &str = "window";
+
 /// 待たせているもの。
 enum Held {
     Input(Input),
@@ -72,6 +76,8 @@ pub struct Session {
     requests: Vec<Request>,
     /// OS の IME で日本語が打てる状態か。IME が無ければ `None`。
     os_input_method: Option<bool>,
+    /// 前に覚えた、ウィンドウの場所。
+    placement: Option<Placement>,
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
     /// 走っている仕事と、それに伝える口。
@@ -145,6 +151,7 @@ impl Session {
             config_file,
             state_file,
             conversion,
+            placement: state.get(WINDOW).and_then(Placement::read),
             held: VecDeque::new(),
             late: None,
             events,
@@ -194,6 +201,18 @@ impl Session {
             self.input_method = label;
             let event = HostEvent::InputMethod(label.map(str::to_owned));
             let _ = self.editor.handle(Input::Host(event), host);
+        }
+    }
+
+    pub fn placement(&self) -> Option<&Placement> {
+        self.placement.as_ref()
+    }
+
+    /// ウィンドウの場所を、変わっていれば覚える。
+    pub fn remember_placement(&mut self, placement: Placement) {
+        if self.placement.as_ref() != Some(&placement) {
+            self.run_effect(Effect::Remember { store: Store::State, key: WINDOW, value: placement.write() });
+            self.placement = Some(placement);
         }
     }
 
