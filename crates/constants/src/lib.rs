@@ -31,6 +31,8 @@ pub mod editing {
     use std::time::Duration;
 
     /// 打つのがこれだけ止まったら、飛び先のラベルを出す。
+    /// 選択をペインの外まで引いたまま止めているときに、画面を送る間隔。
+    pub const DRAG_SCROLL_TICK: Duration = Duration::from_millis(50);
     pub const JUMP_PAUSE: Duration = Duration::from_millis(400);
     /// 1 つのペインに出すラベルの上限。
     pub const JUMP_MAX_PLACES: usize = 500;

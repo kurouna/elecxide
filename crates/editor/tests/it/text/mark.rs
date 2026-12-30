@@ -1,6 +1,6 @@
 //! 元: elecxzy `core/Buffer.test.ts` (mark)、`core/Register.test.ts`
 
-use editor::Input;
+use editor::{Effect, HostEvent, Input};
 use testkit::{Harness, check};
 
 #[test]
@@ -121,6 +121,59 @@ fn dragging_below_the_pane_scrolls() {
     }
     let w = h.frame().windows.remove(0);
     assert!(w.rows[0].line > 5 && w.cursor.is_some());
+}
+
+/// ペインの外で止めている間も、離すまで選択と画面が動き続ける。
+#[test]
+fn holding_still_outside_the_pane_keeps_scrolling() {
+    let first = |h: &Harness| h.frame().windows[0].rows[0].line;
+    let timers = |h: &Harness| h.effects.iter().filter(|e| matches!(e, Effect::Timer { .. })).count();
+    let mut h = Harness::new(&format!("|{}", "x\n".repeat(200)));
+    h.elapse();
+    let idle = timers(&h);
+    Mouse(&mut h).press(1.0, 0.5, 1).drag(1.0, 3.5);
+    assert_eq!(timers(&h), idle, "ペインの中では、時計を動かさない");
+    Mouse(&mut h).drag(1.0, 27.);
+    let mut last = first(&h);
+    for _ in 0..5 {
+        h.elapse();
+        assert!(first(&h) > last, "{last}");
+        last = first(&h);
+    }
+    let w = h.frame().windows.remove(0);
+    assert!(w.cursor.is_some() && h.state().starts_with("¦x\n"));
+    // 上へも
+    Mouse(&mut h).drag(1.0, -3.);
+    h.elapse();
+    h.elapse();
+    assert!(first(&h) < last);
+    // 離すと止まる
+    last = first(&h);
+    let _ = h.send(Input::Release);
+    h.elapse();
+    h.elapse();
+    assert_eq!((first(&h), timers(&h)), (last, idle));
+}
+
+#[test]
+fn a_drag_that_ended_unseen_or_reached_the_end_rests() {
+    let long = format!("|{}", "x\n".repeat(40));
+    let timers = |h: &Harness| h.effects.iter().filter(|e| matches!(e, Effect::Timer { .. })).count();
+    let ends: [fn(&mut Harness); 3] = [
+        |h| _ = h.send(Input::Host(HostEvent::Activated(false))),
+        |h| _ = h.type_text("a"),
+        |h| (0..60).for_each(|_| h.elapse()),
+    ];
+    for end in ends {
+        let mut h = Harness::new(&long);
+        h.elapse();
+        let idle = timers(&h);
+        Mouse(&mut h).press(1.0, 0.5, 1).drag(1.0, 27.);
+        assert_eq!(timers(&h), idle + 1);
+        end(&mut h);
+        h.elapse();
+        assert_eq!(timers(&h), idle);
+    }
 }
 
 #[test]

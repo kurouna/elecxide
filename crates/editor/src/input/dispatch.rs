@@ -214,6 +214,7 @@ impl Editor {
             }
             Input::Preedit(preedit) => self.keyboard.preedit = preedit.checked(),
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
+            Input::Release => self.keyboard.grab = None,
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
             Input::Press { window, action } => self.press(window, action, host),
             Input::Drop { window, paths } => self.dropped(window, paths),

@@ -41,12 +41,14 @@ pub enum Input {
         extend: bool,
         clicks: usize,
     },
-    /// 押したまま動かした。
+    /// 押したまま動かした。ペインの外に出ていれば、`Release` まで、止めていても画面が動き続ける。
     Drag {
         window: WindowId,
         x: f32,
         y: f32,
     },
+    /// 選択を引いていたボタンを離した。
+    Release,
     /// 段の数 (端数あり)。正なら下へ。カーソルは動かさない。
     Scroll {
         window: WindowId,
