@@ -146,3 +146,24 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn values_step_up_and_down() {
+    let step = |key: &str, value: serde_json::Value, forward| {
+        settings::Setting::find(key).expect(key).step(&value, forward)
+    };
+    assert_eq!(step("tabWidth", 4.into(), true), Some(5.into()));
+    assert_eq!(step("tabWidth", 1.into(), false), Some(1.into()), "端で止まる");
+    assert_eq!(step("autoSave", true.into(), true), Some(false.into()));
+    assert_eq!(step("crtEffect", "auto".into(), false), Some("off".into()), "一回りする");
+    assert_eq!(step("crtEffect", "off".into(), true), Some("auto".into()));
+    assert_eq!(step("fontFamily", "".into(), true), None);
+    for setting in settings::Setting::all() {
+        let standard = setting.standard();
+        for forward in [true, false] {
+            let next = setting.step(&standard, forward);
+            let mut settings = settings::Settings::default();
+            assert!(next.is_none_or(|v| setting.set(&mut settings, &v).is_some()), "{}", setting.key);
+        }
+    }
+}

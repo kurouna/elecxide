@@ -42,6 +42,10 @@ pub(crate) enum Target {
     },
     /// 下の行を開け閉めする行。
     Folder(PathBuf),
+    /// 下の行を開け閉めするだけの見出し。
+    Section(&'static str),
+    /// 設定の項目。`config.json` の名前で呼ぶ。
+    Setting(&'static str),
     Git {
         root: PathBuf,
         item: GitItem,

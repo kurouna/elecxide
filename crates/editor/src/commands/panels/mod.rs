@@ -5,6 +5,7 @@ pub(super) mod git_actions;
 pub(super) mod git_panel;
 pub(super) mod outline;
 pub(super) mod panel;
+pub(super) mod settings_panel;
 pub(super) mod undo;
 
 use crate::command::CommandSpec;
@@ -15,5 +16,6 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     git_panel::COMMANDS,
     outline::COMMANDS,
     panel::COMMANDS,
+    settings_panel::COMMANDS,
     undo::COMMANDS,
 ];

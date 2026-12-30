@@ -48,6 +48,8 @@
     "C-c 3": "set-cursor-vfx-elenyan",
     "C-c w": "toggle-workspace-sidebar",
     "C-c g": "toggle-git-sidebar",
+    "C-c s": "open-config",
+    "C-.": "open-config",
     "C-,": "toggle-workspace-sidebar",
     "C-c o": "outline-view",
     "C-c u": "browse-undo-history",
@@ -327,6 +329,15 @@
     "T": "git-push-tags",
     "g": "git-reload",
     "e": "panel-reveal"
+  },
+  "settings-panel": {
+    "ArrowRight": "settings-next-value",
+    "l": "settings-next-value",
+    "ArrowLeft": "settings-previous-value",
+    "h": "settings-previous-value",
+    "r": "settings-reset",
+    "Delete": "settings-reset",
+    "/": "settings-filter"
   },
   "git-commit": {
     "C-c C-c": "git-commit-finish",

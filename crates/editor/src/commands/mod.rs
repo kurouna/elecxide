@@ -20,7 +20,7 @@ use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{files as file_tree, git_actions, git_panel, outline, panel};
+use panels::{files as file_tree, git_actions, git_panel, outline, panel, settings_panel};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
@@ -67,6 +67,7 @@ pub(crate) struct Features {
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
     pub(crate) git: git_panel::Git,
+    settings_panel: settings_panel::SettingsPanel,
     grep: grep::Grep,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
@@ -101,6 +102,7 @@ pub const LAYERS: &[Layer] = &[
     git_actions::DIFF_LAYER,
     git_actions::MESSAGE_LAYER,
     git_panel::LAYER,
+    settings_panel::LAYER,
     bookmark::LAYER,
     buffer_menu::LAYER,
     completion::LAYER,

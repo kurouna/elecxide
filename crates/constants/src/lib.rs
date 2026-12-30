@@ -72,6 +72,8 @@ pub mod display {
     pub const SUMMARY_CHARS: usize = 200;
     /// 履歴の一覧で、入れた文字と消した文字をそれぞれ見せる長さ。
     pub const UNDO_SUMMARY_CHARS: usize = 60;
+    /// 設定の一覧で、右端に見せる値の長さ。
+    pub const SETTING_VALUE_CHARS: usize = 20;
     /// 片側のサイドバーの幅。全体に対する割合。
     pub const DOCK_SHARE: f32 = 0.24;
     /// 引いて変えられる幅。両側に出しても、本文が残る。

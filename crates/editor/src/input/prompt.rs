@@ -110,10 +110,14 @@ impl Editor {
         }
     }
 
-    /// 選んでいる候補を、確定する前に見せる。
+    /// 選んでいる候補か、候補の無い問いなら打った文字を、確定する前に見せる。
     fn preview(&mut self) {
         let Some(mb) = self.mode.prompt() else { return };
-        let (Some(preview), selected) = (mb.spec().preview, mb.selected().map(str::to_owned)) else { return };
+        let Some(preview) = mb.spec().preview else { return };
+        let selected = match mb.spec().source {
+            Source::Text(_) => Some(mb.input()),
+            _ => mb.selected().map(str::to_owned),
+        };
         if mb.shown == selected {
             return;
         }

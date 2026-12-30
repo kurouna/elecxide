@@ -207,13 +207,14 @@ impl Editor {
         if !self.keyboard.is_running_macro() {
             self.buffers.trim_undo(self.settings().max_undo);
         }
+        // 候補を試しに見せると、見えているものが変わる。見えているものに合わせるのは、その後
+        self.refresh_minibuffer();
         self.read_shown();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();
         self.keep_clock(host);
         self.refresh_panels();
-        self.refresh_minibuffer();
         if std::mem::take(&mut self.display.reveal) {
             self.with_rows(self.windows.focus(), host, display::reveal_cursor);
         }

@@ -12,7 +12,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
-use crate::commands::panels::{files, git_panel, outline, undo};
+use crate::commands::panels::{files, git_panel, outline, settings_panel, undo};
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
@@ -40,6 +40,7 @@ const PANELS: &[&PanelSpec] = &[
     &bookmark::BOOKMARKS,
     &outline::OUTLINE,
     &undo::HISTORY,
+    &settings_panel::SETTINGS,
     &bookmark::RECENT,
     &kill::RING,
     &register::PANEL,

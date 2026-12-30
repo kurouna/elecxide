@@ -111,31 +111,25 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(show_git_branch)), "whether the mode line shows the Git branch of the file"),
         setting("displayDateTimeMode", "display-datetime-mode", "Date and time", &["display-datetime-mode"],
             Flag(field!(show_datetime)), "whether the mode line shows the date and time"),
+        setting("displayDateTimeFormat", "display-datetime-format", "Date and time format", &[],
+            Text(field!(datetime_format)), "the format of the date and time"),
         setting("fontLockMode", "font-lock-mode", "Font lock mode", &["font-lock-mode", "global-font-lock-mode"],
             Flag(field!(font_lock)), "whether syntax highlighting is applied"),
     ]},
     Section { title: "Editing", settings: &[
-        setting("electricPairMode", "electric-pair-mode", "Electric Pair Mode", &["electric-pair-mode"],
+        setting("electricPairMode", "electric-pair-mode", "Electric pair mode", &["electric-pair-mode"],
             Flag(field!(electric_pair)), "whether closing brackets and quotes are inserted automatically"),
-        setting("electricIndentMode", "electric-indent-mode", "Electric Indent Mode", &["electric-indent-mode"],
+        setting("electricIndentMode", "electric-indent-mode", "Electric indent mode", &["electric-indent-mode"],
             Flag(field!(electric_indent)), "whether new lines are indented"),
-        setting("autoFillMode", "auto-fill-mode", "Auto Fill Mode", &["auto-fill-mode"],
+        setting("autoFillMode", "auto-fill-mode", "Auto fill mode", &["auto-fill-mode"],
             Flag(field!(auto_fill)), "whether lines are broken at the wrap column as you type"),
-        setting("completionPreviewMode", "completion-preview-mode", "Completion Preview Mode", &["completion-preview-mode"],
+        setting("completionPreviewMode", "completion-preview-mode", "Completion preview mode", &["completion-preview-mode"],
             Flag(field!(completion_preview)), "whether the rest of a nearby word is shown as you type"),
         setting("wrapColumn", "wrap-column", "Wrap column", &[],
             Number(field!(wrap_column), 1, WRAP_COLUMN_MAX), "the column at which paragraphs are wrapped"),
-        setting("autoSave", "auto-save", "Auto save", &["auto-save"],
-            Flag(field!(auto_save)), "whether modified files are saved from time to time"),
-        setting("autoSaveInterval", "auto-save-interval", "Auto save interval", &[],
-            Number(field!(auto_save_interval), 1, AUTO_SAVE_MAX), "how many minutes pass between auto-saves"),
-        setting("autoRevertClean", "auto-revert-clean", "Auto revert", &[],
-            Flag(field!(auto_revert_clean)), "whether unedited files are read again when they change on disk"),
-        setting("desktopSaveMode", "desktop-save-mode", "Desktop save mode", &["desktop-save-mode"],
-            Flag(field!(desktop_save)), "whether the files and panes of the last run come back"),
-        setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],
+        setting("killRegionDwim", "kill-region-dwim", "Kill region DWIM", &["kill-region-dwim"],
             Flag(field!(kill_region_dwim)), "whether cutting with no selection cuts the previous word"),
-        setting("killRingDeindentMode", "kill-ring-deindent-mode", "Kill Ring Deindent Mode", &["kill-ring-deindent-mode"],
+        setting("killRingDeindentMode", "kill-ring-deindent-mode", "Kill ring deindent mode", &["kill-ring-deindent-mode"],
             Flag(field!(kill_ring_deindent)), "whether killed text loses its leading indentation"),
         setting("clipboardIntegration", "clipboard-integration", "Clipboard integration", &[],
             Flag(field!(clipboard_integration)), "whether kills and yanks use the system clipboard"),
@@ -145,11 +139,17 @@ pub const SECTIONS: &[Section] = &[
             Number(field!(max_undo), 1, UNDO_LIMIT), "how many edits the undo history keeps"),
         setting("caseSensitiveSearch", "case-sensitive-search", "Case sensitive search", &[],
             Flag(field!(case_sensitive_search)), "whether searches distinguish upper and lower case"),
-        setting("displayDateTimeFormat", "display-datetime-format", "Date and time format", &[],
-            Text(field!(datetime_format)), "the format of the date and time"),
     ]},
     Section { title: "Files", settings: &[
-        setting("savePlaceMode", "save-place-mode", "Save Place Mode", &["save-place-mode"],
+        setting("autoSave", "auto-save", "Auto save", &["auto-save"],
+            Flag(field!(auto_save)), "whether modified files are saved from time to time"),
+        setting("autoSaveInterval", "auto-save-interval", "Auto save interval", &[],
+            Number(field!(auto_save_interval), 1, AUTO_SAVE_MAX), "how many minutes pass between auto-saves"),
+        setting("autoRevertClean", "auto-revert-clean", "Auto revert", &[],
+            Flag(field!(auto_revert_clean)), "whether unedited files are read again when they change on disk"),
+        setting("desktopSaveMode", "desktop-save-mode", "Desktop save mode", &["desktop-save-mode"],
+            Flag(field!(desktop_save)), "whether the files and panes of the last run come back"),
+        setting("savePlaceMode", "save-place-mode", "Save place mode", &["save-place-mode"],
             Flag(field!(save_place)), "whether a reopened file starts where you left it"),
         setting("gitTrustedRepositories", "git-trusted-repositories", "Trusted Git repositories", &[],
             Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
@@ -209,6 +209,23 @@ impl Setting {
 
     pub fn is_flag(&self) -> bool {
         matches!(self.kind, Flag(_))
+    }
+
+    /// 初めの値。
+    pub fn standard(&self) -> Value {
+        self.get(&Settings::default())
+    }
+
+    /// 1 つ次か前の値。端では止まり、選ぶものは先頭と末尾がつながる。1 つずつ変えられないものは `None`。
+    pub fn step(&self, value: &Value, forward: bool) -> Option<Value> {
+        if let Number(_, min, max) = self.kind {
+            let n = usize::try_from(value.as_u64()?).ok()?;
+            return Some(if forward { n + 1 } else { n.saturating_sub(1) }.clamp(min, max).into());
+        }
+        let choices = self.choices();
+        let at = choices.iter().position(|c| *c == self.show(value))?;
+        let next = if forward { at + 1 } else { at + choices.len() - 1 } % choices.len();
+        self.parse(choices[next]).ok()
     }
 
     /// 書体の名前の並びか。

@@ -17,13 +17,13 @@ fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
 fn turning_a_flag_on_and_off() {
     let mut h = Harness::new("|");
     h.command("set-electric-pair-mode");
-    assert_eq!(h.editor.prompt().expect("prompt").0, "Electric Pair Mode (on/off) (default off): ");
+    assert_eq!(h.editor.prompt().expect("prompt").0, "Electric pair mode (on/off) (default off): ");
     h.type_text("maybe").keys("Enter");
     assert!(h.editor.prompt().is_some(), "誤りなら閉じない");
     h.keys("C-a C-k").type_text("yes").keys("Enter");
-    assert_eq!((h.message(), h.editor.settings().electric_pair), ("Electric Pair Mode: on", true));
+    assert_eq!((h.message(), h.editor.settings().electric_pair), ("Electric pair mode: on", true));
     h.command("get-electric-pair-mode");
-    assert_eq!(h.message(), "Electric Pair Mode: on");
+    assert_eq!(h.message(), "Electric pair mode: on");
     h.command("electric-pair-mode");
     assert_eq!((h.message(), h.editor.settings().electric_pair), ("electric-pair-mode disabled", false));
     assert_eq!(remembered(&h), [("electricPairMode", json!(true)), ("electricPairMode", json!(false))]);

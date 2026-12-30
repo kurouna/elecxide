@@ -69,6 +69,8 @@ pub(crate) struct Notes {
 pub struct Editor {
     /// 読むのは `settings()`、変えるのは `configure()` だけ。
     settings: Settings,
+    /// 設定が決まるたびに増える。
+    pub(crate) settings_version: u64,
     pub(crate) env: Environment,
     pub(crate) catalog: Catalog,
     pub(crate) buffers: Buffers,
@@ -114,6 +116,7 @@ impl Editor {
             files: Files::default(),
             jobs: Jobs::default(),
             projects: Projects::default(),
+            settings_version: 0,
             clock: Clock::default(),
             auto_save: AutoSave::default(),
             changes: Changes::default(),
@@ -138,6 +141,7 @@ impl Editor {
     pub fn configure(&mut self, settings: Settings) {
         self.kill_ring.set_max(settings.kill_ring_max);
         self.settings = settings;
+        self.settings_version += 1;
     }
 
     /// 1 項目を変え、次回も使うように書き残す。値が合わなければ何もしない。
