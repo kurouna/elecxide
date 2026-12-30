@@ -1,5 +1,7 @@
 //! elecxzy: src/utils/searchUtils.test.ts, searchUtils.findMatch.test.ts, searchUtils.fold.test.ts, searchRegexp.test.ts
 
+use std::time::Instant;
+
 use constants::text::SCAN_WINDOW_BYTES;
 use proptest::prelude::*;
 use text::{Pattern, Text, is_case_sensitive};
@@ -70,5 +72,47 @@ proptest! {
         let at = t.floor(at);
         prop_assert_eq!(lit(&q).find_forward(&t, at), s[at..].find(&q).map(|i| at + i..at + i + q.len()));
         prop_assert_eq!(lit(&q).find_backward(&t, at), s[..at].rfind(&q).map(|i| i..i + q.len()));
+    }
+}
+
+/// 後ろ向きでも、時間は行の長さに比例する。長さを 16 倍にして、2 乗 (256 倍) にはならないことを見る。
+#[test]
+fn backward_regexps_take_linear_time() {
+    for (pattern, ends) in [("a.*", ""), ("a.*b", ""), (r"\w+$", "a\n")] {
+        let pattern = Pattern::regexp(pattern, true).unwrap();
+        let time = |len: usize| {
+            let t = Text::from("a".repeat(len) + ends);
+            let start = Instant::now();
+            let _ = pattern.find_backward(&t, len);
+            start.elapsed().as_secs_f64()
+        };
+        let (small, large) = (time(4_000), time(64_000));
+        assert!(large < small.max(0.001) * 100., "{pattern:?}: {small} s -> {large} s");
+    }
+    let t = Text::from("a".repeat(100_000));
+    assert_eq!(Pattern::regexp("a.*", true).unwrap().find_backward(&t, t.len()), Some(99_999..100_000));
+}
+
+proptest! {
+    /// 後ろ向きは、`before` 以前に終わる一致のうち、いちばん後ろで始まるもの。
+    #[test]
+    fn backward_regexps_find_the_nearest_start(
+        s in "[ab \n漢]{0,30}",
+        far in 0usize..3,
+        pattern in prop::sample::select(vec!["a", "a+", "a.*", "a*", "ab|b", r"\bab?", r"\Bb", "^a", "b$", r"a\s+b", "(?s)a.*b", ""]),
+        before in 0usize..100,
+    ) {
+        // 窓より手前にしか一致が無いこともある
+        let s = s + &"-".repeat(far * SCAN_WINDOW_BYTES);
+        let t = Text::from(s.clone());
+        let before = if far > 0 { t.len() } else { t.floor(before) };
+        // `before` のある行より先の行は、無いものとする
+        let end = s[before..].find('\n').map_or(s.len(), |i| before + i + 1);
+        let s = &s[..end];
+        let regex = regex::RegexBuilder::new(pattern).multi_line(true).build().unwrap();
+        let near = s.char_indices().map(|(i, _)| i).chain([s.len()]).filter(|i| *i < 100 || *i + 1 >= s.len());
+        let mut starts = near.filter_map(|i| regex.find_at(s, i).filter(|m| m.start() == i && m.end() <= before));
+        let wanted = starts.next_back().map(|m| m.range());
+        prop_assert_eq!(Pattern::regexp(pattern, true).unwrap().find_backward(&t, before), wanted);
     }
 }

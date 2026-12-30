@@ -107,6 +107,17 @@ pub struct Preedit {
     pub selected: Option<usize>,
 }
 
+impl Preedit {
+    /// 文節の範囲を、文字の切れ目に載せる。外から届くので、文字の途中や外を指すことがある。
+    pub(crate) fn checked(mut self) -> Self {
+        let text = &self.text;
+        let on_text = |t: Range<usize>| text.floor_char_boundary(t.start)..text.floor_char_boundary(t.end);
+        self.target =
+            self.target.take().filter(|t| t.end <= text.len()).map(on_text).filter(|t| t.start < t.end);
+        self
+    }
+}
+
 /// 使ったか。使わなければ、UI は文字の入力として続ける。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]

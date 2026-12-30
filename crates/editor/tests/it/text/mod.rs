@@ -9,4 +9,5 @@ mod mark;
 mod motion;
 mod protect;
 mod rectangle;
+mod round_trip;
 mod undo;

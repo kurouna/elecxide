@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use constants::text::CHANGE_LOG_MAX_ENTRIES;
+use constants::text::{CHANGE_LOG_MAX_CHANGES, CHANGE_LOG_MAX_ENTRIES};
 
 use crate::Patch;
 
@@ -11,6 +11,8 @@ pub struct ChangeLog {
     entries: VecDeque<Patch>,
     /// `entries` の先頭より前に捨てた件数。最後の編集の番号は `dropped + entries.len()`。
     dropped: u64,
+    /// `entries` が持つ、置き換えた所の数の合計。
+    changes: usize,
 }
 
 impl ChangeLog {
@@ -20,6 +22,7 @@ impl ChangeLog {
     }
 
     pub fn push(&mut self, patch: Patch) -> &Patch {
+        self.changes += patch.len();
         self.entries.push_back(patch);
         &self.entries[self.entries.len() - 1]
     }
@@ -27,16 +30,23 @@ impl ChangeLog {
     /// 古い記録を捨てる。読み手が追い付いた後に呼べば、だれも読み損なわない。
     pub fn trim(&mut self) {
         if self.entries.len() > CHANGE_LOG_MAX_ENTRIES {
-            let drop = self.entries.len() - CHANGE_LOG_MAX_ENTRIES / 2;
-            self.entries.drain(..drop);
-            self.dropped += drop as u64;
+            self.forget(self.entries.len() - CHANGE_LOG_MAX_ENTRIES / 2);
         }
+        while self.changes > CHANGE_LOG_MAX_CHANGES {
+            self.forget(1);
+        }
+    }
+
+    fn forget(&mut self, count: usize) {
+        self.changes -= self.entries.drain(..count).map(|patch| patch.len()).sum::<usize>();
+        self.dropped += count as u64;
     }
 
     /// 本文を丸ごと入れ替えた。それより前を見ていた読み手は全部を読み直す。
     pub fn reset(&mut self) {
         self.dropped = self.seq() + 1;
         self.entries.clear();
+        self.changes = 0;
     }
 
     /// `seq` より後の編集を古い順に。もう残っていない、または未来の番号なら `None` (全部を読み直す)。

@@ -1,5 +1,6 @@
 //! 文字と改行の入力。括弧の補完と自動の字下げもここで決める。
 
+use text::normalize_newlines;
 use transform::{break_line, indentation, newline_indent};
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, repeated};
@@ -34,7 +35,7 @@ enum Pair {
 
 fn self_insert(c: &mut Context<'_>) -> CommandResult {
     let count = c.count();
-    let s = c.arg(0).to_owned();
+    let s = normalize_newlines(c.arg(0).to_owned());
     let (pairs, overwrite) = (c.editor.settings().electric_pair, c.editor.keyboard.overwrite);
     let options = c.editor.settings();
     let is_filling = options.auto_fill && c.editor.mode.prompt().is_none();

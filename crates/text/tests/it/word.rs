@@ -1,6 +1,6 @@
 //! elecxzy: Buffer.test.ts「単語境界」、Buffer.invariants.test.ts「語・文の境界探索」
 
-use constants::text::WORD_WINDOW_BYTES;
+use constants::text::{WORD_MAX_BYTES, WORD_WINDOW_BYTES};
 use proptest::prelude::*;
 use text::Text;
 
@@ -55,4 +55,18 @@ proptest! {
         prop_assert!((at..=t.len()).contains(&t.next_sentence_end(at)));
         prop_assert!((0..=at).contains(&t.prev_sentence_start(at)));
     }
+}
+
+/// 一度に調べる長さより長い語でも、語の端まで動く。
+#[test]
+fn long_words_are_one_word() {
+    for len in [WORD_WINDOW_BYTES - 1, WORD_WINDOW_BYTES, WORD_WINDOW_BYTES + 1, WORD_WINDOW_BYTES * 5] {
+        let t = Text::from(format!("ab {} cd", "x".repeat(len)));
+        assert_eq!(t.next_word_end(2), 3 + len);
+        assert_eq!(t.prev_word_start(3 + len), 3);
+        assert_eq!(t.word_range_at(3 + len / 2), 3..3 + len);
+    }
+    // 限りなく長いものでは、途中で止まる
+    let t = Text::from("x".repeat(WORD_MAX_BYTES * 3));
+    assert!((WORD_MAX_BYTES / 2..=WORD_MAX_BYTES * 2).contains(&t.next_word_end(0)));
 }

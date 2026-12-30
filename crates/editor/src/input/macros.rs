@@ -5,6 +5,8 @@ use crate::event::Input;
 #[derive(Debug, Default)]
 pub(crate) struct Macros {
     recording: Option<Vec<Input>>,
+    /// 最後に記録したキーが使われず、UI が送ってくるはずの文字。
+    expected: Option<char>,
     /// いま打っているキー列が、記録の何番目から始まったか。終える操作そのものを記録から除く。
     sequence_start: usize,
     last: Vec<Input>,
@@ -16,11 +18,25 @@ impl Macros {
     }
 
     pub fn start(&mut self) {
-        (self.recording, self.sequence_start) = (Some(Vec::new()), 0);
+        (self.recording, self.sequence_start, self.expected) = (Some(Vec::new()), 0, None);
     }
 
+    /// 1 打を 1 つで記録する。使われなかったキーの文字は、再生するときの状態で決まるので、キーだけを残す。
     pub fn record(&mut self, input: Input) {
-        self.recording.iter_mut().for_each(|r| r.push(input.clone()));
+        let Some(recording) = &mut self.recording else { return };
+        if let Some(expected) = self.expected.take() {
+            if matches!(&input, Input::Text(s) if s.parse() == Ok(expected)) {
+                return;
+            }
+            // 変換やデッドキーで、キーと違うものになった
+            recording.pop();
+        }
+        recording.push(input);
+    }
+
+    /// 最後に記録したキーは使われなかった。続けて文字が届く。
+    pub fn expect_text(&mut self, c: char) {
+        self.expected = self.recording.is_some().then_some(c);
     }
 
     /// 最後に記録したキーから、新しいキー列が始まる。

@@ -17,6 +17,15 @@ fn answering_one_by_one() {
     assert_eq!(h.text(), "b a a a", "1 件ずつ戻せる");
 }
 
+/// `\B` や `\b` は前の文字を見る。残りをまとめて置き換えても、今の一致を落とさない。
+#[test]
+fn the_rest_sees_what_comes_before() {
+    let mut h = Harness::new("|xfoo yfoo foo\n");
+    h.execute("query-replace-regexp", &[r"\Bfoo", "bar"]);
+    h.keys("!");
+    assert_eq!(h.text(), "xbar ybar foo\n");
+}
+
 #[test]
 fn the_rest_at_once() {
     let mut h = ask("|a a a", "M-%", "a", "bb");

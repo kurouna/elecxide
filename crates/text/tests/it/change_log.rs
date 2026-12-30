@@ -1,6 +1,6 @@
 //! elecxzy: src/core/ChangeLog.test.ts
 
-use constants::text::CHANGE_LOG_MAX_ENTRIES;
+use constants::text::{CHANGE_LOG_MAX_CHANGES, CHANGE_LOG_MAX_ENTRIES};
 use text::{ChangeLog, Patch, Text};
 
 /// `start` に 1 文字入れる編集。
@@ -47,4 +47,18 @@ fn reset_makes_every_reader_start_over() {
     log.reset();
     assert_eq!(starts(&log, seen), None);
     assert_eq!(starts(&log, log.seq()), Some(vec![]));
+}
+
+/// 1 度に何十万か所も変えると、件数が少なくてもメモリを使う。
+#[test]
+fn large_edits_are_forgotten_sooner() {
+    let mut text = Text::from("a ".repeat(CHANGE_LOG_MAX_CHANGES));
+    let edits: Vec<_> = (0..CHANGE_LOG_MAX_CHANGES).map(|i| (i * 2..i * 2 + 1, "b")).collect();
+    let mut log = ChangeLog::default();
+    log.push(insert(0));
+    log.push(text.edit(&edits));
+    log.push(insert(1));
+    log.trim();
+    assert_eq!((log.seq(), starts(&log, 1)), (3, None));
+    assert_eq!(starts(&log, 2), Some(vec![1]), "新しいものは残す");
 }

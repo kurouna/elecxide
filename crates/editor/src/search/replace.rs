@@ -74,10 +74,11 @@ pub(crate) fn replace_all(
     pattern: &Pattern,
     with: &Template,
 ) -> Vec<(Range<usize>, String)> {
-    let start = range.start;
-    let source = text.slice(range);
+    // `\b` のように前の文字を見る式もあるので、1 文字前から渡す
+    let start = text.floor(range.start.saturating_sub(1));
+    let source = text.slice(start..range.end);
     let edit = |m: Match| (start + m.start..start + m.end, with.expand(pattern, &source, m.start));
-    pattern.matches_in(&source).map(edit).collect()
+    pattern.matches_from(&source, range.start - start).map(edit).collect()
 }
 
 /// 1 件ずつ尋ねる置換の途中。

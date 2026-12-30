@@ -11,10 +11,16 @@ pub mod text {
     pub const SCAN_WINDOW_BYTES: usize = 64 * 1024;
     /// 単語の境界を探すときに、辞書へ一度に渡すバイト数。
     pub const WORD_WINDOW_BYTES: usize = 4 * 1024;
+    /// 1 つの単語として扱う長さの上限。1 行だけの巨大なデータでも、1 打鍵で全体を調べない。
+    pub const WORD_MAX_BYTES: usize = 1024 * 1024;
     /// 1 度の編集がこの数以下なら 1 つずつ木に当てる。多ければつないで 1 つにし、木を細切れにしない。
     pub const SPLICE_MAX_EDITS: usize = 256;
+    /// まとめるときも、これより離れた所の間の本文は写さない。
+    pub const SPLICE_MAX_GAP: usize = 4 * 1024;
     /// 変更の記録の件数。超えると古い半分を捨てる。
     pub const CHANGE_LOG_MAX_ENTRIES: usize = 2000;
+    /// 記録に残す、置き換えた所の数の合計。1 か所で 80 バイトほど使う。
+    pub const CHANGE_LOG_MAX_CHANGES: usize = 100_000;
 }
 
 /// 編集の履歴とリング。

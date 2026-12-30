@@ -424,7 +424,7 @@ impl Editor {
             return Vec::new();
         }
         let len = preedit.text.len();
-        let target = preedit.target.clone().filter(|t| t.end <= len);
+        let target = preedit.target.clone();
         let caret = target.as_ref().map_or(len, |t| t.start);
         let spans = [(0..len, Face::Preedit)].into_iter().chain(target.map(|t| (t, Face::PreeditTarget)));
         let at = self.mode.prompt().map_or(self.view().cursor, |mb| mb.view.cursor);

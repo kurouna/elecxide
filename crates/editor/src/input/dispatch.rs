@@ -125,7 +125,7 @@ impl Editor {
             && let Some(step) = self.keyboard.steps.pop_front()
         {
             match step {
-                Step::Input(input) => _ = self.step(input, host),
+                Step::Input(input) => self.replay(input, host),
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd { buffer, first } => {
@@ -157,7 +157,24 @@ impl Editor {
     fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         self.keyboard.typed += 1;
         self.keyboard.macros.record(input.clone());
-        self.step(input, host)
+        let key = if let Input::Key(chord) = &input { chord.printable() } else { None };
+        let handled = self.step(input, host);
+        if handled == Handled::No
+            && let Some(c) = key
+        {
+            self.keyboard.macros.expect_text(c);
+        }
+        handled
+    }
+
+    /// マクロの 1 打。使われなかったキーを文字にするのは、打つときは UI の役目。
+    fn replay(&mut self, input: Input, host: &mut dyn Host) {
+        let key = if let Input::Key(chord) = &input { chord.printable() } else { None };
+        if self.step(input, host) == Handled::No
+            && let Some(c) = key
+        {
+            _ = self.step(Input::Text(c.into()), host);
+        }
     }
 
     /// キーを打つか、カーソルか本文が変われば、カーソルを見える所に出す。境目を引いたりしただけなら、読んでいる所を動かさない。
@@ -194,7 +211,7 @@ impl Editor {
                 self.keyboard.grab = None;
                 self.text(&s, host);
             }
-            Input::Preedit(preedit) => self.keyboard.preedit = preedit,
+            Input::Preedit(preedit) => self.keyboard.preedit = preedit.checked(),
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
             Input::Press { window, action } => self.press(window, action, host),

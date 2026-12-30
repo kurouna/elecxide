@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use constants::text::{SPLICE_MAX_EDITS, SPLICE_MAX_GAP};
+
 use crate::{LineCol, Text};
 
 /// 1 か所の置き換え。位置はどれも、編集の前の本文でのもの。
@@ -106,15 +108,21 @@ impl Text {
         patch
     }
 
-    /// 多ければ、まとめて 1 つにつないでから入れる。木が細切れにならない。
+    /// 多ければ、近いものどうしをつないでから入れる。木が細切れにならない。
     fn splice<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) {
-        let (Some((first, _)), Some((last, _))) = (edits.first(), edits.last()) else { return };
-        if edits.len() <= constants::text::SPLICE_MAX_EDITS {
+        if edits.len() <= SPLICE_MAX_EDITS {
             for (range, with) in edits.iter().rev() {
                 self.replace(range.clone(), with.as_ref());
             }
             return;
         }
+        for near in edits.chunk_by(|(a, _), (b, _)| b.start - a.end <= SPLICE_MAX_GAP).rev() {
+            self.splice_near(near);
+        }
+    }
+
+    fn splice_near<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) {
+        let (Some((first, _)), Some((last, _))) = (edits.first(), edits.last()) else { return };
         let whole = first.start..last.end;
         let mut joined = String::with_capacity(whole.len());
         let mut copied = whole.start;

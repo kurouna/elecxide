@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use constants::text::{SPLICE_MAX_EDITS, SPLICE_MAX_GAP};
 use proptest::prelude::*;
 use text::{Bias, Text};
 
@@ -98,4 +99,22 @@ fn many_edits_give_the_same_text() {
         assert_eq!(whole.slice(0..whole.len()), naive);
         assert!(whole.piece_count() < 10);
     }
+}
+
+/// 離れた所をたくさん変えても、間の本文は写さない。
+#[test]
+fn far_edits_do_not_copy_what_lies_between() {
+    let gap = "x".repeat(SPLICE_MAX_GAP * 2);
+    let source = format!("a{gap}").repeat(SPLICE_MAX_EDITS + 1);
+    let edits: Vec<_> =
+        (0..=SPLICE_MAX_EDITS).map(|i| i * (gap.len() + 1)).map(|at| (at..at + 1, "b")).collect();
+    let mut text = Text::from(source.as_str());
+    text.edit(&edits);
+    assert_eq!(text.to_string(), source.replace('a', "b"));
+    assert!(text.piece_count() > SPLICE_MAX_EDITS, "{}", text.piece_count());
+    // 近い所どうしは 1 つにまとめる
+    let edits: Vec<_> = (0..1000).map(|i| (i * 3..i * 3 + 1, "b")).collect();
+    let mut text = Text::from("a  ".repeat(1000));
+    text.edit(&edits);
+    assert_eq!((text.to_string(), text.piece_count() < 4), ("b  ".repeat(1000), true));
 }
