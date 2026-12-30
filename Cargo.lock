@@ -1119,6 +1119,7 @@ dependencies = [
  "testkit",
  "text",
  "transform",
+ "translate",
 ]
 
 [[package]]
@@ -2236,6 +2237,7 @@ dependencies = [
  "markdown",
  "mermaid",
  "notify",
+ "plamo",
  "platform",
  "proptest",
  "serde_json",
@@ -2246,6 +2248,7 @@ dependencies = [
  "tempfile",
  "testkit",
  "text",
+ "translate",
 ]
 
 [[package]]
@@ -3808,6 +3811,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "plamo"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "serde_json",
+ "translate",
+]
+
+[[package]]
 name = "platform"
 version = "0.1.0"
 dependencies = [
@@ -5291,6 +5304,15 @@ dependencies = [
  "proptest",
  "serde_json",
  "text",
+]
+
+[[package]]
+name = "translate"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "icu_segmenter",
+ "proptest",
 ]
 
 [[package]]
