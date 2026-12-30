@@ -7,6 +7,7 @@ use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 use constants::files::UTF8;
 
 use crate::model::language::Language;
+use crate::model::listing::Listing;
 use crate::model::marker::{Marker, Markers, Span};
 use crate::model::undo::{History, Version};
 
@@ -26,6 +27,8 @@ pub enum BufferKind {
     File,
     /// `*scratch*`。変更しても保存を求めない。
     Scratch,
+    /// 編集器が作って見せる一覧。
+    Listing,
 }
 
 /// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
@@ -56,6 +59,8 @@ pub struct Buffer {
     pub visual_line: bool,
     /// 最後に見ていたビューのカーソル。別のペインで開いたときの初期位置。
     pub last_point: usize,
+    /// 一覧なら、行ごとの行き先。
+    pub(crate) listing: Option<Listing>,
     text: Text,
     log: ChangeLog,
     markers: Markers,
@@ -87,6 +92,7 @@ impl Buffer {
             truncate_lines: None,
             visual_line: false,
             last_point: 0,
+            listing: None,
             text: normalize_newlines(content).into(),
             log: ChangeLog::default(),
             markers: Markers::default(),
@@ -99,6 +105,21 @@ impl Buffer {
             kind: BufferKind::Scratch,
             ..Self::new("*scratch*", String::new(), UTF8.into(), line_ending, max_undo)
         }
+    }
+
+    pub(crate) fn listing(name: &str, line_ending: LineEnding, max_undo: usize) -> Self {
+        Self {
+            kind: BufferKind::Listing,
+            read_only: true,
+            truncate_lines: Some(true),
+            ..Self::new(name, String::new(), UTF8.into(), line_ending, max_undo)
+        }
+    }
+
+    /// 一覧の中身を入れ替える。
+    pub(crate) fn fill(&mut self, content: String, listing: Listing, max_undo: usize) {
+        self.reset(content, UTF8.into(), max_undo);
+        self.listing = Some(listing);
     }
 
     pub fn set_path(&mut self, path: PathBuf) {

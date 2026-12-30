@@ -10,6 +10,7 @@ use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
 use crate::paths;
+use crate::window::layout::Axis;
 
 const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {
     format!("Switch to buffer (default {}): ", ask.editor.buffers[&ask.editor.other_buffer()].name)
@@ -146,7 +147,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("switch-to-buffer-other-window", "Show a buffer in the other pane", WINDOWS, |c| {
         let id = named(c, 0)?;
-        c.editor.select_other_window();
+        c.editor.select_other_window(Axis::Row);
         c.editor.show_buffer(id);
         Ok(())
     })

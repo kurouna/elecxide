@@ -80,6 +80,17 @@ pub mod display {
     pub const CANDIDATE_ROWS: usize = 12;
 }
 
+/// 一覧のバッファ。
+pub mod listing {
+    /// `occur` が並べる行の上限。
+    pub const OCCUR_MAX_LINES: usize = 10_000;
+    /// 1 行に見せるバイト数の上限。改行の無い巨大な行を写し取らないため。
+    pub const OCCUR_LINE_BYTES: usize = 1000;
+    /// コマンドの一覧の、キーと名前の欄の幅の上限。
+    pub const APROPOS_KEY_COLUMNS: usize = 20;
+    pub const APROPOS_NAME_COLUMNS: usize = 40;
+}
+
 /// 描画。長さはピクセル。
 pub mod ui {
     /// 幅を覚えておく文字の数。日本語の文書でよく使う字が収まる。

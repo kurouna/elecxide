@@ -147,6 +147,7 @@ impl Source {
     pub(crate) fn history(&self) -> &'static str {
         match self {
             Self::Text => "text",
+            Self::Words(history) => history,
             Self::File => "file",
             Self::Pick(picker) => picker.history,
             Self::Char | Self::Key | Self::Choice(_) => "",

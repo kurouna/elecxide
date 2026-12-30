@@ -21,6 +21,7 @@ use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::highlight::Highlights;
 use crate::model::kill_ring::KillRing;
+use crate::model::marker::Span;
 use crate::model::view::View;
 use crate::options::{Environment, Options};
 use crate::window::layout::{Rect, WindowId};
@@ -88,6 +89,10 @@ pub struct Editor {
     pub(crate) renaming: Vec<(Request, BufferId)>,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     pub(crate) expanded: Vec<Range<usize>>,
+    /// `next-error` がたどる一覧。
+    pub(crate) results: Option<BufferId>,
+    /// 飛んだ先。次のキーを打つまで目立たせる。
+    pub(crate) locus: Option<(BufferId, Span)>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     pub(crate) conflicts: VecDeque<(BufferId, std::path::PathBuf)>,
     /// 書き終わるのを待って終了する。
@@ -133,6 +138,8 @@ impl Editor {
             saving: Vec::new(),
             renaming: Vec::new(),
             expanded: Vec::new(),
+            results: None,
+            locus: None,
             conflicts: VecDeque::new(),
             quitting: false,
             highlights: BTreeMap::new(),
@@ -247,9 +254,16 @@ impl Editor {
         if let Some(buffer) = self.buffers.get(&id) {
             self.windows.show(window, id, buffer);
         }
-        self.recent.retain(|b| *b != id);
-        self.recent.insert(0, id);
+        self.touch(id);
         self.reveal = true;
+    }
+
+    /// 最近使ったものの先頭にする。
+    pub(crate) fn touch(&mut self, id: BufferId) {
+        if self.recent.first() != Some(&id) {
+            self.recent.retain(|b| *b != id);
+            self.recent.insert(0, id);
+        }
     }
 
     /// 今のカーソルを、別のペインで開くときのためにバッファへ残す。

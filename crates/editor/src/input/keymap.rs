@@ -66,15 +66,24 @@ pub enum Layer {
     Replace,
     /// 矢印キーで字下げをずらす間。
     IndentRigidly,
+    /// 一致する行の一覧。
+    Occur,
+    /// コマンドの一覧。
+    Apropos,
+    /// バッファの一覧。
+    BufferMenu,
 }
 
 impl Layer {
-    const ALL: [(Self, &'static str); 5] = [
+    const ALL: [(Self, &'static str); 8] = [
         (Self::Global, "global"),
         (Self::Minibuffer, "minibuffer"),
         (Self::Search, "isearch"),
         (Self::Replace, "query-replace"),
         (Self::IndentRigidly, "indent-rigidly"),
+        (Self::Occur, "occur"),
+        (Self::Apropos, "apropos"),
+        (Self::BufferMenu, "buffer-menu"),
     ];
 
     pub fn all() -> impl Iterator<Item = Self> {

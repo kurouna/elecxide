@@ -217,6 +217,8 @@ impl Editor {
     fn settle(&mut self, host: &mut dyn Host) {
         self.ask_about_conflicts(host);
         self.follow_edits();
+        // ペインを移っただけのときも、使ったことになる
+        self.touch(self.view().buffer);
         if std::mem::take(&mut self.reveal) {
             let composing = self.composing().to_owned();
             self.with_rows(self.windows.active(), host, |rows, view| {
@@ -238,6 +240,7 @@ impl Editor {
 
     fn key(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         self.echo = None;
+        self.locus = None;
         if let Some(mb) = self.mode.prompt_mut() {
             mb.notice = None;
         }
@@ -263,7 +266,7 @@ impl Editor {
             return Handled::Yes;
         }
         self.pending.push(chord);
-        let (found, layer) = self.keymaps.lookup(self.mode.layers(), &self.pending);
+        let (found, layer) = self.keymaps.lookup(&self.layers(), &self.pending);
         match found {
             Lookup::Prefix => self.echo = Some(describe(&self.pending) + "-"),
             Lookup::Command(name) => {
@@ -274,6 +277,12 @@ impl Editor {
             Lookup::Unbound => return self.unbound(host),
         }
         Handled::Yes
+    }
+
+    /// キーを引く層。後のものほど優先する。
+    fn layers(&self) -> Vec<Layer> {
+        let own = self.buffer().listing.as_ref().map(|l| l.layer).filter(|_| self.mode.is_edit());
+        self.mode.layers().iter().copied().chain(own).collect()
     }
 
     pub(crate) fn cancel_keys(&mut self) {
@@ -328,7 +337,7 @@ impl Editor {
     /// 割り当ての無い Shift 付きのキーは、Shift なしの動きにする。カーソルの移動なら、動いた範囲を選ぶ。
     fn shifted(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         let plain = Chord { shift: false, ..chord };
-        let moves = matches!(self.keymaps.lookup(self.mode.layers(), &[plain]), (Lookup::Command(name), _)
+        let moves = matches!(self.keymaps.lookup(&self.layers(), &[plain]), (Lookup::Command(name), _)
             if self.catalog.get(name).is_some_and(|c| c.traits.contains(Traits::FIELD) && !c.traits.contains(Traits::EDITS)));
         if moves && self.doc().region().is_none() {
             let mut doc = self.doc();
@@ -409,7 +418,7 @@ impl Editor {
     }
 
     /// ペインの本文を、段の並びとして使う。
-    fn with_rows<R>(
+    pub(crate) fn with_rows<R>(
         &mut self,
         window: WindowId,
         measure: &dyn TextMeasure,

@@ -8,6 +8,7 @@ mod keymap;
 mod keys;
 mod kill;
 mod lines;
+mod listing;
 mod macros;
 mod mark;
 mod minibuffer;

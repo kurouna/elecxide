@@ -12,7 +12,8 @@ use crate::editor::Editor;
 use crate::event::Preedit;
 use crate::host::TextMeasure;
 use crate::input::mode::Mode;
-use crate::model::buffer::{Buffer, BufferId};
+use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::listing::Listing;
 use crate::model::view::{Anchor, View};
 use crate::window::layout::{Rect, WindowId};
 
@@ -263,6 +264,13 @@ impl Editor {
             pattern: None,
             over: Vec::new(),
         };
+        let buffer = &self.buffers[&view.buffer];
+        if let Some(line) = buffer.listing.as_ref().and_then(Listing::current_line) {
+            marks.over.push((text.line_range(line), Face::Selected));
+        }
+        if let Some((_, locus)) = self.locus.as_ref().filter(|(id, _)| *id == view.buffer) {
+            marks.over.push((locus.range(), Face::CurrentMatch));
+        }
         if !is_active {
             return marks;
         }
@@ -296,7 +304,9 @@ impl Editor {
                 row.spans.push((at.start - range.start..at.end - range.start, face));
             }
         };
-        if let Some(highlights) = self.highlights.get(&buffer).filter(|_| self.options.font_lock) {
+        // 一覧の色は中身の一部なので、色分けを切っても残す
+        let is_colored = self.options.font_lock || self.buffers[&buffer].kind == BufferKind::Listing;
+        if let Some(highlights) = self.highlights.get(&buffer).filter(|_| is_colored) {
             highlights.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
         }
         if let Some(region) = &marks.region {

@@ -4,7 +4,6 @@ use super::{INTERNAL, NONE, TRANSPARENT, prompt};
 use crate::command::{ArgSpec, CommandSpec};
 use crate::event::Effect;
 use crate::input::dispatch::Argument;
-use crate::input::keymap::Layer;
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into())];
 
@@ -26,17 +25,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.argument = Some(argument);
         Ok(())
     }),
-    CommandSpec::new("where-is", "Show the keys that run a command", NONE, |c| {
-        let name = c.arg(0).to_owned();
-        let keys = c.editor.keymaps.layer(Layer::Global).keys_of(&name);
-        c.echo(if keys.is_empty() {
-            format!("{name} is not on any key")
-        } else {
-            format!("{name} is on {}", keys.join(", "))
-        });
-        Ok(())
-    })
-    .args(COMMAND),
     CommandSpec::new("version", "Show the version", NONE, |c| {
         c.echo(format!("{WINDOW_TITLE} {}", env!("CARGO_PKG_VERSION")));
         Ok(())

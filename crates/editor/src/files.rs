@@ -99,17 +99,17 @@ impl Editor {
     fn visit(&mut self, id: BufferId, other_window: bool) {
         let before = self.windows.configuration();
         if other_window {
-            self.select_other_window();
+            self.select_other_window(Axis::Row);
         }
         self.show_buffer(id);
         self.windows.record(before);
     }
 
     /// 別のペインを選ぶ。1 つしか無ければ分ける。
-    pub(crate) fn select_other_window(&mut self) {
+    pub(crate) fn select_other_window(&mut self, axis: Axis) {
         self.remember_point();
         let next = match self.windows.neighbor(1) {
-            only if only == self.windows.active() => self.windows.split(Axis::Row),
+            only if only == self.windows.active() => self.windows.split(axis),
             next => next,
         };
         self.windows.select(next);

@@ -33,6 +33,14 @@
     "M-g g": "goto-line",
     "M-g M-g": "goto-line",
     "M-g c": "goto-char",
+    "M-g n": "next-error",
+    "M-g M-n": "next-error",
+    "C-x `": "next-error",
+    "M-g p": "previous-error",
+    "M-g M-p": "previous-error",
+    "M-s o": "occur",
+    "M-h": "apropos-command",
+    "C-x C-b": "list-buffers",
 
     "Enter": "newline",
     "C-m": "newline",
@@ -203,5 +211,30 @@
     "Enter": "transient-exit",
     "Escape": "transient-exit",
     "C-g": "transient-exit"
+  },
+  "occur": {
+    "Enter": "listing-visit",
+    "f": "listing-visit",
+    "F4": "listing-visit",
+    "C-o": "listing-display",
+    "n": "next-error-no-select",
+    "p": "previous-error-no-select",
+    "M-n": "listing-next",
+    "M-p": "listing-previous",
+    "q": "quit-window"
+  },
+  "apropos": {
+    "Enter": "listing-visit",
+    "n": "next-line",
+    "p": "previous-line",
+    "q": "quit-window"
+  },
+  "buffer-menu": {
+    "Enter": "listing-visit",
+    "f": "listing-visit",
+    "n": "next-line",
+    "p": "previous-line",
+    "g": "list-buffers",
+    "q": "quit-window"
   }
 }

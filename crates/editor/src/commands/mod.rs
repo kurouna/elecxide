@@ -1,5 +1,7 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod apropos;
+mod buffer_menu;
 mod dabbrev;
 mod edit;
 mod file;
@@ -7,11 +9,13 @@ mod fill;
 mod indent;
 mod kill;
 mod lines;
+mod listing;
 mod macros;
 mod mark;
 mod minibuffer;
 mod misc;
 mod motion;
+mod occur;
 mod prompt;
 mod rectangle;
 mod register;
@@ -61,6 +65,10 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     rectangle::COMMANDS,
     register::COMMANDS,
     search::COMMANDS,
+    listing::COMMANDS,
+    occur::COMMANDS,
+    apropos::COMMANDS,
+    buffer_menu::COMMANDS,
     replace::COMMANDS,
     file::COMMANDS,
     window::COMMANDS,
