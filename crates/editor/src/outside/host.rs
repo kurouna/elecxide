@@ -1,19 +1,25 @@
 //! `Editor` が呼び出しの間だけ借りる、外の世界。
 
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 use std::rc::Rc;
 
 use text::{byte_at_column, column_at_byte};
 use transform::DateTime;
 
 /// 行の中の横の位置 (ピクセル)。日本語の代替フォントは半角 2 つ分とは限らないので、描く側の実測を使う。
+///
+/// 行の幅は `width` で求める。`x_at` に行末を渡すと、右から左へ書く行では左端が返る。
 pub trait TextMeasure {
+    /// カーソルを置く横位置。
     fn x_at(&self, line: &str, byte: usize) -> f32;
+    fn width(&self, line: &str) -> f32;
+    /// `range` の文字が占める左端と右端。
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32);
     /// `x` にある文字の始まり。行より右は行末。
     fn byte_at(&self, line: &str, x: f32) -> usize;
     /// 書記素 1 つの幅。何度も呼ばれるので、描く側は覚えておく。
     fn advance(&self, grapheme: &str) -> f32 {
-        self.x_at(grapheme, grapheme.len())
+        self.width(grapheme)
     }
     /// 別の書体での実測。書体を選べない所では、今の書体のまま。
     fn in_fonts(&self, _families: &[String]) -> Option<Rc<dyn TextMeasure>> {
@@ -62,6 +68,14 @@ pub struct Cells {
 impl TextMeasure for Cells {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         column_at_byte(line, byte, self.tab_width) as f32
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.x_at(line, line.len())
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        (self.x_at(line, range.start), self.x_at(line, range.end))
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {

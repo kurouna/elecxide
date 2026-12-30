@@ -2,8 +2,11 @@
 
 use std::rc::Rc;
 
-use constants::ui::{BADGE_RADIUS, BORDER, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET, THUMB_INSET};
-use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
+use constants::style::RECORDING;
+use constants::ui::{
+    BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET, THUMB_INSET,
+};
+use editor::{Bottom, CursorShape, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
@@ -16,7 +19,7 @@ pub(crate) struct Painter {
     pub theme: Rc<Theme>,
     pub metrics: Metrics,
     pub geometry: Geometry,
-    pub preedit_popup: Option<Popup>,
+    pub preedit_popup: Option<Rc<Popup>>,
 }
 
 pub(crate) fn hsla(color: Color) -> Hsla {
@@ -118,7 +121,7 @@ impl Painter {
         let body = w.body;
         window.with_content_mask(Some(ContentMask { bounds: bounds(body) }), |window| {
             // 今いる行の番号は、明るくする
-            let current = w.cursor.filter(|_| w.is_active).map(|c| w.rows[c.row].line);
+            let current = w.cursor.filter(|_| w.is_active).and_then(|c| Some(w.rows.get(c.row)?.line));
             let here = self.theme.color(Part::Foreground).faded(QUIET);
             for (i, row) in w.rows.iter().enumerate() {
                 let y = self.geometry.row_y(w, i);
@@ -135,19 +138,19 @@ impl Painter {
                     self.label(tail, x, y, color, window, cx);
                 }
                 let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
-                let places = [text.x - self.metrics.x_at(CUT, CUT.len()), text.x + text.width];
+                let places = [text.x - self.metrics.advance(CUT), text.x + text.width];
                 for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
                     let quiet = self.theme.color(Part::Foreground).faded(QUIET);
                     self.label(CUT, x, y, quiet, window, cx);
                 }
                 window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
-                    let x = w.rect.x + w.gutter - row.scroll_x;
+                    let x = self.geometry.row_x(w, row);
                     self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
                 });
                 if let Some(number) = row.number {
                     let number = number.to_string();
-                    let width = self.metrics.x_at(&number, number.len());
-                    let digit = self.metrics.x_at("0", 1);
+                    let width = self.metrics.width(&number);
+                    let digit = self.metrics.advance("0");
                     self.label(
                         &number,
                         w.rect.x + w.gutter - digit - width,
@@ -160,13 +163,11 @@ impl Painter {
             }
             let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
             if let Some(row) = self.geometry.cursor_row(w).filter(|_| !is_typing) {
-                let cursor = self.geometry.cursor(&row, w.mode_line.is_overwrite, &self.metrics);
-                let color = hsla(self.theme.color(Part::Cursor)).opacity(FAINT);
-                window.paint_quad(fill(bounds(cursor), color));
+                self.cursor(row.shape, self.geometry.cursor(&row, &self.metrics), false, window);
             }
             for label in &w.labels {
-                let x = w.rect.x + w.gutter - w.rows[label.row].scroll_x;
-                let x = x + self.metrics.x_at(&w.rows[label.row].text, label.byte);
+                let Some(row) = w.rows.get(label.row) else { continue };
+                let x = self.geometry.row_x(w, row) + self.metrics.x_at(&row.text, label.byte);
                 let spans = vec![(0..label.text.len(), Face::Label)];
                 let text = Row { text: label.text.clone(), spans, ..Row::default() };
                 self.row(
@@ -192,6 +193,46 @@ impl Painter {
         }
     }
 
+    /// カーソルの形。`is_lit` でなければ、打っている所ではないと分かるように控えめに描く。
+    pub fn cursor(&self, shape: CursorShape, at: Rect, is_lit: bool, window: &mut Window) {
+        let color = hsla(self.theme.color(Part::Cursor));
+        let (at, color) = match shape {
+            CursorShape::Block if !is_lit => {
+                let frame = fill(bounds(at), gpui::transparent_black()).border_widths(px(BORDER));
+                return window.paint_quad(frame.border_color(color));
+            }
+            CursorShape::Underline => {
+                (Rect { y: at.y + at.height - CURSOR_WIDTH, height: CURSOR_WIDTH, ..at }, color)
+            }
+            CursorShape::Bar | CursorShape::Block => (at, color),
+        };
+        window.paint_quad(fill(bounds(at), if is_lit { color } else { color.opacity(FAINT) }));
+    }
+
+    /// 四角いカーソルの中の文字。地の色で描き直し、カーソルの色の上でも読めるようにする。
+    pub fn under_cursor(&self, at: Rect, window: &mut Window, cx: &mut App) {
+        let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
+        let row = match &self.frame.bottom {
+            Bottom::Prompt { input, .. } => Some(input),
+            Bottom::Echo(_) => {
+                let active = self.frame.windows.iter().find(|w| w.is_active);
+                active.and_then(|w| w.rows.get(w.cursor?.row))
+            }
+        };
+        let Some(row) = row else { return };
+        let metrics = self.metrics.of(caret.fonts);
+        let glyphs = metrics.glyphs(&row.text);
+        let runs = segments(row.text.len(), &row.spans, &self.theme).into_iter().map(|(range, style)| {
+            let plain = Style { color: None, ..style };
+            (glyphs.to_shown(range.end) - glyphs.to_shown(range.start), plain)
+        });
+        let ink = hsla(self.theme.color(Part::Background));
+        let shaped = metrics.shape(&glyphs.text, &runs.collect::<Vec<_>>(), ink);
+        window.with_content_mask(Some(ContentMask { bounds: bounds(at) }), |window| {
+            self.glyphs(&shaped, caret.x, caret.y + metrics.drop_of(&shaped), window, cx);
+        });
+    }
+
     fn row(&self, row: &Row, x: f32, y: f32, color: Color, window: &mut Window, cx: &mut App) {
         let segments = segments(row.text.len(), &row.spans, &self.theme);
         let glyphs = self.metrics.glyphs(&row.text);
@@ -213,7 +254,7 @@ impl Painter {
         if row.region_continues
             && let Some(background) = self.theme.style(Face::Region).background
         {
-            let newline = self.line(x + f32::from(shaped.width()), y, self.metrics.x_at("0", 1) / 2.);
+            let newline = self.line(x + f32::from(shaped.width()), y, self.metrics.advance("0") / 2.);
             window.paint_quad(fill(bounds(newline), hsla(background)));
         }
         self.text(&shaped, x, y, window, cx);
@@ -221,7 +262,9 @@ impl Painter {
 
     fn mode_line(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
-        let (background, foreground) = if w.is_active {
+        let (background, foreground) = if w.mode_line.is_recording {
+            (Color(RECORDING[0]), Color(RECORDING[1]))
+        } else if w.is_active {
             (t.color(Part::ModeLineBackground), t.color(Part::ModeLineForeground))
         } else {
             (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
@@ -229,14 +272,17 @@ impl Painter {
         let line = self.geometry.mode_line_rect(w);
         let y = self.geometry.text_y(line);
         window.paint_quad(fill(bounds(line), hsla(background)));
-        for (segment, at) in self.geometry.mode_line(w, self.frame.margin, &self.metrics) {
+        for (segment, at, joint) in self.geometry.mode_line(w, self.frame.margin, &self.metrics) {
+            if joint > 0. {
+                self.label(segment.joint, at.x - joint, y, foreground, window, cx);
+            }
             let style = Style { bold: segment.tone == Tone::Strong, ..Style::default() };
             let color = match segment.tone {
                 Tone::Plain | Tone::Strong => foreground,
                 Tone::Quiet => foreground.faded(QUIET),
                 // 地と文字を入れ替えれば、どの配色でも目立ち、必ず読める
                 Tone::Badge => {
-                    let pad = self.metrics.x_at("0", 1) / 2.;
+                    let pad = self.metrics.advance("0") / 2.;
                     let chip =
                         Rect { x: at.x - pad, y, width: at.width + pad * 2., height: self.line_height() };
                     let chip = fill(bounds(chip), hsla(foreground)).corner_radii(px(BADGE_RADIUS));
@@ -266,7 +312,7 @@ impl Painter {
                     self.label(&tab.title, place.title.x, text_y, color, window, cx);
                 });
                 let mark = if tab.is_modified { "●" } else { "×" };
-                let inset = (place.close.width - self.metrics.x_at(mark, mark.len())) / 2.;
+                let inset = (place.close.width - self.metrics.width(mark)) / 2.;
                 self.label(mark, place.close.x + inset, text_y, quiet, window, cx);
             }
         });
@@ -287,7 +333,7 @@ impl Painter {
                     let x = x - input.scroll_x;
                     self.row(input, x, y, color, window, cx);
                     if let Some(notice) = notice {
-                        let end = x + self.metrics.x_at(&input.text, input.text.len());
+                        let end = x + self.metrics.width(&input.text);
                         self.label(&format!("  {notice}"), end, y, prompt, window, cx);
                     }
                 });
@@ -297,8 +343,7 @@ impl Painter {
 
     fn preedit_popup(&self, popup: &Popup, window: &mut Window, cx: &mut App) {
         let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
-        let widest =
-            popup.items.iter().map(|s| self.metrics.x_at(s, s.len())).fold(MIN_POPUP_WIDTH, f32::max);
+        let widest = popup.items.iter().map(|s| self.metrics.width(s)).fold(MIN_POPUP_WIDTH, f32::max);
         let (width, height) = (widest + PADDING * 2., popup.items.len() as f32 * self.line_height());
         let below = caret.y + self.line_height();
         let y = if below + height <= self.geometry.height { below } else { (caret.y - height).max(0.) };
@@ -311,7 +356,7 @@ impl Painter {
     /// `margin` は、端と文字の間。
     fn popup(&self, popup: &Popup, rect: Rect, margin: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
-        let width = |s: &str| self.metrics.x_at(s, s.len());
+        let width = |s: &str| self.metrics.width(s);
         // 説明は、いちばん長い候補の右にそろえる
         let gap = width("   ");
         let widest =

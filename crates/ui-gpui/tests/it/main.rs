@@ -6,3 +6,4 @@ mod keys;
 mod measure;
 mod places;
 mod speech;
+mod typing;

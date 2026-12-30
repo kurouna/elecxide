@@ -15,7 +15,7 @@ mod width;
 mod word;
 mod wrap;
 
-pub use boundary::grapheme_start;
+pub use boundary::{grapheme_end, grapheme_start};
 pub use change_log::ChangeLog;
 pub use difference::Difference;
 pub use newline::{LineEnding, normalize_newlines};

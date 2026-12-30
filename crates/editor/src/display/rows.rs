@@ -405,10 +405,6 @@ impl<'a> Rows<'a> {
         self.row(RowKey { line: number, part })
     }
 
-    pub fn is_top(&self, top: &Anchor) -> bool {
-        top.hidden <= 0. && self.top(top).key == self.first().key
-    }
-
     /// `a` が `b` より下にある。
     pub fn is_below(&self, a: &Anchor, b: &Anchor) -> bool {
         (self.top(a).key, a.hidden) > (self.top(b).key, b.hidden)

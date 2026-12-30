@@ -10,21 +10,8 @@ use gpui::{Bounds, Context, EntityInputHandler, Pixels, Point, UTF16Selection, W
 use platform::Area;
 
 use crate::layout::geometry::CaretRow;
+use crate::layout::typing::{byte_of, marked, utf16_len};
 use crate::view::EditorView;
-
-fn utf16_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// UTF-16 の位置をバイトの位置に直す。
-fn byte_of(s: &str, utf16: usize) -> usize {
-    let mut units = 0;
-    let end = s.char_indices().find(|(_, c)| {
-        units += c.len_utf16();
-        units > utf16
-    });
-    end.map_or(s.len(), |(at, _)| at)
-}
 
 impl EditorView {
     fn caret_row(&self) -> Option<CaretRow<'_>> {
@@ -34,13 +21,7 @@ impl EditorView {
     /// 文字が入る段の文字列と、変換中の範囲 (無ければカーソルの位置だけ)。
     fn typing_row(&self) -> Option<(&str, Range<usize>)> {
         let CaretRow { text: row, byte: cursor, .. } = self.caret_row()?;
-        let preedit = self.session.editor().preedit();
-        // 変換の対象があるとき、カーソルは対象の頭に出している
-        let start = match &preedit.target {
-            Some(target) => cursor.checked_sub(target.start)?,
-            None => cursor.checked_sub(preedit.text.len())?,
-        };
-        Some((row, start..start + preedit.text.len()))
+        Some((row, marked(row, cursor, self.session.editor().preedit())))
     }
 
     fn preedit(&mut self, preedit: Preedit, window: &mut Window, cx: &mut Context<Self>) {
@@ -119,12 +100,12 @@ impl EntityInputHandler for EditorView {
             && let Some((row, marked)) = self.typing_row()
         {
             let metrics = self.metrics.of(fonts);
-            let at = |byte| x + metrics.x_at(row, byte);
+            let (left, right) = metrics.span(row, marked);
             let scale = |v: f32| (v * window.scale_factor()).round() as i32;
             let area = Area {
-                left: scale(at(marked.start)),
+                left: scale(x + left),
                 top: scale(y),
-                right: scale(at(marked.end)),
+                right: scale(x + right),
                 bottom: scale(y + self.metrics.line_height),
             };
             platform::set_composition_area(window, area);
@@ -140,10 +121,9 @@ impl EntityInputHandler for EditorView {
     ) -> Option<Bounds<Pixels>> {
         let CaretRow { text: row, x, y, fonts, .. } = self.caret_row()?;
         let metrics = self.metrics.of(fonts);
-        let at = |utf16| x + metrics.x_at(row, byte_of(row, utf16));
-        let (left, right) = (at(range.start), at(range.end));
+        let (left, right) = metrics.span(row, byte_of(row, range.start)..byte_of(row, range.end));
         let extent = size(px((right - left).max(BORDER)), px(self.metrics.line_height));
-        Some(Bounds { origin: point(px(left), px(y)), size: extent })
+        Some(Bounds { origin: point(px(x + left), px(y)), size: extent })
     }
 
     fn character_index_for_point(

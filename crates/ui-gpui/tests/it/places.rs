@@ -4,25 +4,25 @@ use proptest::prelude::*;
 use ui_gpui::layout::places::Places;
 
 /// 幅 10 の文字を、画面の順に並べる。
-fn places(len: usize, order: &[usize]) -> Places {
+fn places(text: &str, order: &[usize]) -> Places {
     let glyphs = order.iter().enumerate().map(|(i, at)| (*at, i as f32 * 10.));
-    Places::new(len, order.len() as f32 * 10., glyphs)
+    Places::new(text, order.len() as f32 * 10., glyphs)
 }
 
 #[test]
 fn letters_in_order() {
-    let p = places(3, &[0, 1, 2]);
+    let p = places("abc", &[0, 1, 2]);
     assert_eq!([0, 1, 2, 3].map(|at| p.x_at(at)), [0., 10., 20., 30.]);
     assert_eq!([0., 9., 10., 29., 30.].map(|x| p.at_x(x)), [Some(0), Some(0), Some(1), Some(2), None]);
     assert_eq!(p.spans(&(1..3)), [(10., 30.)]);
-    let empty = Places::new(0, 0., []);
+    let empty = Places::new("", 0., []);
     assert_eq!((empty.x_at(0), empty.at_x(0.), empty.spans(&(0..0))), (0., None, vec![]));
 }
 
 /// `ab` の後に、右から左の 3 文字 (2, 3, 4) と `c`。
 #[test]
 fn letters_from_right_to_left() {
-    let p = places(6, &[0, 1, 4, 3, 2, 5]);
+    let p = places("abcdef", &[0, 1, 4, 3, 2, 5]);
     assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|at| p.x_at(at)), [0., 10., 50., 40., 30., 50., 60.]);
     assert_eq!([25., 35., 45., 55.].map(|x| p.at_x(x)), [Some(4), Some(3), Some(2), Some(5)]);
     assert_eq!(p.spans(&(2..4)), [(30., 50.)]);
@@ -33,13 +33,31 @@ fn letters_from_right_to_left() {
 #[test]
 fn letters_drawn_as_one() {
     // `fi` の合字の後に `a`
-    let p = Places::new(3, 30., [(0, 0.), (2, 20.)]);
+    let p = Places::new("fia", 30., [(0, 0.), (2, 20.)]);
     assert_eq!([0, 1, 2, 3].map(|at| p.x_at(at)), [0., 10., 20., 30.]);
     assert_eq!(p.spans(&(0..1)), [(0., 10.)]);
-    assert_eq!(Places::new(1, 20., [(0, 4.), (0, 13.)]).x_at(0), 0., "内側に置いた絵");
+    assert_eq!(Places::new("a", 20., [(0, 4.), (0, 13.)]).x_at(0), 0., "内側に置いた絵");
     // 重ねた記号は、同じ位置を 2 度言う
-    let p = Places::new(4, 20., [(0, 0.), (0, 5.), (3, 10.)]);
+    let p = Places::new("abcd", 20., [(0, 0.), (0, 5.), (3, 10.)]);
     assert_eq!([0, 3, 4].map(|at| p.x_at(at)), [0., 10., 20.]);
+}
+
+/// ヘブライ文字だけの段。1 文字は 2 バイト。
+#[test]
+fn a_row_with_only_letters_from_right_to_left() {
+    let p = Places::new("שלום", 40., [(6, 0.), (4, 10.), (2, 20.), (0, 30.)]);
+    assert_eq!([0, 2, 4, 6, 8].map(|at| p.x_at(at)), [40., 30., 20., 10., 0.], "終わりは左端");
+    assert_eq!(p.width(), 40.);
+    assert_eq!((p.span(&(0..2)), p.span(&(6..8))), ((30., 40.), (0., 10.)));
+}
+
+/// 隣に同じ向きの文字が無くても、向きは文字から分かる。
+#[test]
+fn a_single_letter_from_right_to_left() {
+    let p = Places::new("a א b", 50., [(0, 0.), (1, 10.), (2, 20.), (4, 30.), (5, 40.)]);
+    assert_eq!([0, 1, 2, 4, 5, 6].map(|at| p.x_at(at)), [0., 10., 30., 30., 40., 50.]);
+    let alone = Places::new("א", 10., [(0, 0.)]);
+    assert_eq!([0, 2].map(|at| alone.x_at(at)), [10., 0.]);
 }
 
 proptest! {
@@ -47,7 +65,7 @@ proptest! {
     #[test]
     fn every_order_is_covered(order in (1usize..12).prop_flat_map(|n| Just((0..n).collect::<Vec<_>>()).prop_shuffle()), a in 0usize..12, b in 0usize..12) {
         let n = order.len();
-        let p = places(n, &order);
+        let p = places(&"a".repeat(n), &order);
         let range = a.min(b).min(n)..a.max(b).min(n);
         let width: f32 = p.spans(&range).iter().map(|(l, r)| r - l).sum();
         prop_assert_eq!(width, range.len() as f32 * 10.);

@@ -25,7 +25,8 @@ pub struct Places {
 
 impl Places {
     /// `glyphs` は、画面で左から並べた (本文の位置, 左端)。
-    pub fn new(len: usize, width: f32, glyphs: impl IntoIterator<Item = (usize, f32)>) -> Self {
+    pub fn new(text: &str, width: f32, glyphs: impl IntoIterator<Item = (usize, f32)>) -> Self {
+        let len = text.len();
         let mut cells: Vec<Cell> = Vec::new();
         for (start, left) in glyphs {
             match cells.last_mut() {
@@ -46,18 +47,32 @@ impl Places {
             // 本文で隣の文字が、画面で逆の側に並ぶ
             let next = cells.get(i + 1).is_some_and(|next| next.end == cells[i].start);
             let previous = i > 0 && cells[i - 1].start == cells[i].end;
-            cells[i].is_leftward = next || previous;
+            // 1 文字だけでは、並びから向きが分からない
+            let letter = text.get(cells[i].start..).and_then(|rest| rest.chars().next());
+            cells[i].is_leftward = next || previous || letter.is_some_and(is_right_to_left);
         }
         Self { cells, len, width }
     }
 
-    /// 文字の前にカーソルを置く横位置。1 つの箱の途中なら、箱を文字の長さで分ける。
+    pub fn width(&self) -> f32 {
+        self.width
+    }
+
+    /// 文字の前にカーソルを置く横位置。1 つの箱の途中なら、箱を文字の長さで分ける。終わりなら、最後の文字の書き終わる側。
     pub fn x_at(&self, at: usize) -> f32 {
         let Some(cell) = self.cells.iter().find(|c| (c.start..c.end).contains(&at) && at < self.len) else {
-            return if at == 0 { 0. } else { self.width };
+            let last = self.cells.iter().max_by_key(|c| c.end).filter(|_| at > 0);
+            return last.map_or(0., Cell::far);
         };
         let part = (at - cell.start) as f32 / (cell.end - cell.start) as f32 * (cell.right - cell.left);
         if cell.is_leftward { cell.right - part } else { cell.left + part }
+    }
+
+    /// `range` の文字の、左端と右端。画面で離れていれば、間も含む。
+    pub fn span(&self, range: &Range<usize>) -> (f32, f32) {
+        let spans = self.spans(range);
+        let ends = spans.first().zip(spans.last()).map(|((left, _), (_, right))| (*left, *right));
+        ends.unwrap_or_else(|| (self.x_at(range.start), self.x_at(range.start)))
     }
 
     /// 横位置にある箱の始まり。段の右端より右なら `None`。
@@ -86,4 +101,10 @@ impl Cell {
     fn far(&self) -> f32 {
         if self.is_leftward { self.left } else { self.right }
     }
+}
+
+/// ヘブライ文字やアラビア文字など、右から左へ書く文字。
+fn is_right_to_left(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8FF}' | '\u{FB1D}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+        || matches!(c, '\u{10800}'..='\u{10FFF}' | '\u{1E800}'..='\u{1EFFF}')
 }

@@ -1,6 +1,7 @@
 //! 折り返し。元: elecxzy `src/utils/wrap/*.test.ts`, `VisualLineCommands.test.ts`
 
 use std::cell::Cell;
+use std::ops::Range;
 
 use editor::{Cells, Cursor, Input, Preedit, Row, TextMeasure, WindowFrame};
 use proptest::prelude::*;
@@ -27,7 +28,7 @@ fn texts(h: &Harness) -> Vec<String> {
 }
 
 fn cursor(h: &Harness) -> (usize, usize) {
-    let Cursor { row, byte } = window(h).cursor.expect("visible");
+    let Cursor { row, byte, .. } = window(h).cursor.expect("visible");
     (row, byte)
 }
 
@@ -252,6 +253,14 @@ struct Counting(Cells, Cell<usize>);
 impl TextMeasure for Counting {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         self.0.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        self.0.span(line, range)
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {

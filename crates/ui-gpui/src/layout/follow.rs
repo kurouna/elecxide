@@ -1,6 +1,6 @@
 //! `Frame` の移り変わりから、カーソルと演出が知りたいことを取り出す。
 
-use editor::{BufferId, Frame, TextMeasure, WindowFrame, WindowId};
+use editor::{BufferId, Frame, WindowFrame, WindowId};
 use effects::{Area, Point, Scene, Seen};
 use style::Color;
 
@@ -62,16 +62,15 @@ fn shift(old: (&WindowFrame, Geometry), new: (&WindowFrame, Geometry)) -> Point 
     Point::new(across, down)
 }
 
-/// 今の見え方。`old` は、前に見せたもの。
+/// 今の見え方。`old` は前に見せたもの、`caret` は `new` のカーソル。
 pub fn seen(
     old: Option<Shown<'_>>,
     new: Shown<'_>,
-    measure: &dyn TextMeasure,
+    caret: Option<&CaretPlace>,
     background: Color,
 ) -> Option<Seen<Place>> {
-    let caret = new.geometry.caret(new.frame, measure);
     let active = || new.frame.windows.iter().find(|w| w.is_active);
-    let (key, area) = match &caret {
+    let (key, area) = match caret {
         Some(caret) => (caret.place, caret.pane),
         None => {
             let w = active()?;
@@ -83,5 +82,5 @@ pub fn seen(
     });
     let pane = Area { x: area.x, y: area.y, width: area.width, height: area.height };
     let scene = Scene { pane, line_height: new.geometry.line_height, background };
-    Some(Seen { key, scene, caret: caret.as_ref().map(center), shift: moved.unwrap_or_default() })
+    Some(Seen { key, scene, caret: caret.map(center), shift: moved.unwrap_or_default() })
 }

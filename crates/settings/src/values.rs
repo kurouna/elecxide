@@ -14,6 +14,25 @@ pub enum InputMethod {
     Mozc,
 }
 
+/// カーソルの形。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    /// 文字の間の縦線。
+    #[default]
+    Bar,
+    /// 文字にかぶせる四角。
+    Block,
+    /// 文字の下の線。
+    Underline,
+}
+
+impl CursorShape {
+    /// 上書きの間の形。打った文字が置き換わる相手を指し、いつもの形と見分けられる。
+    pub fn for_overwrite(self) -> Self {
+        if self == Self::Block { Self::Underline } else { Self::Block }
+    }
+}
+
 /// ブラウン管の見た目を重ねるか。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Crt {
@@ -83,6 +102,7 @@ pub struct Settings {
     pub trusted_repositories: Vec<PathBuf>,
 
     // カーソルと演出
+    pub cursor_shape: CursorShape,
     pub smooth_cursor: bool,
     /// カーソルに付いて動く演出の名前。
     pub cursor_vfx: String,
@@ -129,6 +149,7 @@ impl Default for Settings {
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
             trusted_repositories: Vec::new(),
+            cursor_shape: CursorShape::Bar,
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),
             crt: Crt::Auto,
@@ -142,15 +163,17 @@ impl Default for Settings {
 impl Settings {
     /// `config.json` を読む。返すのは、読めなかった項目の説明。その項目は元の値のまま。知らない項目は黙って残す。
     pub fn read(&mut self, json: &str) -> Vec<String> {
-        let invalid = |(key, value)| format!("invalid value for \"{key}\": {value}");
         let map = match object(json) {
             Ok(map) => map,
             Err(problem) => return vec![problem],
         };
-        let wrong = map.iter().filter(|(key, value)| {
-            Setting::find(key).is_some_and(|setting| setting.set(self, value).is_none())
-        });
-        wrong.map(invalid).collect()
+        let mut wrong = Vec::new();
+        for (key, value) in &map {
+            if Setting::find(key).is_some_and(|setting| setting.set(self, value).is_none()) {
+                wrong.push(format!("invalid value for \"{key}\": {value}"));
+            }
+        }
+        wrong
     }
 
     /// `color-config.json` を読む。

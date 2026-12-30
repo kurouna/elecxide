@@ -5,7 +5,7 @@ use serde_json::Value;
 use style::Theme;
 
 use crate::field::{Field, Kind};
-use crate::values::{Crt, InputMethod, Settings};
+use crate::values::{Crt, CursorShape, InputMethod, Settings};
 use Kind::{Choice, Flag, Folders, Fonts, Number, Path, Text};
 
 /// 設定の 1 項目。
@@ -60,6 +60,19 @@ const CURSOR_VFX: Kind = Choice {
     get: |s| &s.cursor_vfx,
     set: |s, name| s.cursor_vfx = name.into(),
     commands: Some(("set-cursor-vfx-", "")),
+};
+
+const SHAPES: &[(&str, CursorShape)] =
+    &[("bar", CursorShape::Bar), ("block", CursorShape::Block), ("underline", CursorShape::Underline)];
+
+const CURSOR_SHAPE: Kind = Choice {
+    names: || SHAPES.iter().map(|(name, _)| *name).collect(),
+    get: |s| SHAPES.iter().find(|(_, shape)| *shape == s.cursor_shape).map_or("", |(name, _)| name),
+    set: |s, name| {
+        let found = SHAPES.iter().find(|(n, _)| *n == name);
+        s.cursor_shape = found.map_or(s.cursor_shape, |(_, shape)| *shape);
+    },
+    commands: None,
 };
 
 const CRT_CHOICES: &[(&str, Crt)] = &[("auto", Crt::Auto), ("on", Crt::On), ("off", Crt::Off)];
@@ -155,6 +168,8 @@ pub const SECTIONS: &[Section] = &[
             Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
     ]},
     Section { title: "Cursor & effects", settings: &[
+        setting("cursorShape", "cursor-shape", "Cursor shape", &[],
+            CURSOR_SHAPE, "whether the cursor is a bar, a block or an underline"),
         setting("smoothCursor", "smooth-cursor", "Smooth cursor", &[],
             Flag(field!(smooth_cursor)), "whether the cursor glides to its new place"),
         setting("cursorVfx", "cursor-vfx", "Cursor VFX", &[],

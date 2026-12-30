@@ -2,8 +2,8 @@
 
 use constants::ui::CURSOR_WIDTH;
 use editor::{
-    Axis, Border, BorderId, Bottom, BufferId, Cells, Cursor, Edge, Frame, ModeLine, Rect, Row, TabBar,
-    WindowFrame, WindowId,
+    Axis, Border, BorderId, Bottom, BufferId, Cells, Cursor, CursorShape, Edge, Frame, ModeLine, Rect, Row,
+    TabBar, TextMeasure, WindowFrame, WindowId,
 };
 use settings::Settings;
 use testkit::Harness;
@@ -28,7 +28,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         gutter: 5.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
         hidden: 0.5,
-        cursor: Some(Cursor { row: 1, byte: 3 }),
+        cursor: Some(Cursor { row: 1, byte: 3, shape: CursorShape::Bar }),
         labels: Vec::new(),
         mode_line: ModeLine { language: "Text", line_ending: "LF", ..ModeLine::default() },
         scroll,
@@ -54,17 +54,21 @@ fn points_map_to_panes() {
 #[test]
 fn the_caret_is_where_the_text_is() {
     let f = frame(None);
-    assert_eq!(G.caret_row(&f, &CELLS), Some(CaretRow { text: "あいう", byte: 3, x: 5., y: 5., fonts: &[] }));
+    assert_eq!(
+        G.caret_row(&f, &CELLS),
+        Some(CaretRow { text: "あいう", byte: 3, x: 5., y: 5., fonts: &[], shape: CursorShape::Bar })
+    );
     let bottom = Bottom::Prompt {
         label: "Find: ".into(),
         input: Row { text: "x".into(), ..Row::default() },
         cursor: 1,
+        shape: CursorShape::Bar,
         notice: None,
         popup: Default::default(),
     };
     assert_eq!(
         G.caret_row(&Frame { bottom, ..f }, &CELLS),
-        Some(CaretRow { text: "x", byte: 1, x: 8., y: 108., fonts: &[] })
+        Some(CaretRow { text: "x", byte: 1, x: 8., y: 108., fonts: &[], shape: CursorShape::Bar })
     );
 }
 
@@ -89,14 +93,14 @@ fn parts_of_the_mode_line_can_be_pressed() {
     let f = frame(None);
     let w = &f.windows[0];
     let placed = G.mode_line(w, f.margin, &CELLS);
-    let (language, at) = placed.iter().find(|(s, _)| s.text == "Text").expect("language");
+    let (language, at, _) = placed.iter().find(|(s, ..)| s.text == "Text").expect("language");
     let action = language.action.clone().expect("action");
     assert_eq!(G.hit(&f, &CELLS, at.x + 1., 105.), Some(Hit::Press { window: w.id, action }));
     let last = placed.last().expect("last").1;
     assert!((last.x + last.width - (100. - f.margin)).abs() < 1e-3, "右の端にそろう");
     let mut narrow = w.clone();
     narrow.rect.width = 20.;
-    assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, _)| s.text != "Text"));
+    assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, ..)| s.text != "Text"));
 }
 
 #[test]
@@ -167,9 +171,9 @@ fn the_caret_stays_inside_its_pane() {
     f.windows[0].rows[1].scroll_x = 4.;
     assert_eq!(G.caret(&f, &CELLS).expect("caret").clip.x, 7., "切れた字は見せず、印を置く");
     // 上書きなら文字の幅、行の終わりでは数字の幅
-    f.windows[0].mode_line.is_overwrite = true;
+    f.windows[0].cursor = Some(Cursor { row: 1, byte: 3, shape: CursorShape::Block });
     assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 2.);
-    f.windows[0].cursor = Some(Cursor { row: 0, byte: 3 });
+    f.windows[0].cursor = Some(Cursor { row: 0, byte: 3, shape: CursorShape::Block });
     assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 1.);
     f.windows[0].cursor = None;
     assert_eq!(G.caret(&f, &CELLS), None);
@@ -183,7 +187,8 @@ fn a_title_above_moves_everything_below_it() {
     let w = &f.windows[0];
     assert_eq!((G.mode_line_rect(w).y, G.row_y(w, 1)), (0., 15.));
     assert_eq!(G.hit(&f, &CELLS, 50., 105.), Some(Hit::Text(w.id)));
-    let (_, at) = G.mode_line(w, 2., &CELLS).into_iter().find(|(s, _)| s.action.is_some()).expect("segment");
+    let (_, at, _) =
+        G.mode_line(w, 2., &CELLS).into_iter().find(|(s, ..)| s.action.is_some()).expect("segment");
     assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
 }
 
@@ -211,4 +216,31 @@ fn text_starts_below_the_upper_margin() {
     f.windows[0].edge = 6.;
     assert_eq!(G.row_y(&f.windows[0], 1), 11.);
     assert_eq!(G.hit(&f, &CELLS, 50., 2.), Some(Hit::Text(WindowId(7))));
+}
+
+/// 上書きの四角は、いくつかの符号でできた 1 文字の全体にかぶさる。
+#[test]
+fn a_block_covers_a_whole_letter() {
+    for letter in ["あ", "👨‍👩‍👧‍👦", "e\u{301}"] {
+        let text = format!("{letter}x");
+        let row = CaretRow { text: &text, byte: 0, x: 0., y: 0., fonts: &[], shape: CursorShape::Block };
+        assert_eq!(G.cursor(&row, &CELLS).width, CELLS.span(&text, 0..letter.len()).1, "{letter}");
+    }
+}
+
+/// 前のものとの間の文字は、先頭に来たものには付かない。
+#[test]
+fn joints_are_dropped_with_the_parts_before_them() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    let shown = |w: &WindowFrame| -> Vec<String> {
+        let placed = G.mode_line(w, 2., &CELLS).into_iter();
+        placed
+            .map(|(s, _, joint)| if joint > 0. { format!("{}{}", s.joint, s.text) } else { s.text })
+            .collect()
+    };
+    w.mode_line.encoding = "utf-8".into();
+    assert_eq!(shown(w), ["--", " ", "UTF-8", ":LF", " | Text", " | L:0 C:??"]);
+    w.rect.width = 30.;
+    assert_eq!(shown(w), ["--", " ", "Text", " | L:0 C:??"]);
 }

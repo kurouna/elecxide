@@ -165,6 +165,8 @@ pub mod style {
     pub const ADDED: [u32; 2] = [0x8CC2_65FF, 0x2F7A_33FF];
     pub const REMOVED: [u32; 2] = [0xE67E_80FF, 0xB935_3EFF];
     pub const MODIFIED: [u32; 2] = [0xD9A8_5BFF, 0x8A5A_00FF];
+    /// マクロを記録している間のモードラインの、地と文字。どの配色でも赤くする。
+    pub const RECORDING: [u32; 2] = [0xD32F_2FFF, 0xFFFF_FFFF];
 }
 
 /// 描画。長さはピクセル。
@@ -176,7 +178,7 @@ pub mod ui {
     /// 文字の大きさに対する行の高さ。
     pub const LINE_HEIGHT: f32 = 1.5;
     pub const CURSOR_WIDTH: f32 = 2.;
-    /// 選んでいないペインのカーソルと、上書きのときの枠の濃さ。
+    /// 選んでいないペインのカーソルの濃さ。
     pub const FAINT: f32 = 0.35;
     /// モードラインの、無くても困らない文字の濃さ。
     pub const QUIET: f32 = 0.7;

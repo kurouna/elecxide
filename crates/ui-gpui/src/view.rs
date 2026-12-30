@@ -175,7 +175,7 @@ impl EditorView {
             theme: self.theme.clone(),
             metrics: self.metrics.clone(),
             geometry: self.geometry(),
-            preedit_popup: self.session.editor().preedit_popup(),
+            preedit_popup: self.session.editor().preedit_popup().map(Rc::new),
         };
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));

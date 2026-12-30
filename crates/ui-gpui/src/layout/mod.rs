@@ -4,3 +4,4 @@ pub mod follow;
 pub mod geometry;
 pub mod glyphs;
 pub mod places;
+pub mod typing;

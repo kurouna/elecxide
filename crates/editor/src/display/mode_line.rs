@@ -1,5 +1,7 @@
 //! モードラインに出すもの。何を、どちらの側に、どの順で出し、狭いときに何から省くかを決める。
 
+use std::path::Path;
+
 use constants::display::{COLUMN_SCAN_BYTES, SELECTION_COUNT_BYTES};
 use text::Wrap;
 
@@ -27,6 +29,8 @@ pub enum Tone {
 /// 並べて出す文字のひとまとまり。`action` があれば押せる。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
+    /// 前のものとの間に置く文字。並びの先頭に来たら出さない。
+    pub joint: &'static str,
     pub text: String,
     pub tone: Tone,
     pub action: Option<Action>,
@@ -36,11 +40,15 @@ pub struct Segment {
 
 impl Segment {
     fn new(rank: u8, tone: Tone, text: impl Into<String>) -> Self {
-        Self { text: text.into(), tone, action: None, rank }
+        Self { joint: SPACE, text: text.into(), tone, action: None, rank }
     }
 
     fn plain(rank: u8, text: impl Into<String>) -> Self {
         Self::new(rank, Tone::Plain, text)
+    }
+
+    fn after(self, joint: &'static str) -> Self {
+        Self { joint, ..self }
     }
 
     fn runs(self, command: &'static str) -> Self {
@@ -66,7 +74,7 @@ pub struct ModeLine {
     /// 折り返し方。折り返さなければ `None`。
     pub wrap: Option<&'static str>,
     pub name: String,
-    /// ファイルのあるフォルダ。短くしたもの。
+    /// ファイルのあるフォルダ。区切りで終わる。
     pub dir: String,
     pub is_modified: bool,
     pub is_read_only: bool,
@@ -75,8 +83,6 @@ pub struct ModeLine {
     /// 1 から始まる行と桁。桁は、行がとても長いと数えない。
     pub line: usize,
     pub column: Option<usize>,
-    /// 全体のどこを見ているか。`All`、`Top`、`Bot`、`42%`。
-    pub place: String,
     pub selected: Option<Selected>,
     pub branch: Option<String>,
     pub encoding: String,
@@ -91,6 +97,8 @@ pub struct ModeLine {
 }
 
 const WRAPS_WORDS: &str = "Word";
+const SPACE: &str = " ";
+const BAR: &str = " | ";
 
 impl ModeLine {
     /// 左に寄せるものと、右に寄せるもの。
@@ -101,62 +109,72 @@ impl ModeLine {
                 vec![Segment::new(0, Tone::Strong, &self.name)],
                 vec![
                     Segment::new(1, tone, pin).runs("panel-toggle-pin"),
-                    Segment::new(0, Tone::Quiet, "×").runs("delete-window"),
+                    Segment::new(0, Tone::Quiet, "×").after("  ").runs("delete-window"),
                 ],
             ];
         }
         [self.left(), self.right()]
     }
 
+    /// 状態と、ファイルのパスか名前。
     fn left(&self) -> Vec<Segment> {
-        let state = match (self.is_read_only, self.is_modified) {
-            (true, _) => "%%",
-            (false, true) => "**",
-            (false, false) => "--",
-        };
-        let badge = |text: &str| Segment::new(0, Tone::Badge, text);
+        let badge = |text: &str| Segment::new(0, Tone::Badge, text).after("  ");
         let mut all = Vec::new();
-        all.extend(self.is_recording.then(|| badge("REC").runs("end-kbd-macro")));
-        all.push(Segment::plain(0, state).runs("read-only-mode"));
-        all.push(Segment::new(0, Tone::Strong, &self.name).runs("switch-to-buffer"));
+        all.extend(self.is_recording.then(|| badge("[REC]").runs("end-kbd-macro")));
+        all.push(
+            Segment::plain(0, if self.is_modified { "●" } else { "--" }).after("  ").runs("read-only-mode"),
+        );
+        // `*Occur*` は `%Occur%`、`a.txt` は `%a.txt%`
+        let bare = self.name.strip_prefix('*').and_then(|name| name.strip_suffix('*'));
+        let bare = bare.filter(|_| self.is_read_only).unwrap_or(&self.name);
+        let mark = if self.is_read_only { "%" } else { "" };
+        let mut path = Vec::new();
+        if self.is_read_only {
+            path.push(Segment::plain(0, mark));
+        }
+        if !self.dir.is_empty() {
+            path.push(Segment::plain(7, &self.dir));
+        }
+        path.push(Segment::new(0, Tone::Strong, bare).runs("switch-to-buffer"));
+        if self.is_read_only {
+            path.push(Segment::plain(0, mark));
+        }
+        path.iter_mut().skip(1).for_each(|s| s.joint = "");
+        all.extend(path);
         all.extend(match self.outside {
             Outside::Same => None,
-            Outside::Changed => Some(badge("Disk").runs("revert-buffer")),
-            Outside::Gone => Some(badge("Gone").runs("save-buffer")),
+            Outside::Changed => Some(badge("[Disk]").runs("revert-buffer")),
+            Outside::Gone => Some(badge("[Gone]").runs("save-buffer")),
         });
-        if !self.dir.is_empty() {
-            all.push(Segment::new(7, Tone::Quiet, &self.dir));
-        }
-        let column = self.column.map_or("??".into(), |c| c.to_string());
-        all.push(Segment::plain(1, format!("L{}:C{column}", self.line)).runs("goto-line"));
-        all.push(Segment::plain(4, &self.place));
-        all.extend(self.selected.map(|s| Segment::plain(3, s.to_string())));
-        all.extend(self.is_overwrite.then(|| Segment::plain(2, "Ovwrt").runs("toggle-overwrite-mode")));
         all
     }
 
     fn right(&self) -> Vec<Segment> {
-        let branch = self.branch.as_ref().map(|b| Segment::plain(3, b).runs("toggle-git-sidebar"));
-        if self.is_list || !self.actions.is_empty() {
-            let segment = |(command, text): &(&'static str, String)| Segment::plain(1, text).runs(command);
-            return branch.into_iter().chain(self.actions.iter().map(segment)).collect();
+        let bar = |rank: u8, text: &str| Segment::plain(rank, text).after(BAR);
+        let mut all = Vec::new();
+        let is_list = self.is_list || !self.actions.is_empty();
+        if is_list {
+            let segment = |(command, text): &(&'static str, String)| bar(2, text).runs(command);
+            all.extend(self.actions.iter().map(segment));
+        } else {
+            all.push(bar(5, &self.encoding.to_uppercase()).runs("set-encoding"));
+            all.push(Segment::plain(5, self.line_ending).after(":").runs("set-line-terminator"));
+            all.push(bar(2, self.language).runs("set-highlight-mode"));
         }
-        let wrap = self.wrap.map(|wrap| {
-            let is_word = wrap == WRAPS_WORDS;
-            Segment::plain(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
-        });
-        let input_method = self.input_method.as_ref();
-        let input_method = input_method.map(|m| Segment::plain(3, m).runs("toggle-input-method"));
-        let shown = [
-            branch,
-            Some(Segment::plain(2, self.language).runs("set-highlight-mode")),
-            wrap,
-            Some(Segment::plain(5, &self.encoding).runs("set-encoding")),
-            Some(Segment::plain(5, self.line_ending).runs("set-line-terminator")),
-            input_method,
-            self.clock.as_ref().map(|clock| Segment::plain(6, clock)),
-        ];
-        shown.into_iter().flatten().collect()
+        all.extend(self.branch.as_ref().map(|branch| bar(3, branch).runs("toggle-git-sidebar")));
+        if !is_list {
+            all.extend(self.is_overwrite.then(|| bar(2, "Ovwrt").runs("toggle-overwrite-mode")));
+            all.extend(self.wrap.map(|wrap| {
+                let is_word = wrap == WRAPS_WORDS;
+                bar(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
+            }));
+            all.extend(self.input_method.as_ref().map(|m| bar(3, m).runs("toggle-input-method")));
+        }
+        let column = self.column.map_or("??".into(), |c| c.to_string());
+        all.push(bar(1, &format!("L:{} C:{column}", self.line)).runs("goto-line"));
+        all.extend(self.selected.map(|s| Segment::plain(4, s.to_string())));
+        all.extend(self.clock.as_ref().map(|clock| bar(6, clock)));
+        all
     }
 }
 
@@ -198,15 +216,6 @@ impl Editor {
             let line = text.slice(view.cursor - at.col..view.cursor);
             text::display_width(&line, self.settings().tab_width) + 1
         });
-        let end = rows.bottom(0.);
-        let is_top = rows.is_top(&view.top);
-        let is_bottom = !rows.is_below(&end, &view.top);
-        let place = match (is_top, is_bottom) {
-            (true, true) => "All".into(),
-            (true, false) => "Top".into(),
-            (false, true) => "Bot".into(),
-            (false, false) => format!("{}%", (rows.position(&view.top) / rows.position(&end) * 100.) as u32),
-        };
         let selected = view.region(text).filter(|r| is_active && !r.is_empty() && !view.is_rectangle());
         let selected = selected.map(|r| Selected {
             lines: text.line_of(r.end) - text.line_of(r.start) + 1,
@@ -219,13 +228,15 @@ impl Editor {
             actions: self.actions_of(buffer),
             wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
             name: buffer.name.clone(),
-            dir: buffer.dir().map(|dir| paths::short(dir, &self.env)).unwrap_or_default(),
+            dir: buffer
+                .dir()
+                .map(|dir| paths::dir_label(Path::new(&paths::abbreviate(dir, &self.env))))
+                .unwrap_or_default(),
             is_modified: buffer.is_modified(),
             is_read_only: buffer.read_only,
             outside: buffer.outside,
             line: at.line + 1,
             column,
-            place,
             selected,
             branch: self.branch_of(buffer),
             encoding: buffer.encoding.clone(),

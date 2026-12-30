@@ -3,6 +3,7 @@
 //! 本文は `あ|い` のように書く。`|` がカーソル、`¦` が選択のもう一方の端。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -36,6 +37,14 @@ impl TextMeasure for FakeHost {
         self.measure.x_at(line, byte)
     }
 
+    fn width(&self, line: &str) -> f32 {
+        self.measure.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        self.measure.span(line, range)
+    }
+
     fn byte_at(&self, line: &str, x: f32) -> usize {
         self.measure.byte_at(line, x)
     }
@@ -53,6 +62,15 @@ struct Doubled(Cells);
 impl TextMeasure for Doubled {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         self.0.x_at(line, byte) * 2.
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line) * 2.
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        let (left, right) = self.0.span(line, range);
+        (left * 2., right * 2.)
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {

@@ -2,8 +2,8 @@
 
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH};
 use editor::{
-    Action, Axis, Border, Bottom, BufferId, Cursor, Frame, Rect, Row, Segment, TabBar, TextMeasure,
-    WindowFrame, WindowId,
+    Action, Axis, Border, Bottom, BufferId, Cursor, CursorShape, Frame, Rect, Row, Segment, TabBar,
+    TextMeasure, WindowFrame, WindowId, grapheme_end,
 };
 
 use crate::layout::follow::Place;
@@ -47,6 +47,7 @@ pub struct CaretRow<'a> {
     pub y: f32,
     /// 段の書体。空なら設定に従う。
     pub fonts: &'a [String],
+    pub shape: CursorShape,
 }
 
 /// カーソルと、そのまわり。
@@ -54,8 +55,7 @@ pub struct CaretRow<'a> {
 pub struct CaretPlace {
     pub place: Place,
     pub rect: Rect,
-    /// 上書きの間は、文字にかぶせる。
-    pub is_block: bool,
+    pub shape: CursorShape,
     /// カーソルが見えてよい範囲。
     pub clip: Rect,
     /// 演出が動いてよい範囲。
@@ -85,7 +85,7 @@ impl Geometry {
         let mut x = bar.rect.x - self.tab_scroll;
         let place = |tab: &editor::Tab| {
             let (least, most) = TAB_TITLE_WIDTH;
-            let width = measure.x_at(&tab.title, tab.title.len()).clamp(least, most);
+            let width = measure.width(&tab.title).clamp(least, most);
             let title = Rect { x: x + PADDING * 2., width, ..bar.rect };
             let close = Rect { x: title.x + width + PADDING, width: self.line_height, ..bar.rect };
             let all = Rect { x, width: close.x + close.width + PADDING - x, ..bar.rect };
@@ -113,30 +113,39 @@ impl Geometry {
         others.filter(|(_, p)| p.all.x + p.all.width / 2. < x).count()
     }
 
-    /// モードラインの文字と、その置き場所。入りきらなければ、無くても困らないものから省く。
-    pub fn mode_line(&self, w: &WindowFrame, margin: f32, measure: &dyn TextMeasure) -> Vec<(Segment, Rect)> {
-        let gap = measure.x_at("  ", 2);
+    /// モードラインの文字と、その置き場所と、前のものとの間の幅。入りきらなければ、無くても困らないものから省く。
+    pub fn mode_line(
+        &self,
+        w: &WindowFrame,
+        margin: f32,
+        measure: &dyn TextMeasure,
+    ) -> Vec<(Segment, Rect, f32)> {
         let line = self.mode_line_rect(w);
-        let width = |s: &Segment| measure.x_at(&s.text, s.text.len());
+        let widths = |side: &[Segment]| -> Vec<[f32; 2]> {
+            let joint = |i: usize, s: &Segment| if i == 0 { 0. } else { measure.width(s.joint) };
+            side.iter().enumerate().map(|(i, s)| [joint(i, s), measure.width(&s.text)]).collect()
+        };
+        let all = |side: &[Segment]| widths(side).iter().flatten().sum::<f32>();
         let mut sides = w.mode_line.segments();
-        let total = |sides: &[Vec<Segment>; 2]| sides.iter().flatten().map(|s| width(s) + gap).sum::<f32>();
-        while total(&sides) - gap > line.width - margin * 2.
+        // 左と右がつながって見えない幅を空ける
+        let gap = measure.width("  ");
+        while sides.iter().map(|side| all(side)).sum::<f32>() + gap > line.width - margin * 2.
             && let Some(rank) = sides.iter().flatten().map(|s| s.rank).max().filter(|r| *r > 0)
         {
             sides.iter_mut().for_each(|side| side.retain(|s| s.rank < rank));
         }
         let [left, right] = sides;
         let mut placed = Vec::new();
-        let mut put = |mut x: f32, all: Vec<Segment>| {
-            for segment in all {
-                let width = width(&segment);
-                placed.push((segment, Rect { x, width, ..line }));
-                x += width + gap;
+        let mut put = |mut x: f32, side: Vec<Segment>| {
+            for ([joint, width], segment) in widths(&side).into_iter().zip(side) {
+                x += joint;
+                placed.push((segment, Rect { x, width, ..line }, joint));
+                x += width;
             }
         };
-        let right_width = right.iter().map(|s| width(s) + gap).sum::<f32>() - gap;
+        let start = line.x + line.width - margin - all(&right);
         put(line.x + margin, left);
-        put(line.x + line.width - margin - right_width, right);
+        put(start, right);
         placed
     }
 
@@ -158,6 +167,11 @@ impl Geometry {
             Axis::Row => Rect { x: r.x - BORDER_GRIP, width: BORDER_GRIP * 2., ..r },
             Axis::Column => Rect { y: r.y - BORDER_GRIP, height: BORDER_GRIP * 2., ..r },
         }
+    }
+
+    /// 段の文字の左端。横に送った分だけ、左へはみ出す。
+    pub fn row_x(&self, w: &WindowFrame, row: &Row) -> f32 {
+        w.rect.x + w.gutter - row.scroll_x
     }
 
     pub fn row_y(&self, w: &WindowFrame, row: usize) -> f32 {
@@ -198,8 +212,8 @@ impl Geometry {
         let w = frame.windows.iter().find(|w| inside(w.rect))?;
         if !inside(w.body) {
             let pressed = self.mode_line(w, frame.margin, measure);
-            let pressed = pressed.into_iter().find(|(_, r)| inside(*r));
-            let action = pressed.and_then(|(segment, _)| segment.action)?;
+            let pressed = pressed.into_iter().find(|(_, r, _)| inside(*r));
+            let action = pressed.and_then(|(segment, ..)| segment.action)?;
             return Some(Hit::Press { window: w.id, action });
         }
         if let Some(thumb) = self.thumb(w).filter(|t| x >= t.x) {
@@ -210,26 +224,35 @@ impl Geometry {
         Some(Hit::Text(w.id))
     }
 
-    /// 段の中のカーソル。`x` と `y` は、段の左上。
-    pub fn cursor(&self, row: &CaretRow<'_>, is_block: bool, measure: &dyn TextMeasure) -> Rect {
-        let CaretRow { text, byte, x, y, fonts } = *row;
+    /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
+    pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
+        let CaretRow { text, byte, x, y, fonts, shape } = *row;
         let own = measure.in_fonts(fonts);
         let measure = own.as_deref().unwrap_or(measure);
-        let left = measure.x_at(text, byte);
-        let next = text[byte..].chars().next().map_or(byte, |c| byte + c.len_utf8());
-        let width = match measure.x_at(text, next) - left {
-            _ if !is_block => CURSOR_WIDTH,
-            w if w > 0. => w,
-            _ => measure.x_at("0", 1),
+        let (left, width) = match shape {
+            CursorShape::Bar => (measure.x_at(text, byte), CURSOR_WIDTH),
+            // 行の終わりには文字が無い
+            _ if byte >= text.len() => (measure.x_at(text, byte), measure.advance("0")),
+            _ => {
+                let (left, right) = measure.span(text, byte..grapheme_end(text, byte));
+                (left, right - left)
+            }
         };
         Rect { x: x + left, y, width, height: self.line_height }
     }
 
     /// ペインの中の、カーソルのある段。
     pub fn cursor_row<'f>(&self, w: &'f WindowFrame) -> Option<CaretRow<'f>> {
-        let Cursor { row, byte } = w.cursor?;
-        let (y, row) = (self.row_y(w, row), &w.rows[row]);
-        Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
+        let Cursor { row: at, byte, shape } = w.cursor?;
+        let row = w.rows.get(at)?;
+        Some(CaretRow {
+            text: &row.text,
+            byte,
+            x: self.row_x(w, row),
+            y: self.row_y(w, at),
+            fonts: &w.fonts,
+            shape,
+        })
     }
 
     /// 段の文字を見せる範囲と、左と右で切れているか。横に送った段は、行番号の上に出ない。
@@ -245,26 +268,24 @@ impl Geometry {
         let end = w.body.x + w.body.width;
         let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
         let start = w.rect.x + w.gutter;
-        let origin = start - row.scroll_x;
+        let origin = self.row_x(w, row);
         // 折り返した段の終わりの空白は、はみ出していてよい
         let is_cut = w.mode_line.wrap.is_none() && {
             // どの文字も行の高さより広くないので、短い段は測らずに済む
             origin + row.text.len() as f32 * self.line_height > limit
-                && origin + measure.x_at(&row.text, row.text.len()) > limit
+                && origin + measure.width(&row.text) > limit
         };
-        let mark = measure.x_at(CUT, CUT.len());
-        let byte_at = |x: f32| measure.byte_at(&row.text, x - origin);
-        let x_at = |byte: usize| measure.x_at(&row.text, byte) + origin;
+        let mark = measure.advance(CUT);
+        // `x` にある文字の左端と右端
+        let span_at = |x: f32| {
+            let at = measure.byte_at(&row.text, x - origin);
+            let (left, right) = measure.span(&row.text, at..grapheme_end(&row.text, at));
+            (origin + left, origin + right)
+        };
         let is_scrolled = row.scroll_x > 0.;
-        let left = if is_scrolled {
-            let at = byte_at(start + mark);
-            let next = row.text[at..].chars().next().map_or(at, |c| at + c.len_utf8());
-            x_at(next)
-        } else {
-            w.rect.x
-        };
+        let left = if is_scrolled { span_at(start + mark).1 } else { w.rect.x };
         let right = match (is_cut, row.tail.is_some()) {
-            (true, _) => x_at(byte_at(limit - mark)),
+            (true, _) => span_at(limit - mark).0,
             (false, true) => limit,
             (false, false) => end,
         };
@@ -275,7 +296,7 @@ impl Geometry {
     pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
         let (tail, _) = row.tail.as_ref()?;
         let right = w.body.x + w.body.width - w.right;
-        Some((right - measure.x_at(tail, tail.len())).max(w.body.x + w.body.width / 2.))
+        Some((right - measure.width(tail)).max(w.body.x + w.body.width / 2.))
     }
 
     /// 打った文字が入る所のカーソル。
@@ -283,26 +304,25 @@ impl Geometry {
         let row = self.caret_row(frame, measure)?;
         if matches!(frame.bottom, Bottom::Prompt { .. }) {
             let line = frame.bottom_rect;
-            let rect = self.cursor(&row, false, measure);
-            return Some(CaretPlace { place: Place::Prompt, rect, is_block: false, clip: line, pane: line });
+            let rect = self.cursor(&row, measure);
+            return Some(CaretPlace { place: Place::Prompt, rect, shape: row.shape, clip: line, pane: line });
         }
         let w = frame.windows.iter().find(|w| w.is_active)?;
-        let is_block = w.mode_line.is_overwrite;
         Some(CaretPlace {
             place: Place::Pane(w.id, w.buffer),
-            rect: self.cursor(&row, is_block, measure),
-            is_block,
-            clip: self.row_clip(w, &w.rows[w.cursor?.row], frame.margin, measure).0,
+            rect: self.cursor(&row, measure),
+            shape: row.shape,
+            clip: self.row_clip(w, w.rows.get(w.cursor?.row)?, frame.margin, measure).0,
             pane: w.body,
         })
     }
 
     /// 打った文字が入る段。
     pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
-        if let Bottom::Prompt { label, input, cursor, .. } = &frame.bottom {
-            let x = frame.bottom_rect.x + frame.margin + measure.x_at(label, label.len()) - input.scroll_x;
+        if let Bottom::Prompt { label, input, cursor, shape, .. } = &frame.bottom {
+            let x = frame.bottom_rect.x + frame.margin + measure.width(label) - input.scroll_x;
             let y = self.text_y(frame.bottom_rect);
-            return Some(CaretRow { text: &input.text, byte: *cursor, x, y, fonts: &[] });
+            return Some(CaretRow { text: &input.text, byte: *cursor, x, y, fonts: &[], shape: *shape });
         }
         self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }

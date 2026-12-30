@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, TEXT_MARGIN};
+use settings::CursorShape;
 use style::Face;
 use text::{Pattern, Text};
 use transform::Rectangle;
@@ -103,6 +104,7 @@ pub struct Label {
 pub struct Cursor {
     pub row: usize,
     pub byte: usize,
+    pub shape: CursorShape,
 }
 
 /// 本文の上に並ぶタブ。
@@ -131,6 +133,7 @@ pub enum Bottom {
         input: Row,
         /// `input` の中のカーソル。
         cursor: usize,
+        shape: CursorShape,
         notice: Option<String>,
         popup: Box<Popup>,
     },
@@ -228,12 +231,12 @@ impl Editor {
 
     /// 端と文字の間に空ける幅。
     fn margin(&self, measure: &dyn TextMeasure) -> f32 {
-        measure.x_at("0", 1) * TEXT_MARGIN
+        measure.advance("0") * TEXT_MARGIN
     }
 
     /// 本文の右の余白。スクロールバーが出たり消えたりしても折り返しが変わらないよう、いつも空ける。
     pub(crate) fn right_margin(&self, measure: &dyn TextMeasure) -> f32 {
-        measure.x_at("0", 1) * RIGHT_MARGIN
+        measure.advance("0") * RIGHT_MARGIN
     }
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
@@ -243,12 +246,12 @@ impl Editor {
             return margin;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
-        measure.x_at("0", 1) * digits.max(3) as f32 + margin * 2.
+        measure.advance("0") * digits.max(3) as f32 + margin * 2.
     }
 
     /// 問いの後の、入力欄の左端と幅。
     pub(crate) fn field(&self, measure: &dyn TextMeasure) -> (f32, f32) {
-        let label = self.mode.prompt().map_or(0., |mb| measure.x_at(&mb.label, mb.label.len()));
+        let label = self.mode.prompt().map_or(0., |mb| measure.width(&mb.label));
         let (all, margin) = (self.bottom_rect(), self.margin(measure));
         let x = all.x + margin + label;
         (x, (all.width - margin - x).max(1.))
@@ -297,6 +300,16 @@ impl Editor {
         labels.collect()
     }
 
+    /// 変換中は文字の間を指す。変換中の文字にかぶせると、読めなくなる。
+    fn cursor_shape(&self, is_overwrite: bool) -> CursorShape {
+        let shape = self.settings().cursor_shape;
+        match () {
+            () if !self.keyboard.preedit.text.is_empty() => CursorShape::Bar,
+            () if is_overwrite => shape.for_overwrite(),
+            () => shape,
+        }
+    }
+
     /// 見えている段と、その中のカーソル。
     fn visible_rows(&self, visual: &Rows<'_>, view: &View, marks: &Marks<'_>) -> (Vec<Row>, Option<Cursor>) {
         // 下の余白にも、続きの段がのぞく
@@ -312,7 +325,9 @@ impl Editor {
             row.tail = self.tail(view.buffer, &at);
             if at == at_cursor {
                 row.scroll_x = view.scroll_x;
-                cursor = Some(Cursor { row: rows.len(), byte: visual.caret_in(&at, &shown, view.cursor) });
+                let shape = self.cursor_shape(self.keyboard.overwrite);
+                let byte = visual.caret_in(&at, &shown, view.cursor);
+                cursor = Some(Cursor { row: rows.len(), byte, shape });
             }
             rows.push(row);
         }
@@ -471,6 +486,7 @@ impl Editor {
                 label: mb.label.clone(),
                 input,
                 cursor,
+                shape: self.cursor_shape(false),
                 notice: mb.notice.clone(),
                 popup: Box::new(popup),
             };

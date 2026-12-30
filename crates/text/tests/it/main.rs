@@ -24,6 +24,9 @@ fn a_grapheme_is_found_from_any_place_in_it() {
                 assert_eq!(text::grapheme_start(s, at), start, "{at}");
             }
         }
+        if grapheme != "\r\n" {
+            assert_eq!(text::grapheme_end(s, start), start + grapheme.len(), "{start}");
+        }
     }
-    assert_eq!(text::grapheme_start(s, s.len()), s.len());
+    assert_eq!((text::grapheme_start(s, s.len()), text::grapheme_end(s, s.len())), (s.len(), s.len()));
 }

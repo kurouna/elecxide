@@ -1,7 +1,7 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
 use constants::display::COLUMN_SCAN_BYTES;
-use editor::{Cursor, HostEvent, Input, WindowFrame};
+use editor::{Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
 use style::Face;
@@ -79,7 +79,7 @@ fn scrolling_leaves_the_cursor_until_a_key() {
     scroll(&mut h, 100.);
     assert_eq!((h.editor.view().cursor(), window(&h).cursor), (0, None));
     h.keys("C-f");
-    assert_eq!(window(&h).cursor, Some(Cursor { row: 0, byte: 1 }));
+    assert_eq!(window(&h).cursor, Some(Cursor { row: 0, byte: 1, shape: CursorShape::Bar }));
 }
 
 #[test]
@@ -108,18 +108,9 @@ fn a_very_long_line_is_cut() {
 fn the_mode_line() {
     let mut h = Harness::new("あ|");
     let m = window(&h).mode_line;
-    assert_eq!(
-        (m.line, m.column, m.place.as_str(), m.line_ending, m.language),
-        (1, Some(3), "All", "LF", "Text")
-    );
+    assert_eq!((m.line, m.column, m.line_ending, m.language), (1, Some(3), "LF", "Text"));
     h.type_text("x");
     assert!(window(&h).mode_line.is_modified);
-    let mut h = Harness::new(&format!("|{}", lines(1000)));
-    assert_eq!(window(&h).mode_line.place, "Top");
-    h.keys("M->");
-    assert_eq!(window(&h).mode_line.place, "Bot");
-    h.keys("M-g g 5 0 0 Enter C-l");
-    assert_eq!(window(&h).mode_line.place, "49%");
 }
 
 fn faces(h: &Harness, face: Face) -> Vec<(usize, std::ops::Range<usize>)> {
@@ -210,4 +201,26 @@ fn text_keeps_away_from_the_upper_and_lower_edges() {
     let first = h.frame().windows[0].rows[0].line;
     let _ = h.send(Input::Click { window, x: 2., y: 1., extend: false, clicks: 1 });
     assert_eq!(h.editor.buffer().text().line_of(h.editor.view().cursor()), first);
+}
+
+/// 上書きの間は、いつもと違う形になる。変換中の文字にはかぶせない。
+#[test]
+fn the_shape_of_the_cursor() {
+    use CursorShape::{Bar, Block, Underline};
+    for (chosen, overwriting) in [(Bar, Block), (Block, Underline), (Underline, Block)] {
+        let mut h = Harness::with_settings(Settings { cursor_shape: chosen, ..Settings::default() });
+        let shape = |h: &Harness| window(h).cursor.expect("見える").shape;
+        assert_eq!(shape(&h), chosen);
+        h.command("toggle-overwrite-mode");
+        assert_eq!(shape(&h), overwriting);
+        let preedit = Preedit { text: "かな".into(), ..Preedit::default() };
+        let _ = h.send(Input::Preedit(preedit));
+        assert_eq!(shape(&h), Bar);
+        let _ = h.send(Input::Preedit(Preedit::default()));
+        h.keys("M-x");
+        assert!(
+            matches!(h.frame().bottom, Bottom::Prompt { shape, .. } if shape == chosen),
+            "入力欄は上書きしない"
+        );
+    }
 }

@@ -9,4 +9,4 @@ mod values;
 
 pub use field::{font_names, show_fonts};
 pub use table::{SECTIONS, Section, Setting};
-pub use values::{Crt, InputMethod, Settings};
+pub use values::{Crt, CursorShape, InputMethod, Settings};

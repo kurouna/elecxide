@@ -19,7 +19,8 @@ fn harness(lines: usize) -> Harness {
 
 fn follow(old: &Frame, new: &Frame) -> Seen<Place> {
     let shown = |frame| Shown { frame, geometry: G };
-    seen(Some(shown(old)), shown(new), &CELLS, Color(0xFF)).expect("カーソル")
+    let caret = G.caret(new, &CELLS);
+    seen(Some(shown(old)), shown(new), caret.as_ref(), Color(0xFF)).expect("カーソル")
 }
 
 /// `keys` の前後の表示。

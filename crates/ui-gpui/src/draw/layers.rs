@@ -3,8 +3,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use constants::ui::FAINT;
-use editor::{Frame, Rect};
+use editor::{CursorShape, Frame, Rect};
 use effects::{Next, Shape, Stage};
 use gpui::{
     App, BoxShadow, Canvas, ContentMask, Context, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle,
@@ -16,7 +15,7 @@ use style::Part;
 use crate::draw::crt;
 use crate::draw::paint::{Painter, bounds, hsla};
 use crate::layout::follow::{Place, Shown, center, seen};
-use crate::layout::geometry::Geometry;
+use crate::layout::geometry::{CaretPlace, Geometry};
 
 fn layer(paint: impl FnOnce(&mut Window, &mut App) + 'static) -> Canvas<()> {
     canvas(|_, _, _| (), move |_, (), window, cx| paint(window, cx)).absolute().size_full()
@@ -51,6 +50,8 @@ pub(crate) struct CursorLayer {
     stage: Stage<Place>,
     /// 前に見せたもの。
     shown: Option<(Rc<Frame>, Geometry)>,
+    /// 今の表示のカーソル。演出の 1 コマごとに測り直さない。
+    caret: Option<CaretPlace>,
     shows_crt: bool,
     /// 時刻の 0。
     start: Instant,
@@ -61,7 +62,15 @@ pub(crate) struct CursorLayer {
 impl CursorLayer {
     pub fn new(painter: Painter, cx: &mut Context<Self>) -> Self {
         let start = cx.background_executor().now();
-        Self { painter, stage: Stage::default(), shown: None, shows_crt: false, start, wake: None }
+        Self {
+            painter,
+            stage: Stage::default(),
+            shown: None,
+            caret: None,
+            shows_crt: false,
+            start,
+            wake: None,
+        }
     }
 
     /// 使う人が何かした。裏の返事では呼ばないので、返事が続いても点滅は乱れない。
@@ -74,7 +83,8 @@ impl CursorLayer {
         let now = cx.background_executor().now() - self.start;
         let old = self.shown.as_ref().map(|(frame, geometry)| Shown { frame, geometry: *geometry });
         let new = Shown { frame: &painter.frame, geometry: painter.geometry };
-        let seen = seen(old, new, &painter.metrics, painter.theme.color(Part::Background));
+        self.caret = painter.geometry.caret(&painter.frame, &painter.metrics);
+        let seen = seen(old, new, self.caret.as_ref(), painter.theme.color(Part::Background));
         self.stage.choose(&settings.cursor_vfx, settings.smooth_cursor);
         self.stage.show(seen, now);
         self.shown = Some((painter.frame.clone(), painter.geometry));
@@ -113,7 +123,7 @@ impl Render for CursorLayer {
         let next = if is_active { self.stage.next(now) } else { Next::Stop };
         self.schedule(next, window, cx);
 
-        let place = self.painter.geometry.caret(&self.painter.frame, &self.painter.metrics);
+        let place = self.caret;
         let clip = place.as_ref().map(|place| place.pane);
         let caret = self.stage.caret(now).zip(place).filter(|(c, _)| c.is_on || !is_active);
         let caret = caret.map(|(caret, place)| {
@@ -125,10 +135,11 @@ impl Render for CursorLayer {
         let crt = self.shows_crt.then(|| self.all());
         layer(move |window, cx| {
             if let Some((rect, place)) = caret {
-                let color = hsla(painter.theme.color(Part::Cursor));
-                let color = if is_active && !place.is_block { color } else { color.opacity(FAINT) };
                 window.with_content_mask(Some(ContentMask { bounds: bounds(place.clip) }), |window| {
-                    window.paint_quad(fill(bounds(rect), color));
+                    painter.cursor(place.shape, rect, is_active, window);
+                    if is_active && place.shape == CursorShape::Block {
+                        painter.under_cursor(rect, window, cx);
+                    }
                 });
             }
             if let Some(clip) = clip {

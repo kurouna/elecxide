@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
@@ -53,7 +54,7 @@ pub fn places(shaped: &ShapedLine) -> Places {
     let glyphs = shaped.runs.iter().flat_map(|run| run.glyphs.iter());
     // 結合した絵文字などは、書体によっては何枚かの絵で描かれる
     let glyphs = glyphs.map(|g| (grapheme_start(&shaped.text, g.index), g.position.x.into()));
-    Places::new(shaped.len(), shaped.width().into(), glyphs)
+    Places::new(&shaped.text, shaped.width().into(), glyphs)
 }
 
 impl Metrics {
@@ -156,6 +157,15 @@ impl TextMeasure for Metrics {
         places(&self.plain(&glyphs)).x_at(glyphs.to_shown(byte))
     }
 
+    fn width(&self, line: &str) -> f32 {
+        self.plain(&self.glyphs(line)).width().into()
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        let glyphs = self.glyphs(line);
+        places(&self.plain(&glyphs)).span(&(glyphs.to_shown(range.start)..glyphs.to_shown(range.end)))
+    }
+
     fn byte_at(&self, line: &str, x: f32) -> usize {
         let glyphs = self.glyphs(line);
         match places(&self.plain(&glyphs)).at_x(x.max(0.)) {
@@ -168,7 +178,7 @@ impl TextMeasure for Metrics {
         if let Some(width) = self.advances.borrow().get(grapheme) {
             return *width;
         }
-        let width = self.x_at(grapheme, grapheme.len());
+        let width = self.width(grapheme);
         let mut advances = self.advances.borrow_mut();
         if advances.len() >= ADVANCE_CACHE_MAX {
             advances.clear();
@@ -191,6 +201,14 @@ pub(crate) struct UiHost<'a> {
 impl TextMeasure for UiHost<'_> {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         self.metrics.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.metrics.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        self.metrics.span(line, range)
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {

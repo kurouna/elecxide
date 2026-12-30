@@ -42,20 +42,20 @@ fn parts_of_the_mode_line_run_commands() {
     h.keys("C-x 3");
     let other = h.frame().windows[1].id;
     let parts = right(&h, 0);
-    assert_eq!(parts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["Text", "utf-8", "LF"]);
-    for (part, label) in parts.into_iter().zip(["Mode: ", "Encoding: ", "Line terminator: "]) {
+    assert_eq!(parts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["UTF-8", "LF", "Text", "L:1 C:1"]);
+    for (part, label) in parts.into_iter().zip(["Encoding: ", "Line terminator: ", "Mode: "]) {
         press(&mut h, Some(other), part.1.expect("action"));
         assert_eq!(h.window(), other, "押したペインに移る");
         assert_eq!(h.editor.prompt().expect("prompt").0, label);
         h.keys("C-g C-x o");
     }
     h.command("toggle-truncate-lines");
-    let (text, action) = right(&h, 0).remove(1);
+    let (text, action) = right(&h, 0).remove(3);
     assert_eq!(text, "Wrap");
     let window = h.window();
     press(&mut h, Some(window), action.expect("action"));
-    assert_eq!(right(&h, 0).len(), 3);
-    assert_eq!(right(h.command("visual-line-mode"), 0)[1].0, "Word");
+    assert_eq!(right(&h, 0).len(), 4);
+    assert_eq!(right(h.command("visual-line-mode"), 0)[3].0, "Word");
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn pressing_does_not_disturb_a_question() {
 fn the_mode_of_a_buffer_is_chosen() {
     let mut h = Harness::new("|abc");
     h.command("set-highlight-mode").type_text("rus").keys("Enter");
-    assert_eq!((right(&h, 0)[0].0.as_str(), h.message()), ("Rust", "Mode: Rust"));
+    assert_eq!((right(&h, 0)[2].0.as_str(), h.message()), ("Rust", "Mode: Rust"));
     h.keys("M-;");
     assert!(h.text().contains("//"));
 }

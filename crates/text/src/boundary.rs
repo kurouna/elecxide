@@ -42,6 +42,12 @@ impl Text {
     }
 }
 
+/// `at` から始まる書記素の終わり。文字列の終わりなら、そのまま。
+pub fn grapheme_end(s: &str, at: usize) -> usize {
+    let at = s.floor_char_boundary(at);
+    GraphemeCursor::new(at, s.len(), true).next_boundary(s, 0).ok().flatten().unwrap_or(s.len())
+}
+
 /// `at` を含む書記素の始まり。
 pub fn grapheme_start(s: &str, at: usize) -> usize {
     let at = s.floor_char_boundary(at);

@@ -2,7 +2,8 @@
 
 use constants::display::SELECTION_COUNT_BYTES;
 use editor::{
-    Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Outside, Selected, Tone, WindowFrame,
+    Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Outside, Segment, Selected, Tone,
+    WindowFrame,
 };
 use git::Head;
 use settings::Settings;
@@ -16,20 +17,44 @@ fn mode_line(h: &Harness) -> ModeLine {
     window(h).mode_line
 }
 
-/// 出ている文字を、左右それぞれ空白でつないだもの。
+/// 出ている文字を、左右それぞれつないだもの。
 fn shown(m: &ModeLine) -> [String; 2] {
-    m.segments().map(|side| side.into_iter().map(|s| s.text).collect::<Vec<_>>().join(" "))
+    m.segments().map(|side| {
+        let joined = |(i, s): (usize, Segment)| if i == 0 { s.text } else { s.joint.to_owned() + &s.text };
+        side.into_iter().enumerate().map(joined).collect()
+    })
 }
 
 #[test]
 fn what_an_ordinary_file_shows() {
     let mut h = Harness::new("あ|");
-    let m = ModeLine { dir: "dir".into(), ..mode_line(&h) };
-    assert_eq!(shown(&m), ["-- test.txt dir L1:C3 All", "Text utf-8 LF"]);
+    let m = ModeLine { dir: "dir/".into(), ..mode_line(&h) };
+    assert_eq!(shown(&m), ["-- dir/test.txt", "UTF-8:LF | Text | L:1 C:3"]);
     h.type_text("x");
-    assert!(shown(&mode_line(&h))[0].starts_with("** test.txt"));
+    assert!(shown(&mode_line(&h))[0].starts_with("● "));
     h.command("read-only-mode");
-    assert!(shown(&mode_line(&h))[0].starts_with("%% test.txt"));
+    let m = ModeLine { dir: "dir/".into(), ..mode_line(&h) };
+    assert_eq!(shown(&m)[0], "● %dir/test.txt%");
+    let m = ModeLine { name: "*Occur*".into(), dir: String::new(), ..m };
+    assert_eq!(shown(&m)[0], "● %Occur%");
+}
+
+/// elecxzy と同じ並び。
+#[test]
+fn everything_at_once() {
+    let m = ModeLine {
+        branch: Some("main".into()),
+        is_overwrite: true,
+        wrap: Some("Wrap"),
+        input_method: Some("あ".into()),
+        clock: Some("12:00".into()),
+        selected: Some(Selected { lines: 1, chars: Some(3) }),
+        outside: Outside::Changed,
+        dir: String::new(),
+        ..mode_line(&Harness::new("|"))
+    };
+    let right = "UTF-8:LF | Text | main | Ovwrt | Wrap | あ | L:1 C:1 (3 chars) | 12:00";
+    assert_eq!(shown(&m), ["-- test.txt  [Disk]", right]);
 }
 
 #[test]
@@ -62,7 +87,7 @@ fn states_that_need_attention_stand_out() {
     let m = ModeLine { outside: Outside::Changed, is_recording: true, ..ModeLine::default() };
     let badges = m.segments().into_iter().flatten().filter(|s| s.tone == Tone::Badge);
     let badges: Vec<_> = badges.map(|s| (s.text, s.rank)).collect();
-    assert_eq!(badges, [("REC".into(), 0), ("Disk".into(), 0)], "狭くても省かない");
+    assert_eq!(badges, [("[REC]".into(), 0), ("[Disk]".into(), 0)], "狭くても省かない");
 }
 
 #[test]
@@ -148,16 +173,15 @@ fn the_title_names_the_file_even_from_a_panel() {
 }
 
 #[test]
-fn deep_folders_are_shortened() {
+fn the_folder_is_shown_from_the_home() {
     let mut h = Harness::default();
     let sep = std::path::MAIN_SEPARATOR.to_string();
     let mut dir = |parts: &[&str]| {
         h.open(&parts.join(&sep), "|");
         mode_line(&h).dir
     };
-    assert_eq!(dir(&["home", "a", "x"]), ["~", "a"].join(&sep));
-    assert_eq!(dir(&["home", "a", "b", "c", "y"]), ["~", "a", "b", "c"].join(&sep));
-    assert_eq!(dir(&["home", "a", "b", "c", "d", "z"]), ["~", "…", "c", "d"].join(&sep));
+    assert_eq!(dir(&["home", "a", "x"]), ["~", "a", ""].join(&sep));
+    assert_eq!(dir(&["home", "a", "b", "c", "y"]), ["~", "a", "b", "c", ""].join(&sep));
 }
 
 /// 本文もミニバッファも、同じ幅だけ端から離れて始まる。
