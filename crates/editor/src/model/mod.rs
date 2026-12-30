@@ -1,5 +1,6 @@
 //! 本文と、それに付いて回る状態。入力も画面も知らない。
 
+pub(crate) mod added;
 pub(crate) mod buffer;
 pub(crate) mod buffers;
 pub(crate) mod doc;

@@ -112,6 +112,11 @@ impl EditorView {
         change: impl FnOnce(&mut Session, &mut dyn Host) -> R,
     ) -> R {
         let result = change(&mut self.session, &mut UiHost { metrics: &self.metrics, cx });
+        self.changed(window, cx);
+        result
+    }
+
+    fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for request in self.session.take_requests() {
             match request {
                 Request::ToggleOsInputMethod => platform::toggle_ime(window),
@@ -131,7 +136,6 @@ impl EditorView {
         }
         cx.notify();
         platform::request_redraw(window);
-        result
     }
 
     /// 今の状態の表示を作る。見ているタブが変わったら、そこまでタブの並びを送る。
@@ -186,7 +190,12 @@ impl EditorView {
     }
 
     pub(crate) fn input(&mut self, input: Input, window: &mut Window, cx: &mut Context<Self>) -> Handled {
-        self.update(window, cx, |session, host| session.handle(input, host))
+        let handled = self.session.handle(input, &mut UiHost { metrics: &self.metrics, cx });
+        // 使わなかったキーの後には文字が続く。描き直しは、その 1 度で済ませる
+        if handled == Handled::Yes {
+            self.changed(window, cx);
+        }
+        handled
     }
 
     fn title(&self) -> String {

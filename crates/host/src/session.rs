@@ -220,7 +220,10 @@ impl Session {
                 self.tell(format!("{reason}; using the system input method"), host);
             }
         }
-        self.finish(host);
+        // 使わなかったキーの後には文字が続く。後始末は、その 1 度で済ませる
+        if handled == Handled::Yes {
+            self.finish(host);
+        }
         handled
     }
 

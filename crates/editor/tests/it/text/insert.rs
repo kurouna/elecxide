@@ -18,7 +18,7 @@ fn block(line: usize, side: Side, rows: &[&str]) -> Block {
 
 fn set(h: &mut Harness, blocks: Vec<Block>) {
     let window = h.window();
-    h.editor.set_blocks(window, blocks);
+    h.editor.set_blocks(window, "test", blocks);
     let _ = h.send(Input::Scroll { window, rows: 0. });
 }
 
@@ -239,4 +239,19 @@ proptest! {
             prop_assert!(window(&mixed).cursor.is_some());
         }
     }
+}
+
+#[test]
+fn each_feature_replaces_only_its_own_blocks() {
+    let mut h = Harness::new("a|\nb\n");
+    let window = h.window();
+    h.editor.set_blocks(window, "one", vec![block(0, Side::Below, &["1"])]);
+    h.editor.set_blocks(window, "two", vec![block(1, Side::Below, &["2"])]);
+    assert_eq!(texts(&h), ["a", "1", "b", "2", ""]);
+    h.type_text("x");
+    assert_eq!(texts(&h), ["ax", "1", "b", "2", ""]);
+    h.keys("C-a Enter");
+    assert_eq!(texts(&h), ["", "1", "ax", "b", "2", ""]);
+    h.editor.set_blocks(window, "one", Vec::new());
+    assert_eq!(texts(&h), ["", "ax", "b", "2", ""]);
 }

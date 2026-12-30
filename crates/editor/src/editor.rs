@@ -1,5 +1,7 @@
 //! 編集器の状態。入力の流れは `dispatch`、ファイルのやり取りは `files`、表示は `frame` にある。
 
+use std::rc::Rc;
+
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS, TAB_BAR_LINES};
 use serde_json::Value;
 use settings::{Setting, Settings};
@@ -8,7 +10,7 @@ use text::Wrap;
 
 use crate::commands::{Catalog, Features};
 use crate::display::blocks::{BlockRow, Side};
-use crate::display::{Blocks, Inline, Layout, Screen};
+use crate::display::{Inline, Layout, Screen};
 use crate::event::{Effect, Store};
 use crate::input::keyboard::Keyboard;
 use crate::input::keymap::Keymaps;
@@ -19,7 +21,7 @@ use crate::model::buffers::Buffers;
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
 use crate::model::marker::Span;
-use crate::model::view::{View, ViewBlock};
+use crate::model::view::View;
 use crate::outside::environment::Environment;
 use crate::outside::files::Files;
 use crate::outside::host::{Measure, TextMeasure};
@@ -330,9 +332,8 @@ impl Editor {
             wrap,
             tab_width: self.settings().tab_width,
         };
-        let blocks = if place == Place::Field { &[][..] } else { &view.blocks };
-        let blocks = blocks.iter().map(|b| (buffer.text().line_of(b.line.at()), b.side, b.rows.clone()));
-        Layout { measure, screen, inlines: self.inlines(place), blocks: Blocks::new(blocks) }
+        let blocks = if place == Place::Field { Rc::default() } else { view.added.placed(buffer) };
+        Layout { measure, screen, inlines: self.inlines(place), blocks }
     }
 
     /// 本文に差し込んで見せる文字。
@@ -356,15 +357,15 @@ impl Editor {
         vec![Inline { at, text: preedit.text.clone(), spans: spans.collect(), caret: Some(caret) }]
     }
 
-    /// ペインに、本文に無い段を足して見せる。前に足したものは消える。
-    pub fn set_blocks(&mut self, window: WindowId, blocks: Vec<Block>) {
+    /// ペインに、本文に無い段を足して見せる。同じ `owner` が前に足したものは消える。
+    pub fn set_blocks(&mut self, window: WindowId, owner: &'static str, blocks: Vec<Block>) {
         let Some(view) = self.windows.view_mut(window) else { return };
         let Some(buffer) = self.buffers.get_mut(view.buffer) else { return };
         let place = |b: Block| {
             let start = buffer.text().line_start(b.line.min(buffer.text().line_count() - 1));
-            ViewBlock { line: buffer.marker(start), side: b.side, rows: b.rows.into() }
+            (buffer.marker(start), b.side, b.rows.into())
         };
-        view.blocks = blocks.into_iter().map(place).collect();
+        view.added.replace(owner, blocks.into_iter().map(place));
     }
 }
 

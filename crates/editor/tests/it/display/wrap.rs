@@ -1,6 +1,8 @@
 //! 折り返し。元: elecxzy `src/utils/wrap/*.test.ts`, `VisualLineCommands.test.ts`
 
-use editor::{Cursor, Input, Preedit, Row, WindowFrame};
+use std::cell::Cell;
+
+use editor::{Cells, Cursor, Input, Preedit, Row, TextMeasure, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
 use testkit::Harness;
@@ -240,4 +242,34 @@ proptest! {
             h.keys("C-p");
         }
     }
+}
+
+/// 幅を測った回数を数える。
+struct Counting(Cells, Cell<usize>);
+
+impl TextMeasure for Counting {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.0.x_at(line, byte)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.0.byte_at(line, x)
+    }
+
+    fn advance(&self, grapheme: &str) -> f32 {
+        self.1.set(self.1.get() + 1);
+        self.0.advance(grapheme)
+    }
+}
+
+#[test]
+fn a_frame_measures_each_line_once() {
+    let line = "word".repeat(60) + "\n";
+    let h = wrapped(&format!("|{}", line.repeat(500)));
+    let measure = Counting(Cells { tab_width: 4 }, Cell::new(0));
+    let frame = h.editor.frame(&measure);
+    let shown: usize = frame.windows[0].rows.iter().map(|r| r.text.len()).sum();
+    // 見えている分と、末尾の 1 画面。どちらも、端の行は見えない段まで測る
+    let limit = 2 * (shown + 2 * line.len());
+    assert!(measure.1.get() <= limit, "{} 回測った。{limit} 回までのはず", measure.1.get());
 }

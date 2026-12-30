@@ -9,7 +9,6 @@ mod line;
 mod rows;
 mod scroll;
 
-pub(crate) use blocks::Blocks;
 pub(crate) use line::{Inline, Piece};
 pub(crate) use rows::{Layout, Part, Rows, Screen, VisualRow};
 pub(crate) use scroll::{

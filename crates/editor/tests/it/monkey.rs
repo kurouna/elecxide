@@ -175,7 +175,7 @@ proptest! {
             side: if above { Side::Above } else { Side::Below },
             rows: vec![BlockRow { text: "足した段".into(), ..BlockRow::default() }; 2],
         });
-        h.editor.set_blocks(h.window(), blocks.collect());
+        h.editor.set_blocks(h.window(), "test", blocks.collect());
         for k in keys {
             match KEYS.get(k) {
                 Some(key) => _ = h.keys(key),

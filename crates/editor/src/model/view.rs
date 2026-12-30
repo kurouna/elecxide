@@ -1,14 +1,12 @@
 use std::ops::Range;
-use std::rc::Rc;
 
 use constants::editing::MARK_RING_MAX;
 use text::{Bias, Patch, Text};
 use transform::Rectangle;
 
 use crate::display::Part;
-use crate::display::blocks::{BlockRow, Side};
+use crate::model::added::Added;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::marker::Marker;
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。
 #[derive(Clone, Copy, Debug)]
@@ -34,14 +32,6 @@ impl Default for Anchor {
     }
 }
 
-/// ビューが足した段。本文に付いて動く。
-#[derive(Clone, Debug)]
-pub(crate) struct ViewBlock {
-    pub line: Marker,
-    pub side: Side,
-    pub rows: Rc<[BlockRow]>,
-}
-
 /// 選択とキルの形。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Shape {
@@ -65,7 +55,7 @@ pub struct View {
     pub(crate) top: Anchor,
     /// カーソルのある行を左へずらす幅。
     pub(crate) scroll_x: f32,
-    pub(crate) blocks: Vec<ViewBlock>,
+    pub(crate) added: Added,
     /// どの変更まで追い付いたか。
     seen: u64,
 }
@@ -81,7 +71,7 @@ impl View {
             goal: None,
             top: Anchor::default(),
             scroll_x: 0.,
-            blocks: Vec::new(),
+            added: Added::default(),
             seen: buffer.log().seq(),
         }
     }

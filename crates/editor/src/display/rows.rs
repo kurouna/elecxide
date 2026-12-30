@@ -1,5 +1,6 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ pub(crate) struct Layout<'a> {
     pub screen: Screen,
     /// 位置の順。
     pub inlines: Vec<Inline>,
-    pub blocks: Blocks,
+    pub blocks: Rc<Blocks>,
 }
 
 /// 行の中での段の位置。書いた順が、上から下の順。
@@ -90,7 +91,6 @@ impl VisualRow {
 /// 折り直す単位と、その中の段の始まり。
 #[derive(Clone, Debug)]
 struct Segment {
-    line: usize,
     range: Range<usize>,
     starts: Rc<[usize]>,
 }
@@ -104,10 +104,13 @@ pub(crate) struct Rows<'a> {
     pub measure: Measure<'a>,
     pub screen: Screen,
     inlines: Vec<Inline>,
-    blocks: Blocks,
+    blocks: Rc<Blocks>,
     /// 折り返す幅。折り返さないなら `None`。
     wrap: Option<(Wrap, f32)>,
-    last: RefCell<Option<Segment>>,
+    /// 折り直したことのある区切り。行の番号と、行の中の番号で引く。
+    segments: RefCell<BTreeMap<(usize, usize), Segment>>,
+    /// 折り返すとき、最後の段から上へ 1 画面分。
+    tail: OnceCell<Vec<VisualRow>>,
 }
 
 impl<'a> Rows<'a> {
@@ -117,7 +120,8 @@ impl<'a> Rows<'a> {
         // 行末のカーソルを置く 1 桁を残す。狭すぎるペインでは、折り返しても読めないので切る
         let width = screen.width - cell;
         let wrap = screen.wrap.filter(|_| width >= cell * MIN_WRAP_COLUMNS).map(|wrap| (wrap, width));
-        Self { text, measure, screen, inlines, blocks, wrap, last: RefCell::new(None) }
+        let segments = RefCell::default();
+        Self { text, measure, screen, inlines, blocks, wrap, segments, tail: OnceCell::new() }
     }
 
     pub fn is_wrapping(&self) -> bool {
@@ -140,20 +144,17 @@ impl<'a> Rows<'a> {
     /// 折り直す単位のうち、`at` を含むもの。行の終わりは最後の単位に入る。
     fn segment(&self, number: usize, line: &Line<'_>, (wrap, width): (Wrap, f32), at: usize) -> Segment {
         let len = line.len();
-        if let Some(last) = &*self.last.borrow()
-            && last.line == number
-            && (last.range.contains(&at) || (at == len && last.range.end == at && len > 0))
-        {
-            return last.clone();
-        }
         let index = at.min(len.saturating_sub(1)) / WRAP_SEGMENT_BYTES;
+        if let Some(known) = self.segments.borrow().get(&(number, index)) {
+            return known.clone();
+        }
         let edge = |i: usize| line.ceil(i * WRAP_SEGMENT_BYTES).min(len);
         let range = edge(index)..edge(index + 1);
         let source = line.slice(range.clone());
         let breaks = wrap_breaks(&source, width, wrap, self.screen.tab_width, &|g| self.measure.advance(g));
         let starts = [0].into_iter().chain(breaks).map(|b| range.start + b).collect();
-        let segment = Segment { line: number, range, starts };
-        *self.last.borrow_mut() = Some(segment.clone());
+        let segment = Segment { range, starts };
+        self.segments.borrow_mut().insert((number, index), segment.clone());
         segment
     }
 
@@ -423,12 +424,25 @@ impl<'a> Rows<'a> {
     /// 最後の段の下に `space` 段分の空きを残して末尾を出す上端。1 画面に収まるなら先頭。
     pub fn bottom(&self, space: f64) -> Anchor {
         let rows = f64::from(self.screen.rows);
-        let last = self.last();
-        let (_, above) = self.walk(&last, -(rows.floor() as i64));
-        if -above < rows.floor() as i64 {
+        if self.above_last(rows as usize).is_none() {
             return self.anchor(&self.first());
         }
-        self.step(&self.anchor(&last), 1. + space - rows)
+        let up = (rows - 1. - space).max(0.);
+        let row = self.above_last(up.ceil() as usize).unwrap_or_else(|| self.last());
+        Anchor { hidden: up.ceil() - up, ..self.anchor(&row) }
+    }
+
+    /// 最後の段から `n` 段上。無ければ `None`。`n` は 1 画面分まで。
+    fn above_last(&self, n: usize) -> Option<VisualRow> {
+        if !self.is_wrapping() {
+            let (row, moved) = self.walk(&self.last(), -(n as i64));
+            return (moved == -(n as i64)).then_some(row);
+        }
+        let tail = self.tail.get_or_init(|| {
+            let above = |row: &VisualRow| self.previous(row);
+            std::iter::successors(Some(self.last()), above).take(self.screen.rows as usize + 1).collect()
+        });
+        tail.get(n).cloned()
     }
 
     /// 全体の大きさ。`position` の上限。
