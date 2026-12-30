@@ -1,6 +1,6 @@
 //! どのエージェントと、どんな設定で話すか。
 
-use ::agent::{Knob, Order as Wish};
+use ::agent::{Knob, Order as Wish, Role};
 use serde_json::json;
 use settings::Setting;
 
@@ -115,7 +115,7 @@ fn set(c: &mut Context<'_>) -> CommandResult {
 }
 
 impl Editor {
-    /// モードラインに出す、選べる設定の今の値。
+    /// モードラインに出す、モデルと、どこまで尋ねずに働くか。値だけでは何か分からないものは、選ぶときに名前と一緒に見せる。
     pub(crate) fn agent_choices(
         &self,
         buffer: crate::model::buffer::BufferId,
@@ -123,7 +123,10 @@ impl Editor {
         // 答えを待っている間は、答え方のほうを見せる
         let agent = self.features.agent.as_ref();
         let agent = agent.filter(|a| a.composer == buffer && !a.talk.is_asking());
-        agent.iter().flat_map(|a| &a.talk.knobs).map(|k| (SET_OPTION, k.shown().to_owned())).collect()
+        let knobs = agent.map_or(&[][..], |a| &a.talk.knobs);
+        let of = |role: Role| knobs.iter().find(move |k| k.role == role);
+        let main = of(Role::Model).into_iter().chain(of(Role::Mode));
+        main.map(|k| (SET_OPTION, k.shown().to_owned())).collect()
     }
 
     /// モードラインに出す、会話の名前。

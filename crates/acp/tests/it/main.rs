@@ -2,8 +2,8 @@
 
 use acp::Client;
 use agent::{
-    Act, Answer, AnswerKind, Change, Driver, Event, Order, Place, Rest, Speaker, StepState, ToolContent,
-    ToolKind, ToolState,
+    Act, Answer, AnswerKind, Change, Driver, Event, Order, Place, Rest, Role, Speaker, StepState,
+    ToolContent, ToolKind, ToolState,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -391,6 +391,29 @@ fn a_sign_in_that_runs_out_is_asked_for_again() {
         &peer.events[peer.events.len() - 2..],
         [Event::Rested(Rest::CutShort(_)), Event::SignIn(_)]
     ));
+}
+
+/// 本物の Claude のつなぎ役 (0.120.1) の返事から、形だけを写したもの。知らない欄と知らせがあっても、選べるものは分かる。
+#[test]
+fn the_reply_of_the_real_claude_adapter_is_read() {
+    let option = |id: &str, category: &str, value: &str| {
+        json!({ "id": id, "name": id, "description": "x", "category": category, "type": "select", "currentValue": value,
+            "options": [{ "value": value, "name": value, "description": "y" }] })
+    };
+    let mut peer = Peer::new();
+    peer.reply(json!({ "protocolVersion": 1, "authMethods": [], "agentCapabilities": { "_meta": { "authStatus": {} } } }));
+    peer.say(json!({ "jsonrpc": "2.0", "method": "auth/status_update", "params": { "state": "authenticated", "accounts": [] } }));
+    peer.reply(json!({ "sessionId": "s",
+        "modes": { "currentModeId": "auto", "availableModes": [{ "id": "auto", "name": "Auto" }] },
+        "configOptions": [option("model", "model", "opus"), option("effort", "thought_level", "default"),
+            option("ultracode", "model_config", "off"), option("mode", "mode", "auto")] }));
+    let [Event::Knobs(knobs), Event::Ready] = &peer.events[..] else { panic!("{:?}", peer.events) };
+    let roles: Vec<_> = knobs.iter().map(|k| (&*k.id, k.role)).collect();
+    let other = Role::Other;
+    assert_eq!(
+        roles,
+        [("model", Role::Model), ("effort", other), ("ultracode", other), ("mode", Role::Mode)]
+    );
 }
 
 fn any_json() -> impl Strategy<Value = Value> {

@@ -66,11 +66,22 @@ pub struct Choice {
     pub about: String,
 }
 
-/// モデルや許可のしかたなどの、選ぶ設定。何の設定かは、名前でしか分からない。
+/// 選ぶ設定が、何についてのものか。並べ方を決めるためだけに使う。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    Model,
+    /// どこまで尋ねずに働くか。
+    Mode,
+    #[default]
+    Other,
+}
+
+/// モデルや許可のしかたなどの、選ぶ設定。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Knob {
     pub id: String,
     pub name: String,
+    pub role: Role,
     /// 今の値の `id`。
     pub value: String,
     pub choices: Vec<Choice>,

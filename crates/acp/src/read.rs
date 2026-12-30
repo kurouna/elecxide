@@ -1,7 +1,7 @@
 //! 届いた JSON を読む。欠けているものや、知らない種類のものは `None` にする。
 
 use agent::{
-    Answer, AnswerKind, Change, Choice, Event, Knob, Place, Rest, Speaker, Step, StepState, ToolChange,
+    Answer, AnswerKind, Change, Choice, Event, Knob, Place, Rest, Role, Speaker, Step, StepState, ToolChange,
     ToolContent, ToolKind, ToolState,
 };
 use serde_json::Value;
@@ -188,7 +188,12 @@ pub fn knobs(value: &Value) -> Vec<Knob> {
         });
         let id = text(value, "id")?;
         let name = text(value, "name").unwrap_or_else(|| id.clone());
-        Some(Knob { id, name, value: text(value, "currentValue")?, choices: choices.collect() })
+        let role = match value.get("category").and_then(Value::as_str) {
+            Some("model") => Role::Model,
+            Some("mode") => Role::Mode,
+            _ => Role::Other,
+        };
+        Some(Knob { id, name, role, value: text(value, "currentValue")?, choices: choices.collect() })
     };
     list(value, "configOptions").filter_map(knob).collect()
 }
@@ -197,7 +202,13 @@ pub fn knobs(value: &Value) -> Vec<Knob> {
 pub fn modes(value: &Value, id: &str) -> Option<Knob> {
     let modes = value.get("modes")?;
     let choices = list(modes, "availableModes").filter_map(|m| choice(m, "id")).collect();
-    Some(Knob { id: id.into(), name: "Mode".into(), value: text(modes, "currentModeId")?, choices })
+    Some(Knob {
+        id: id.into(),
+        name: "Mode".into(),
+        role: Role::Mode,
+        value: text(modes, "currentModeId")?,
+        choices,
+    })
 }
 
 pub fn rest(value: &Value) -> Rest {

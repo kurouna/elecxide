@@ -20,7 +20,7 @@ mod visible;
 pub use changes::Change;
 pub use driver::{Act, Driver};
 pub use event::{
-    Answer, AnswerKind, Choice, Event, Knob, Order, Place, Question, Rest, Speaker, Step, StepState,
+    Answer, AnswerKind, Choice, Event, Knob, Order, Place, Question, Rest, Role, Speaker, Step, StepState,
     ToolChange, ToolContent, ToolKind, ToolState,
 };
 pub use page::document;

@@ -1,6 +1,6 @@
 //! エージェントと、その設定を選ぶこと。
 
-use agent::{Choice, Event, Knob, Order as Wish};
+use agent::{Choice, Event, Knob, Order as Wish, Role};
 use testkit::Harness;
 
 use super::{TOGGLE, asks, finished, hear, panes, ready, started, told, trusting};
@@ -10,6 +10,11 @@ fn knob(id: &str, value: &str) -> Knob {
     Knob {
         id: id.into(),
         name: id.to_uppercase(),
+        role: match id {
+            "model" => Role::Model,
+            "mode" => Role::Mode,
+            _ => Role::Other,
+        },
         value: value.into(),
         choices: vec![choice("x"), choice("y")],
     }
@@ -77,4 +82,25 @@ fn trusting_with(mut h: Harness) -> Harness {
     super::end(&mut h, Ok(()));
     h.command(TOGGLE);
     h
+}
+
+/// サイドバーは狭い。値だけでは分からないものは出さず、入りきらなければ、どこまで任せているかを最後まで残す。
+#[test]
+fn only_the_model_and_the_mode_are_shown_and_the_mode_stays_longest() {
+    let mut h = ready();
+    let all = ["mode", "effort", "fast", "model"].map(|id| knob(id, if id == "mode" { "y" } else { "x" }));
+    hear(&mut h, vec![Event::Knobs(all.into())]);
+    let line = panes(&h)[1].mode_line.clone();
+    let shown = |most: u8| {
+        let [_, mut right] = line.segments();
+        editor::drop_segments(&mut right, most);
+        right.into_iter().map(|s| s.text).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(u8::MAX), ["The x", "The y", "Enter send"]);
+    assert_eq!(
+        (shown(3), shown(2)),
+        (vec!["The x".to_owned(), "The y".to_owned()], vec!["The y".to_owned()])
+    );
+    h.command("agent-set-option").type_text("EFFORT").keys("Enter").type_text("The y").keys("Enter");
+    assert_eq!(told(&h), [Wish::Turn { knob: "effort".into(), value: "y".into() }], "ほかのものも選べる");
 }
