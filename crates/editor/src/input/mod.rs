@@ -11,3 +11,5 @@ pub(crate) mod minibuffer;
 pub(crate) mod mode;
 pub(crate) mod mouse;
 pub(crate) mod prompt;
+pub(crate) mod run;
+pub(crate) mod typing;
