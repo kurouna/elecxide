@@ -4,4 +4,4 @@ pub mod crt;
 pub(crate) mod layers;
 pub mod measure;
 pub(crate) mod paint;
-pub(crate) mod pictures;
+pub mod pictures;

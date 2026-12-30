@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use editor::{Picture, PictureFormat};
+use gpui::SvgRenderer;
+use ui_gpui::draw::pictures::make;
 use ui_gpui::layout::rasters::{Rasters, Wanted};
 
 fn picture() -> Arc<Picture> {
@@ -61,4 +63,20 @@ fn hidden_pictures_are_kept_within_a_limit() {
 fn an_unwanted_late_picture_is_given_back() {
     let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
     assert_eq!(rasters.made(&a, Some("late")), Some("late"));
+}
+
+/// 図は頼んだ大きさちょうどに、写真は元の大きさのまま画素にする。壊れたものは作れない。
+#[test]
+fn pictures_become_pixels() {
+    let pixels = |bytes: &[u8], width, height| {
+        let picture = Arc::new(Picture::read(bytes).expect("a picture"));
+        let image = make(&Wanted { picture, width, height }, SvgRenderer::new(Arc::new(())))?;
+        let size = image.size(0);
+        Some((size.width.0, size.height.0))
+    };
+    let svg =
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2"/></svg>"#;
+    assert_eq!(pixels(svg, 30, 15), Some((30, 15)));
+    let broken = [&b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x09\0\0\0\x09"[..], b"rest"].concat();
+    assert_eq!(pixels(&broken, 9, 9), None);
 }

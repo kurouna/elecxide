@@ -24,7 +24,7 @@ pub(crate) fn of(picture: &Arc<Picture>, width: f32, height: f32, scale: f32) ->
 }
 
 /// 時間がかかるので、裏で呼ぶ。
-pub(crate) fn make(want: &Wanted, renderer: SvgRenderer) -> Option<Arc<RenderImage>> {
+pub fn make(want: &Wanted, renderer: SvgRenderer) -> Option<Arc<RenderImage>> {
     let picture = &want.picture;
     let raster =
         |format| Image::from_bytes(format, picture.bytes.to_vec()).to_image_data(renderer.clone()).ok();
