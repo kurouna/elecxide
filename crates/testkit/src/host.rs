@@ -1,0 +1,95 @@
+//! 画面と OS の代わり。
+
+use std::ops::Range;
+use std::rc::Rc;
+
+use editor::{Cells, DateTime, Host, TextMeasure};
+
+/// 試験の時計。
+const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
+
+pub struct FakeHost {
+    pub clipboard: Option<String>,
+    /// `set_clipboard` で最後に入ったもの。
+    ours: Option<String>,
+    pub now: DateTime,
+    pub seed: u64,
+    measure: Cells,
+}
+
+impl Default for FakeHost {
+    fn default() -> Self {
+        Self::new(4)
+    }
+}
+
+impl FakeHost {
+    pub(crate) fn new(tab_width: usize) -> Self {
+        Self { clipboard: None, ours: None, now: NOW, seed: 0, measure: Cells { tab_width } }
+    }
+}
+
+impl TextMeasure for FakeHost {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.measure.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.measure.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        self.measure.span(line, range)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.measure.byte_at(line, x)
+    }
+
+    /// `WIDE_FONT` なら、どの文字も倍の幅にする。
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        (families == [WIDE_FONT]).then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
+    }
+}
+
+pub const WIDE_FONT: &str = "Beta Mono";
+
+struct Doubled(Cells);
+
+impl TextMeasure for Doubled {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.0.x_at(line, byte) * 2.
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line) * 2.
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        let (left, right) = self.0.span(line, range);
+        (left * 2., right * 2.)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.0.byte_at(line, x / 2.)
+    }
+}
+
+impl Host for FakeHost {
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.clone().filter(|text| self.ours.as_ref() != Some(text))
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard = Some(text.to_owned());
+        self.ours = self.clipboard.clone();
+    }
+
+    fn now(&self) -> DateTime {
+        self.now
+    }
+
+    fn seed(&self) -> u64 {
+        self.seed
+    }
+}
