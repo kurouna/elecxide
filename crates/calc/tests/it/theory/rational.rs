@@ -65,7 +65,7 @@ fn what_is_not_one_number_is_passed_over() {
 
 #[test]
 fn a_number_with_too_many_digits_is_refused() {
-    let long = "3".repeat(10_001);
+    let long = "3".repeat(1001);
     for text in [&long, &format!("0x{long}"), &format!("0.{long}"), &format!("1/{long}")] {
         assert_eq!(rationals(text), Err("a number is too long to add exactly".into()));
     }
@@ -74,11 +74,10 @@ fn a_number_with_too_many_digits_is_refused() {
 
 #[test]
 fn an_exponent_that_is_too_large_is_refused_before_it_is_written_out() {
-    for text in ["1e10000", "1e-10001", "1e999999999", "1e-999999999", "2e99999999999999999999", "1e9999万"]
-    {
+    for text in ["1e1000", "1e-1001", "1e999999999", "1e-999999999", "2e99999999999999999999", "1e999万"] {
         assert_eq!(rationals(text), Err("a number is too long to add exactly".into()), "{text}");
     }
-    assert_eq!(sum("1e+300 -1e300 1e-9999 -1e-9999").to_string(), "0");
+    assert_eq!(sum("1e+300 -1e300 1e-999 -1e-999").to_string(), "0");
 }
 
 #[test]
@@ -127,6 +126,15 @@ fn a_large_selection_ends_soon() {
     let found = rationals(&text).expect("rational");
     assert_eq!(found.len(), 20_000);
     assert_eq!(Rational::sum(&found).to_string(), "7510000/3");
+}
+
+#[test]
+fn long_numbers_that_share_no_denominator_end_soon() {
+    let text: String = (1..1000).map(|i| format!("1e-{i} ")).collect();
+    let started = std::time::Instant::now();
+    assert_eq!(sum(&text).to_string(), format!("{}/1{}", "1".repeat(999), "0".repeat(999)));
+    // 最適化しないビルドでも。桁の上限が 1 万だと、最適化しても 4 秒かかる
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
 }
 
 proptest! {

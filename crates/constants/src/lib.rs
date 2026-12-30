@@ -196,7 +196,7 @@ pub mod calc {
     /// 二項係数を掛けて求める回数の上限。
     pub const BINOMIAL_MAX_STEPS: i64 = 20_000;
     /// 正確に足す 1 つの数の桁の上限。約分の手間が、桁の数の 2 乗で増えるため。
-    pub const EXACT_MAX_DIGITS: usize = 10_000;
+    pub const EXACT_MAX_DIGITS: usize = 1000;
     /// 小数を分数に書き直すときの、分母の上限。
     pub const FRACTION_MAX_DENOMINATOR: f64 = 100_000.;
     /// 連分数に開く項の数。これより先は、倍精度の誤差しか出ない。
