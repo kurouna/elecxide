@@ -2,5 +2,5 @@
 
 pub mod crt;
 pub(crate) mod layers;
-pub(crate) mod measure;
+pub mod measure;
 pub(crate) mod paint;

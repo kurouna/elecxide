@@ -3,4 +3,5 @@ mod follow;
 mod geometry;
 mod glyphs;
 mod keys;
+mod measure;
 mod speech;

@@ -15,11 +15,13 @@ use crate::layout::glyphs::Glyphs;
 
 /// 文字の組み方と、その実測。
 #[derive(Clone)]
-pub(crate) struct Metrics {
+pub struct Metrics {
     text_system: Rc<WindowTextSystem>,
     font: Font,
     font_size: Pixels,
     pub line_height: f32,
+    /// 段の上から、文字の並ぶ線まで。どの段もこれにそろえる。
+    baseline: f32,
     tab_width: usize,
     /// 測ったことのある書記素の幅。写しどうしで共有する。
     advances: Rc<RefCell<HashMap<String, f32>>>,
@@ -39,6 +41,12 @@ fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
     font
 }
 
+/// gpui がこの段の文字を並べる線の高さ。
+fn natural_baseline(shaped: &ShapedLine, line_height: f32) -> f32 {
+    let (ascent, descent) = (f32::from(shaped.ascent), f32::from(shaped.descent));
+    (line_height - ascent - descent) / 2. + ascent
+}
+
 impl Metrics {
     /// 設定の書体で組む。
     pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
@@ -48,11 +56,20 @@ impl Metrics {
             font: font_of(&settings.fonts, &[], &installed),
             font_size: px(font_size),
             line_height: (font_size * LINE_HEIGHT).round(),
+            baseline: 0.,
             tab_width: settings.tab_width,
             advances: Rc::default(),
             installed,
             others: Rc::default(),
         }
+        .with_baseline()
+    }
+
+    /// 線を、先頭の書体だけの段に合わせる。
+    fn with_baseline(self) -> Self {
+        // 書体そのものの寸法は、組んだ段の寸法と下の符号が違うので、実際に組んで測る
+        let shaped = self.shape("0", &[(1, Style::default())], black());
+        Self { baseline: natural_baseline(&shaped, self.line_height), ..self }
     }
 
     /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
@@ -60,11 +77,9 @@ impl Metrics {
         if families.is_empty() {
             return self.clone();
         }
-        let make = || Self {
-            font: font_of(families, &self.families(), &self.installed),
-            advances: Rc::default(),
-            others: Rc::default(),
-            ..self.clone()
+        let make = || {
+            let font = font_of(families, &self.families(), &self.installed);
+            Self { font, advances: Rc::default(), others: Rc::default(), ..self.clone() }.with_baseline()
         };
         self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
     }
@@ -102,6 +117,13 @@ impl Metrics {
             })
             .collect();
         self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)
+    }
+
+    /// 段の文字の線を、ほかの段とそろえるために下げる量。
+    ///
+    /// gpui は、その段に出てきた書体の高さで線を決める。そのままでは、日本語を 1 文字打つだけで段が動く。
+    pub fn drop_of(&self, shaped: &ShapedLine) -> f32 {
+        self.baseline - natural_baseline(shaped, self.line_height)
     }
 
     /// 同じ組み方か。

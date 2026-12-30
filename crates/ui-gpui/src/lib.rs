@@ -1,6 +1,6 @@
 //! gpui での描画と入力。編集の規則は持たず、`host::Session` に渡して返ってきた `Frame` を描く。
 //!
-//! gpui に触らない計算 (`layout`、`input::keys`、`speech`) は公開し、画面なしで試験する。
+//! 画面の要らないもの (`layout`、`input::keys`、`speech`、`draw::measure`) は公開し、画面なしで試験する。
 
 #![allow(elided_lifetimes_in_paths, reason = "gpui の Context<Self> は省略して書くのが慣例")]
 

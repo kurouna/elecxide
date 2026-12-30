@@ -69,7 +69,7 @@ impl Painter {
     /// 決まった大きさの絵文字。
     pub fn emoji(&self, s: &str, x: f32, y: f32, size: f32, window: &mut Window, cx: &mut App) {
         let shaped = self.metrics.shape_at(px(size), s);
-        self.text(&shaped, x, y, window, cx);
+        self.glyphs(&shaped, x, y, window, cx);
     }
 
     fn line_height(&self) -> f32 {
@@ -80,7 +80,12 @@ impl Painter {
         Rect { x, y, width, height: self.line_height() }
     }
 
+    /// 段の文字。`y` は段の上。
     fn text(&self, shaped: &ShapedLine, x: f32, y: f32, window: &mut Window, cx: &mut App) {
+        self.glyphs(shaped, x, y + self.metrics.drop_of(shaped), window, cx);
+    }
+
+    fn glyphs(&self, shaped: &ShapedLine, x: f32, y: f32, window: &mut Window, cx: &mut App) {
         let origin = point(px(x), px(y));
         // 描けない文字があっても、ほかの行は描く
         let _ = shaped.paint(origin, px(self.line_height()), TextAlign::Left, None, window, cx);
