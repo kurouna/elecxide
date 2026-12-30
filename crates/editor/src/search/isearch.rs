@@ -15,6 +15,8 @@ pub(crate) struct Search {
     /// 始めたときのカーソル。取りやめたらここへ戻る。
     pub origin: Marker,
     at: Option<Span>,
+    /// 最後に見つけた一致。見つからなくなっても残る。
+    last: Option<Span>,
     pub pattern: Option<Pattern>,
     pub error: Option<String>,
     pub wrapped: bool,
@@ -29,6 +31,7 @@ impl Search {
             regexp,
             origin,
             at: None,
+            last: None,
             pattern: None,
             error: None,
             wrapped: false,
@@ -70,7 +73,7 @@ impl Search {
                 .filter(|m| m.start == from && !m.is_empty())
                 .or_else(|| pattern.find_backward(text, from)),
         };
-        self.at = found.map(|m| buffer.span(m));
+        self.found(buffer, found);
     }
 
     /// 次の一致へ。見つからなかった後にもう一度押すと、反対の端から探す。
@@ -88,10 +91,14 @@ impl Search {
                 text.prev_grapheme(m.start).and_then(|before| pattern.find_backward(text, before))
             }
             (Some(m), Direction::Backward) => pattern.find_backward(text, m.start),
-            (None, _) if turned => match direction {
-                Direction::Forward => pattern.find_forward(text, self.origin.at()),
-                Direction::Backward => pattern.find_backward(text, self.origin.at()),
-            },
+            // 行き止まりで引き返すなら、最後の一致へ戻る
+            (None, _) if turned => {
+                let last = self.last.as_ref().map_or(self.origin.at()..self.origin.at(), Span::range);
+                match direction {
+                    Direction::Forward => pattern.find_forward(text, last.start),
+                    Direction::Backward => pattern.find_backward(text, last.end),
+                }
+            }
             (None, _) => {
                 self.wrapped = true;
                 match direction {
@@ -100,6 +107,11 @@ impl Search {
                 }
             }
         };
+        self.found(buffer, found);
+    }
+
+    fn found(&mut self, buffer: &mut Buffer, found: Option<Range<usize>>) {
+        self.last = found.clone().map(|m| buffer.span(m)).or(self.last.take());
         self.at = found.map(|m| buffer.span(m));
     }
 

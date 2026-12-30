@@ -20,6 +20,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         walk(c, -1)
     }),
     CommandSpec::new("quit-window", "Close this pane, or show another buffer", WINDOWS, |c| {
+        if c.editor.windows.focused_dock().is_some() {
+            c.editor.close_panel();
+            return Ok(());
+        }
         c.editor.remember_point();
         let active = c.editor.windows.target();
         if !c.editor.windows.delete(active) {
@@ -146,7 +150,7 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
         Target::Buffer(id) => c.editor.visit(id, Pane::Here, None),
         Target::Command { name, buffer } => {
             c.editor.visit(buffer, Pane::Beside { stay: false }, None);
-            let spec = c.editor.catalog.get(name).ok_or(format!("No such command: {name}"))?;
+            let spec = c.editor.catalog.get(name).ok_or_else(|| format!("Unknown command: {name}"))?;
             c.editor.run(spec, c.prefix, Vec::new(), c.host);
         }
         Target::Place { buffer, at } => {
@@ -188,15 +192,9 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
         }
         Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
         Target::Folder(_) | Target::Symbol { .. } | Target::Own(_) | Target::Section(_) => {}
-        Target::Command { name, .. } => run_named(c, name, Vec::new())?,
-        Target::Run { name, arg } => run_named(c, name, vec![arg])?,
+        Target::Command { name, .. } => c.editor.run_named(name, Vec::new(), c.host),
+        Target::Run { name, arg } => c.editor.run_named(name, vec![arg], c.host),
     }
-    Ok(())
-}
-
-fn run_named(c: &mut Context<'_>, name: &str, args: Vec<String>) -> CommandResult {
-    let spec = c.editor.catalog.get(name).ok_or(format!("No such command: {name}"))?;
-    c.editor.run(spec, None, args, c.host);
     Ok(())
 }
 

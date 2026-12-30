@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use constants::text::SCAN_WINDOW_BYTES;
+use constants::text::{MATCH_CONTEXT_BYTES, SCAN_WINDOW_BYTES};
 use regex::{Captures, Regex, RegexBuilder};
 
 use crate::Text;
@@ -102,6 +102,21 @@ impl Pattern {
                 return Some(m.range());
             }
         })
+    }
+
+    /// `range` にかかる一致。`range` が行の一部でも、行の端と取り違えず、外へはみ出す一致も見つける。
+    ///
+    /// 読むのは前後 `MATCH_CONTEXT_BYTES` までなので、それより長い一致や、長い行の中での区切り方は、全体とは違いうる。
+    pub fn matches_across(&self, text: &Text, range: Range<usize>) -> Vec<Match> {
+        let from = text.floor(range.start.saturating_sub(MATCH_CONTEXT_BYTES));
+        let start = with_context(text, from);
+        let part = text.slice(start..text.ceil(range.end + MATCH_CONTEXT_BYTES));
+        self.matches_from(&part, from - start)
+            .map(|m| start + m.start..start + m.end)
+            .skip_while(|m| m.end <= range.start)
+            .take_while(|m| m.start < range.end)
+            .filter(|m| !m.is_empty())
+            .collect()
     }
 
     pub fn captures_at<'h>(&self, s: &'h str, at: usize) -> Option<Captures<'h>> {

@@ -304,6 +304,11 @@ impl Windows {
         if self.focused_dock.is_some() {
             return self.target;
         }
+        self.next_to_target(steps)
+    }
+
+    /// 巡る順で、本文のペインから `steps` だけ先の本文のペイン。
+    fn next_to_target(&self, steps: i64) -> WindowId {
         let ids = self.ids();
         let at = ids.iter().position(|w| *w == self.target).unwrap_or(0) as i64;
         ids[(at + steps).rem_euclid(ids.len() as i64) as usize]
@@ -387,7 +392,7 @@ impl Windows {
     pub(crate) fn delete(&mut self, id: WindowId) -> bool {
         let Some(layout) = self.layout.remove(id) else { return false };
         if self.target == id {
-            self.target = self.neighbor(1);
+            self.target = self.next_to_target(1);
         }
         self.layout = layout;
         self.windows.remove(&id);

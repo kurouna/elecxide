@@ -121,7 +121,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         match item.is_open() {
             Some(false) => c.editor.toggle_fold(),
             Some(true) => return go(c, index + 1),
-            None => return run(c, "listing-display"),
+            None => return c.call("listing-display"),
         }
         Ok(())
     }),
@@ -161,11 +161,6 @@ fn go(c: &mut Context<'_>, index: usize) -> CommandResult {
     let at = line.map(|line| buffer.text().line_start(line));
     at.into_iter().for_each(|at| c.doc().set_cursor(at));
     Ok(())
-}
-
-fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
-    let spec = c.editor.catalog.get(name).ok_or("No such command")?;
-    (spec.run)(c)
 }
 
 /// 隠れていれば出して選び、出ていれば選び、選んでいれば隠す。

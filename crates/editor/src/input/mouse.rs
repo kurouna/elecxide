@@ -13,7 +13,7 @@ use crate::editor::{Editor, Place};
 use crate::event::Action;
 use crate::input::dispatch::Step;
 use crate::model::marker::Span;
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
@@ -96,9 +96,7 @@ impl Editor {
             }
             Action::CopyCode(_) => return,
         };
-        if let Some(spec) = self.catalog.get(name) {
-            self.run(spec, None, args, host);
-        }
+        self.run_named(name, args, host);
     }
 
     /// 落としたファイルを順に開く。最後のものが残って見える。
@@ -107,8 +105,7 @@ impl Editor {
             return;
         }
         window.into_iter().for_each(|w| self.enter(w));
-        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-        let plans = paths.into_iter().map(|path| Step::Open(OpenPlan { path, usage: usage.clone() }));
+        let plans = paths.into_iter().map(|path| Step::Open(OpenPlan::here(path)));
         self.keyboard.steps.extend(plans);
     }
 
@@ -148,10 +145,8 @@ impl Editor {
             let start = self.buffer().text().line_range(self.buffer().text().line_of(at)).start;
             let is_mark = self.item_here().is_some_and(|item| at - start < item.mark_end());
             let name = if is_mark { "panel-toggle-fold" } else { "listing-visit" };
-            if self.is_on_item()
-                && let Some(visit) = self.catalog.get(name)
-            {
-                self.run(visit, None, Vec::new(), host);
+            if self.is_on_item() {
+                self.run_named(name, Vec::new(), host);
             }
             return;
         }
@@ -177,7 +172,8 @@ impl Editor {
     pub(crate) fn drag(&mut self, window: WindowId, point: (f32, f32), measure: &dyn TextMeasure) {
         let Some(grab) = self.keyboard.grab.clone().filter(|g| g.window == window) else { return };
         let Some(at) = self.text_at(window, point, measure) else { return };
-        let mut doc = self.doc();
+        // 押している間に裏から問いが開いても、動くのは押したペイン
+        let Some(mut doc) = self.doc_of(window) else { return };
         let here = grab.unit.around(doc.text(), at);
         let origin = grab.origin.range();
         let (mark, cursor) = if here.start < origin.start {

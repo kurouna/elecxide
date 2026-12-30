@@ -16,8 +16,7 @@ use crate::window::layout::{Axis, WindowId};
 impl Editor {
     /// ファイルを開く。もう開いていれば、そのバッファを表示する。
     pub fn open(&mut self, path: impl Into<PathBuf>) {
-        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-        self.start_opening(OpenPlan { path: path.into(), usage });
+        self.start_opening(OpenPlan::here(path.into()));
     }
 
     /// 相対パスの基準。今のファイルのフォルダ、無ければ起動したフォルダ。

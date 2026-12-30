@@ -46,12 +46,12 @@ impl Thing for Pair {
 }
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("dir-diff-next", "Move to the next file", INTERNAL, |c| run(c, "listing-next")),
+    CommandSpec::new("dir-diff-next", "Move to the next file", INTERNAL, |c| c.call("listing-next")),
     CommandSpec::new("dir-diff-previous", "Move to the previous file", INTERNAL, |c| {
-        run(c, "listing-previous")
+        c.call("listing-previous")
     }),
     CommandSpec::new("dir-diff-open", "Compare this file side by side", INTERNAL, |c| {
-        run(c, "listing-visit")
+        c.call("listing-visit")
     }),
     CommandSpec::new("dir-diff-toggle-same", "Show or hide files that are the same", INTERNAL, |c| {
         let folders = c.editor.features.diff.folders.as_mut().ok_or(NOT_HERE)?;
@@ -70,11 +70,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
 ];
-
-fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
-    let spec = c.editor.catalog.get(name).ok_or(NOT_HERE)?;
-    (spec.run)(c)
-}
 
 impl Editor {
     /// `from` は、頼んだときに見ていたバッファ。

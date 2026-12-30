@@ -7,7 +7,8 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use constants::compare::{MAX_FOLDER_FILES, READ_BYTES, SKIPPED_FOLDERS};
+use constants::compare::{MAX_FOLDER_FILES, READ_BYTES};
+use constants::search::SKIPPED_DIRS;
 use editor::{FolderComparison, Likeness};
 
 use crate::process::control::Control;
@@ -65,7 +66,7 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
             let path = format!("{prefix}{name}");
             let Ok(kind) = entry.file_type() else { continue };
             if kind.is_dir() {
-                if !SKIPPED_FOLDERS.contains(&name.as_str()) {
+                if !SKIPPED_DIRS.contains(&name.as_str()) {
                     waiting.push((entry.path(), path + "/"));
                 }
             } else if kind.is_file() {

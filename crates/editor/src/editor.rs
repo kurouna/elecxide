@@ -32,7 +32,7 @@ use crate::outside::changes::Changes;
 use crate::outside::clock::Clock;
 use crate::outside::environment::Environment;
 use crate::outside::files::Files;
-use crate::outside::host::{Measure, TextMeasure};
+use crate::outside::host::{Host, Measure, TextMeasure};
 use crate::outside::jobs::Jobs;
 use crate::outside::memory::Memory;
 use crate::outside::projects::Projects;
@@ -240,6 +240,22 @@ impl Editor {
     /// 選んでいるペインの本文。ミニバッファが開いていても変わらない。
     pub(crate) fn pane(&mut self) -> Doc<'_> {
         pane(&mut self.windows, &mut self.buffers)
+    }
+
+    /// そのペインの本文。
+    pub(crate) fn doc_of(&mut self, window: WindowId) -> Option<Doc<'_>> {
+        let view = self.windows.view_mut(window)?;
+        let buffer = self.buffers.get_mut(view.buffer)?;
+        view.catch_up(buffer);
+        Some(Doc { buffer, view })
+    }
+
+    /// 名前のコマンドを、使う人の代わりに始める。足りない引数は尋ねる。
+    pub(crate) fn run_named(&mut self, name: &str, args: Vec<String>, host: &mut dyn Host) {
+        match self.catalog.get(name) {
+            Some(spec) => self.run(spec, None, args, host),
+            None => self.fail(format!("Unknown command: {name}")),
+        }
     }
 
     /// 本文のペインにバッファを表示し、そこを選ぶ。

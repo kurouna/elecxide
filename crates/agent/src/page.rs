@@ -145,7 +145,9 @@ impl Page<'_> {
         };
         let line = Line::default().text(mark, Some(face)).text(" ", None);
         let line = self.heading(line, tool, &Press::Fold(i));
-        self.add(line.block());
+        // 尋ねていることは、ここから答えまで
+        let ids = tool.questions.iter().map(|question| question_name(question.id)).collect();
+        self.blocks.push(Block { ids, ..Block::new(0, line.block()) });
         if let Some(command) = tool.command.as_ref().filter(|_| !is_folded) {
             self.code("sh", command);
         }
@@ -316,6 +318,11 @@ impl Page<'_> {
             State::SigningIn | State::Idle | State::Over => {}
         }
     }
+}
+
+/// 文書の中の、問いの始まりに付ける名前。エージェントの書いた文は、名前を持てない。
+pub fn question_name(id: u64) -> String {
+    format!("question-{id}")
 }
 
 fn numbered(path: &Path, line: Option<usize>) -> String {

@@ -106,9 +106,7 @@ fn change(c: &mut Context<'_>, setting: &'static Setting) -> CommandResult {
     if setting.is_flag() {
         return step(c, true);
     }
-    let name = format!("set-{}", setting.command);
-    let spec = c.editor.catalog.get(&name).ok_or("No such command")?;
-    c.editor.run(spec, None, Vec::new(), c.host);
+    c.editor.run_named(&format!("set-{}", setting.command), Vec::new(), c.host);
     Ok(())
 }
 

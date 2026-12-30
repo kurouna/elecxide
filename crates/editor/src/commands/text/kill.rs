@@ -269,7 +269,7 @@ pub(in crate::commands) fn insert(
         doc.push_mark();
     }
     let group = doc.buffer.history.next_id();
-    let places = doc.transaction(|doc| {
+    let places = doc.attempt(|doc| {
         doc.replace_to(selected, "", EditKind::Paste, start);
         let (edits, end) = match rows.as_slice() {
             [text] => (vec![(start..start, text.clone())], start + text.len()),
@@ -300,7 +300,14 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     let start = last.start.at();
     let old: Vec<_> = last.places.iter().map(|at| (at.range(), "")).collect();
     doc.edit(&old, EditKind::Paste, Point::At(start));
-    let mut yank = insert(c, &kill, 1, false)?;
+    let mut yank = match insert(c, &kill, 1, false) {
+        Ok(yank) => yank,
+        Err(reason) => {
+            // 前に貼り付けたものは、消したままにしない
+            c.doc().undo();
+            return Err(reason);
+        }
+    };
     let doc = c.doc();
     // 間にほかの編集が入っていれば、それを巻き込まない
     let first = if next == last.group + 1 { last.group } else { next };

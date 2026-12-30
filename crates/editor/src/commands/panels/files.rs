@@ -15,7 +15,7 @@ use crate::event::{DirEntry, Reply, Task};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::model::listing::{More, Page, Target};
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::OpenPlan;
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
 use crate::outside::paths;
@@ -340,8 +340,7 @@ impl Editor {
         match reply {
             Reply::Done(Ok(path)) if opens => {
                 self.leave_panel(true);
-                let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-                self.start_opening(OpenPlan { path, usage });
+                self.start_opening(OpenPlan::here(path));
             }
             Reply::Done(Err(reason)) => self.echo(reason),
             _ => {}

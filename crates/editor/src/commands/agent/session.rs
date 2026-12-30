@@ -1,9 +1,10 @@
 //! 会話の始まりと終わり、相手とのやり取り。
 
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
 
-use ::agent::{AnswerKind, Event, Order as Wish, Press, State, Talk};
+use ::agent::{AnswerKind, Event, Order as Wish, Press, State, Talk, question_name};
 use document::Drawings;
 
 use super::launch::Launch;
@@ -11,11 +12,12 @@ use super::{ALLOW, COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, REJECT, SEND, STOP, 
 use crate::command::CommandResult;
 use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
-use crate::display;
+use crate::display::{self, Rows};
 use crate::editor::Editor;
 use crate::event::{Effect, Order, Reply, Request, Task};
 use crate::input::dispatch::Step;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::view::View;
 use crate::outside::files::{OpenPlan, OpenUse, Pane, Spot};
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
@@ -41,6 +43,8 @@ pub(in crate::commands) struct Agent {
     pub(super) drawing: Option<Drawing>,
     /// 今見せている会話。
     pub(super) seen: Talk,
+    /// キーで答えようとして、始まりから見せた問いと、そのときの会話。1 画面に収まらない問いは、始まりを見せてからでないと答えられない。
+    read: Option<(u64, Talk)>,
     pub(super) drawings: Arc<Drawings>,
 }
 
@@ -88,6 +92,7 @@ impl Editor {
                 drawn: None,
                 drawing: None,
                 seen: Talk::default(),
+                read: None,
                 drawings: Arc::default(),
             });
         }
@@ -196,10 +201,19 @@ impl Editor {
         }
         let Some(question) = all.iter().find(|q| self.shows_question(q.id, host)) else {
             self.open_panel(&PANEL);
-            match self.place_of_question(first.id) {
+            let id = first.id;
+            match self.place_of_question(id) {
                 Some(at) => {
-                    let windows = self.windows.place_cursors(shown, &self.buffers[shown], at);
-                    self.display.reveals.extend(windows);
+                    let text = self.buffers[shown].text();
+                    let lines = text.line_of(at.start)..text.line_of(at.end) + 1;
+                    for window in self.windows.place_cursors(shown, &self.buffers[shown], at.start) {
+                        self.with_rows(window, host, |rows, view| {
+                            display::reveal_lines(rows, view, lines.clone());
+                        });
+                    }
+                    if let Some(agent) = &mut self.features.agent {
+                        agent.read = Some((id, agent.seen.clone()));
+                    }
                 }
                 None => self.show_end_of_talk(),
             }
@@ -213,12 +227,15 @@ impl Editor {
         Ok(())
     }
 
-    /// 並べてある会話の中の、その問いの答えの所。まだ並べていなければ `None`。
-    fn place_of_question(&self, id: u64) -> Option<usize> {
-        let form = self.buffers[self.features.agent.as_ref()?.shown].form()?;
+    /// 並べてある会話の中の、何を尋ねているかの始まりから、最後の答えまで。まだ並べていなければ `None`。
+    fn place_of_question(&self, id: u64) -> Option<Range<usize>> {
+        let buffer = &self.buffers[self.features.agent.as_ref()?.shown];
+        let (form, name) = (buffer.form()?, question_name(id));
+        let (_, line) = form.anchors.iter().find(|(anchor, _)| *anchor == name)?;
         let is_of =
             |link: &str| matches!(Press::parse(link), Some(Press::Answer { question, .. }) if question == id);
-        form.links.iter().find(|(_, link)| is_of(link)).map(|(at, _)| at.start)
+        let (last, _) = form.links.iter().rfind(|(_, link)| is_of(link))?;
+        Some(buffer.text().line_start(*line)..last.start)
     }
 
     /// 出ているが、折り返せないほど狭い。右が切れて、読めない。
@@ -227,12 +244,19 @@ impl Editor {
         window.is_some_and(|window| self.with_rows(window, host, |rows, _| rows.is_wrapping()) == Some(false))
     }
 
-    /// 使う人に、その問いが、今のとおりに見えているか。
+    /// 使う人に、その問いが、今のとおりに見えているか。長い問いは、始まりを見せた後に、答えの所が見えていればよい。
     fn shows_question(&mut self, id: u64, host: &dyn Host) -> bool {
         let agent = self.features.agent.as_ref().filter(|a| a.talk.asks_as_in(&a.seen, id));
+        let is_read = agent
+            .and_then(|a| a.read.as_ref().map(|(read, talk)| *read == id && a.talk.asks_as_in(talk, id)))
+            .unwrap_or(false);
         let window = agent.and_then(|a| self.features.panels.pane_of(a.shown));
         let Some((window, at)) = window.zip(self.place_of_question(id)) else { return false };
-        self.with_rows(window, host, |rows, view| display::is_visible(rows, view, at)) == Some(true)
+        let shows = |rows: &Rows<'_>, view: &mut View| {
+            let shows = |at| display::is_visible(rows, view, at);
+            shows(at.end) && (is_read || shows(at.start))
+        };
+        self.with_rows(window, host, shows) == Some(true)
     }
 
     fn reply_to_agent(&mut self, question: u64, answer: String, host: &dyn Host) -> CommandResult {

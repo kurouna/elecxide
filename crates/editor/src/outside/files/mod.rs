@@ -55,6 +55,13 @@ pub(crate) struct OpenPlan {
     pub usage: OpenUse,
 }
 
+impl OpenPlan {
+    /// 選んでいるペインで、ふつうに開く。
+    pub fn here(path: PathBuf) -> Self {
+        Self { path, usage: OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None } }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Opening {
     request: Request,
@@ -195,9 +202,7 @@ impl Editor {
                 self.close_minibuffer();
                 self.finish_mode();
                 self.keyboard.cancel();
-                if let Some(quit) = self.catalog.get("quit") {
-                    self.run(quit, None, Vec::new(), host);
-                }
+                self.run_named("quit", Vec::new(), host);
             }
         }
     }

@@ -169,3 +169,30 @@ proptest! {
         }
     }
 }
+
+proptest! {
+    /// 一部だけを読んでも、全体を読んだときと同じ所が見つかる。
+    #[test]
+    fn a_part_shows_the_matches_of_the_whole(
+        s in "[ab \n漢]{0,60}",
+        pattern in prop::sample::select(PATTERNS),
+        from in 0usize..200,
+        len in 0usize..40,
+    ) {
+        let t = Text::from(s.clone());
+        let range = t.clip(from..from + len);
+        let pattern = Pattern::regexp(pattern, true).unwrap();
+        let whole = pattern.matches_in(&s).filter(|m| !m.is_empty() && m.start < range.end && range.start < m.end);
+        prop_assert_eq!(pattern.matches_across(&t, range.clone()), whole.collect::<Vec<_>>());
+    }
+}
+
+/// とても長い行でも、読むのは近くだけ。
+#[test]
+fn matches_across_a_long_line_are_found_nearby() {
+    let t = Text::from("ab".repeat(1_000_000));
+    let found = Pattern::literal("ab", true).matches_across(&t, 1_000_000..1_000_010);
+    assert_eq!((found.first().cloned(), found.len()), (Some(1_000_000..1_000_002), 5));
+    let edges = Pattern::regexp("^a|b$", true).unwrap();
+    assert!(edges.matches_across(&t, 1_000_000..1_000_010).is_empty(), "行の途中に、行の端は無い");
+}

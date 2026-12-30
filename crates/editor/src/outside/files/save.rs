@@ -122,9 +122,7 @@ impl Editor {
             return;
         }
         if self.files.quiet_at == Some(typed) {
-            if let Some(command) = self.catalog.get("overwrite-changed-file") {
-                self.run(command, None, Vec::new(), host);
-            }
+            self.run_named("overwrite-changed-file", Vec::new(), host);
         } else if self.files.pause.is_none_or(|(at, _)| at != typed) {
             if let Some((_, old)) = self.files.pause {
                 self.cancel(old);

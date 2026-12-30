@@ -11,7 +11,7 @@ use crate::input::completion;
 use crate::input::keymap::Layer;
 use crate::model::listing::{More, Page, Target};
 use crate::outside::environment::Environment;
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::OpenPlan;
 use crate::outside::paths;
 use crate::window::windows::Edge;
 
@@ -19,8 +19,7 @@ pub(in crate::commands) const LAYER: Layer = Layer("file-panel");
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("recentf-open-files", "Open a recent file", TEXT, |c| {
-        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-        c.editor.start_opening(OpenPlan { path: PathBuf::from(c.arg(0)), usage });
+        c.editor.start_opening(OpenPlan::here(PathBuf::from(c.arg(0))));
         Ok(())
     })
     .requires(|e| if e.memory.recent.is_empty() { Err("No recent files".into()) } else { Ok(()) })

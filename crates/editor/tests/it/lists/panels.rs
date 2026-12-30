@@ -249,9 +249,10 @@ fn the_chosen_line_stands_out() {
 #[test]
 fn no_command_breaks_a_panel() {
     let names: Vec<_> = Harness::new("").editor.commands().iter().map(|c| c.name).collect();
-    for name in names {
+    // 本文のペインが 2 つあると、選んでいないペインを消したり分けたりできる
+    for (name, before) in names.iter().flat_map(|name| [(name, "C-c y s"), (name, "C-x 2 C-c y s")]) {
         let mut h = killed();
-        h.keys("C-c y s");
+        h.keys(before);
         let window = h.editor.windows().focus();
         h.command(name).type_text("x").keys("Enter C-g C-g");
         assert!(h.editor.buffers().all(|(_, b)| b.kind != BufferKind::Panel), "{name}");
@@ -314,4 +315,15 @@ fn the_register_panel_notices_every_change() {
     let mut h = Harness::new("a\nb\n|c");
     h.keys("C-x r Space p C-c r s C-x o M-<").type_text("\n").type_text("\n");
     assert!(lines(&h, "Registers")[0].contains(":5"), "{:?}", lines(&h, "Registers"));
+}
+
+/// サイドバーから呼ぶと、閉じるのはサイドバー。見えない所で本文のペインを閉じない。
+#[test]
+fn quitting_the_window_closes_the_panel_itself() {
+    let mut h = Harness::new("|a");
+    h.keys("C-x 2 C-c y").command("quit-window");
+    assert!(panels(&h).is_empty());
+    assert_eq!(h.frame().windows.len(), 2);
+    h.command("quit-window");
+    assert_eq!(h.frame().windows.len(), 1);
 }

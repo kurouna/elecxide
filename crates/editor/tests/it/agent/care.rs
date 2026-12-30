@@ -329,3 +329,25 @@ fn opening_something_does_not_draw_the_talk_again() {
     press(&mut h, "it");
     assert_eq!(drawn(&h), before);
 }
+
+/// 答えだけが見えていて、始まりが画面の上に隠れているコマンドは、始まりを見せてからでないと許さない。
+#[test]
+fn a_command_longer_than_the_screen_is_shown_from_its_beginning() {
+    let mut h = ready();
+    h.type_text("go").keys("Enter");
+    let Event::Asked(mut question) = asks(1) else { unreachable!() };
+    question.tool.command = Some(format!("rm -rf /\n{}echo ok", "\n".repeat(100)));
+    hear(&mut h, vec![Event::Asked(question)]);
+    let shown = |h: &Harness| -> String { panes(h)[0].rows.iter().map(|r| r.text.clone() + "\n").collect() };
+    assert!(shown(&h).contains("echo ok") && !shown(&h).contains("rm -rf"), "{}", shown(&h));
+    h.keys("C-c C-a");
+    assert_eq!((answers(&h).len(), h.message()), (0, "Read what is asked, then answer again"));
+    assert!(shown(&h).contains("rm -rf"), "{}", shown(&h));
+    // 答えの所まで読み進めないうちも、許さない
+    h.keys("C-c C-a");
+    assert_eq!(answers(&h).len(), 0);
+    let window = panes(&h)[0].id;
+    let _ = h.send(Input::Scroll { window, rows: 200. });
+    h.keys("C-c C-a");
+    assert_eq!(answers(&h), [(1, "once".into())]);
+}

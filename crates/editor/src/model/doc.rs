@@ -159,6 +159,16 @@ impl Doc<'_> {
         result
     }
 
+    /// `transaction` と同じで、うまくいかなければ、中の編集を無かったことにする。
+    pub fn attempt<R, E>(&mut self, body: impl FnOnce(&mut Self) -> Result<R, E>) -> Result<R, E> {
+        let before = self.buffer.history.next_id();
+        let result = self.transaction(body);
+        if result.is_err() && self.buffer.history.next_id() != before {
+            self.undo();
+        }
+        result
+    }
+
     /// 続けて打っても、ここから先を別の 1 回にする。
     pub fn break_undo(&mut self) {
         self.buffer.history.finish_group();

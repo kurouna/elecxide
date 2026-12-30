@@ -64,6 +64,10 @@ fn everything_passed_to_a_tool_is_read() {
     assert_eq!(command.as_deref(), Some(r#"rm "a b" "" 日本"#));
     assert!(input.is_some_and(|input| input.contains("/etc") && !input.contains("rm")));
     assert_eq!(read(json!({ "command": "ls", "description": "List" })), (Some("ls".into()), None));
+    // コマンドが無ければ、説明は渡すものの中身。題 (`x`) と同じ文だけを省く
+    let issue = read(json!({ "title": "Bug", "description": "Send the key" }));
+    assert!(issue.1.is_some_and(|input| input.contains("Send the key")));
+    assert_eq!(read(json!({ "description": "x" })), (None, None));
     assert!(read(json!({ "to": "someone" })).1.is_some_and(|input| input.contains("someone")));
     assert_eq!((read(json!({})), read(Value::Null)), ((None, None), (None, None)));
 }

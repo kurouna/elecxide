@@ -1,5 +1,7 @@
 //! 元: elecxzy `utils/{searchUtils,isearchOrigin,isearchPrompt}.test.ts`
 
+use editor::Row;
+use settings::Settings;
 use style::Face;
 use testkit::Harness;
 
@@ -113,4 +115,41 @@ fn japanese_comes_from_the_input_method() {
     h.keys("C-s");
     let _ = h.send(editor::Input::Text("日本".into()));
     assert_eq!(h.state(), "今日は日本|語");
+}
+
+/// 折り返しは見た目だけのもの。一致は、折り返しをまたいでも 1 つで、段の端は行の端ではない。
+#[test]
+fn matches_do_not_know_about_wrapping() {
+    let mut h = Harness::with_settings(Settings { line_wrapping: true, ..Settings::default() });
+    let coloured = |h: &Harness| {
+        let rows = h.frame().windows.swap_remove(0).rows;
+        let is_match = |f: &Face| matches!(f, Face::Match | Face::CurrentMatch);
+        let of = |row: &Row| -> usize {
+            let on = |i: usize| row.spans.iter().any(|(at, f)| is_match(f) && at.contains(&i));
+            (0..row.text.len()).filter(|i| on(*i)).count()
+        };
+        rows.iter().map(of).collect::<Vec<_>>()
+    };
+    // 語の途中で、2 度折り返す長さ
+    let columns = 200;
+    h.open("a.txt", &format!("|x {}", "z".repeat(columns)));
+    h.keys("C-s").type_text(&"z".repeat(columns));
+    let whole: usize = coloured(&h).iter().sum();
+    assert_eq!(whole, columns);
+    h.keys("C-g C-M-s").type_text("^.");
+    assert_eq!(coloured(&h).iter().sum::<usize>(), 1, "行の頭は 1 つだけ");
+}
+
+#[test]
+fn turning_back_after_the_last_match_goes_to_that_match() {
+    let mut h = Harness::new("x x| x x");
+    h.keys("C-s x C-s C-s");
+    assert!(echo(&h).starts_with("Failing"), "{}", echo(&h));
+    h.keys("C-r");
+    assert_eq!(h.state(), "x x x |x");
+    let mut h = Harness::new("x x |x x");
+    h.keys("C-r x C-r C-r C-r");
+    assert!(echo(&h).starts_with("Failing"), "{}", echo(&h));
+    h.keys("C-s");
+    assert_eq!(h.state(), "x| x x x");
 }

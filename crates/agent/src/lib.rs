@@ -23,7 +23,7 @@ pub use event::{
     Answer, AnswerKind, Choice, Event, Knob, Order, Place, Question, Rest, Role, Speaker, Step, StepState,
     ToolChange, ToolContent, ToolKind, ToolState,
 };
-pub use page::document;
+pub use page::{document, question_name};
 pub use preset::{Connection, PRESETS, Preset};
 pub use press::Press;
 pub use talk::{Entry, Queued, State, Talk, Tool};

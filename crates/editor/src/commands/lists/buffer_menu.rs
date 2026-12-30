@@ -1,6 +1,8 @@
 //! バッファの一覧。
 
+use constants::listing::NAME_COLUMNS;
 use style::Face;
+use text::display_width;
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::lists::listing::LISTS;
@@ -15,7 +17,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] =
 
 fn row(cells: [&str; 6]) -> String {
     let [flags, name, size, line, mode, file] = cells;
-    format!("{flags:3} {name:40} {size:>9} {line:>7} {mode:12} {file}").trim_end().to_owned()
+    // 全角の文字があっても、列をそろえる
+    let name = format!("{name}{}", " ".repeat(NAME_COLUMNS.saturating_sub(display_width(name, 1))));
+    format!("{flags:3} {name} {size:>9} {line:>7} {mode:12} {file}").trim_end().to_owned()
 }
 
 fn list_buffers(c: &mut Context<'_>) -> CommandResult {

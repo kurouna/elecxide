@@ -10,6 +10,8 @@ pub mod text {
     pub const MAX_PIECE_BYTES: usize = 16 * 1024;
     /// 編集した所の前後の piece を、合わせてこのバイト数以下なら 1 つにまとめる。続けて打っても木が太らない。
     pub const MERGE_PIECE_BYTES: usize = 1024;
+    /// 画面の 1 段にかかる一致を探すときに、段の前後から読む量。
+    pub const MATCH_CONTEXT_BYTES: usize = 1024;
     /// 本文を流し読みするときの 1 回分。
     pub const SCAN_WINDOW_BYTES: usize = 64 * 1024;
     /// 単語の境界を探すときに、辞書へ一度に渡すバイト数。
@@ -36,9 +38,9 @@ pub mod editing {
     pub const JUMP_MAX_PLACES: usize = 500;
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
     pub const TYPING_GROUP_MAX_OPS: usize = 30;
-    /// undo が持つ文字の量の、すべてのバッファの合計の上限。超えたら、しばらく使っていないバッファの古い方から捨てる。
     /// 一覧に見せるために、1 回の編集から集める文字の量の目安。
     pub const UNDO_SUMMARY_BYTES: usize = 1024;
+    /// undo が持つ文字の量の、すべてのバッファの合計の上限。超えたら、しばらく使っていないバッファの古い方から捨てる。
     pub const UNDO_MAX_BYTES: usize = 64 * 1024 * 1024;
     pub const MARK_RING_MAX: usize = 16;
     /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
@@ -172,6 +174,8 @@ pub mod listing {
     pub const LINE_BYTES: usize = 1000;
     /// `consult-line` が一度に出す候補の上限。
     pub const CONSULT_MAX_LINES: usize = 300;
+    /// バッファの一覧の、名前の列の幅。
+    pub const NAME_COLUMNS: usize = 40;
     /// コマンドの一覧の、キーと名前の欄の幅の上限。
     pub const APROPOS_KEY_COLUMNS: usize = 20;
     pub const APROPOS_NAME_COLUMNS: usize = 40;
@@ -191,8 +195,6 @@ pub mod compare {
     pub const PAIRING_THRESHOLD: f32 = 0.45;
     /// フォルダの比較で、片側から並べるファイルの上限。
     pub const MAX_FOLDER_FILES: usize = 50_000;
-    /// フォルダの比較で見ないフォルダ。
-    pub const SKIPPED_FOLDERS: &[&str] = &[".git", ".hg", ".svn", "node_modules"];
     /// これより大きい本文は比べない。
     pub const MAX_BYTES: usize = 50 * 1024 * 1024;
     /// ファイルの中身を比べるとき、1 度に読む量。

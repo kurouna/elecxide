@@ -103,7 +103,7 @@ pub fn tool(value: &Value) -> Option<ToolChange> {
         kind: text(value, "kind").map(|k| kind(&k)),
         state: text(value, "status").and_then(|s| state(&s)),
         command: value.get("rawInput").and_then(command),
-        input: value.get("rawInput").and_then(input),
+        input: value.get("rawInput").and_then(|raw| input(raw, text(value, "title").as_deref())),
         places: has("locations").then(|| list(value, "locations").filter_map(place).collect()),
         content: has("content").then(|| list(value, "content").filter_map(content).collect()),
     })
@@ -128,14 +128,17 @@ fn word(value: &Value) -> String {
 }
 
 /// 道具に渡す、ほかのもの。題はエージェントの付けた文なので、許可を求めるときは、渡すものそのものも見せる。
-fn input(input: &Value) -> Option<String> {
+fn input(input: &Value, title: Option<&str>) -> Option<String> {
     let mut rest = input.clone();
     if let Some(rest) = rest.as_object_mut() {
-        if command(input).is_some() {
+        let has_command = command(input).is_some();
+        // コマンドが何をするかの説明か、題と同じ文。ほかの道具では、書き込む本文そのもののこともある
+        if has_command || rest.get("description").and_then(Value::as_str).is_some_and(|d| Some(d) == title) {
+            rest.shift_remove("description");
+        }
+        if has_command {
             rest.shift_remove("command");
         }
-        // 何をするかを書いた、題と同じ文
-        rest.shift_remove("description");
     }
     let is_empty = rest.is_null() || rest.as_object().is_some_and(|rest| rest.is_empty());
     (!is_empty).then(|| serde_json::to_string_pretty(&rest).unwrap_or_default())

@@ -9,7 +9,7 @@ use crate::commands::TEXT;
 use crate::editor::Editor;
 use crate::event::{FileList, Reply, Task};
 use crate::input::completion;
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::OpenPlan;
 
 /// 届いているファイル。
 #[derive(Debug, Default)]
@@ -25,8 +25,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     TEXT,
     |c| {
         let path = c.editor.features.project.root.join(c.arg(0).replace('/', MAIN_SEPARATOR_STR));
-        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-        c.editor.start_opening(OpenPlan { path, usage });
+        c.editor.start_opening(OpenPlan::here(path));
         Ok(())
     },
 )

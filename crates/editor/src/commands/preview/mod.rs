@@ -17,7 +17,7 @@ use crate::event::{Effect, Reply, Task};
 use crate::input::dispatch::Step;
 use crate::input::keymap::Layer;
 use crate::model::buffer::Buffer;
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::OpenPlan;
 use crate::outside::host::Host;
 use link::Target;
 
@@ -191,8 +191,7 @@ impl Editor {
             }
             Some(Target::Outside(address)) => self.effects.push(Effect::Browse(address)),
             Some(Target::File(path)) => {
-                let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
-                self.keyboard.steps.push_back(Step::Open(OpenPlan { path, usage }));
+                self.keyboard.steps.push_back(Step::Open(OpenPlan::here(path)));
             }
             None => return Err(format!("Not opened: {link}")),
         }

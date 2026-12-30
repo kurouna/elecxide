@@ -379,8 +379,8 @@ impl Geometry {
         let origin = self.row_x(w, row);
         // 折り返した段の終わりの空白は、はみ出していてよい
         let is_cut = !w.is_wrapped && {
-            // どの文字も行の高さより広くないので、短い段は測らずに済む
-            origin + row.text.len() as f32 * self.line_height > limit
+            // タブのほかは、どの文字も行の高さより広くないので、短い段は測らずに済む
+            (row.text.contains('\t') || origin + row.text.len() as f32 * self.line_height > limit)
                 && origin + row.arrangement.width(&row.text, measure) > limit
         };
         let mark = measure.advance(CUT);

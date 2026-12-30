@@ -111,8 +111,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         INTERNAL,
         |c| match register(c)? {
             Register::Text(_) => {
-                let spec = c.editor.catalog.get("insert-register").ok_or("No such command")?;
-                c.editor.run(spec, None, vec![c.arg(0).to_owned()], c.host);
+                c.editor.run_named("insert-register", vec![c.arg(0).to_owned()], c.host);
                 Ok(())
             }
             _ => jump(c),

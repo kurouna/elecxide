@@ -320,7 +320,8 @@ pub(crate) fn counted(n: usize, what: &str) -> String {
 /// 前置引数の回数だけ並べる。回数の掛かる文字列は、必ずここで作る。
 pub(crate) fn repeated(s: &str, count: i64) -> Result<String, String> {
     let count = usize::try_from(count).unwrap_or(0);
-    if s.len().saturating_mul(count) > MAX_REPEAT_BYTES {
+    // 1 度だけなら、もうあるものを写すだけ
+    if count > 1 && s.len().saturating_mul(count) > MAX_REPEAT_BYTES {
         return Err(format!("Too long: over {MAX_REPEAT_BYTES} bytes at once"));
     }
     Ok(s.repeat(count))
@@ -353,6 +354,12 @@ impl Context<'_> {
     /// 繰り返しの回数。前置引数が無ければ 1。
     pub fn count(&self) -> i64 {
         self.prefix.map_or(1, Prefix::value)
+    }
+
+    /// 今の頼みの中で、ほかのコマンドの中身を働かせる。
+    pub fn call(&mut self, name: &str) -> CommandResult {
+        let spec = self.editor.catalog.get(name).ok_or_else(|| format!("Unknown command: {name}"))?;
+        (spec.run)(self)
     }
 
     pub fn number(&self) -> Option<i64> {

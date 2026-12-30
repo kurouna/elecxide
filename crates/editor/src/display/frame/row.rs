@@ -176,10 +176,7 @@ impl Editor {
             rectangle.range_in(text, row.line).into_iter().for_each(|at| add(at, Face::Region));
         }
         if let Some(pattern) = marks.pattern {
-            let source = text.slice(range.clone());
-            for m in pattern.matches_in(&source) {
-                add(range.start + m.start..range.start + m.end, Face::Match);
-            }
+            pattern.matches_across(text, range.clone()).into_iter().for_each(|at| add(at, Face::Match));
         }
         for (at, face) in &marks.over {
             add(at.clone(), *face);
@@ -190,7 +187,9 @@ impl Editor {
 const BRACKETS: &[(char, char)] =
     &[('(', ')'), ('[', ']'), ('{', '}'), ('「', '」'), ('『', '』'), ('（', '）'), ('【', '】')];
 
-/// カーソルのすぐ後ろの開き括弧か、すぐ前の閉じ括弧と、その相手。相手が範囲内に無ければ `None`。
+/// カーソルのすぐ後ろの開き括弧か、すぐ前の閉じ括弧と、その相手。相手が無ければ `None`。
+///
+/// 遠すぎて本文の端まで探せなければ、相手が無いとは言えないので、括弧ごと無いことにする。
 fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<Range<usize>>)> {
     let after = text.char_at(cursor).and_then(|c| BRACKETS.iter().find(|(open, _)| *open == c));
     if let Some(&(open, close)) = after {
@@ -206,7 +205,7 @@ fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<
             }
             at += chunk.len();
         }
-        return Some((cursor..cursor + open.len_utf8(), None));
+        return (end == text.len()).then(|| (cursor..cursor + open.len_utf8(), None));
     }
     let &(open, close) =
         text.char_before(cursor).and_then(|c| BRACKETS.iter().find(|(_, close)| *close == c))?;
@@ -218,5 +217,5 @@ fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<
             return Some((cursor - close.len_utf8()..cursor, Some(start + i..start + i + c.len_utf8())));
         }
     }
-    Some((cursor - close.len_utf8()..cursor, None))
+    (start == 0).then(|| (cursor - close.len_utf8()..cursor, None))
 }
