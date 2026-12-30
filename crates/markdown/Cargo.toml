@@ -12,7 +12,9 @@ doctest = false
 [dependencies]
 constants.workspace = true
 document.workspace = true
+html.workspace = true
 pulldown-cmark.workspace = true
+regex.workspace = true
 style.workspace = true
 text.workspace = true
 

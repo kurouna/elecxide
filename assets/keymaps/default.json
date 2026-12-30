@@ -431,6 +431,7 @@
     "Space": "scroll-up-command",
     "Backspace": "scroll-down-command",
     "w": "preview-copy-code",
+    "o": "browse-url-of-file",
     "q": "preview-quit"
   },
   "buffer-menu": {

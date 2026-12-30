@@ -100,6 +100,34 @@ fn the_window_may_close_while_it_is_told() {
     assert_eq!((Rc::strong_count(&window), Rc::strong_count(&count)), (1, 1));
 }
 
+/// OS から呼ばれている間のパニックは、そのままではプロセスごと終わる。
+#[test]
+fn a_bug_of_the_listener_does_not_end_the_program() {
+    let window = Hidden::new();
+    let (count, notify) = counter();
+    let dropped = count.clone();
+    let bomb = Bomb(dropped);
+    platform::on_ime_change(&window, move || {
+        notify();
+        assert!(bomb.0.get() > 1, "初めの 1 度だけ失敗する");
+    });
+    window.send(WM_IME_NOTIFY, IMN_SETOPENSTATUS);
+    window.send(WM_IME_NOTIFY, IMN_SETOPENSTATUS);
+    assert_eq!(count.get(), 2, "次の知らせは届く");
+    // 片付けの失敗も、ウィンドウが閉じるメッセージの中で起こる
+    window.close();
+    assert_eq!(Rc::strong_count(&count), 1);
+}
+
+/// 片付けるときに失敗する。
+struct Bomb(Rc<Cell<u32>>);
+
+impl Drop for Bomb {
+    fn drop(&mut self) {
+        panic!("a bug while cleaning up");
+    }
+}
+
 /// 接合点もリンクとして扱う。作るのに特別な権利は要らない。
 #[test]
 fn a_junction_is_a_link_to_a_folder() {

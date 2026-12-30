@@ -215,6 +215,8 @@ pub enum Task {
     },
     /// ごみ箱に入れる。
     Trash(PathBuf),
+    /// HTML のファイルを、標準のブラウザで開く。`Effect::Browse` は、`.html` に決めたプログラムで開いてしまう。
+    BrowseFile(PathBuf),
     /// git を動かす。`root` は作業ツリーのいちばん上。
     Git {
         root: PathBuf,
@@ -466,7 +468,7 @@ pub enum Reply {
     Project(Project),
     /// `Task::Stat` の返事。頼んだ順。
     States(Vec<FileState>),
-    /// `Task::Create` と `Task::Trash` の返事。手を付けたパスか、できなかった理由。
+    /// `Task::Create`、`Task::Trash`、`Task::BrowseFile` の返事。手を付けたパスか、できなかった理由。
     Done(Result<PathBuf, String>),
     /// 標準出力か、1 行で伝える失敗の理由。
     Git(Result<String, String>),

@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
-use constants::process::READ_CHUNK;
+use constants::process::{PIPE_BYTES, PIPE_GRACE, PIPE_PATIENCE, READ_CHUNK};
 use editor::{Order, is_network};
 use platform::Tree;
 
@@ -119,6 +119,34 @@ impl Running {
 
     fn next(&self, due: Option<Instant>) -> Option<Signal> {
         next(&self.signals, due)
+    }
+}
+
+/// 子が終わった後の、残りの出力の待ち方。
+///
+/// 裏に残るプログラムを子が起こしていると、出力はいつまでも閉じない。だから、静かになるか、子の書いた分を受け取り終えたら待つのを
+/// やめる。終わってからの時間だけで切ると、受け取っている途中のものまで捨ててしまう。
+struct Tail {
+    due: Instant,
+    limit: Instant,
+    room: usize,
+}
+
+impl Tail {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self { due: now + PIPE_GRACE, limit: now + PIPE_PATIENCE, room: PIPE_BYTES }
+    }
+
+    /// `len` バイトを受け取り、読む側が続きを読めるようになった。ここから待ち直す。
+    fn took(&mut self, len: usize) {
+        self.room = self.room.saturating_sub(len);
+        self.due = (Instant::now() + PIPE_GRACE).min(self.limit);
+    }
+
+    /// 残りは、子の書いたものではない。
+    fn is_full(&self) -> bool {
+        self.room == 0
     }
 }
 

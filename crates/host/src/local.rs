@@ -2,8 +2,8 @@
 //!
 //! ネットワークの上には触らず、リンクはたどらない。Windows は触るだけで、相手に認証情報を送る。
 
-use std::fs::{self, Metadata};
-use std::io::{ErrorKind, Read};
+use std::fs::{self, File, Metadata};
+use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use editor::is_network;
@@ -47,10 +47,10 @@ pub fn dir_at(base: &Path, written: &str) -> Option<PathBuf> {
     is_dir(&at).then_some(at)
 }
 
-/// `path` のファイル。`base` までは使う人が選んだ道とし、そこから先に 1 つでもリンクがあれば `None`。
+/// `path` のファイルを開く。`base` までは使う人が選んだ道とし、そこから先に 1 つでもリンクがあれば `None`。
 ///
-/// `path` は `..` を畳んだ絶対パス。
-pub fn file_at(base: &Path, path: &Path) -> Option<Metadata> {
+/// `path` は `..` を畳んだ絶対パス。後でまた開くときも、ここを通す。間に、途中のフォルダがリンクに替わっていることがある。
+pub fn open_at(base: &Path, path: &Path) -> Option<(File, Metadata)> {
     let known = base.ancestors().find(|dir| path.starts_with(dir)).map(Path::to_owned);
     let mut at = known.or_else(|| path.ancestors().last().map(Path::to_owned))?;
     for part in path.parent()?.strip_prefix(&at).ok()?.components() {
@@ -59,15 +59,10 @@ pub fn file_at(base: &Path, path: &Path) -> Option<Metadata> {
             return None;
         }
     }
-    metadata(path).filter(Metadata::is_file)
-}
-
-/// ファイルの頭の `limit` バイトまで。
-pub fn head(path: &Path, limit: u64) -> Option<Vec<u8>> {
     metadata(path).filter(Metadata::is_file)?;
-    let mut bytes = Vec::new();
-    fs::File::open(path).ok()?.take(limit).read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+    let file = File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    Some((file, meta))
 }
 
 /// 中のどこにもリンクが無いフォルダか。見ている間に消えたものは数えない。

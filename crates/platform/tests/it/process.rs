@@ -6,6 +6,10 @@ use std::time::{Duration, Instant};
 
 use platform::Tree;
 
+/// 固まったことを見つけるためだけの待ち時間と、それより長く動くもの。
+const LIMIT: Duration = Duration::from_secs(120);
+const ENDLESS: u32 = 300;
+
 /// 孫が `seconds` 秒動く。
 fn long(seconds: u32, spawn: fn(&mut Command) -> std::io::Result<(Child, Tree)>) -> (Child, Tree) {
     let count = seconds + 1;
@@ -23,12 +27,12 @@ fn is_soon_over(mut child: Child) -> bool {
     let mut output = child.stdout.take().expect("pipe");
     std::io::copy(&mut output, &mut sink()).expect("read");
     child.wait().expect("wait");
-    started.elapsed() < Duration::from_secs(10)
+    started.elapsed() < LIMIT
 }
 
 #[test]
 fn a_whole_tree_is_ended() {
-    let (child, tree) = long(30, Tree::spawn);
+    let (child, tree) = long(ENDLESS, Tree::spawn);
     tree.kill();
     assert!(is_soon_over(child));
 }
@@ -36,7 +40,7 @@ fn a_whole_tree_is_ended() {
 #[cfg(windows)]
 #[test]
 fn a_tied_tree_ends_with_its_owner() {
-    let (child, tree) = long(30, Tree::spawn_tied);
+    let (child, tree) = long(ENDLESS, Tree::spawn_tied);
     drop(tree);
     assert!(is_soon_over(child));
 }

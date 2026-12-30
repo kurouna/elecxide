@@ -2204,6 +2204,7 @@ dependencies = [
  "editor",
  "encoding_rs",
  "git",
+ "html",
  "ignore",
  "jiff",
  "markdown",
@@ -2218,6 +2219,18 @@ dependencies = [
  "syntax",
  "tempfile",
  "testkit",
+ "text",
+]
+
+[[package]]
+name = "html"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "document",
+ "memchr",
+ "proptest",
+ "style",
  "text",
 ]
 
@@ -2890,8 +2903,10 @@ version = "0.1.0"
 dependencies = [
  "constants",
  "document",
+ "html",
  "proptest",
  "pulldown-cmark",
+ "regex",
  "style",
  "text",
 ]
@@ -4987,6 +5002,7 @@ dependencies = [
  "document",
  "editor",
  "git",
+ "html",
  "markdown",
  "settings",
  "text",

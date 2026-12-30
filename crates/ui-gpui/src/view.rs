@@ -20,15 +20,29 @@ use crate::draw::pictures;
 use crate::input::keys;
 use crate::input::mouse::Drag;
 use crate::layout::geometry::Geometry;
-use crate::layout::rasters::Rasters;
+use crate::layout::rasters::{Rasters, Wanted};
 use crate::speech::{Notice, Speech};
+
+/// 描く所。広さが同じでも、画面の倍率が変われば、絵の画素の数が変わる。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Surface {
+    size: Size<Pixels>,
+    /// 論理 px に対する、画面の画素の数。
+    scale: f32,
+}
+
+impl Surface {
+    fn of(window: &Window) -> Self {
+        Self { size: window.viewport_size(), scale: window.scale_factor() }
+    }
+}
 
 pub(crate) struct EditorView {
     pub(crate) session: Session,
     pub(crate) focus: FocusHandle,
     pub(crate) metrics: Metrics,
     theme: Rc<Theme>,
-    size: Size<Pixels>,
+    surface: Surface,
     /// 今の見た目を作った設定。
     shown_by: Settings,
     installed_fonts: Rc<[String]>,
@@ -116,7 +130,7 @@ impl EditorView {
             session,
             focus,
             metrics,
-            size: size(gpui::px(0.), gpui::px(0.)),
+            surface: Surface { size: size(gpui::px(0.), gpui::px(0.)), scale: window.scale_factor() },
             title: String::new(),
             drag: None,
             tab_scroll: 0.,
@@ -126,7 +140,7 @@ impl EditorView {
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
-        let (width, height) = (self.size.width.into(), self.size.height.into());
+        let (width, height) = (self.surface.size.width.into(), self.surface.size.height.into());
         Geometry { width, height, line_height: self.metrics.line_height, tab_scroll: self.tab_scroll }
     }
 
@@ -181,7 +195,8 @@ impl EditorView {
 
     /// 今の表示を 2 枚の層に渡す。
     pub(crate) fn show_layers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let pictures = self.pictures(window, cx);
+        let wanted = pictures::wanted(&self.frame, self.surface.scale);
+        self.make_pictures(&wanted, window, cx);
         let painter = Painter {
             frame: self.frame.clone(),
             theme: self.theme.clone(),
@@ -189,33 +204,28 @@ impl EditorView {
             geometry: self.geometry(),
             preedit_popup: self.session.editor().preedit_popup().map(Rc::new),
             pointed_code: self.pointed_code(),
-            pictures,
+            pictures: wanted.iter().map(|want| self.pictures.find(want).cloned()).collect(),
         };
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));
+        self.pictures.sweep(&wanted).into_iter().for_each(|image| _ = window.drop_image(image));
     }
 
-    /// 今の表示に出す絵。まだ画素にしていないものは裏で作り、できたら描き直す。
-    fn pictures(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Rc<[Option<Arc<RenderImage>>]> {
-        let wanted = pictures::wanted(&self.frame, window.scale_factor());
-        let (making, gone) = self.pictures.show(&wanted);
-        gone.into_iter().for_each(|image| _ = window.drop_image(image));
-        for want in making {
+    /// まだ画素にしていない絵を裏で作り、できたら描き直す。
+    fn make_pictures(&mut self, wanted: &[Wanted], window: &mut Window, cx: &mut Context<Self>) {
+        for want in self.pictures.show(wanted) {
             let (renderer, making) = (cx.svg_renderer(), want.clone());
             let made = cx.background_spawn(async move { pictures::make(&making, renderer) });
             cx.spawn_in(window, async move |this, cx| {
                 let image = made.await;
                 let _ = this.update_in(cx, |view, window, cx| {
-                    if let Some(late) = view.pictures.made(&want, image) {
-                        let _ = window.drop_image(late);
-                    }
+                    view.pictures.made(want, image);
                     view.show_layers(window, cx);
                     cx.notify();
                 });
             })
             .detach();
         }
-        wanted.iter().map(|want| self.pictures.find(want).cloned()).collect()
     }
 
     /// 変わった設定を見た目に移す。文字の寸法が変われば、画面に入る段の数も数え直させる。
@@ -239,7 +249,7 @@ impl EditorView {
 
     /// 広さと行の高さを編集器に伝える。
     fn resize(&mut self, cx: &mut Context<Self>) {
-        let (width, height) = (self.size.width.into(), self.size.height.into());
+        let (width, height) = (self.surface.size.width.into(), self.surface.size.height.into());
         let resize = Input::Resize { width, height, line_height: self.metrics.line_height };
         let _ = self.session.handle(resize, &mut UiHost { metrics: &self.metrics, cx });
     }
@@ -281,8 +291,9 @@ fn color_title_bar(theme: &Theme, window: &Window) {
 
 impl Render for EditorView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if window.viewport_size() != self.size {
-            self.size = window.viewport_size();
+        let surface = Surface::of(window);
+        if surface != self.surface {
+            self.surface = surface;
             self.resize(cx);
             self.show_frame();
             self.show_layers(window, cx);

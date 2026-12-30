@@ -1,0 +1,58 @@
+//! 編集の途中や、わざと崩した文書でも、短い時間で、溢れずに読める。
+
+use std::time::{Duration, Instant};
+
+use super::read;
+
+/// 大きさに比例していれば、最適化しない組み立てでも届かない。2 乗なら、はるかに超える。
+const ENOUGH: Duration = Duration::from_secs(20);
+
+fn is_read_quickly(name: &str, source: String) {
+    let begun = Instant::now();
+    let _ = read(&source);
+    let took = begun.elapsed();
+    println!("{name}: {took:?}");
+    assert!(took < ENOUGH, "{name}: {took:?}");
+}
+
+#[test]
+fn hidden_html_takes_time_in_proportion() {
+    let many = 40_000;
+    is_read_quickly("style", format!("<div>\n{}\n</div>\n", "<style></style>".repeat(many)));
+    is_read_quickly("script", format!("<div>\n{}\n</div>\n", "<script>".repeat(many)));
+    is_read_quickly("quotes", format!("<div>\n{}\n</div>\n", "<a b=\"".repeat(many)));
+    is_read_quickly("comments", format!("<div>\n{}\n</div>\n", "<!--".repeat(many)));
+    is_read_quickly("less", format!("<div>\n{}\n</div>\n", "<".repeat(many)));
+}
+
+/// 閉じ合うものを、深く入れる。
+#[test]
+fn deep_marks_take_time_in_proportion() {
+    let many = 20_000;
+    for (open, close) in
+        [("**", "**"), ("*a ", " a*"), ("[", "](a)"), ("![", "](a)"), ("<b>", "</b>"), ("(", ")")]
+    {
+        is_read_quickly(open, format!("{}x{}", open.repeat(many), close.repeat(many)));
+    }
+    let same: String = (0..many).map(|i| format!("# a-{i}\n# a\n")).collect();
+    is_read_quickly("names", same);
+}
+
+#[test]
+fn decorated_words_take_time_in_proportion() {
+    let many = 400_000;
+    is_read_quickly("strong", "**a** ".repeat(many));
+    is_read_quickly("images", "![a](b) c ".repeat(many / 4));
+    is_read_quickly("linked images", "[![a](b)](c) d ".repeat(many / 4));
+}
+
+#[test]
+fn marks_without_end_take_time_in_proportion() {
+    let many = 50_000;
+    for mark in [
+        "*", "* ", "_", "**a ", "*a_ ", "> ", ">", "- ", "1. ", "[", "![", "[a](", "`", "~", "|", "<", "&",
+        "<a ", "\\", "[^a]", "[^a]: ", "# a\n", "- a\n", "a\n\n", "|a", "a|\n-|\n",
+    ] {
+        is_read_quickly(mark, mark.repeat(many));
+    }
+}

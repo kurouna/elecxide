@@ -211,18 +211,22 @@ fn hook(root: &Path, name: &str, script: &str) {
 #[test]
 fn a_program_left_behind_does_not_hold_the_answer() {
     let dir = repository();
-    hook(dir.path(), "post-commit", "sleep 30 &");
+    let script = "(n=0; while [ ! -e end ] && [ $n -lt LONG ]; do sleep 1; n=$((n+1)); done) &";
+    hook(dir.path(), "post-commit", &script.replace("LONG", &crate::ENDLESS.to_string()));
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let started = Instant::now();
     run(dir.path(), true, Operation::Commit { message: "x".into() }).expect("commit");
-    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+    let elapsed = started.elapsed();
+    // 残ったものを、試験の後まで残さない
+    fs::write(dir.path().join("end"), "").expect("write");
+    assert!(elapsed < crate::LIMIT, "{elapsed:?}");
 }
 
 /// 片方の出力だけが多すぎても、もう片方が閉じるのを待たない。
 #[test]
 fn too_much_output_ends_even_a_write() {
     let dir = repository();
-    hook(dir.path(), "pre-commit", "head -c 20000000 /dev/zero; sleep 30");
+    hook(dir.path(), "pre-commit", &format!("head -c 20000000 /dev/zero; sleep {}", crate::ENDLESS));
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let stop = Control::default();
     let commit = Operation::Commit { message: "x".into() };
@@ -231,7 +235,7 @@ fn too_much_output_ends_even_a_write() {
         let stop = &stop;
         scope.spawn(move || {
             // 終わらなければ、試験のほうから止める
-            if watched.recv_timeout(Duration::from_secs(15)).is_err() {
+            if watched.recv_timeout(crate::LIMIT).is_err() {
                 stop.stop();
             }
         });
@@ -246,20 +250,20 @@ fn too_much_output_ends_even_a_write() {
 #[test]
 fn a_long_message_nobody_reads_does_not_block_stopping() {
     let dir = repository();
-    hook(dir.path(), "pre-commit", "echo x > begun; sleep 30");
+    hook(dir.path(), "pre-commit", &format!("echo x > begun; sleep {}", crate::ENDLESS));
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let stop = Control::default();
     let commit = Operation::Commit { message: "x".repeat(1_000_000) };
     let started = Instant::now();
     thread::scope(|scope| {
         let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
-        while !dir.path().join("begun").exists() && started.elapsed() < Duration::from_secs(10) {
+        while !dir.path().join("begun").exists() && started.elapsed() < crate::LIMIT {
             thread::sleep(Duration::from_millis(20));
         }
         stop.stop();
         assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
     });
-    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::LIMIT, "{:?}", started.elapsed());
 }
 
 /// 止めたら、フックが起こしたものも残さない。
@@ -274,7 +278,7 @@ fn stopping_ends_everything_git_started() {
     thread::scope(|scope| {
         let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
         let started = Instant::now();
-        while !dir.path().join("begun").exists() && started.elapsed() < Duration::from_secs(10) {
+        while !dir.path().join("begun").exists() && started.elapsed() < crate::LIMIT {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(dir.path().join("begun").exists(), "フックが始まらない");

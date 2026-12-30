@@ -141,10 +141,11 @@ impl Setter {
 
     /// 改行で分けて加える。印があれば、最初の行の頭に置き、続きをその幅だけ下げる。
     fn rich(&mut self, rich: &Rich, look: &LineLook, whole: Option<Face>) {
-        let mut start = 0;
-        for (i, line) in rich.text.split('\n').enumerate() {
-            let mut part = cut(rich, start..start + line.len());
-            start += line.len() + 1;
+        self.lines(lines(&rich.text, &rich.spans, &rich.links), look, whole);
+    }
+
+    fn lines(&mut self, lines: Vec<Rich>, look: &LineLook, whole: Option<Face>) {
+        for (i, mut part) in lines.into_iter().enumerate() {
             if let Some(face) = whole {
                 part.spans.insert(0, (0..part.text.len(), face));
             }
@@ -168,9 +169,8 @@ impl Setter {
         self.flush_mark();
         let block = self.sheet.form.codes.len();
         let first = self.sheet.form.looks.len();
-        let rich = Rich { text: text.to_owned(), spans: spans.to_vec(), links: Vec::new() };
         let look = LineLook { kind: LineKind::Code(block), ..self.look() };
-        self.rich(&rich, &look, None);
+        self.lines(lines(text, spans, &[]), &look, None);
         let lines = first..self.sheet.form.looks.len();
         self.sheet.form.codes.push(Code { language: language.to_owned(), lines });
     }
@@ -213,9 +213,9 @@ impl Setter {
         for (i, row) in rows.iter().enumerate() {
             self.came_from(row.line);
             let mut line = Rich::default();
-            for (n, column) in columns.iter_mut().enumerate() {
-                let empty = Rich::default();
-                let cell = one_line(row.cells.get(n).unwrap_or(&empty));
+            // 足りない欄は補わない。欄の多い表に短い行が並ぶと、書かれたものの何千倍にもなる
+            for (n, (column, cell)) in columns.iter_mut().zip(&row.cells).enumerate() {
+                let cell = one_line(cell);
                 column.width = column.width.max(width(&cell.text));
                 if n > 0 {
                     line.text.push('\t');
@@ -239,19 +239,36 @@ impl Edge {
     }
 }
 
-/// `range` の中だけを取り出す。
-fn cut(rich: &Rich, range: Range<usize>) -> Rich {
-    fn within<T: Clone>(all: &[(Range<usize>, T)], range: &Range<usize>) -> Vec<(Range<usize>, T)> {
-        let cut = all.iter().filter_map(|(at, value)| {
-            let (start, end) = (at.start.max(range.start), at.end.min(range.end));
-            (start < end).then(|| (start - range.start..end - range.start, value.clone()))
-        });
-        cut.collect()
+type Marks<T> = [(Range<usize>, T)];
+
+/// 改行で分ける。飾りは、掛かっている行だけに配る。行ごとに飾りをすべて見ると、長いコードでは掛けた数になる。
+fn lines(text: &str, spans: &Marks<Face>, links: &Marks<String>) -> Vec<Rich> {
+    let (mut starts, mut lines, mut start) = (Vec::new(), Vec::new(), 0);
+    for line in text.split('\n') {
+        starts.push(start);
+        lines.push(Rich::plain(line));
+        start += line.len() + 1;
     }
-    Rich {
-        spans: within(&rich.spans, &range),
-        links: within(&rich.links, &range),
-        text: rich.text[range].to_owned(),
+    deal(spans, &starts, &mut lines, |line| &mut line.spans);
+    deal(links, &starts, &mut lines, |line| &mut line.links);
+    lines
+}
+
+fn deal<T: Clone>(
+    marks: &Marks<T>,
+    starts: &[usize],
+    lines: &mut [Rich],
+    of: impl Fn(&mut Rich) -> &mut Vec<(Range<usize>, T)>,
+) {
+    for (at, value) in marks {
+        let first = starts.partition_point(|start| *start <= at.start).saturating_sub(1);
+        let after = starts[first..].iter().zip(&mut lines[first..]);
+        for (start, line) in after.take_while(|(start, _)| **start < at.end) {
+            let (from, to) = (at.start.saturating_sub(*start), (at.end - start).min(line.text.len()));
+            if from < to {
+                of(line).push((from..to, value.clone()));
+            }
+        }
     }
 }
 

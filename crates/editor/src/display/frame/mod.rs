@@ -1,29 +1,25 @@
 //! 表示する内容。画面の作り方 (gpui かどうか) も実際の色も知らない。
 
+mod row;
+
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::display::{
-    BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN,
-};
+use constants::display::{CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN};
 use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
-use text::{Pattern, Text};
-use transform::Rectangle;
 
+use self::row::Marks;
 use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
-use crate::display::blocks::BlockRow;
 use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
-use crate::display::{self, Part, Piece, Rows, Shown, VisualRow};
+use crate::display::{self, Part, Rows, Shown, VisualRow};
 use crate::editor::{Editor, Place};
 use crate::event::{Action, Preedit};
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
-use crate::model::line_marks::LineMarks;
-use crate::model::listing::Listing;
 use crate::model::view::View;
 use crate::outside::host::TextMeasure;
 use crate::window::layout::{Rect, WindowId};
@@ -83,7 +79,7 @@ pub struct WindowFrame {
 pub struct Row {
     /// 0 から始まる行の番号。
     pub line: usize,
-    /// 行の中で、この段が始まる位置。折り返した段と長い行は、途中から始まる。
+    /// 行の中で、この段が始まる位置。折り返した段と長い行は、途中から始まる。足した段なら、行に足した段の中の何番目か。
     pub start: usize,
     pub text: String,
     /// 後のものほど手前。背景と文字の色は別々に重なる。
@@ -201,20 +197,6 @@ impl Popup {
         let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
         Self { items, notes: Vec::new(), selected: selected.map(|s| s - page), total }
     }
-}
-
-/// ペインに出す印。
-#[derive(Default)]
-struct Marks<'a> {
-    /// 色を付ける行。
-    current_line: Option<(usize, Face)>,
-    lines: Option<&'a LineMarks>,
-    region: Option<Range<usize>>,
-    rectangle: Option<Rectangle>,
-    /// 一致をすべて示す。
-    pattern: Option<&'a Pattern>,
-    /// いちばん手前に出すもの。
-    over: Vec<(Range<usize>, Face)>,
 }
 
 impl Editor {
@@ -422,156 +404,12 @@ impl Editor {
         listing.item(listing.at_line(at.line())?)?.1.tail().cloned()
     }
 
-    /// 段の中身。
-    fn row(
-        &self,
-        visual: &Rows<'_>,
-        at: &VisualRow,
-        shown: &Shown,
-        buffer: &Buffer,
-        marks: &Marks<'_>,
-    ) -> Row {
-        if let Some(block) = visual.block(at) {
-            let BlockRow { text, spans, tint } = block.clone();
-            return Row { line: at.line(), text, spans, tint, is_inserted: true, ..Row::default() };
-        }
-        let line = visual.line(at.line());
-        let mark = marks.lines.and_then(|lines| lines.at(line.start));
-        let current = marks.current_line.filter(|(line, _)| *line == at.line()).map(|(_, face)| face);
-        let text = visual.slice(at, shown);
-        let selected = |end: usize| marks.region.as_ref().is_some_and(|r| r.contains(&end));
-        let mut row = Row {
-            line: at.line(),
-            start: line.to_text(shown.start()) - line.start,
-            arrangement: visual.arrange(at, shown, &text),
-            strokes: visual.strokes(at),
-            text,
-            wraps: at.wraps(),
-            number: (self.has_numbers(buffer) && at.is_first()).then_some(at.line() + 1),
-            sign: mark.filter(|_| at.is_first()).map(|mark| mark.sign),
-            tint: mark.map(|mark| mark.tint).or(current),
-            region_continues: visual.close_of(at, shown).is_some_and(selected),
-            ..Row::default()
-        };
-        let mut offset = 0;
-        for piece in shown.ranges().flat_map(|range| line.pieces(range)) {
-            let len = match piece {
-                Piece::Text(range) => {
-                    self.paint(&mut row, offset, buffer, &range, marks);
-                    range.len()
-                }
-                Piece::Inline(n, range) => {
-                    let spans = line.inlines[n].spans.iter();
-                    row.spans.extend(spans.filter_map(|(at, face)| {
-                        let (start, end) = (at.start.max(range.start), at.end.min(range.end));
-                        let shift = |at: usize| offset + at - range.start;
-                        (start < end).then(|| (shift(start)..shift(end), *face))
-                    }));
-                    range.len()
-                }
-            };
-            offset += len;
-        }
-        row
-    }
-
-    /// ペインに出す印。段ごとに探し直さないよう、画面につき 1 度だけ求める。
-    fn marks<'a>(&'a self, view: &'a View, is_active: bool) -> Marks<'a> {
-        let buffer = &self.buffers[view.buffer];
-        let text = buffer.text();
-        // サイドバーでは、行がひとまとまりの項目になる
-        let line_face = match (buffer.kind == BufferKind::Panel, is_active) {
-            (true, true) => Some(Face::Selected),
-            (true, false) => Some(Face::CurrentLine),
-            (false, _) => (is_active && self.settings().highlight_line).then_some(Face::CurrentLine),
-        };
-        let mut marks = Marks {
-            current_line: line_face.map(|face| (text.line_of(view.cursor), face)),
-            lines: view.line_marks.as_ref(),
-            region: view.region(text).filter(|_| !view.is_rectangle()),
-            rectangle: view.rectangle(text, self.settings().tab_width),
-            pattern: None,
-            over: Vec::new(),
-        };
-        if let Some(line) = buffer.listing.as_ref().and_then(Listing::current_line) {
-            marks.over.push((text.line_range(line), Face::Selected));
-        }
-        if let Some((_, locus)) = self.display.locus.as_ref().filter(|(id, _)| *id == view.buffer) {
-            marks.over.push((locus.range(), Face::CurrentMatch));
-        }
-        if !is_active {
-            return marks;
-        }
-        match &self.mode {
-            Mode::Search(s) => {
-                marks.pattern = s.pattern.as_ref();
-                marks.over.extend(s.at().map(|at| (at, Face::CurrentMatch)));
-            }
-            Mode::Replace(r) => {
-                marks.pattern = Some(&r.pattern);
-                marks.over.push((r.at.range(), Face::CurrentMatch));
-            }
-            Mode::Edit | Mode::Prompt(_) | Mode::Jump(_) | Mode::Transient(_) => {}
-        }
-        if self.settings().show_paren && marks.pattern.is_none() {
-            match matching_bracket(text, view.cursor) {
-                Some((at, Some(other))) => marks.over.extend([(at, Face::Paren), (other, Face::Paren)]),
-                Some((at, None)) => marks.over.push((at, Face::ParenMismatch)),
-                None => {}
-            }
-        }
-        marks
-    }
-
-    /// 段の `offset` から始まる本文に色を付ける。後に加えたものほど手前に出る。
-    fn paint(&self, row: &mut Row, offset: usize, buffer: &Buffer, range: &Range<usize>, marks: &Marks<'_>) {
-        let text = buffer.text();
-        // 段に出す文字の中の範囲
-        let within = |at: &Range<usize>| {
-            let (start, end) = (at.start.max(range.start), at.end.min(range.end));
-            (start < end).then(|| offset + start - range.start..offset + end - range.start)
-        };
-        if let Some(form) = buffer.form() {
-            let links = form.links_from(range.start).iter().take_while(|(at, _)| at.start < range.end);
-            let spots = links.filter_map(|(at, _)| Some((within(at)?, Action::Follow(at.start))));
-            row.spots.extend(spots);
-        }
-        let mut add = |at: Range<usize>, face: Face| {
-            row.spans.extend(within(&at).map(|at| (at, face)));
-        };
-        // 一覧の色は中身の一部なので、色分けを切っても残す
-        let is_colored =
-            self.settings().font_lock || matches!(buffer.kind, BufferKind::Listing | BufferKind::Panel);
-        if is_colored {
-            let colors = buffer.highlights.within(range.clone());
-            colors.for_each(|(at, face)| add(at.clone(), *face));
-        }
-        if let Some(lines) = marks.lines {
-            lines.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
-        }
-        if let Some(region) = &marks.region {
-            add(region.clone(), Face::Region);
-        }
-        if let Some(rectangle) = marks.rectangle.as_ref().filter(|r| r.lines.contains(&row.line)) {
-            rectangle.range_in(text, row.line).into_iter().for_each(|at| add(at, Face::Region));
-        }
-        if let Some(pattern) = marks.pattern {
-            let source = text.slice(range.clone());
-            for m in pattern.matches_in(&source) {
-                add(range.start + m.start..range.start + m.end, Face::Match);
-            }
-        }
-        for (at, face) in &marks.over {
-            add(at.clone(), *face);
-        }
-    }
-
     fn bottom(&self, measure: &dyn TextMeasure) -> Bottom {
         if let Some(mb) = self.mode.prompt() {
             let visual = Rows::new(mb.buffer.text(), self.layout(Place::Field, measure));
             let at = visual.row_at(mb.view.cursor);
             let shown = visual.shown(&at, mb.view.cursor);
-            let marks = Marks { region: mb.view.region(mb.buffer.text()), ..Marks::default() };
+            let marks = Marks::of_region(mb.view.region(mb.buffer.text()));
             let mut input = self.row(&visual, &at, &shown, &mb.buffer, &marks);
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
             // 長く打っても、カーソルはいつも見える
@@ -601,40 +439,6 @@ impl Editor {
         let hint = self.windows.focused_dock().and_then(|_| self.item_here()?.hint());
         Bottom::Echo(hint.unwrap_or(self.mode.hint()).to_owned())
     }
-}
-
-const BRACKETS: &[(char, char)] =
-    &[('(', ')'), ('[', ']'), ('{', '}'), ('「', '」'), ('『', '』'), ('（', '）'), ('【', '】')];
-
-/// カーソルのすぐ後ろの開き括弧か、すぐ前の閉じ括弧と、その相手。相手が範囲内に無ければ `None`。
-fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<Range<usize>>)> {
-    let after = text.char_at(cursor).and_then(|c| BRACKETS.iter().find(|(open, _)| *open == c));
-    if let Some(&(open, close)) = after {
-        let end = text.floor((cursor + BRACKET_SCAN_BYTES).min(text.len()));
-        let mut depth = 0;
-        let mut at = cursor;
-        for chunk in text.chunks(cursor..end) {
-            for (i, c) in chunk.char_indices() {
-                depth += i32::from(c == open) - i32::from(c == close);
-                if depth == 0 {
-                    return Some((cursor..cursor + open.len_utf8(), Some(at + i..at + i + c.len_utf8())));
-                }
-            }
-            at += chunk.len();
-        }
-        return Some((cursor..cursor + open.len_utf8(), None));
-    }
-    let &(open, close) =
-        text.char_before(cursor).and_then(|c| BRACKETS.iter().find(|(_, close)| *close == c))?;
-    let start = text.floor(cursor.saturating_sub(BRACKET_SCAN_BYTES));
-    let mut depth = 0;
-    for (i, c) in text.slice(start..cursor).char_indices().rev() {
-        depth += i32::from(c == close) - i32::from(c == open);
-        if depth == 0 {
-            return Some((cursor - close.len_utf8()..cursor, Some(start + i..start + i + c.len_utf8())));
-        }
-    }
-    Some((cursor - close.len_utf8()..cursor, None))
 }
 
 fn pictures(visual: &Rows<'_>, places: &[(VisualRow, Shown)]) -> Vec<PictureFrame> {

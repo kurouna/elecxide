@@ -26,6 +26,10 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             let trashed = platform::trash(path).map(|()| path.clone());
             send(Reply::Done(trashed.map_err(|e| format!("Cannot trash {}: {e}", path.display()))), true);
         }
+        Task::BrowseFile(path) => {
+            let opened = platform::browse_file(path).map(|()| path.clone());
+            send(Reply::Done(opened.map_err(|e| format!("Cannot open {}: {e}", path.display()))), true);
+        }
         Task::Git { root, is_trusted, operation } => {
             send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
         }

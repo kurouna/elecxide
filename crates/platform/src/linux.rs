@@ -26,3 +26,9 @@ pub(crate) fn trash(path: &Path) -> io::Result<()> {
     let done = Command::new("gio").arg("trash").arg("--").arg(path).status()?;
     if done.success() { Ok(()) } else { Err(io::Error::other("gio trash failed")) }
 }
+
+pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
+    let mut command = Command::new("xdg-open");
+    command.arg(path);
+    Ok(command)
+}

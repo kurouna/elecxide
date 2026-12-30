@@ -24,3 +24,9 @@ pub(crate) fn trash(path: &Path) -> io::Result<()> {
     let done = Command::new("/usr/bin/trash").arg(path).status()?;
     if done.success() { Ok(()) } else { Err(io::Error::other("trash failed")) }
 }
+
+pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
+    let mut command = Command::new("open");
+    command.arg(path);
+    Ok(command)
+}

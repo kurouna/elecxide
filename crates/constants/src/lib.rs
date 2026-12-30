@@ -365,8 +365,11 @@ pub mod process {
 
     /// 出力を 1 度に読む量。
     pub const READ_CHUNK: usize = 64 * 1024;
-    /// 子が終わってからも出力が閉じないとき、残りを待つ時間。
+    /// 子が終わってからも出力が閉じないとき、次の出力を待つ時間と、待つ時間の合計。
     pub const PIPE_GRACE: Duration = Duration::from_millis(500);
+    pub const PIPE_PATIENCE: Duration = Duration::from_secs(5);
+    /// 子が終わってから受け取る量の上限。子が書いたものは、管と読む側に入る分 (2 つの流れで 256 KB ほど) しか残っていない。
+    pub const PIPE_BYTES: usize = 512 * 1024;
     /// 流れてくる出力を編集器に渡す間隔と、1 度に渡す量の目安。
     /// 掛けた値が速さの上限になる。これより速く書く子は待たせるので、溜まり続けることが無い。
     pub const BATCH: Duration = Duration::from_millis(30);
@@ -409,8 +412,16 @@ pub mod preview {
     pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
     /// 1 辺の画素の数の上限。これより長いものは、画面を描く側が受け取れない。
     pub const MAX_PICTURE_SIDE: u32 = 16_384;
+    /// 図を画素にするときの、1 辺の上限。描く側はこれを超えると全体を縮めるので、細長い図は 0 画素になって出ない。
+    pub const MAX_DRAWN_SIDE: u32 = 8192;
     /// 大きさを知るために読む、ファイルの頭。写真の頭には、縮小した写真や色の表が入っている。
     pub const PICTURE_HEAD_BYTES: usize = 1024 * 1024;
+    /// SVG を画素にする間に使えるスタック。ふつうの分と、中身 1 バイトごとの分。
+    ///
+    /// 描く側は入れ子と参照を再帰でたどる。1 段には決まった長さの文字が要るので、長さに比例して取れば足りる。
+    /// 使うまでメモリは減らない。
+    pub const DRAWING_STACK: usize = 4 * 1024 * 1024;
+    pub const DRAWING_STACK_PER_BYTE: usize = 512;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
     /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。

@@ -1,76 +1,55 @@
 //! SVG を、描くだけで外に触らないものにし、大きさを読む。
 
-use std::borrow::Cow;
+use super::embedded;
+use super::markup::{Attribute, Tag, each_tag};
 
-/// 属性の値を引用符ごと。`text` は `=` の前から。
-fn quoted(text: &str) -> Option<&str> {
-    let value = text.trim_start().strip_prefix('=')?.trim_start();
-    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    let end = value[1..].find(quote)? + 2;
-    Some(&value[..end])
+/// 描く側は再帰でたどる。これより深いものは、スタックを使い切って編集器ごと落とす。
+const MAX_NESTING: usize = 256;
+
+/// 描くだけで外のファイルに触らない SVG と、その大きさ。
+///
+/// 描く側 (usvg) が外を読みに行くのは、`<image>` と `<feImage>` の `href` だけ。そこに書かれた場所をそのまま開くので、
+/// `\\host\…` なら、開いただけで相手の PC に名乗ってしまう。そこには埋め込んだ写真だけを残し、ほかの要素にも、文書の中を指す
+/// `href` だけを残す。スタイルの `url(…)` と `@import`、`<!DOCTYPE … SYSTEM …>` は、描く側が読みに行かない。
+pub(super) fn read(svg: &str) -> Option<(String, (f32, f32))> {
+    let (mut kept, mut from) = (String::with_capacity(svg.len()), 0);
+    let (mut root, mut deepest) = (None, 0);
+    each_tag(svg, &mut |tag| {
+        for Attribute { at, .. } in
+            tag.attributes.iter().filter(|a| a.name == "href" && !is_inside(tag.name, a.value))
+        {
+            kept.push_str(&svg[from..at.start]);
+            from = at.end;
+        }
+        deepest = deepest.max(tag.depth);
+        root.get_or_insert_with(|| size(&tag));
+    })?;
+    kept.push_str(&svg[from..]);
+    let size = root.flatten().filter(|_| deepest <= MAX_NESTING)?;
+    Some((kept, size))
 }
 
-/// 描くだけで外のファイルに触らない SVG にする。
-///
-/// 描く側は `<image href>` に書かれた場所をそのまま読みに行く。`\\host\…` なら、開いただけで相手の PC に名乗ってしまう。
-/// 要素ごとには分けず、文書の中と、埋め込んだ絵のほかを指す `href` をすべて除く。
-pub(super) fn without_outside(svg: &str) -> Option<Cow<'_, str>> {
-    const HREF: &str = "href";
-    // 実体の宣言があると、下で見る文字と、読まれる文字が違ってくる
-    if svg.contains("<!ENTITY") {
-        return None;
+/// 描いても、文書の外に触らない行き先か。
+fn is_inside(tag: &str, href: &str) -> bool {
+    match tag {
+        // `#` で始まっていても、ここではファイルの名前として開かれる
+        "image" | "feImage" => embedded::is_drawable(href),
+        _ => href.starts_with('#'),
     }
-    let is_inside = |value: &str| {
-        let value = &value[1..];
-        let embedded = ["png", "jpeg", "jpg", "gif", "webp"];
-        let is_embedded = |kind: &str| value.strip_prefix(kind).is_some_and(|v| v.starts_with([';', ',']));
-        value.starts_with('#') || embedded.iter().any(|kind| is_embedded(&format!("data:image/{kind}")))
-    };
-    let (mut kept, mut from, mut at) = (String::new(), 0, 0);
-    while let Some(found) = svg[at..].find(HREF).map(|i| at + i) {
-        at = found + HREF.len();
-        let Some(value) = quoted(&svg[at..]).filter(|value| !is_inside(value)) else { continue };
-        // 名前だけを残すと書き方の誤りになるので、`xlink:` のような頭から除く
-        let is_name = |c: char| c.is_alphanumeric() || matches!(c, ':' | '-' | '_' | '.');
-        let start = svg[..found].trim_end_matches(is_name).len();
-        kept.push_str(&svg[from..start.max(from)]);
-        at = value.as_ptr() as usize - svg.as_ptr() as usize + value.len();
-        from = at;
-    }
-    if from == 0 {
-        return Some(svg.into());
-    }
-    kept.push_str(&svg[from..]);
-    Some(kept.into())
 }
 
 /// 根の要素に書かれた大きさ。無ければ、描く範囲の大きさ。
-pub(super) fn size(svg: &str) -> Option<(f32, f32)> {
-    let start = svg.find("<svg")? + "<svg".len();
-    let mut end = start;
-    let mut quote = None;
-    for c in svg[start..].chars() {
-        match (quote, c) {
-            (None, '>') => break,
-            (None, '"' | '\'') => quote = Some(c),
-            (Some(open), _) if open == c => quote = None,
-            _ => {}
+fn size(root: &Tag<'_>) -> Option<(f32, f32)> {
+    let side = |name| root.value(name)?.trim().trim_end_matches("px").parse::<f32>().ok();
+    let inner = root.value("viewBox").and_then(|value| {
+        let numbers = value.split(|c: char| c.is_whitespace() || c == ',').filter(|n| !n.is_empty());
+        match numbers.map(str::parse).collect::<Result<Vec<f32>, _>>().ok()?[..] {
+            [_, _, width, height] => Some((width, height)),
+            _ => None,
         }
-        end += c.len_utf8();
-    }
-    let tag = &svg[start..end];
-    let value = |name: &str| {
-        let is_name = |at: usize| tag[..at].ends_with(|c: char| c.is_whitespace() || matches!(c, '"' | '\''));
-        let mut found = tag.match_indices(name).filter(|(at, _)| is_name(*at));
-        found.find_map(|(at, _)| quoted(&tag[at + name.len()..])).map(|v| &v[1..v.len() - 1])
-    };
-    let side = |name| value(name)?.trim().trim_end_matches("px").parse::<f32>().ok();
-    let inner = value("viewBox").and_then(|v| {
-        let v: Vec<f32> =
-            v.split([' ', ',']).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok()).collect();
-        Some((*v.get(2)?, *v.get(3)?))
     });
     let size = match (side("width"), side("height"), inner) {
+        _ if root.name != "svg" => return None,
         (Some(w), Some(h), _) => (w, h),
         (Some(w), None, Some((iw, ih))) => (w, w * ih / iw),
         (None, Some(h), Some((iw, ih))) => (h * iw / ih, h),

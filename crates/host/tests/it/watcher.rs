@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use host::watcher::Watcher;
 
-const LIMIT: Duration = Duration::from_secs(10);
 /// 何も届かないことを確かめる長さ。まとめる時間より長い。
 const QUIET: Duration = Duration::from_millis(600);
 
@@ -27,7 +26,7 @@ fn changes_in_a_folder_are_told_once() {
     for n in 0..5 {
         fs::write(&file, n.to_string()).expect("write");
     }
-    assert_eq!(told.recv_timeout(LIMIT), Ok(()));
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "1 度にまとめる");
     watcher.watch(Vec::new());
     std::thread::sleep(QUIET);
@@ -51,7 +50,7 @@ fn watched_folders_can_still_be_renamed() {
     fs::write(other.join("x.txt"), "xy").expect("write");
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");
-    assert_eq!(told.recv_timeout(LIMIT), Ok(()));
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
 }
 
 #[test]
@@ -60,7 +59,7 @@ fn letting_go_ends_the_watch() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned()]);
     drop(watcher);
-    assert_eq!(told.recv_timeout(LIMIT), Err(RecvTimeoutError::Disconnected), "裏のスレッドも終わる");
+    assert_eq!(told.recv_timeout(crate::LIMIT), Err(RecvTimeoutError::Disconnected), "裏のスレッドも終わる");
 }
 
 /// 打ち込んだ大文字と小文字は、ディスクの上のものと違うことがある。
@@ -82,5 +81,5 @@ fn a_folder_is_watched_however_it_is_written() {
     // 中のフォルダの時刻が変わった知らせだけでは、足りない OS がある
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(dir.path().join("Sub").join("x.txt"), "xyz").expect("write");
-    assert_eq!(told.recv_timeout(LIMIT), Ok(()));
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
 }

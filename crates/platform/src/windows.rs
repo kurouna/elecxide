@@ -3,9 +3,10 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::FileType;
 use std::io;
-use std::os::windows::ffi::OsStrExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::FileTypeExt;
 use std::os::windows::process::CommandExt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
@@ -23,8 +24,9 @@ use windows_sys::Win32::UI::Input::Ime::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT,
-    FOF_WANTNUKEWARNING, RemoveWindowSubclass, SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
+    ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW, DefSubclassProc, FO_DELETE, FOF_ALLOWUNDO,
+    FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, RemoveWindowSubclass,
+    SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY};
 
@@ -176,17 +178,25 @@ unsafe extern "system" fn watch_ime(
         message == WM_IME_NOTIFY && matches!(u32::try_from(w), Ok(IMN_SETOPENSTATUS | IMN_SETCONVERSIONMODE));
     if is_switch || message == WM_INPUTLANGCHANGE {
         // 呼んでいる間にウィンドウが消えてもよいように、自分でも持っておく
-        let notify = LISTENERS.with_borrow(|all| all.get(&(hwnd as usize)).cloned());
-        if let Some(notify) = notify {
-            notify();
-        }
+        guard(|| {
+            let notify = LISTENERS.with_borrow(|all| all.get(&(hwnd as usize)).cloned());
+            if let Some(notify) = notify {
+                notify();
+            }
+        });
     }
     if message == WM_NCDESTROY {
         // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。
         unsafe { RemoveWindowSubclass(hwnd, Some(watch_ime), id) };
-        listen(hwnd, None);
+        guard(|| listen(hwnd, None));
     }
     result
+}
+
+/// OS から呼ばれている間のパニックは、外へ出ると、保存していないものごとプロセスを終わらせる。1 度の知らせを諦めて続ける。
+fn guard(run: impl FnOnce()) {
+    // 何が起きたかは、パニックの知らせがもう書いている。ここで持つものは、どこで止まっても壊れない
+    let _ = catch_unwind(AssertUnwindSafe(run));
 }
 
 pub(crate) fn reveal(path: &Path) {
@@ -221,4 +231,33 @@ pub(crate) fn trash(path: &Path) -> io::Result<()> {
         // 返るのは、この関数だけの番号
         (code, _) => Err(io::Error::other(format!("the shell refused ({code:#x})"))),
     }
+}
+
+/// 標準のブラウザの実行ファイル。
+///
+/// ファイルを OS に開かせると、ブラウザではなく `.html` に決めたプログラム (このエディタのこともある) で開く。
+fn browser() -> Option<PathBuf> {
+    let http: Vec<u16> = "http".encode_utf16().chain([0]).collect();
+    let mut name = [0u16; 1024];
+    let mut len = name.len() as u32;
+    // SAFETY: `http` は NUL で終わり、`len` は `name` に書ける長さ。どちらも呼び出しの間生きている。
+    let result = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL,
+            ASSOCSTR_EXECUTABLE,
+            http.as_ptr(),
+            std::ptr::null(),
+            name.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    let end = name.iter().position(|c| *c == 0)?;
+    (result == 0 && end > 0).then(|| OsString::from_wide(&name[..end]).into())
+}
+
+pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
+    let program = browser().ok_or_else(|| io::Error::other("no default browser was found"))?;
+    let mut command = Command::new(program);
+    command.arg(path);
+    Ok(command)
 }

@@ -12,7 +12,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::{NONE, TEXT};
 use crate::display;
 use crate::editor::Editor;
-use crate::event::Effect;
+use crate::event::{Effect, Reply, Task};
 use crate::input::dispatch::Step;
 use crate::input::keymap::Layer;
 use crate::model::buffer::Buffer;
@@ -26,8 +26,20 @@ pub(crate) use session::Previews;
 pub(super) const LAYER: Layer = Layer("preview");
 
 /// モードラインに出す操作。
-const ACTIONS: &[(&str, &str)] =
-    &[("preview-follow-link", "open link"), ("preview-copy-code", "copy code"), ("preview-quit", "quit")];
+const fn actions(format: Format) -> &'static [(&'static str, &'static str)] {
+    match format {
+        Format::Markdown | Format::Text => &[
+            ("preview-follow-link", "open link"),
+            ("preview-copy-code", "copy code"),
+            ("preview-quit", "quit"),
+        ],
+        Format::Html => &[
+            ("preview-follow-link", "open link"),
+            ("browse-url-of-file", "browser"),
+            ("preview-quit", "quit"),
+        ],
+    }
+}
 
 const NOT_HERE: &str = "Not in a preview";
 
@@ -48,6 +60,10 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
     CommandSpec::new("preview-markdown", "Preview the current buffer as Markdown", TEXT, |c| {
         show(c, Format::Markdown)
     }),
+    CommandSpec::new("preview-html", "Preview the current buffer as HTML, without its styles", TEXT, |c| {
+        show(c, Format::Html)
+    }),
+    CommandSpec::new("browse-url-of-file", "Open this HTML file in the web browser", TEXT, browse),
     CommandSpec::new("preview-text", "Read the current buffer wrapped at words", TEXT, |c| {
         show(c, Format::Text)
     }),
@@ -82,9 +98,36 @@ fn show(c: &mut Context<'_>, format: Format) -> CommandResult {
 fn format_of(buffer: &Buffer) -> Result<Format, String> {
     match buffer.language.name {
         "Markdown" => Ok(Format::Markdown),
+        "HTML" => Ok(Format::Html),
         "Text" => Ok(Format::Text),
         name => Err(format!("No preview available for {name}")),
     }
+}
+
+/// スタイルやスクリプトも効いた見た目は、ブラウザに任せる。
+fn browse(c: &mut Context<'_>) -> CommandResult {
+    let e = &mut *c.editor;
+    let here = e.view().buffer;
+    let id = if e.is_preview() {
+        e.features.previews.source_of(here).ok_or("The source is closed")?
+    } else {
+        here
+    };
+    let source = &e.buffers[id];
+    let is_html = e.features.previews.format_of(here) == Some(Format::Html) || source.language.name == "HTML";
+    if !is_html {
+        return Err("Not an HTML file".into());
+    }
+    let path = source.path.clone().ok_or("Save this buffer to a file first")?;
+    e.start(Task::BrowseFile(path), Some(id), |e, answer, _| {
+        let is_changed = answer.owner.and_then(|id| e.buffers.get(id)).is_some_and(Buffer::is_modified);
+        match answer.reply {
+            Reply::Done(Err(reason)) => e.echo(reason),
+            _ if is_changed => e.echo("Opened the saved file, without the unsaved changes"),
+            _ => e.echo("Opened in the browser"),
+        }
+    });
+    Ok(())
 }
 
 fn quit(c: &mut Context<'_>) -> CommandResult {

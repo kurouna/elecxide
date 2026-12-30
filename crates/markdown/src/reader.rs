@@ -8,8 +8,8 @@ use document::{Align, Block, Content, Document, Item, Rich, TableRow};
 use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use style::Face;
 
-use crate::html::{self, Piece};
 use crate::inline::Inline;
+use crate::mixed::{self, Piece};
 use crate::slug::Slugs;
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -29,13 +29,8 @@ pub fn read(source: &str) -> Document {
         slugs: Slugs::default(),
         notes: Notes::default(),
     };
-    let mut events = Parser::new_ext(source, OPTIONS).into_offset_iter().peekable();
-    while let Some((event, at)) = events.next() {
-        let next = events.peek().and_then(|(event, _)| match event {
-            Event::Text(text) | Event::Code(text) => text.chars().next(),
-            _ => None,
-        });
-        reader.take(event, &at, next);
+    for (event, at) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
+        reader.take(event, &at);
     }
     reader.finish()
 }
@@ -108,7 +103,7 @@ impl Reader {
         self.starts.partition_point(|start| *start <= at) - 1
     }
 
-    fn take(&mut self, event: Event<'_>, at: &Range<usize>, next: Option<char>) {
+    fn take(&mut self, event: Event<'_>, at: &Range<usize>) {
         let line = self.line_of(at.start);
         match event {
             Event::Start(tag) => self.start(tag, line),
@@ -123,7 +118,7 @@ impl Reader {
             },
             Event::InlineHtml(html) => self.inline(line).html(&html),
             Event::Code(code) => self.inline(line).code(&code),
-            Event::SoftBreak => self.inline(line).soft_break(next),
+            Event::SoftBreak => self.inline(line).soft_break(),
             Event::HardBreak => self.inline(line).hard_break(),
             Event::Rule => self.push(line, Content::Rule),
             Event::TaskListMarker(done) => {
@@ -148,7 +143,7 @@ impl Reader {
     /// 途中の文字を、段落として置く。
     fn flush(&mut self) {
         if let Some(inline) = self.inline.take() {
-            let line = inline.line;
+            let line = inline.line();
             inline.contents().into_iter().for_each(|content| self.add(Block::new(line, content)));
         }
     }
@@ -249,11 +244,11 @@ impl Reader {
             TagEnd::Paragraph => self.flush(),
             TagEnd::Heading(level) => {
                 let Some(inline) = self.inline.take() else { return };
-                let line = inline.line;
-                let text = inline.rich();
-                let id = self.slugs.next(&text.text);
+                let line = inline.line();
+                let (name, text) = inline.heading();
+                let id = self.slugs.next(&name);
                 let content = Content::Heading { level: level as usize, text };
-                self.add(Block { line, id: Some(id), content });
+                self.add(Block { line, id, content });
             }
             TagEnd::CodeBlock | TagEnd::MetadataBlock(_) | TagEnd::HtmlBlock => {
                 let Some(Raw { line, mut text, language }) = self.code.take() else { return };
@@ -328,21 +323,10 @@ impl Reader {
 
     /// HTML のかたまりの、文字と画像。
     fn html(&mut self, line: usize, html: &str) {
-        for piece in html::pieces(html) {
+        for piece in mixed::pieces(html) {
             match piece {
-                Piece::Break => self.flush(),
-                Piece::Text(text) => {
-                    let words: Vec<_> = text.split_whitespace().collect();
-                    if !words.is_empty() {
-                        self.inline(line).words(&words.join(" "));
-                    }
-                }
-                Piece::Image { source, label } => {
-                    let inline = self.inline(line);
-                    inline.begin_image(source);
-                    inline.text(&label);
-                    inline.end();
-                }
+                Piece::Block => self.flush(),
+                piece => self.inline(line).piece(piece),
             }
         }
         self.flush();

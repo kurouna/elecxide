@@ -38,7 +38,10 @@ const BUILT_IN: &[(&str, &str)] = built_in![
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Theme {
     parts: BTreeMap<Part, Color>,
+    /// 配色に書いてあるとおりのもの。
     faces: BTreeMap<Face, Style>,
+    /// 書いていないものも決め、地に埋もれる色を除いたもの。`apply` が作り直す。
+    styles: BTreeMap<Face, Style>,
     /// ブラウン管の画面をまねた配色。
     pub is_crt: bool,
 }
@@ -87,16 +90,21 @@ impl Theme {
                 None => problems.push(format!("unknown face: faces.{name}")),
             }
         }
-        self.keep_readable();
+        self.styles = Face::ALL.iter().map(|face| (*face, self.readable(*face))).collect();
         problems
     }
 
     /// 地の色に埋もれる文字は、ふつうの文字の色で出す。
-    fn keep_readable(&mut self) {
-        let background = self.color(Part::Background);
-        for style in self.faces.values_mut().filter(|s| s.background.is_none()) {
-            style.color = style.color.filter(|c| c.contrast(background) >= MIN_CONTRAST);
+    fn readable(&self, face: Face) -> Style {
+        let written = self.faces.get(&face).copied();
+        let style = written.unwrap_or_else(|| self.absent(face));
+        // 線は文字でなく、補完の続きは行番号と同じく、わざと薄い
+        let is_faint = face == Face::Line || face == Face::Suggestion && written.is_none();
+        if style.background.is_some() || is_faint {
+            return style;
         }
+        let background = self.color(Part::Background);
+        Style { color: style.color.filter(|c| c.contrast(background) >= MIN_CONTRAST), ..style }
     }
 
     pub fn color(&self, part: Part) -> Color {
@@ -104,6 +112,11 @@ impl Theme {
     }
 
     pub fn style(&self, face: Face) -> Style {
+        self.styles.get(&face).copied().unwrap_or_default()
+    }
+
+    /// 配色に書いていないもの。
+    fn absent(&self, face: Face) -> Style {
         let nth = usize::from(!self.is_dark());
         let change = |colors: [u32; 2]| Color(colors[nth]);
         // 1 色だけの配色には、色の違いを持ち込まない
@@ -116,7 +129,7 @@ impl Theme {
             let background = self.color(Part::Background).under(over.faded(depth));
             Style { background: Some(background), ..Style::default() }
         };
-        let absent = || match face {
+        match face {
             Face::Added => text(ADDED),
             Face::Removed | Face::Notice => text(REMOVED),
             Face::Modified => text(MODIFIED),
@@ -139,13 +152,12 @@ impl Theme {
                 let line = self.color(Part::LineNumber).faded(LINE);
                 Style { color: Some(self.color(Part::Background).under(line)), ..Style::default() }
             }
-            Face::Link => Style { underline: true, ..self.style(Face::Function) },
-            Face::ListMark => self.style(Face::Keyword),
+            Face::Link => Style { underline: true, ..self.readable(Face::Function) },
+            Face::ListMark => self.readable(Face::Keyword),
             // 本文と見間違えないよう、行番号と同じ薄さにする
             Face::Suggestion => Style { color: Some(self.color(Part::LineNumber)), ..Style::default() },
             _ => Style::default(),
-        };
-        self.faces.get(&face).copied().unwrap_or_else(absent)
+        }
     }
 
     pub fn is_dark(&self) -> bool {

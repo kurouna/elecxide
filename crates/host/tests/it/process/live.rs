@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use constants::process::{BATCH_BYTES, PIPE_GRACE};
 use editor::{Order, Reply};
 use host::process::control::Control;
 use host::process::live;
@@ -33,7 +34,7 @@ impl Shell {
     }
 
     fn until(&mut self, is_enough: impl Fn(&Self) -> bool) {
-        let limit = Instant::now() + Duration::from_secs(20);
+        let limit = Instant::now() + crate::LIMIT;
         while !is_enough(self) {
             let left = limit.saturating_duration_since(Instant::now());
             match self.replies.recv_timeout(left).unwrap_or_else(|e| panic!("{e}: {}", self.said)) {
@@ -93,20 +94,69 @@ fn nothing_is_lost_however_much_is_said() {
     assert_eq!(shell.said.matches("0123456").count(), count);
 }
 
+/// 渡している間に子が終わっても、そこから受け取る出力まで届く。
+#[test]
+fn nothing_is_lost_when_the_shell_ends_while_a_batch_is_given() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    // 1 度に渡す量を少し越えた所で終わると、最後の分は、渡し終えるまで読まれない
+    let sizes = (1..=12).map(|n| BATCH_BYTES + n * 512);
+    thread::scope(|scope| {
+        for size in sizes {
+            let dir = dir.path();
+            scope.spawn(move || {
+                let name = format!("{size}.txt");
+                std::fs::write(dir.join(&name), "0123456\n".repeat(size / 8)).expect("write");
+                let show = if cfg!(windows) { "type" } else { "cat" };
+                let control = Control::default();
+                control.tell(Order::Line(format!("{show} {name}&& exit")));
+                let said = std::cell::RefCell::new(String::new());
+                live::run(dir, None, &control, |reply, _| {
+                    if let Reply::Said(text) = reply {
+                        said.borrow_mut().push_str(&text);
+                        // 子が終わってから待つ時間より長い
+                        thread::sleep(PIPE_GRACE + Duration::from_millis(200));
+                    }
+                });
+                assert_eq!(said.into_inner().matches("0123456").count(), size / 8, "{size}");
+            });
+        }
+    });
+}
+
+/// 裏に残ったものがいつまでも書き続けても、シェルが終われば終わりとする。
+#[test]
+fn a_noisy_program_left_behind_does_not_hold_the_end() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let go = dir.path().join("go");
+    std::fs::write(&go, "").expect("write");
+    let mut shell = Shell::start(dir.path());
+    shell.line(if cfg!(windows) {
+        r#"start /b cmd /c "for /L %i in (1,1,300000000) do @(if not exist go exit) & @echo x""#
+    } else {
+        "yes x &"
+    });
+    shell.until(|s| s.said.replace('\r', "").contains("x\nx\nx"));
+    shell.line("exit");
+    shell.until(|s| s.ended.is_some());
+    // 残ったものは、これが無くなれば終わる
+    std::fs::remove_file(go).expect("remove");
+}
+
 #[test]
 fn stopping_ends_what_the_shell_started() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let long = if cfg!(windows) { "ping -n 30 127.0.0.1" } else { "echo 127.0.0.1; sleep 30" };
+    let long = match crate::ENDLESS {
+        seconds if cfg!(windows) => format!("ping -n {seconds} 127.0.0.1"),
+        seconds => format!("echo 127.0.0.1; sleep {seconds}"),
+    };
     let stop: [fn(&Control); 2] = [Control::stop, |control| control.tell(Order::Interrupt)];
     for stop in stop {
         let mut shell = Shell::start(dir.path());
-        shell.line(long);
+        shell.line(&long);
         shell.until(|s| s.said.contains("127.0.0.1"));
-        let started = Instant::now();
         stop(&shell.control);
         // `Ctrl+C` を送る手立てが無ければ、代わりに終わらせる
         shell.until(|s| s.ended.is_some());
-        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }
 

@@ -4,14 +4,13 @@ use std::io;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use constants::process::PIPE_GRACE;
 use constants::shell::OUTPUT_MAX;
 use editor::RunRequest;
 use shell::{End, Ran};
 
 use super::control::Control;
 use super::decoder::Decoder;
-use super::{Running, Signal, Stream, enter, next};
+use super::{Running, Signal, Stream, Tail, enter, next};
 
 /// どこまで付き合うか。
 pub(crate) struct Limits {
@@ -65,25 +64,29 @@ pub(crate) fn gather(
     drop(pipe);
     let limit = limits.time.map(|time| Instant::now() + time);
     let (mut output, mut errors, mut is_cut) = (Vec::new(), Vec::new(), false);
-    let (mut open, mut exited) = (2, None);
+    let (mut open, mut exited) = (2, None::<(Option<i32>, Tail)>);
     let finish = loop {
-        if let Some((code, _)) = exited.filter(|_| open == 0) {
-            break Finish::Exited(code);
+        if let Some((code, _)) = exited.as_ref().filter(|(_, tail)| open == 0 || tail.is_full()) {
+            break Finish::Exited(*code);
         }
-        match next(&signals, exited.map(|(_, at): (_, Instant)| at + PIPE_GRACE).or(limit)) {
+        match next(&signals, exited.as_ref().map(|(_, tail)| tail.due).or(limit)) {
             Some(Signal::Chunk(chunk)) => {
                 let room = limits.bytes.saturating_sub(output.len() + errors.len());
                 let bytes = chunk.bytes();
                 is_cut |= bytes.len() > room;
                 let to = if chunk.stream == Stream::Output { &mut output } else { &mut errors };
                 to.extend(&bytes[..bytes.len().min(room)]);
+                let len = bytes.len();
                 chunk.done();
                 if is_cut && limits.ends_when_full {
                     break Finish::TooMuch;
                 }
+                if let Some((_, tail)) = &mut exited {
+                    tail.took(len);
+                }
             }
             Some(Signal::Closed) => open -= 1,
-            Some(Signal::Exited(code)) => exited = Some((code, Instant::now())),
+            Some(Signal::Exited(code)) => exited = Some((code, Tail::new())),
             Some(Signal::Stop) => break Finish::Stopped,
             // 入力は、初めに送ったものだけ
             Some(Signal::Order(_)) => {}

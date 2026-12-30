@@ -24,6 +24,7 @@ pub struct Source<'a> {
 pub fn typeset(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: impl Fn(Reply, bool)) {
     let mut document = match source.format {
         Format::Markdown => markdown::parse(source.text.to_string()),
+        Format::Html => html::parse(source.text.to_string()),
         Format::Text => {
             let sheet = Sheet::plain(source.text.to_string()).into();
             return send(Reply::Typeset { sheet, drawings: source.drawings.clone() }, true);

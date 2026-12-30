@@ -179,7 +179,7 @@ fn answer_tasks(h: &mut Harness) {
             Task::Typeset { .. } => [false, true].map(|is_last| {
                 (Reply::Typeset { sheet: Sheet::plain("a\nb").into(), drawings: Arc::default() }, is_last)
             }),
-            Task::Create { .. } | Task::Trash(_) => {
+            Task::Create { .. } | Task::Trash(_) | Task::BrowseFile(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
             }
             Task::Run(_) => {

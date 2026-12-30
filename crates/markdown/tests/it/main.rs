@@ -1,6 +1,7 @@
 //! 元: elecxzy `src/utils/markdownPreviewHtml.test.ts`、`previewLinks.test.ts`。
 
 mod blocks;
+mod hostile;
 mod inline;
 mod lines;
 

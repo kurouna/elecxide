@@ -1,6 +1,16 @@
 //! 写真などの、頭に書かれた大きさ。画素は開かない。
 
+use constants::preview::{MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE};
+
 use super::PictureFormat;
+
+/// 画素に開いてよい大きさのものだけの、種類と大きさ。
+pub(super) fn drawable(bytes: &[u8]) -> Option<(PictureFormat, (u32, u32))> {
+    head(bytes).filter(|(_, (width, height))| {
+        [width, height].iter().all(|side| (1..=MAX_PICTURE_SIDE).contains(*side))
+            && u64::from(*width) * u64::from(*height) <= MAX_PICTURE_PIXELS
+    })
+}
 
 /// 種類と、起こした後の幅と高さ。知らないもの、頭が足りないもの、動く WebP は `None`。
 pub(super) fn head(bytes: &[u8]) -> Option<(PictureFormat, (u32, u32))> {
@@ -29,9 +39,20 @@ fn jpeg(bytes: &[u8]) -> Option<(u32, u32)> {
     let (mut at, mut is_turned) = (2, false);
     loop {
         let [0xff, kind] = number(bytes, at)? else { return None };
-        if kind == 0xff {
-            at += 1;
-            continue;
+        match kind {
+            // 区切りの前の詰め物
+            0xff => {
+                at += 1;
+                continue;
+            }
+            // 長さを持たない区切り
+            0x01 | 0xd0..=0xd8 => {
+                at += 2;
+                continue;
+            }
+            // 大きさより先に、画素か絵の終わりが来た。`00` は区切りではない
+            0x00 | 0xd9 | 0xda => return None,
+            _ => {}
         }
         let side = |from| Some(u32::from(u16::from_be_bytes(number(bytes, from)?)));
         // 絵の大きさを書いた区切り。`C4` `C8` `CC` は別のもの

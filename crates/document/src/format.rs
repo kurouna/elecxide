@@ -4,6 +4,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Markdown,
+    Html,
     /// 飾りの無い文。単語で折り返して読む。
     Text,
 }

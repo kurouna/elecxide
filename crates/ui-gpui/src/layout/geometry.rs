@@ -1,5 +1,7 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
+use std::rc::Rc;
+
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
@@ -84,6 +86,28 @@ pub fn copy_label(code: &CodeFrame) -> &'static str {
 
 /// 段が続いているのに切れている印。
 pub const CUT: &str = "…";
+
+/// ペインの本文に描くもの。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Piece {
+    Rows,
+    Pictures,
+    CopyButtons,
+    Cursor,
+    Labels,
+    Thumb,
+}
+
+impl Piece {
+    /// 描く順。gpui では、重なったものは後に描いたほど手前に出る。押す所は、手前から調べる。
+    pub const ORDER: [Self; 6] =
+        [Self::Rows, Self::Pictures, Self::CopyButtons, Self::Cursor, Self::Labels, Self::Thumb];
+}
+
+/// 本文だけの書体での実測。本文の中の場所は、描くのも押すのもこれで測る。
+fn own(measure: &dyn TextMeasure, fonts: &[String]) -> Option<Rc<dyn TextMeasure>> {
+    if fonts.is_empty() { None } else { measure.in_fonts(fonts) }
+}
 
 impl Geometry {
     /// タブの置き場所。帯からはみ出すものも含む。
@@ -239,17 +263,25 @@ impl Geometry {
         if let Some(code) = w.codes.iter().find(|code| inside(self.copy_button(w, code, measure))) {
             return Some(Hit::Press { window: w.id, action: code.action.clone() });
         }
-        if let Some(action) = self.spot(w, measure, x, y) {
+        if let Some(action) = self.spot(w, frame.margin, measure, x, y) {
             return Some(Hit::Press { window: w.id, action });
         }
         Some(Hit::Text(w.id))
     }
 
-    /// 点にある、押せる文字。
-    fn spot(&self, w: &WindowFrame, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<Action> {
+    /// 点にある、押せる文字。見えていない所は押せない。
+    fn spot(
+        &self,
+        w: &WindowFrame,
+        margin: f32,
+        measure: &dyn TextMeasure,
+        x: f32,
+        y: f32,
+    ) -> Option<Action> {
         let row = ((y - w.body.y - w.edge) / self.line_height + w.hidden).floor();
         let row = w.rows.get((row >= 0.).then_some(row as usize)?).filter(|row| !row.spots.is_empty())?;
-        let own = measure.in_fonts(&w.fonts);
+        contains(self.row_clip(w, row, margin, measure).0, x, y).then_some(())?;
+        let own = own(measure, &w.fonts);
         let measure = own.as_deref().unwrap_or(measure);
         let x = x - self.row_x(w, row);
         let found = row.spots.iter().find(|(at, _)| {
@@ -272,19 +304,32 @@ impl Geometry {
         Rect { x: w.rect.x + w.gutter + picture.x, y, width: picture.width, height: picture.height }
     }
 
-    /// 写すボタン。かたまりの見えている所の、右上に置く。
+    /// 写すボタン。かたまりの見えている所の、右上に置く。かたまりからは、下にも左にもはみ出さない。
     pub fn copy_button(&self, w: &WindowFrame, code: &CodeFrame, measure: &dyn TextMeasure) -> Rect {
-        let width = measure.width(copy_label(code)) + PADDING * 2.;
-        let ground = w.rows[code.rows.start].strokes.iter().map(|s| s.x + s.width).fold(0., f32::max);
-        let right = (w.rect.x + w.gutter + ground).min(w.body.x + w.body.width - w.right);
-        let y = self.row_y(w, code.rows.start).max(w.body.y);
+        let own = own(measure, &w.fonts);
+        let measure = own.as_deref().unwrap_or(measure);
+        let strokes = w.rows.get(code.rows.start).into_iter().flat_map(|row| &row.strokes);
+        let ground = strokes.map(|s| s.x + s.width).fold(0., f32::max);
+        let left = w.rect.x + w.gutter;
+        let right = (left + ground).min(w.body.x + w.body.width - w.right).max(left);
+        let width = (measure.width(copy_label(code)) + PADDING * 2.).min(right - left);
+        let last = self.row_y(w, code.rows.end) - self.line_height;
+        let y = self.row_y(w, code.rows.start).max(w.body.y).min(last);
         Rect { x: right - width, y, width, height: self.line_height }
+    }
+
+    /// カーソルのそばに出す候補の場所。下に入らなければ上に出す。
+    pub fn popup(&self, caret: &CaretRow<'_>, width: f32, height: f32, measure: &dyn TextMeasure) -> Rect {
+        let below = caret.y + self.line_height;
+        let y = if below + height <= self.height { below } else { (caret.y - height).max(0.) };
+        let x = self.cursor(caret, measure).x.min(self.width - width).max(0.);
+        Rect { x, y, width, height }
     }
 
     /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
     pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
         let CaretRow { text, arrangement, byte, x, y, fonts, shape } = *row;
-        let own = measure.in_fonts(fonts);
+        let own = own(measure, fonts);
         let measure = own.as_deref().unwrap_or(measure);
         let (left, width) = match shape {
             CursorShape::Bar => (arrangement.x_at(text, byte, measure), CURSOR_WIDTH),
@@ -324,6 +369,8 @@ impl Geometry {
         margin: f32,
         measure: &dyn TextMeasure,
     ) -> (Rect, [bool; 2]) {
+        let own = own(measure, &w.fonts);
+        let measure = own.as_deref().unwrap_or(measure);
         let end = w.body.x + w.body.width;
         let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
         let start = w.rect.x + w.gutter;
@@ -354,6 +401,8 @@ impl Geometry {
     /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
     pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
         let (tail, _) = row.tail.as_ref()?;
+        let own = own(measure, &w.fonts);
+        let measure = own.as_deref().unwrap_or(measure);
         let right = w.body.x + w.body.width - w.right;
         Some((right - measure.width(tail)).max(w.body.x + w.body.width / 2.))
     }

@@ -12,6 +12,7 @@ doctest = false
 [dependencies]
 compare.workspace = true
 document.workspace = true
+html.workspace = true
 markdown.workspace = true
 git.workspace = true
 editor.workspace = true

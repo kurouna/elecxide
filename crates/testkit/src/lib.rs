@@ -138,6 +138,11 @@ pub fn root() -> PathBuf {
     if cfg!(windows) { r"C:\work".into() } else { "/work".into() }
 }
 
+/// Markdown のプレビューに出るはずの文字。
+pub fn read_markdown(source: &str) -> String {
+    document::typeset(&markdown::parse(source.to_owned())).text
+}
+
 impl Default for Harness {
     fn default() -> Self {
         Self::with_settings(Settings::default())
@@ -445,8 +450,12 @@ impl Harness {
                     sheet: Sheet::plain(text.to_string()).into(),
                     drawings: drawings.clone(),
                 };
-                if format == Format::Markdown {
-                    let document = markdown::parse(text.to_string());
+                let document = match format {
+                    Format::Markdown => Some(markdown::parse(text.to_string())),
+                    Format::Html => Some(html::parse(text.to_string())),
+                    Format::Text => None,
+                };
+                if let Some(document) = document {
                     let mut show = |sheet: Sheet, drawings, _| {
                         reply = Reply::Typeset { sheet: sheet.into(), drawings: Arc::new(drawings) };
                     };

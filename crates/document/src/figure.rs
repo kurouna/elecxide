@@ -1,11 +1,10 @@
 //! 文書の外に置かれた画像を、絵に差し替える。どこからどう読むかは知らない。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use crate::{Block, Content, Document, Picture};
+use crate::{Block, Content, Document, Picture, Place};
 
 /// 画像を取って来る道具。
 pub trait Fetch {
@@ -22,7 +21,7 @@ pub struct Figure {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileMark {
-    pub path: PathBuf,
+    pub place: Place,
     pub modified: Option<SystemTime>,
     pub len: u64,
 }

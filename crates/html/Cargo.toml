@@ -1,0 +1,23 @@
+[package]
+name = "html"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+constants.workspace = true
+document.workspace = true
+memchr.workspace = true
+style.workspace = true
+text.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

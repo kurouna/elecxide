@@ -182,3 +182,68 @@ fn changes_can_be_told_apart_in_every_theme() {
         assert_eq!(faces.iter().flatten().count(), if theme.is_crt { 0 } else { 3 }, "{name}");
     }
 }
+
+/// 書式のある文書の文字は、置かれる地の上で読めて、飾りの線と地は見分けられる。
+#[test]
+fn documents_are_readable_in_every_theme() {
+    for name in Theme::names() {
+        let theme = Theme::named(name);
+        let ground = |face| theme.style(face).background.unwrap_or_else(|| panic!("{name}: {face:?}"));
+        let (page, code) = (theme.color(Part::Background), ground(Face::CodeBlock));
+        let contrast =
+            |face, under| theme.style(face).color.unwrap_or(theme.color(Part::Foreground)).contrast(under);
+        for face in [
+            Face::Heading,
+            Face::Strong,
+            Face::Emphasis,
+            Face::Strike,
+            Face::Link,
+            Face::ListMark,
+            Face::Notice,
+        ] {
+            for under in [page, ground(Face::Code)] {
+                assert!(contrast(face, under) >= 3., "{name}: {} {}", face.name(), contrast(face, under));
+            }
+        }
+        // コードの色分け
+        for face in Face::ALL.iter().take_while(|face| **face != Face::Heading) {
+            assert!(contrast(*face, code) >= 3., "{name}: {} {}", face.name(), contrast(*face, code));
+        }
+        for under in [code, ground(Face::Code)] {
+            assert!(theme.color(Part::Foreground).contrast(under) >= 4.5, "{name}");
+            assert!(under.contrast(page) >= 1.05, "{name}: コードの地");
+        }
+        let line = theme.style(Face::Line).color.expect("a colour").contrast(page);
+        assert!(line >= 1.2, "{name}: 線 {line}");
+        assert!(theme.style(Face::Link).underline && theme.style(Face::Strike).strike, "{name}");
+        assert!(theme.style(Face::Strong).bold && theme.style(Face::Emphasis).italic, "{name}");
+    }
+}
+
+/// 配色に書いていない色も、使う人が替えた地に埋もれない。
+#[test]
+fn colours_nobody_wrote_do_not_vanish_either() {
+    for face in [Face::Notice, Face::Added, Face::Modified] {
+        let mut theme = Theme::named("slate-dark");
+        let [r, g, b] = theme.style(face).color.expect("color").rgb();
+        theme.apply(&json!({"ui": {"background": format!("#{r:02x}{g:02x}{b:02x}"), "foreground": "#000"}}));
+        let shown = theme.style(face).color.unwrap_or(theme.color(Part::Foreground));
+        assert!(shown.contrast(theme.color(Part::Background)) >= 3., "{}", face.name());
+    }
+}
+
+/// 地の色を戻せば、文字の色も戻る。
+#[test]
+fn a_colour_comes_back_with_its_ground() {
+    let base = Theme::named("slate-dark");
+    let [keyword, ground] = [base.style(Face::Keyword).color.expect("color"), base.color(Part::Background)];
+    let paint = |theme: &mut Theme, color: Color| {
+        let [r, g, b] = color.rgb();
+        theme.apply(&json!({"ui": {"background": format!("#{r:02x}{g:02x}{b:02x}")}}));
+    };
+    let mut theme = base.clone();
+    paint(&mut theme, keyword);
+    assert_eq!(theme.style(Face::Keyword).color, None);
+    paint(&mut theme, ground);
+    assert!(theme == base);
+}

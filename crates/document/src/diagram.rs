@@ -65,17 +65,24 @@ impl Diagrams {
         keys(document, engine).iter().any(|key| !self.done.contains_key(key))
     }
 
-    /// 足りない図を描く。文書に無くなったものは忘れる。
+    /// 足りない図を、止められるまで描く。文書に無くなったものは忘れる。
     pub fn drawn(&self, document: &mut Document, engine: &dyn Draw, is_stopped: &dyn Fn() -> bool) -> Self {
         let Some(ink) = &self.ink else { return self.clone() };
         let keys = keys(document, engine);
         let mut done = BTreeMap::new();
         for key in &keys {
-            if done.contains_key(key) || is_stopped() {
+            if done.contains_key(key) {
                 continue;
             }
-            let draw = || engine.draw(&key.0, &key.1, ink).map(Arc::new);
-            done.insert(key.clone(), self.done.get(key).cloned().unwrap_or_else(draw));
+            let draw = || {
+                let drawn = (!is_stopped()).then(|| engine.draw(&key.0, &key.1, ink).map(Arc::new))?;
+                // 止められたから描けなかっただけのものは、描いていないのと同じ
+                Some(drawn).filter(|drawn| drawn.is_ok() || !is_stopped())
+            };
+            // 止められても、描き終えてあったものは残す
+            if let Some(drawn) = self.done.get(key).cloned().or_else(draw) {
+                done.insert(key.clone(), drawn);
+            }
         }
         let shown = |(n, key)| match done.get(key) {
             Some(Ok(picture)) => Some(picture.clone()),

@@ -1,12 +1,14 @@
 //! 文書に置く絵。OS にも UI にも依らず、大きさだけを読む。
 
+mod embedded;
+mod markup;
 mod raster;
 mod svg;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use constants::preview::{MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE};
+use constants::preview::MAX_PICTURE_BYTES;
 
 pub use raster::first_frame;
 
@@ -24,7 +26,15 @@ pub enum PictureSource {
     /// 図と SVG。描いても外に触らないことを確かめてある。
     Bytes(Arc<[u8]>),
     /// 写真など。中身は大きいので、画面に出るときに読む。
-    File(PathBuf),
+    File(Place),
+}
+
+/// 文書に書かれたファイルのある所。読むまでに間があくので、読むときに道を確かめ直せるだけのものを持つ。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// 使う人が選んだフォルダ。ここまでの道は確かめない。
+    pub base: PathBuf,
+    pub path: PathBuf,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,21 +55,18 @@ impl Picture {
         if raster::head(bytes).is_some() {
             return Self::raster(PictureSource::Bytes(bytes.into()), bytes);
         }
-        let svg = svg::without_outside(std::str::from_utf8(bytes).ok()?)?;
-        let (width, height) = svg::size(&svg)?;
+        let (svg, (width, height)) = svg::read(std::str::from_utf8(bytes).ok()?)?;
         let source = PictureSource::Bytes(svg.as_bytes().into());
         Some(Self { format: PictureFormat::Svg, source, width, height })
     }
 
     /// 頭だけを読んだファイル。SVG は頭だけでは安全か分からないので `None`。
-    pub fn in_file(path: &Path, head: &[u8]) -> Option<Self> {
-        Self::raster(PictureSource::File(path.to_owned()), head)
+    pub fn in_file(place: &Place, head: &[u8]) -> Option<Self> {
+        Self::raster(PictureSource::File(place.clone()), head)
     }
 
     fn raster(source: PictureSource, head: &[u8]) -> Option<Self> {
-        let (format, (width, height)) = raster::head(head)?;
-        let is_drawable = [width, height].iter().all(|side| (1..=MAX_PICTURE_SIDE).contains(side))
-            && u64::from(width) * u64::from(height) <= MAX_PICTURE_PIXELS;
-        is_drawable.then_some(Self { format, source, width: width as f32, height: height as f32 })
+        let (format, (width, height)) = raster::drawable(head)?;
+        Some(Self { format, source, width: width as f32, height: height as f32 })
     }
 }

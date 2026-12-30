@@ -23,7 +23,7 @@ const DRAWN: i32 = 0;
 const MISTAKEN: i32 = 1;
 const FAILED: i32 = 2;
 
-/// 道具が書体の写しを書き出す先。描くだけの写しには、教えない。
+/// 道具が書体の写しを書き出す先。描くだけの写しには、教えない。どの OS でも、道具が見るのはこの 2 つだけ (`text_metrics.rs`)。
 const CACHE_VARIABLES: [&str; 2] = ["XDG_CACHE_HOME", "HOME"];
 
 pub struct Apart<'a> {
@@ -39,6 +39,9 @@ impl Draw for Apart<'_> {
 
     fn draw(&self, language: &str, source: &str, ink: &Ink) -> Result<Picture, Fault> {
         let failed = |reason: &str| Fault::Engine(format!("Cannot draw {language}: {reason}"));
+        if let Some(fault) = Engines::refuses(source) {
+            return Err(fault);
+        }
         let program = self.program.ok_or_else(|| failed("this program was not found"))?;
         let mut command = Command::new(program);
         command.args([DRAW, language]);
@@ -48,13 +51,17 @@ impl Draw for Apart<'_> {
         let limits = Limits { time: Some(DIAGRAM_TIMEOUT), bytes: MAX_PICTURE_BYTES, ends_when_full: true };
         let gathered = gather(command, Some(encode(source, ink)), true, &limits, self.control)
             .map_err(|e| failed(&e.to_string()))?;
-        let reason = || String::from_utf8_lossy(&gathered.output).into_owned();
+        let reason = String::from_utf8_lossy(&gathered.output).into_owned();
         match gathered.finish {
+            // 外から止められた写しも、1 や 2 で終わる。理由があって終わったものだけを、写しの答えと見なす
+            Finish::Exited(Some(MISTAKEN | FAILED)) if reason.trim().is_empty() => {
+                Err(failed("the engine stopped"))
+            }
             Finish::Exited(Some(DRAWN)) => {
                 Picture::read(&gathered.output).ok_or_else(|| failed("the picture was unreadable"))
             }
-            Finish::Exited(Some(MISTAKEN)) => Err(Fault::Source(reason())),
-            Finish::Exited(Some(FAILED)) => Err(Fault::Engine(reason())),
+            Finish::Exited(Some(MISTAKEN)) => Err(Fault::Source(reason)),
+            Finish::Exited(Some(FAILED)) => Err(Fault::Engine(reason)),
             Finish::Exited(_) => Err(failed("the engine crashed")),
             Finish::Stopped => Err(failed("stopped")),
             Finish::TimedOut | Finish::TooMuch => {

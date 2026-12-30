@@ -2,7 +2,7 @@
 //!
 //! 作るのは裏で行うので、大きさが変わった直後は、前の大きさのものを伸び縮みさせて見せる。
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use editor::Picture;
 
@@ -14,13 +14,34 @@ pub struct Wanted {
     pub height: u32,
 }
 
-impl Wanted {
-    fn is(&self, other: &Self) -> bool {
-        self.is_of(&other.picture) && (self.width, self.height) == (other.width, other.height)
+#[derive(Debug)]
+enum State<T> {
+    Making,
+    Made(T),
+    /// 作れなかった。もう 1 度作っても、大きさを変えても同じ。
+    Failed,
+}
+
+#[derive(Debug)]
+struct Kept<T> {
+    /// 文書が手放した絵を、ここで生かしておかない。
+    picture: Weak<Picture>,
+    width: u32,
+    height: u32,
+    state: State<T>,
+}
+
+impl<T> Kept<T> {
+    fn is_of(&self, picture: &Arc<Picture>) -> bool {
+        std::ptr::eq(self.picture.as_ptr(), Arc::as_ptr(picture))
     }
 
-    fn is_of(&self, picture: &Arc<Picture>) -> bool {
-        Arc::ptr_eq(&self.picture, picture)
+    fn is(&self, want: &Wanted) -> bool {
+        self.is_of(&want.picture) && (self.width, self.height) == (want.width, want.height)
+    }
+
+    fn image(&self) -> Option<&T> {
+        if let State::Made(image) = &self.state { Some(image) } else { None }
     }
 
     fn pixels(&self) -> u64 {
@@ -28,80 +49,81 @@ impl Wanted {
     }
 }
 
-#[derive(Clone, Debug)]
-enum State<T> {
-    Making,
-    Made(T),
-    /// 作れなかった。もう 1 度作っても同じ。
-    Failed,
-}
-
 #[derive(Debug)]
 pub struct Rasters<T> {
     /// 使ったのが新しいものほど後ろ。
-    kept: Vec<(Wanted, State<T>)>,
+    kept: Vec<Kept<T>>,
     /// 今の画面に無いものを、取っておく画素の数。
     spare: u64,
 }
 
-impl<T: Clone> Rasters<T> {
+impl<T> Rasters<T> {
     pub fn new(spare: u64) -> Self {
         Self { kept: Vec::new(), spare }
     }
 
-    /// 今の画面に出すものを伝える。返すのは、作り始めるものと、もう要らないもの。
-    pub fn show(&mut self, wanted: &[Wanted]) -> (Vec<Wanted>, Vec<T>) {
+    /// 今の画面に出すものを伝える。返すのは、作り始めるもの。
+    ///
+    /// 1 つの絵は 1 度に 1 つの大きさだけを作る。広さを変え続ける間は、できたときに見えている大きさを次に作る。
+    pub fn show(&mut self, wanted: &[Wanted]) -> Vec<Wanted> {
         let mut making = Vec::new();
         for want in wanted {
-            let known = self.kept.iter().position(|(have, _)| have.is(want));
-            let entry = known.map(|i| self.kept.remove(i)).unwrap_or_else(|| {
+            if let Some(at) = self.kept.iter().position(|kept| kept.is(want)) {
+                let used = self.kept.remove(at);
+                self.kept.push(used);
+            } else if !self.kept.iter().any(|kept| kept.is_of(&want.picture) && kept.image().is_none()) {
+                let Wanted { picture, width, height } = want;
+                let (picture, state) = (Arc::downgrade(picture), State::Making);
+                self.kept.push(Kept { picture, width: *width, height: *height, state });
                 making.push(want.clone());
-                (want.clone(), State::Making)
-            });
-            self.kept.push(entry);
+            }
         }
-        (making, self.sweep(wanted))
+        making
     }
 
-    /// 作り終えた。`None` なら作れなかった。待つ間に要らなくなっていれば、それを返す。
-    pub fn made(&mut self, of: &Wanted, image: Option<T>) -> Option<T> {
-        let Some((_, state)) = self.kept.iter_mut().find(|(have, _)| have.is(of)) else { return image };
-        *state = image.map_or(State::Failed, State::Made);
-        None
+    /// 作り終えた。`None` なら作れなかった。待つ間に要らなくなっていれば、次の `sweep` が返す。
+    pub fn made(&mut self, of: Wanted, image: Option<T>) {
+        if let Some(kept) = self.kept.iter_mut().find(|kept| kept.is(&of)) {
+            kept.state = image.map_or(State::Failed, State::Made);
+        }
     }
 
     /// 見せるもの。その大きさのものがまだ無ければ、同じ絵の、いちばん後に使ったもの。
     pub fn find(&self, want: &Wanted) -> Option<&T> {
-        let made = |exact: bool| {
-            self.kept.iter().rev().find_map(|(have, state)| match state {
-                State::Made(image) if have.is(want) || !exact && have.is_of(&want.picture) => Some(image),
-                _ => None,
-            })
-        };
-        made(true).or_else(|| made(false))
+        self.kept[self.position(want)?].image()
     }
 
-    /// 画面に無いものを、古い順に捨てる。作っている間の代わりになるものは残す。
-    fn sweep(&mut self, wanted: &[Wanted]) -> Vec<T> {
-        let is_wanted = |have: &Wanted| wanted.iter().any(|want| have.is(want));
-        let making: Vec<_> = self
-            .kept
-            .iter()
-            .filter(|(_, s)| matches!(s, State::Making))
-            .map(|(w, _)| w.picture.clone())
-            .collect();
+    fn position(&self, want: &Wanted) -> Option<usize> {
+        let made = |is: &dyn Fn(&Kept<T>) -> bool| {
+            self.kept.iter().rposition(|kept| kept.image().is_some() && is(kept))
+        };
+        made(&|kept| kept.is(want)).or_else(|| made(&|kept| kept.is_of(&want.picture)))
+    }
+
+    /// 画面に無いものを、古い順に捨てて返す。どの文書にも無くなった絵と、見えている絵のほかの大きさは、取っておかない。
+    ///
+    /// 前の表示を手放した後に呼ぶ。それまでは、閉じた文書の絵もまだ使われている。
+    pub fn sweep(&mut self, wanted: &[Wanted]) -> Vec<T> {
+        let shown: Vec<_> = wanted.iter().filter_map(|want| self.position(want)).collect();
         let mut left = self.spare;
-        let mut gone = Vec::new();
-        let mut kept = Vec::new();
-        for (have, state) in std::mem::take(&mut self.kept).into_iter().rev() {
-            let fits = have.pixels() <= left;
-            if is_wanted(&have) || making.iter().any(|picture| have.is_of(picture)) {
-                kept.push((have, state));
-            } else if fits {
-                left -= have.pixels();
-                kept.push((have, state));
-            } else if let State::Made(image) = state {
-                gone.push(image);
+        let (mut kept, mut gone) = (Vec::new(), Vec::new());
+        for (at, have) in std::mem::take(&mut self.kept).into_iter().enumerate().rev() {
+            let is_kept = match have.state {
+                State::Making => true,
+                State::Failed => have.picture.strong_count() > 0,
+                State::Made(_) if shown.contains(&at) => true,
+                State::Made(_) => {
+                    let is_spare = have.picture.strong_count() > 0
+                        && !wanted.iter().any(|want| have.is_of(&want.picture))
+                        && have.pixels() <= left;
+                    left -= if is_spare { have.pixels() } else { 0 };
+                    is_spare
+                }
+            };
+            match have.state {
+                _ if is_kept => kept.push(have),
+                State::Made(image) => gone.push(image),
+                State::Making | State::Failed => {}
             }
         }
         kept.reverse();

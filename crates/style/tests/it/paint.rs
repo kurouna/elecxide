@@ -12,3 +12,13 @@ fn colours_overlap_in_order() {
     assert_eq!(s[3].1, Style::default());
     assert!(segments(0, &[], &theme).is_empty());
 }
+
+#[test]
+fn a_strike_stays_on_struck_letters_only() {
+    let theme = Theme::named("slate-dark");
+    let spans = [(0..6, Face::Heading), (2..4, Face::Strike), (3..6, Face::Link)];
+    let struck: Vec<_> = segments(8, &spans, &theme).into_iter().filter(|(_, s)| s.strike).collect();
+    assert_eq!(struck.iter().map(|(r, _)| r.clone()).collect::<Vec<_>>(), [2..3, 3..4]);
+    assert_eq!(struck[0].1.color, theme.style(Face::Heading).color, "色は、下のもののまま");
+    assert!(struck[1].1.underline, "リンクの線も残る");
+}

@@ -3,12 +3,13 @@
 use constants::ui::CURSOR_WIDTH;
 use editor::{
     Action, Arrangement, Axis, Border, BorderId, Bottom, BufferId, Cell, Cells, CodeFrame, Cursor,
-    CursorShape, Edge, Frame, ModeLine, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, WindowFrame,
-    WindowId,
+    CursorShape, Edge, Frame, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Rect, Row,
+    Stroke, StrokeKind, TabBar, TextMeasure, WindowFrame, WindowId,
 };
+use proptest::prelude::*;
 use settings::Settings;
-use testkit::Harness;
-use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit};
+use testkit::{Harness, WIDE_FONT};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece};
 
 const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
@@ -361,4 +362,105 @@ fn the_copy_button_is_at_the_top_right_of_the_code() {
     f.windows[0].rows[0].strokes = vec![ground(500.)];
     let button = G.copy_button(&f.windows[0], &code, &CELLS);
     assert_eq!(button.x + button.width, 88., "スクロールバーに重ねない");
+}
+
+/// 横に送って見えなくなった文字は、押せない。
+#[test]
+fn hidden_links_are_not_pressed() {
+    let mut f = frame(None);
+    let row = &mut f.windows[0].rows[0];
+    (row.text, row.scroll_x) = ("links and more".into(), 4.);
+    row.spots = vec![(0..14, Action::Follow(7))];
+    let press = Some(Hit::Press { window: WindowId(7), action: Action::Follow(7) });
+    // 左の余白が 5 で、段は 1 から始まる
+    let hits = [2., 4.9, 5.5, 10.].map(|x| G.hit(&f, &CELLS, x, 2.) == press);
+    assert_eq!(hits, [false, false, false, true], "行番号の欄と、切れている印の上");
+}
+
+fn code(rows: std::ops::Range<usize>) -> CodeFrame {
+    CodeFrame { rows, action: Action::CopyCode(3), is_copied: false }
+}
+
+proptest! {
+    /// ボタンの上にいる間は、いつもそのかたまりを指している。押せるのに見えないボタンは無い。
+    #[test]
+    fn the_copy_button_stays_on_its_code(
+        (width, hidden) in (8f32..60., 0f32..1.),
+        (start, len) in (0usize..3, 1usize..4),
+        ground in 0f32..80.,
+        (x, y) in (0f32..60., 0f32..100.),
+    ) {
+        let mut f = frame(None);
+        let w = &mut f.windows[0];
+        (w.rect.width, w.body.width, w.right, w.hidden) = (width, width, 2., hidden);
+        let strokes = vec![Stroke { kind: StrokeKind::Fill, x: 0., width: ground, face: style::Face::CodeBlock }];
+        w.rows = vec![Row { strokes, ..Row::default() }; 6];
+        w.codes = vec![code(start..start + len)];
+        let w = &f.windows[0];
+        let at = G.copy_button(w, &w.codes[0], &CELLS);
+        prop_assert!(at.x >= 5. && at.x + at.width <= width - 2. + 1e-3, "{at:?}");
+        prop_assert!(at.y + at.height <= G.row_y(w, start + len) + 1e-3, "{at:?}");
+        if matches!(G.hit(&f, &CELLS, x, y), Some(Hit::Press { .. })) {
+            prop_assert_eq!(G.code_at(w, x, y), Some(0));
+        }
+    }
+}
+
+/// `Frame` の番号が食い違っていても落ちない。
+#[test]
+fn a_button_without_its_row_is_survived() {
+    let f = frame(None);
+    let at = G.copy_button(&f.windows[0], &code(9..10), &CELLS);
+    assert_eq!(at.width, 0.);
+}
+
+/// 本文だけの書体でも、描く所と押せる所が同じになる。
+#[test]
+fn places_are_measured_in_the_fonts_of_the_buffer() {
+    let h = Harness::default();
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    w.rows[1].text = "あ".repeat(50);
+    w.rows[0].strokes =
+        vec![Stroke { kind: StrokeKind::Fill, x: 0., width: 70., face: style::Face::CodeBlock }];
+    let button = |w: &WindowFrame| G.copy_button(w, &code(0..1), &h.host).width;
+    let clip = |w: &WindowFrame| G.row_clip(w, &w.rows[1], 2., &h.host).0;
+    let plain = (button(w), clip(w));
+    w.fonts = vec![WIDE_FONT.into()];
+    assert_eq!((button(w), plain.0), (20., 16.), "余白の 12 は変わらず、文字だけが倍になる");
+    assert_eq!((clip(w).width, plain.1.width), (81., 85.), "4 の幅の文字の間で切る");
+}
+
+/// 上に隠れている分だけ、上にはみ出す。
+#[test]
+fn a_picture_is_placed_from_its_first_row() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    (w.edge, w.rect.x) = (6., 20.);
+    let format = PictureFormat::Svg;
+    let source = PictureSource::Bytes(std::sync::Arc::from(&b""[..]));
+    let picture = std::sync::Arc::new(Picture { format, source, width: 60., height: 90. });
+    let at =
+        |row| G.picture(w, &PictureFrame { row, x: 3., width: 30., height: 45., picture: picture.clone() });
+    assert_eq!(at(0), Rect { x: 28., y: 1., width: 30., height: 45. });
+    assert_eq!((at(1).y, at(-3).y), (G.row_y(w, 1), -29.));
+}
+
+/// 絵は、本文に重ねるどれよりも奥に描く。
+#[test]
+fn pictures_are_behind_everything_laid_over_the_text() {
+    assert!(Piece::ORDER.is_sorted_by(|a, b| a < b), "どれも 1 度だけ描く");
+    assert_eq!(Piece::ORDER[..2], [Piece::Rows, Piece::Pictures]);
+}
+
+/// 候補は、離して置いた文字や大きい文字の中でも、カーソルのある所に出る。
+#[test]
+fn candidates_appear_at_the_cursor() {
+    let cells = vec![Cell { start: 0, x: 0. }, Cell { start: 2, x: 20. }];
+    let arrangement = Arrangement { size: 2., cells };
+    let (text, shape) = ("a\tlink", CursorShape::Bar);
+    let row = |y| CaretRow { text, arrangement: &arrangement, byte: 3, x: 5., y, fonts: &[], shape };
+    let place = |y, width| G.popup(&row(y), width, 30., &CELLS);
+    assert_eq!(place(10., 40.), Rect { x: 27., y: 20., width: 40., height: 30. });
+    assert_eq!((place(100., 40.).y, place(10., 90.).x), (70., 10.), "はみ出さない");
 }

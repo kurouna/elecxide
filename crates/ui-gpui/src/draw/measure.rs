@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
+use constants::ui::{ADVANCE_CACHE_MAX, BORDER, LINE_HEIGHT};
 use editor::{DateTime, Host, TextMeasure, grapheme_start};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine,
@@ -22,13 +22,15 @@ pub struct Metrics {
     font: Font,
     font_size: Pixels,
     pub line_height: f32,
-    /// 段の上から、文字の並ぶ線まで。どの段もこれにそろえる。
-    baseline: f32,
+    /// 先頭の書体の、文字の並ぶ線から上と下の高さ。どの段も、これだけの段の線にそろえる。
+    reach: (f32, f32),
     tab_width: usize,
     /// 測ったことのある書記素の幅。写しどうしで共有する。
     advances: Rc<RefCell<HashMap<String, f32>>>,
     /// 入っている書体の名前。並べてある。
     installed: Rc<[String]>,
+    /// `of` で選んだ書体。
+    chosen: Rc<[String]>,
     /// バッファの書体に替えたもの。写しどうしで共有する。
     others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
 }
@@ -43,9 +45,12 @@ fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
     font
 }
 
-/// gpui がこの段の文字を並べる線の高さ。
-fn natural_baseline(shaped: &ShapedLine, line_height: f32) -> f32 {
-    let (ascent, descent) = (f32::from(shaped.ascent), f32::from(shaped.descent));
+fn reach_of(shaped: &ShapedLine) -> (f32, f32) {
+    (shaped.ascent.into(), shaped.descent.into())
+}
+
+/// gpui が文字を並べる線の、段の上からの高さ。
+fn baseline((ascent, descent): (f32, f32), line_height: f32) -> f32 {
     (line_height - ascent - descent) / 2. + ascent
 }
 
@@ -66,30 +71,31 @@ impl Metrics {
             font: font_of(&settings.fonts, &[], &installed),
             font_size: px(font_size),
             line_height: (font_size * LINE_HEIGHT).round(),
-            baseline: 0.,
+            reach: (0., 0.),
             tab_width: settings.tab_width,
             advances: Rc::default(),
             installed,
+            chosen: Rc::default(),
             others: Rc::default(),
         }
-        .with_baseline()
+        .with_reach()
     }
 
-    /// 線を、先頭の書体だけの段に合わせる。
-    fn with_baseline(self) -> Self {
+    fn with_reach(self) -> Self {
         // 書体そのものの寸法は、組んだ段の寸法と下の符号が違うので、実際に組んで測る
         let shaped = self.shape("0", &[(1, Style::default())], black());
-        Self { baseline: natural_baseline(&shaped, self.line_height), ..self }
+        Self { reach: reach_of(&shaped), ..self }
     }
 
     /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
     pub fn of(&self, families: &[String]) -> Self {
-        if families.is_empty() {
+        if families.is_empty() || *self.chosen == *families {
             return self.clone();
         }
         let make = || {
             let font = font_of(families, &self.families(), &self.installed);
-            Self { font, advances: Rc::default(), others: Rc::default(), ..self.clone() }.with_baseline()
+            let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
+            Self { font, chosen, advances, others, ..self.clone() }.with_reach()
         };
         self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
     }
@@ -100,7 +106,9 @@ impl Metrics {
             return self.clone();
         }
         let (advances, others) = Default::default();
-        Self { font_size: self.font_size * size, advances, others, ..self.clone() }.with_baseline()
+        // 書体の寸法は大きさに比例する。見出しを描くたびに測り直さない
+        let reach = (self.reach.0 * size, self.reach.1 * size);
+        Self { font_size: self.font_size * size, reach, advances, others, ..self.clone() }
     }
 
     /// 使う順に並べた書体。
@@ -115,36 +123,32 @@ impl Metrics {
 
     /// 見た目ごとの長さ (描く文字列のバイト数) を付けて組む。
     pub fn shape(&self, text: &str, runs: &[(usize, Style)], color: Hsla) -> ShapedLine {
-        let runs: Vec<_> = runs
-            .iter()
-            .filter(|(len, _)| *len > 0)
-            .map(|(len, style)| {
-                let mut font = self.font.clone();
-                if style.bold {
-                    font.weight = FontWeight::BOLD;
-                }
-                if style.italic {
-                    font.style = FontStyle::Italic;
-                }
-                let color = style.color.map_or(color, |c| gpui::rgba(c.0).into());
-                let underline = style.underline.then(|| UnderlineStyle {
-                    thickness: px(1.),
-                    color: Some(color),
-                    wavy: false,
-                });
-                let strikethrough =
-                    style.strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) });
-                TextRun { len: *len, font, color, background_color: None, underline, strikethrough }
-            })
-            .collect();
+        let runs = runs.iter().filter(|(len, _)| *len > 0).map(|(len, style)| self.run(*len, *style, color));
+        let runs: Vec<_> = runs.collect();
         self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)
+    }
+
+    /// 同じ見た目で続く文字。色の無いものは `color` で描く。
+    pub fn run(&self, len: usize, style: Style, color: Hsla) -> TextRun {
+        let mut font = self.font.clone();
+        if style.bold {
+            font.weight = FontWeight::BOLD;
+        }
+        if style.italic {
+            font.style = FontStyle::Italic;
+        }
+        let color = style.color.map_or(color, |c| gpui::rgba(c.0).into());
+        let (thickness, line) = (px(BORDER), Some(color));
+        let underline = style.underline.then_some(UnderlineStyle { thickness, color: line, wavy: false });
+        let strikethrough = style.strike.then_some(StrikethroughStyle { thickness, color: line });
+        TextRun { len, font, color, background_color: None, underline, strikethrough }
     }
 
     /// 段の文字の線を、ほかの段とそろえるために下げる量。
     ///
     /// gpui は、その段に出てきた書体の高さで線を決める。そのままでは、日本語を 1 文字打つだけで段が動く。
     pub fn drop_of(&self, shaped: &ShapedLine) -> f32 {
-        self.baseline - natural_baseline(shaped, self.line_height)
+        baseline(self.reach, self.line_height) - baseline(reach_of(shaped), self.line_height)
     }
 
     /// 同じ組み方か。

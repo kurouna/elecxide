@@ -21,8 +21,6 @@ struct Running {
     dir: TempDir,
 }
 
-const LIMIT: Duration = Duration::from_secs(20);
-
 fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
     start_with(files, open, Box::new(host::engine_of))
 }
@@ -45,7 +43,7 @@ impl Running {
     fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
         self.session.poll(&mut self.host);
         while !done(&self.session) {
-            self.woken.recv_timeout(LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
+            self.woken.recv_timeout(crate::LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
             self.session.poll(&mut self.host);
         }
     }
@@ -72,7 +70,7 @@ fn opening_editing_saving_and_quitting() {
     r.keys("X C-x C-c y");
     let mut requests = Vec::new();
     while !requests.contains(&Request::Quit) {
-        r.woken.recv_timeout(LIMIT).expect("保存の返事");
+        r.woken.recv_timeout(crate::LIMIT).expect("保存の返事");
         r.session.poll(&mut r.host);
         requests.extend(r.session.take_requests());
     }
@@ -124,7 +122,7 @@ fn a_changed_setting_is_written_back() {
     let path = r.dir.path().join("config.json");
     let expected =
         "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"lineNumberMode\": true\n}\n";
-    let deadline = std::time::Instant::now() + LIMIT;
+    let deadline = std::time::Instant::now() + crate::LIMIT;
     while fs::read_to_string(&path).expect("read") != expected {
         assert!(std::time::Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
         std::thread::sleep(Duration::from_millis(5));
@@ -245,7 +243,7 @@ fn the_engine_follows_the_settings() {
         });
         Ok((settings.input_method == settings::InputMethod::Mozc).then_some(start))
     });
-    let next = || log.recv_timeout(LIMIT).expect("エンジンの出入り");
+    let next = || log.recv_timeout(crate::LIMIT).expect("エンジンの出入り");
     let mut r = start_with(&[], &[], choose);
     r.keys("C-\\");
     assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod], "初めは OS の IME");

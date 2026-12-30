@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use editor::TextMeasure;
-use gpui::{TextSystem, WindowTextSystem, black};
+use gpui::{TextSystem, WindowTextSystem, black, px};
 use settings::Settings;
 use style::Style;
 use ui_gpui::draw::measure::Metrics;
@@ -26,7 +26,9 @@ fn every_row_has_its_letters_on_the_same_line() {
     for fonts in [&["Consolas"][..], &["BIZ UDPゴシック"], &[]] {
         for font_size in [10, 14, 23] {
             let whole = metrics(fonts, font_size);
-            for m in [whole.of(&["Arial".to_owned()]), whole] {
+            let arial = whole.of(&["Arial".to_owned()]);
+            // 見出しの大きさでも
+            for m in [arial.scaled(1.5), arial, whole.scaled(1.3), whole] {
                 let line_at = |text: &str| {
                     let shaped = m.shape(text, &[(text.len(), Style::default())], black());
                     let (ascent, descent) = (f32::from(shaped.ascent), f32::from(shaped.descent));
@@ -67,4 +69,25 @@ fn places_follow_the_shaped_letters() {
         assert_eq!(m.byte_at(&line, end / 4.), 0, "{joined}");
         assert_eq!(m.byte_at(&line, end + 1.), joined.len(), "{joined}");
     }
+}
+
+/// 同じ書体に何度替えても、同じもの。描く側と押す側で、替える回数が違ってよい。
+#[test]
+fn choosing_the_same_fonts_again_changes_nothing() {
+    let m = metrics(&["Consolas"], 14);
+    let arial = m.of(&["Arial".to_owned()]);
+    assert!(!arial.is(&m) && arial.of(&["Arial".to_owned()]).is(&arial) && arial.of(&[]).is(&arial));
+}
+
+#[test]
+fn styles_become_lines_and_shapes() {
+    let m = metrics(&["Consolas"], 14);
+    let run = |style| m.run(3, style, black());
+    let struck = run(Style { strike: true, color: Some(style::Color(0xFF00_00FF)), ..Style::default() });
+    let line = struck.strikethrough.expect("a line");
+    assert_eq!((line.thickness, line.color, struck.underline), (px(1.), Some(struck.color), None));
+    assert_ne!(struck.color, black());
+    let link = run(Style { underline: true, bold: true, ..Style::default() });
+    assert_eq!((link.strikethrough, link.underline.expect("a line").color), (None, Some(black())));
+    assert_eq!(link.font.weight, gpui::FontWeight::BOLD);
 }

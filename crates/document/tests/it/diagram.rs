@@ -1,6 +1,6 @@
 //! 図の差し替え。元: elecxzy `src/utils/mermaid/{mermaidBlocks.dom,mermaidPlaceholder,mermaidCache}.test.ts`
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use document::{
     Block, Content, Diagrams, Document, Draw, Fault, Ink, Item, LineKind, Picture, Sheet,
@@ -120,6 +120,45 @@ fn a_failure_of_the_engine_is_tried_again() {
     let (_, known) = show(&engine, boxes(&["broken"]), &Diagrams::default(), 1.);
     let _ = show(&engine, boxes(&["broken"]), &known, 1.);
     assert_eq!(engine.0.borrow().len(), 2);
+}
+
+/// 止めるまでに描いたものと、前から描いてあったものは、どこで止めても残る。止めたせいで描けなかったものは、誤りにしない。
+#[test]
+fn stopping_keeps_what_was_drawn() {
+    struct Stopped<'a>(&'a Boxes, &'a Cell<bool>);
+    impl Draw for Stopped<'_> {
+        fn knows(&self, language: &str) -> bool {
+            self.0.knows(language)
+        }
+        fn draw(&self, language: &str, source: &str, ink: &Ink) -> Result<Picture, Fault> {
+            self.1.set(self.1.get() || source == "3x3");
+            if source == "3x3" {
+                Err(Fault::Engine("stopped".into()))
+            } else {
+                self.0.draw(language, source, ink)
+            }
+        }
+    }
+    let engine = Boxes::default();
+    let (_, known) = show(&engine, boxes(&["1x1", "5x5"]), &Diagrams::default(), 1.);
+    engine.0.borrow_mut().clear();
+    let is_stopped = Cell::new(false);
+    let mut last = None;
+    typeset_with_diagrams(
+        boxes(&["2x2", "3x3", "4x4", "1x1", "5x5"]),
+        &known,
+        &ink(1.),
+        &Stopped(&engine, &is_stopped),
+        &|| is_stopped.get(),
+        &mut |sheet, diagrams, _| last = Some((sheet, diagrams)),
+    );
+    let (sheet, known) = last.expect("a last reply");
+    assert_eq!(seen(&sheet), ["[2]", "code 3x3", "code 4x4", "[1]", "[5]"]);
+    assert_eq!(*engine.0.borrow(), ["2x2"], "止めた後は描かない");
+    engine.0.borrow_mut().clear();
+    let (sheets, _) = show(&engine, boxes(&["2x2", "3x3", "4x4", "1x1", "5x5"]), &known, 1.);
+    assert_eq!(seen(&sheets[1]), ["[2]", "[3]", "[4]", "[1]", "[5]"]);
+    assert_eq!(*engine.0.borrow(), ["3x3", "4x4"]);
 }
 
 #[test]

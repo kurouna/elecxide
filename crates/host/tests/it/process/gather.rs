@@ -24,8 +24,15 @@ fn temp() -> tempfile::TempDir {
     tempfile::tempdir().expect("temp dir")
 }
 
-/// 30 秒動く。
-const LONG: &str = if WINDOWS { "echo begun&& ping -n 30 127.0.0.1 >nul" } else { "echo begun; sleep 30" };
+/// 止めるまで動く。
+fn endless() -> String {
+    let seconds = crate::ENDLESS;
+    if WINDOWS {
+        format!("echo begun&& ping -n {seconds} 127.0.0.1 >nul")
+    } else {
+        format!("echo begun; sleep {seconds}")
+    }
+}
 
 #[test]
 fn both_streams_and_the_code_come_back() {
@@ -65,23 +72,23 @@ fn it_runs_in_the_folder_and_reads_the_input() {
 fn it_is_ended_when_the_time_runs_out_or_the_user_stops() {
     let dir = temp();
     let started = Instant::now();
-    let slow = RunRequest { seconds: 3, ..request(dir.path(), LONG) };
+    let slow = RunRequest { seconds: 3, ..request(dir.path(), &endless()) };
     let ran = run(&slow);
     assert_eq!((ran.output.trim_end(), ran.end), ("begun", End::TimedOut), "そこまでの出力は残る");
 
     let control = Control::default();
     let ran = thread::scope(|scope| {
-        let ran = scope.spawn(|| gather::run(&request(dir.path(), LONG), &control));
+        let ran = scope.spawn(|| gather::run(&request(dir.path(), &endless()), &control));
         thread::sleep(Duration::from_millis(300));
         control.stop();
         ran.join().expect("thread").expect("run")
     });
     assert_eq!(ran.end, End::Stopped);
-    let early = gather::run(&request(dir.path(), LONG), &crate::stopped()).expect("run");
+    let early = gather::run(&request(dir.path(), &endless()), &crate::stopped()).expect("run");
     assert_eq!(early.end, End::Stopped, "聞き始める前に止めても");
     let _ = gather::run(&request(dir.path(), "echo x>made.txt"), &crate::stopped());
     assert!(!dir.path().join("made.txt").exists(), "少しも動かさない");
-    assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
+    assert!(started.elapsed() < crate::LIMIT, "{:?}", started.elapsed());
 }
 
 #[test]

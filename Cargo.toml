@@ -19,6 +19,7 @@ effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
 git = { path = "crates/git" }
 host = { path = "crates/host" }
+html = { path = "crates/html" }
 markdown = { path = "crates/markdown" }
 mermaid = { path = "crates/mermaid" }
 platform = { path = "crates/platform" }

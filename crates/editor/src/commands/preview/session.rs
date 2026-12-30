@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use settings::Settings;
 use style::Part;
 
-use super::{ACTIONS, LAYER};
+use super::{LAYER, actions};
 use crate::display::{self, Rows};
 use crate::editor::Editor;
 use crate::event::{Reply, Request, Task};
@@ -126,6 +126,10 @@ impl Previews {
     pub(super) fn source_of(&self, id: BufferId) -> Option<BufferId> {
         self.shown.get(&id).map(|p| p.source)
     }
+
+    pub(super) fn format_of(&self, id: BufferId) -> Option<Format> {
+        self.shown.get(&id).map(|p| p.format)
+    }
 }
 
 /// 終わりの 1 画面のどこまで来たか。1 画面に収まる本文では 0。
@@ -151,7 +155,7 @@ impl Editor {
             None => self.buffers.add(Buffer::listing("", self.env.line_ending)),
         };
         let Some(buffer) = self.buffers.get_mut(id) else { return };
-        (buffer.layer, buffer.actions) = (Some(LAYER), ACTIONS);
+        (buffer.layer, buffer.actions) = (Some(LAYER), actions(format));
         let new = Preview {
             source,
             source_name: String::new(),
@@ -357,6 +361,7 @@ impl Editor {
 pub(super) fn label(format: Format) -> &'static str {
     match format {
         Format::Markdown => "Markdown Preview",
+        Format::Html => "HTML Preview",
         Format::Text => "Text Preview",
     }
 }

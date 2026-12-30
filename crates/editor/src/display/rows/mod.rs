@@ -229,6 +229,15 @@ impl<'a> Rows<'a> {
         self.blocks.row(row.key)
     }
 
+    /// 足した段が、同じ行に足した段の中の何番目か。
+    pub fn nth_block(&self, row: &VisualRow) -> usize {
+        match row.key.part {
+            Part::Above(n) => n,
+            Part::Below(n) => self.blocks.count(row.line(), Side::Above) + n,
+            Part::Text(_) => 0,
+        }
+    }
+
     // --- 段を求める ---
 
     /// 折り直す単位のうち、`at` を含むもの。行の終わりは最後の単位に入る。

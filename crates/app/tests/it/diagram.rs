@@ -39,12 +39,20 @@ fn a_diagram_comes_back_from_the_copy() {
     assert!(reason.starts_with("Mermaid: "), "{reason}");
 }
 
-/// 入れ子が深いと、描く道具のスタックが溢れる。
+/// 入れ子が深いと、描く道具のスタックが溢れる。混んでいると溢れる前に時間が切れるが、どちらでも、続けて描ける。
+///
+/// 落ちた写しをどう伝えるかは、`host` の `preview.rs` が確かめる。
 #[test]
 fn a_crash_ends_only_the_copy() {
     let deep = "[".repeat(30_000) + &"]".repeat(30_000);
     let fault = draw(&format!("%%{{init: {deep}}}%%\nflowchart LR\n A-->B"), &Control::default());
-    assert!(matches!(&fault, Err(Fault::Engine(why)) if why.contains("crashed")), "{fault:?}");
+    let is_told = match &fault {
+        Err(Fault::Engine(why)) => why.contains("crashed"),
+        Err(Fault::Source(why)) => why.contains("Too complex"),
+        Ok(_) => false,
+    };
+    assert!(is_told, "{fault:?}");
+    assert!(draw("flowchart LR\n A --> B", &Control::default()).is_ok());
 }
 
 #[test]

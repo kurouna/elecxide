@@ -102,3 +102,22 @@ fn lines_added_above_the_screen_move_nothing() {
     let _ = h.send(Input::Host(HostEvent::Edits(Edits { request: Request(0), buffer, seq, edits })));
     assert_eq!(follow(&old, &h.frame()).shift, Point::default());
 }
+
+/// 背の高い絵の段は、どれも同じ行の下にある。
+#[test]
+fn scrolling_inside_a_tall_picture_carries_it() {
+    let mut h = harness(1);
+    h.write("a.png", "90x900");
+    h.open("a.md", &format!("|![one](a.png)\n\n{}", "text\n\n".repeat(40)));
+    h.keys("C-c v");
+    let window = h.window();
+    for rows in [0.5, 3., 2.25, 6., -4., 7., -2.] {
+        let old = h.frame();
+        let _ = h.send(Input::Scroll { window, rows });
+        let new = h.frame();
+        let top = |f: &Frame| f.windows.iter().find(|w| w.id == window).expect("pane").pictures[0].row;
+        assert!(top(&old) > -20 && top(&new) > -20, "絵が見えている");
+        let shift = follow(&old, &new).shift;
+        assert!((shift.y + rows as f32 * G.line_height).abs() < 0.01, "{rows}: {shift:?}");
+    }
+}

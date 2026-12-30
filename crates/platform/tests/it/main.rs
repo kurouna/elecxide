@@ -31,3 +31,17 @@ fn only_one_exact_path_can_be_thrown_away() {
     let root = dir.path().ancestors().last().expect("root");
     assert!(!platform::is_exact(root) && !platform::is_exact(std::path::Path::new("a.txt")));
 }
+
+/// `.html` に決めたプログラムではなく、ブラウザそのものにファイルを 1 つだけ渡す。
+#[test]
+fn a_page_is_given_to_the_browser() {
+    let page = std::env::temp_dir().join("a b#c.html");
+    let command = platform::browse_command(&page).expect("a browser");
+    assert_eq!(command.get_args().collect::<Vec<_>>(), [page.as_os_str()]);
+    if cfg!(windows) {
+        assert!(std::path::Path::new(command.get_program()).is_file(), "{command:?}");
+    }
+    for odd in ["a.html", "--version", ""] {
+        assert!(platform::browse_command(odd.as_ref()).is_err(), "{odd}");
+    }
+}

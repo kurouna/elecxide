@@ -3,12 +3,12 @@
 use std::path::Path;
 use std::time::Instant;
 
-use constants::process::{BATCH, BATCH_BYTES, PIPE_GRACE};
+use constants::process::{BATCH, BATCH_BYTES};
 use editor::{Order, Reply};
 
 use super::control::Control;
 use super::decoder::Decoder;
-use super::{Chunk, Running, Signal, enter};
+use super::{Chunk, Running, Signal, Tail, enter};
 use crate::codec;
 
 /// まだ編集器に渡していない出力。
@@ -54,20 +54,28 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
     };
     let mut decoder = Decoder::new(platform::legacy_encoding());
     let mut batch = Batch { text: String::new(), held: Vec::new(), last: None };
-    let (mut is_open, mut over) = (true, None);
+    let (mut is_open, mut tail) = (true, None::<Tail>);
     loop {
         if batch.due().is_some_and(|due| due <= Instant::now()) {
             batch.send(&send);
+            // 渡すまで、続きを読ませていなかった
+            if let Some(tail) = &mut tail {
+                tail.took(0);
+            }
         }
-        if over.is_some_and(|over| !is_open || over <= Instant::now()) {
+        if tail.as_ref().is_some_and(|tail| !is_open || tail.is_full()) {
             break;
         }
-        match running.next([batch.due(), over].into_iter().flatten().min()) {
+        match running.next([batch.due(), tail.as_ref().map(|tail| tail.due)].into_iter().flatten().min()) {
             Some(Signal::Chunk(chunk)) => {
+                let len = chunk.bytes().len();
                 batch.add(&decoder.take(chunk.bytes()), chunk);
+                if let Some(tail) = &mut tail {
+                    tail.took(len);
+                }
             }
             Some(Signal::Closed) => is_open = false,
-            Some(Signal::Exited(_)) => over = Some(Instant::now() + PIPE_GRACE),
+            Some(Signal::Exited(_)) => tail = Some(Tail::new()),
             // 終わったシェルに送っても、読む相手がいないだけ
             Some(Signal::Order(Order::Line(line))) => _ = running.input.send(typed(&line)),
             Some(Signal::Order(Order::Interrupt)) => {
@@ -78,6 +86,10 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
             Some(Signal::Stop) => {
                 running.tree.kill();
                 return send(Reply::Ended(Ok(())), true);
+            }
+            // 渡していないものがあれば、渡してから待ち直す
+            None if batch.due().is_none() && tail.as_ref().is_some_and(|tail| tail.due <= Instant::now()) => {
+                break;
             }
             None => {}
         }

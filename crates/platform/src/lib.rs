@@ -5,6 +5,7 @@
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
+use std::process::Command;
 
 #[cfg(unix)]
 mod unix;
@@ -93,4 +94,18 @@ pub fn trash(path: &Path) -> io::Result<()> {
     } else {
         Err(io::Error::from(io::ErrorKind::InvalidInput))
     }
+}
+
+/// HTML のファイルを標準のブラウザで開く命令。動かすのは `browse_file`。
+pub fn browse_command(path: &Path) -> io::Result<Command> {
+    // 相対パスや `-` で始まる名前は、ブラウザへの指示として読まれることがある
+    if path.is_absolute() {
+        os::browse_command(&plain_path(path))
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
+    }
+}
+
+pub fn browse_file(path: &Path) -> io::Result<()> {
+    browse_command(path)?.spawn().map(drop)
 }

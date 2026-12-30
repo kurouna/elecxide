@@ -1,6 +1,9 @@
 //! mermaid の図。元: elecxzy `test/mermaidRendererContract.ts`、`src/utils/mermaid/peleRenderer.dom.test.ts`
 
+use std::collections::BTreeSet;
+
 use document::{Fault, Ink, Picture, PictureSource};
+use mermaid_rs_renderer::{DiagramKind, parse_mermaid};
 use proptest::prelude::*;
 use style::Color;
 
@@ -33,7 +36,35 @@ const KINDS: &[(&str, &str)] = &[
     ("requirementDiagram\n requirement r {\n id: 1\n text: t\n }", "ID: 1"),
     ("sankey-beta\nA,B,10", "10"),
     ("block-beta\n columns 2\n a b", "b"),
+    (
+        "C4Context\n title 全体\n Person(a, \"利用者\")\n System(b, \"編集器\")\n Rel(a, b, \"使う\")",
+        "利用者",
+    ),
+    ("zenuml\n A->B: greet", "greet"),
+    ("packet-beta\n 0-15: \"Source\"\n 16-31: \"Target\"", "Source"),
+    ("kanban\n todo[これから]\n  a[調べる]", "調べる"),
+    ("architecture-beta\n service db(database)[Store]\n service web(server)[Web]\n db:L -- R:web", "Store"),
+    ("radar-beta\n axis a[\"速さ\"], b[\"軽さ\"], c[\"広さ\"]\n curve x[\"X\"]{1,2,3}", "速さ"),
+    ("treemap-beta\n\"Root\"\n    \"Leaf\": 10", "Leaf"),
 ];
+
+/// 道具の知っている種類の名前。種類が増えると、ここがコンパイルできなくなる。そのときは `COUNT` と `KINDS` にも足す。
+fn name(kind: DiagramKind) -> String {
+    use DiagramKind::*;
+    match kind {
+        Flowchart | Class | State | Sequence | Er | Pie | Mindmap | Journey | Timeline | Gantt
+        | Requirement | GitGraph | C4 | Sankey | Quadrant | ZenUML | Block | Packet | Kanban
+        | Architecture | Radar | Treemap | XYChart => format!("{kind:?}"),
+    }
+}
+const COUNT: usize = 23;
+
+#[test]
+fn no_kind_is_left_out() {
+    let kind = |(source, _): &(&str, _)| name(parse_mermaid(source).expect(source).graph.kind);
+    let kinds: BTreeSet<_> = KINDS.iter().map(kind).collect();
+    assert_eq!(kinds.len(), COUNT, "{kinds:?}");
+}
 
 fn draw(source: &str, ink: &Ink) -> String {
     mermaid::draw(source, ink).unwrap_or_else(|fault| panic!("{source}: {fault:?}"))
@@ -70,7 +101,7 @@ fn colors_and_the_font_come_from_the_editor() {
 fn kinds_with_fixed_colors_stay_readable() {
     for (source, _) in KINDS {
         let is_fixed =
-            ["timeline", "quadrant", "requirement", "sankey"].iter().any(|k| source.starts_with(k));
+            ["C4", "timeline", "quadrant", "requirement", "sankey"].iter().any(|k| source.starts_with(k));
         assert_eq!(draw(source, &DARK).contains("#1e1e2e"), !is_fixed, "{source}");
     }
 }

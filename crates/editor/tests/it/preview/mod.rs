@@ -3,6 +3,7 @@
 //! `utils/previewScrollSync.test.ts`
 
 mod follow;
+mod html;
 mod links;
 mod pictures;
 mod rows;

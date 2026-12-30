@@ -20,54 +20,122 @@ fn want(picture: &Arc<Picture>, width: u32) -> Wanted {
     Wanted { picture: picture.clone(), width, height: 1 }
 }
 
-#[test]
-fn a_picture_is_made_once() {
-    let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
-    let (making, _) = rasters.show(&[a.clone(), a.clone()]);
-    assert_eq!((making.len(), rasters.find(&a)), (1, None));
-    assert!(rasters.show(std::slice::from_ref(&a)).0.is_empty(), "作っている間は、重ねて頼まない");
-    assert_eq!(rasters.made(&a, Some("a")), None);
-    assert_eq!((rasters.show(std::slice::from_ref(&a)).0.len(), rasters.find(&a)), (0, Some(&"a")));
+fn shown<T>(rasters: &mut Rasters<T>, wanted: &[&Wanted]) -> usize {
+    rasters.show(&wanted.iter().copied().cloned().collect::<Vec<_>>()).len()
 }
 
 #[test]
+fn a_picture_is_made_once() {
+    let p = picture();
+    let (a, mut rasters) = (want(&p, 10), Rasters::new(0));
+    assert_eq!((shown(&mut rasters, &[&a, &a]), rasters.find(&a)), (1, None));
+    assert_eq!(shown(&mut rasters, &[&a]), 0, "作っている間は、重ねて頼まない");
+    rasters.made(a.clone(), Some("a"));
+    assert_eq!((shown(&mut rasters, &[&a]), rasters.find(&a)), (0, Some(&"a")));
+}
+
+/// 大きさを変えても、もう 1 度は試さない。
+#[test]
 fn a_broken_picture_is_not_tried_forever() {
-    let (a, mut rasters) = (want(&picture(), 10), Rasters::<()>::new(0));
-    let _ = rasters.show(std::slice::from_ref(&a));
-    let _ = rasters.made(&a, None);
-    assert!(rasters.show(std::slice::from_ref(&a)).0.is_empty());
+    let p = picture();
+    let (a, mut rasters) = (want(&p, 10), Rasters::<()>::new(0));
+    assert_eq!(shown(&mut rasters, &[&a]), 1);
+    rasters.made(a.clone(), None);
+    assert!(rasters.sweep(&[]).is_empty());
+    assert_eq!(shown(&mut rasters, &[&a, &want(&p, 11)]), 0);
 }
 
 /// 広さを変える間も、消えない。
 #[test]
 fn the_old_size_is_shown_until_the_new_one_is_ready() {
-    let (p, mut rasters) = (picture(), Rasters::new(0));
+    let (p, mut rasters) = (picture(), Rasters::new(100));
     let (old, new) = (want(&p, 10), want(&p, 20));
-    let _ = rasters.show(std::slice::from_ref(&old));
-    let _ = rasters.made(&old, Some("old"));
-    assert!(rasters.show(std::slice::from_ref(&new)).1.is_empty());
+    shown(&mut rasters, &[&old]);
+    rasters.made(old, Some("old"));
+    shown(&mut rasters, &[&new]);
+    assert!(rasters.sweep(std::slice::from_ref(&new)).is_empty());
     assert_eq!(rasters.find(&new), Some(&"old"));
-    let _ = rasters.made(&new, Some("new"));
+    rasters.made(new.clone(), Some("new"));
     assert_eq!(rasters.find(&new), Some(&"new"));
-    assert_eq!(rasters.show(std::slice::from_ref(&new)).1, ["old"], "要らなくなったものを返す");
+    assert_eq!(rasters.sweep(&[new]), ["old"], "見えている絵の、ほかの大きさは要らない");
+}
+
+/// 広さを変え続けても、仕事も絵も溜まらない。
+#[test]
+fn one_size_is_made_at_a_time() {
+    let (p, mut rasters) = (picture(), Rasters::new(1000));
+    let (mut running, mut started, mut left) = (None, 0, 0);
+    for width in 1..=100 {
+        let wanted = [want(&p, width)];
+        let making = rasters.show(&wanted);
+        assert!(making.len() <= 1 && (running.is_none() || making.is_empty()));
+        started += making.len();
+        left += making.len();
+        running = making.into_iter().next().or(running);
+        left -= rasters.sweep(&wanted).len();
+        assert!(left <= 2, "見せているものと、作っているもの");
+        // 1 つ作る間に、10 回広がる
+        if width % 10 == 0
+            && let Some(done) = running.take()
+        {
+            let made = done.width;
+            rasters.made(done, Some(made));
+        }
+    }
+    assert_eq!(started, 10);
+    let last = want(&p, 100);
+    let making = rasters.show(std::slice::from_ref(&last)).remove(0);
+    rasters.made(making, Some(100));
+    assert_eq!(rasters.find(&last), Some(&100), "最後は、見えている大きさになる");
+}
+
+/// 2 つのペインに、違う大きさで見えていても、どちらも作る。
+#[test]
+fn two_sizes_can_be_seen_at_once() {
+    let (p, mut rasters) = (picture(), Rasters::new(0));
+    let both = [want(&p, 10), want(&p, 20)];
+    for _ in 0..2 {
+        let making = rasters.show(&both).remove(0);
+        let width = making.width;
+        rasters.made(making, Some(width));
+        assert!(rasters.sweep(&both).is_empty());
+    }
+    assert_eq!(both.each_ref().map(|want| rasters.find(want)), [Some(&10), Some(&20)]);
+    assert!(rasters.show(&both).is_empty());
 }
 
 #[test]
 fn hidden_pictures_are_kept_within_a_limit() {
-    let all: Vec<_> = (0..3).map(|_| want(&picture(), 10)).collect();
+    let pictures: Vec<_> = (0..4).map(|_| picture()).collect();
+    let all: Vec<_> = pictures.iter().map(|p| want(p, 10)).collect();
     let mut rasters = Rasters::new(20);
     for (n, a) in all.iter().enumerate() {
-        let _ = rasters.show(std::slice::from_ref(a));
-        let _ = rasters.made(a, Some(n));
+        shown(&mut rasters, &[a]);
+        // 最後のものは壊れている。画素が無いので、枠を使わない
+        rasters.made(a.clone(), (n < 3).then_some(n));
     }
-    assert!(rasters.show(&[]).1 == [0], "古いものから捨てる");
-    assert_eq!(all.iter().map(|a| rasters.find(a)).collect::<Vec<_>>(), [None, Some(&1), Some(&2)]);
+    assert_eq!(rasters.sweep(&[]), [0], "古いものから捨てる");
+    assert_eq!(all.iter().map(|a| rasters.find(a)).collect::<Vec<_>>(), [None, Some(&1), Some(&2), None]);
 }
 
+/// プレビューを閉じたら、取っておく枠が空いていても捨てる。
 #[test]
-fn an_unwanted_late_picture_is_given_back() {
-    let (a, mut rasters) = (want(&picture(), 10), Rasters::new(0));
-    assert_eq!(rasters.made(&a, Some("late")), Some("late"));
+fn pictures_of_closed_documents_are_dropped() {
+    let (open, closed, late) = (picture(), picture(), picture());
+    let mut rasters = Rasters::new(1000);
+    for (p, name) in [(&open, "open"), (&closed, "closed")] {
+        shown(&mut rasters, &[&want(p, 10)]);
+        rasters.made(want(p, 10), Some(name));
+    }
+    let making = want(&late, 10);
+    shown(&mut rasters, &[&making]);
+    assert!(rasters.sweep(&[]).is_empty(), "まだどれも開いている");
+    drop((closed, late));
+    assert_eq!(rasters.sweep(&[]), ["closed"]);
+    // 作っている間に閉じたもの
+    rasters.made(making, Some("late"));
+    assert_eq!(rasters.sweep(&[]), ["late"]);
+    assert_eq!(rasters.find(&want(&open, 10)), Some(&"open"));
 }
 
 /// 8x8 の、赤 10 緑 20 青 30 の 1 色。同じコマが 2 つある。
@@ -113,4 +181,83 @@ fn pictures_become_pixels() {
     assert_eq!(pixels(svg, 30, 15), Some((30, 15)));
     let broken = [&b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x09\0\0\0\x09"[..], b"rest"].concat();
     assert_eq!(pixels(&broken, 9, 9), None);
+}
+
+/// 画面の倍率が 1 でなければ、見える大きさより多くの画素が要る。
+#[test]
+fn pixels_follow_the_scale_of_the_screen() {
+    let sides = |format, scale| {
+        let source = PictureSource::Bytes(Arc::from(&b""[..]));
+        let want = of(&Arc::new(Picture { format, source, width: 400., height: 200. }), 50., 25., scale);
+        (want.width, want.height)
+    };
+    let svg = [1., 1.25, 1.5, 2.].map(|scale| sides(PictureFormat::Svg, scale));
+    assert_eq!(svg, [(50, 25), (63, 31), (75, 38), (100, 50)]);
+    let photo = [1., 1.25, 2., 2.5].map(|scale| sides(PictureFormat::Png, scale));
+    assert_eq!(photo, [(50, 25), (100, 50), (100, 50), (200, 100)], "見える大きさを下回らない");
+}
+
+/// 何枚もの画面に広げた窓では、描く道具が受け取れる幅を超える。
+#[test]
+fn a_very_wide_drawing_is_still_drawn() {
+    let svg =
+        br#"<svg xmlns="http://www.w3.org/2000/svg" width="20000" height="1"><rect width="9" height="1"/></svg>"#;
+    let picture = Arc::new(Picture::read(svg).expect("a picture"));
+    let want = of(&picture, 11520., 0.576, 1.);
+    let image = make(&want, SvgRenderer::new(Arc::new(()))).expect("pixels");
+    assert_eq!((image.size(0).width.0 as u32, image.size(0).height.0 as u32), (want.width, want.height));
+}
+
+/// 参照の連なりと入れ子を、描く側は再帰でたどる。裏のスレッドのスタックは小さく、溢れると編集器ごと落ちる。
+#[test]
+fn a_deep_drawing_does_not_overflow() {
+    let links = |count: usize, one: &dyn Fn(usize) -> String, first: &str| {
+        let chain: String = (0..count).map(one).collect();
+        format!("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>{chain}{first}</svg>")
+    };
+    const NESTED: usize = 240;
+    let drawings = [
+        links(500, &|n| format!("<use id='a{n}' href='#a{}'/>", n + 1), "<path id='a500' d='M0 0h8v8'/>"),
+        links(
+            3000,
+            &|n| format!("<mask id='a{n}'><path d='M0 0h8v8' mask='url(#a{})'/></mask>", n + 1),
+            "<path d='M0 0h8v8' mask='url(#a0)'/>",
+        ),
+        links(
+            3000,
+            &|n| format!("<clipPath id='a{n}' clip-path='url(#a{})'><path d='M0 0h8v8'/></clipPath>", n + 1),
+            "<path d='M0 0h8v8' clip-path='url(#a0)'/>",
+        ),
+        links(
+            3000,
+            &|n| {
+                format!(
+                    "<pattern id='a{n}' width='1' height='1'><path d='M0 0h8v8' fill='url(#a{})'/></pattern>",
+                    n + 1
+                )
+            },
+            "<path d='M0 0h8v8' fill='url(#a0)'/>",
+        ),
+        links(
+            100,
+            &|n| {
+                let (open, close) = ("<g>".repeat(NESTED), "</g>".repeat(NESTED));
+                format!("<mask id='a{n}'>{open}<path d='M0 0h8v8' mask='url(#a{})'/>{close}</mask>", n + 1)
+            },
+            "<path d='M0 0h8v8' mask='url(#a0)'/>",
+        ),
+        links(
+            100,
+            &|n| {
+                let (open, close) = ("<g opacity='.9'>".repeat(NESTED), "</g>".repeat(NESTED));
+                format!("<mask id='a{n}'>{open}<path d='M0 0h8v8' mask='url(#a{})'/>{close}</mask>", n + 1)
+            },
+            "<path d='M0 0h8v8' mask='url(#a0)'/>",
+        ),
+    ];
+    for svg in drawings {
+        let picture = Arc::new(Picture::read(svg.as_bytes()).expect("a picture"));
+        let image = make(&Wanted { picture, width: 8, height: 8 }, SvgRenderer::new(Arc::new(())));
+        assert!(image.is_some(), "{} bytes", svg.len());
+    }
 }

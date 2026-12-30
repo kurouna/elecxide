@@ -41,6 +41,7 @@ crates/
   compare/              2 つの本文の違い
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
   markdown/             Markdown を文書の木にする。pulldown-cmark を知るのはここだけ
+  html/                 HTML を文書の木にする。外の部品は使わない
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
@@ -55,8 +56,8 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, mermaid }
-{ markdown, mermaid } → document → { style, text }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid }
+markdown → html → document    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document }            settings → { style, effects }
 syntax → { text, style }    effects → style    transform → text → constants
 calc → constants
@@ -276,6 +277,7 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
 - つないだ行と本文の位置の対応は `display/line.rs` だけが知る。
 - カーソルは差し込みの中に入らず、足した段は飛ばす。
 - 折り返さないときの「行の番号の引き算」は、段の数を足した式にする (`Blocks` は行の順に並べ、個数の累計を持つ)。
+- ペインの本文に重ねる順は `layout::geometry::Piece::ORDER` だけが決める。描くのは手前ほど後、押した所は手前から調べる。
 - 飛び先のラベル (avy) は文字をずらさない重ね書きなので、`labels` として残す。
 - 高さの違う段は入れない。プレビューも同じ段に組む (5.11)。
 
@@ -301,6 +303,7 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
   その間に別の所から設定が変わっても失われない。
 - 配色は `extends` で親を継ぎ、違いだけを書く。`Theme::is_dark()` を持ち、diff の地の色や読みにくい色の置き換えは配色から導く。
 - 地の色に埋もれる文字 (明るさの比が 3 未満) は、ふつうの文字の色で出す。使う人が地の色を替えても読める。
+  配色に書いていない色も同じ。書いてある色は残すので、地を戻せば戻る。
 - elecxzy の Default (空色) は `classic` と呼ぶ。`default-theme` は標準の配色に戻すコマンドにする。
 - 色の上書きは `color-config.json` に配色ごとに持つ。配色を替えても消えない。
 - CRT は `auto / on / off`。`auto` は配色の `"crt": true` に従う。elecxzy の `true / false` も読む。
@@ -353,12 +356,19 @@ gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさ
   取って来る口は `document::Fetch` で、本物は `preview::figures::Folder`。大きさはファイルの頭だけを読んで決め、中身 (`PictureSource::File`) は
   画面に出るときに UI の裏の仕事が読む。写真の多い文書を開いても、メモリに持つのは見えている分だけになる。
 - **画像は、手元のファイルしか読まない。** Web と共有の上のものは代わりの文字で見せ、文書のフォルダから先にリンクがあれば読まない
-  (`local::file_at`)。読んだファイルは日時と大きさで覚え、変わっていなければ読み直さない。画像だけを直したときは、開き直すと新しくなる。
+  (`local::open_at`。画面に出すときも同じ入口で確かめ直す)。読んだファイルは日時と大きさで覚え、変わっていなければ読み直さない。画像だけを直したときは、開き直すと新しくなる。
 - 画素にするときは、見える大きさを下回らない所まで半分ずつ縮める (`layout/shrink.rs`)。動く GIF は最初のコマだけを開く。
 - 絵は `Form::pictures` に行の番号と一緒に入る。段の高さは変えず、要る数だけ「足した段」(5.8) を下に置く。画素にするのは UI の裏の仕事で、
-  何を作り何を捨てるかは `layout/rasters.rs` が決める。
+  何を作り何を捨てるかは `layout/rasters.rs` が決める。1 つの絵は 1 度に 1 つの大きさだけを作る。絵は弱い参照で覚え、文書が閉じれば画素も手放す。
 - **SVG は `Picture::read` だけが作る。** 描く側 (usvg) は `href` に書かれた場所をそのまま読むので、文書の中と埋め込んだ絵のほかを指すものを
   そこで除く。`\\host\…` と書いた図を開いただけで、相手の PC に名乗ることが無い。
+  描く側と同じ切り方でタグを読み (`picture/markup.rs`)、分からないものは断る。`<image>` と `<feImage>` に残すのは埋め込んだ写真だけで、
+  その写真にも大きさの上限を当てる。入れ子は 256 段まで。
+- **SVG は、長さに比例したスタックを持つ専用のスレッドで画素にする** (`draw/pictures.rs`)。描く側は入れ子と参照を再帰でたどるので、
+  裏の仕事のスタックでは、数百の参照の連なりで溢れて編集器ごと落ちる。1 段には決まった長さの文字が要るので、長さから足りる量が決まる。
+- **HTML も同じ木に直す** (`html::parse`)。スタイルとスクリプトは読まない。すべての見た目は `browse-url-of-file` が既定のブラウザに任せる。
+  `platform::browse_file` はブラウザそのものを起こす。OS にファイルを開かせると、`.html` に決めたプログラム (エディタのこともある) で開いてしまう。
+- プレビューの仕事は、書き込み先と、読んでいる元の 2 つのバッファを持つ (`Job::source`)。どちらが消えてもやめる。
 - 書式を足すとき: 木に直すクレートを 1 つと、`document::Format` に 1 つ、`host::worker::preview` に 1 行。
 
 ## 6. 外の世界
@@ -374,6 +384,7 @@ gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさ
   止めるときは、フックが起こしたものごと止める (`platform::Tree`)。
 - **子プロセス**は `host/process` の 1 か所で動かす。出力・終わり・頼みごとを 1 本の列で待ち、見に行かない。読む側は、渡した分が
   使われるまで続きを読まないので、出力が多くてもメモリが増え続けない。終えるときは、起こした子ごと止める (`platform::Tree`)。
+  終わった後は、静かになるか、管に入る量を受け取るまで待つ (`Tail`)。時間だけで切ると、受け取っている途中の出力が欠ける。
   1 度だけのもの (git、`shell-command`、AI の CLI) は `gather`、対話するシェルは `live`。
 - **実行ファイルは `PATH` から探し、開いているファイルの隣からは探さない** (git と AI の CLI)。使う人が打った行だけは、シェルのいつもの規則に従う。
 - **AI の CLI には、指示も本文も標準入力で渡す。** シェルが読むのは設定の 1 行だけなので、本文に何が書いてあっても実行されない。
@@ -461,7 +472,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | サイドバー (済) | 行の並びを作る関数 | `PANELS` に 1 行、自分だけの項目があれば `Thing` |
 | 設定 (済) | (表から作る) | `SECTIONS` に 1 行 |
 | Git (済) | 引数と出力の解析 (`git` クレート) | `Operation` に 1 つ |
-| Markdown (済) と HTML のプレビュー、PDF | どちらも同じ「文書の木」に直す | 5.11。`Format` に 1 つと、`host::worker::preview` に 1 行 |
+| Markdown と HTML のプレビュー (済)、PDF | どちらも同じ「文書の木」に直す | 5.11。`Format` に 1 つと、`host::worker::preview` に 1 行 |
 | 日本語入力 (Mozc、shunti) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
 | 翻訳 | 送る文の切り出し | `Task` を 1 つ、一覧のバッファ |
 | シェル、AI CLI (済) | `shell`: 出力の取り込み (色の指示、行の書き直し)、見せ方、送る文 | AI の CLI は `AGENTS` に 1 行。`*shell*` は守る範囲のあるバッファ (5.3) で、終わりにいるカーソルが出力に付いて行く (`Buffer::with_output`) |

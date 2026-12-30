@@ -17,7 +17,7 @@ use gpui::{
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, places};
-use crate::layout::geometry::{CUT, Geometry, copy_label};
+use crate::layout::geometry::{CUT, Geometry, Piece, copy_label};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -84,8 +84,7 @@ impl Painter {
             let pictures: Vec<_> = pictures.by_ref().take(w.pictures.len()).collect();
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
                 // 書体が違うのは本文だけで、モードラインはどのペインも同じにする
-                Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, window, cx);
-                self.pictures(w, &pictures, window);
+                Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, &pictures, window, cx);
                 self.mode_line(w, window, cx);
             });
         }
@@ -155,90 +154,105 @@ impl Painter {
         shaped.width().into()
     }
 
-    fn window(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
-        let body = w.body;
-        window.with_content_mask(Some(ContentMask { bounds: bounds(body) }), |window| {
-            // 今いる行の番号は、明るくする
-            let current = w.cursor.filter(|_| w.is_active).and_then(|c| Some(w.rows.get(c.row)?.line));
-            let here = self.theme.color(Part::Foreground).faded(QUIET);
-            let digit = self.metrics.advance("0");
-            for (i, row) in w.rows.iter().enumerate() {
-                let y = self.geometry.row_y(w, i);
-                if let Some(tint) = row.tint
-                    && let Some(color) = self.theme.style(tint).background
-                {
-                    window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
+    fn window(
+        &self,
+        w: &WindowFrame,
+        pictures: &[&Option<Arc<RenderImage>>],
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.with_content_mask(Some(ContentMask { bounds: bounds(w.body) }), |window| {
+            for piece in Piece::ORDER {
+                match piece {
+                    Piece::Rows => self.rows(w, window, cx),
+                    Piece::Pictures => self.pictures(w, pictures, window),
+                    Piece::CopyButtons => self.copy_buttons(w, window, cx),
+                    Piece::Cursor => self.quiet_cursor(w, window),
+                    Piece::Labels => self.labels(w, window, cx),
+                    Piece::Thumb => self.thumb(w, window),
                 }
-                let margin = self.frame.margin;
-                if let Some((tail, face)) = &row.tail
-                    && let Some(x) = self.geometry.tail(w, row, &self.metrics)
-                {
-                    let color = self.theme.style(*face).color.unwrap_or(self.theme.color(Part::Foreground));
-                    self.label(tail, x, y, color, window, cx);
-                }
-                let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
-                let places = [text.x - self.metrics.advance(CUT), text.x + text.width];
-                for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
-                    let quiet = self.theme.color(Part::Foreground).faded(QUIET);
-                    self.label(CUT, x, y, quiet, window, cx);
-                }
-                window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
-                    let x = self.geometry.row_x(w, row);
-                    self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
-                });
-                if let Some((sign, face)) = row.sign {
-                    let color = self.theme.style(face).color.unwrap_or(self.theme.color(Part::Foreground));
-                    let x = w.rect.x + w.gutter - margin - digit;
-                    self.label(sign.encode_utf8(&mut [0; 4]), x, y, color, window, cx);
-                }
-                if let Some(number) = row.number {
-                    let number = number.to_string();
-                    let width = self.metrics.width(&number);
-                    self.label(
-                        &number,
-                        w.rect.x + w.gutter - margin - w.signs - width,
-                        y,
-                        if current == Some(row.line) { here } else { self.theme.color(Part::LineNumber) },
-                        window,
-                        cx,
-                    );
-                }
-            }
-            // 写した印は、ポインタがよそへ動いても見せる
-            for (n, code) in w.codes.iter().enumerate() {
-                if code.is_copied || self.pointed_code == Some((w.id, n)) {
-                    self.copy_button(w, code, window, cx);
-                }
-            }
-            let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
-            if let Some(row) = self.geometry.cursor_row(w).filter(|_| !is_typing) {
-                self.cursor(row.shape, self.geometry.cursor(&row, &self.metrics), false, window);
-            }
-            for label in &w.labels {
-                let Some(row) = w.rows.get(label.row) else { continue };
-                let x =
-                    self.geometry.row_x(w, row) + row.arrangement.x_at(&row.text, label.byte, &self.metrics);
-                let spans = vec![(0..label.text.len(), Face::Label)];
-                let text = Row { text: label.text.clone(), spans, ..Row::default() };
-                self.row(
-                    &text,
-                    x,
-                    self.geometry.row_y(w, label.row),
-                    self.theme.color(Part::Foreground),
-                    window,
-                    cx,
-                );
-            }
-            if let Some(inset) = self.geometry.drawn_thumb(w) {
-                window.paint_quad(
-                    fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)))
-                        .corner_radii(px(inset.width / 2.)),
-                );
             }
         });
         if w.rect.x > 0. {
             let border = Rect { width: BORDER, ..w.rect };
             window.paint_quad(fill(bounds(border), hsla(self.theme.color(Part::PopupBorder))));
+        }
+    }
+
+    fn rows(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
+        // 今いる行の番号は、明るくする
+        let current = w.cursor.filter(|_| w.is_active).and_then(|c| Some(w.rows.get(c.row)?.line));
+        let foreground = self.theme.color(Part::Foreground);
+        let quiet = foreground.faded(QUIET);
+        let (digit, margin) = (self.metrics.advance("0"), self.frame.margin);
+        for (i, row) in w.rows.iter().enumerate() {
+            let y = self.geometry.row_y(w, i);
+            if let Some(tint) = row.tint
+                && let Some(color) = self.theme.style(tint).background
+            {
+                window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
+            }
+            if let Some((tail, face)) = &row.tail
+                && let Some(x) = self.geometry.tail(w, row, &self.metrics)
+            {
+                let color = self.theme.style(*face).color.unwrap_or(foreground);
+                self.label(tail, x, y, color, window, cx);
+            }
+            let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
+            let places = [text.x - self.metrics.advance(CUT), text.x + text.width];
+            for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
+                self.label(CUT, x, y, quiet, window, cx);
+            }
+            window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
+                self.row(row, self.geometry.row_x(w, row), y, foreground, window, cx);
+            });
+            if let Some((sign, face)) = row.sign {
+                let color = self.theme.style(face).color.unwrap_or(foreground);
+                let x = w.rect.x + w.gutter - margin - digit;
+                self.label(sign.encode_utf8(&mut [0; 4]), x, y, color, window, cx);
+            }
+            if let Some(number) = row.number {
+                let number = number.to_string();
+                let x = w.rect.x + w.gutter - margin - w.signs - self.metrics.width(&number);
+                let is_here = current == Some(row.line);
+                let color = if is_here { quiet } else { self.theme.color(Part::LineNumber) };
+                self.label(&number, x, y, color, window, cx);
+            }
+        }
+    }
+
+    fn copy_buttons(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
+        // 写した印は、ポインタがよそへ動いても見せる
+        for (n, code) in w.codes.iter().enumerate() {
+            if code.is_copied || self.pointed_code == Some((w.id, n)) {
+                self.copy_button(w, code, window, cx);
+            }
+        }
+    }
+
+    /// 打っていないペインのカーソル。
+    fn quiet_cursor(&self, w: &WindowFrame, window: &mut Window) {
+        let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
+        if let Some(row) = self.geometry.cursor_row(w).filter(|_| !is_typing) {
+            self.cursor(row.shape, self.geometry.cursor(&row, &self.metrics), false, window);
+        }
+    }
+
+    fn labels(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
+        for label in &w.labels {
+            let Some(row) = w.rows.get(label.row) else { continue };
+            let x = self.geometry.row_x(w, row) + row.arrangement.x_at(&row.text, label.byte, &self.metrics);
+            let y = self.geometry.row_y(w, label.row);
+            let spans = vec![(0..label.text.len(), Face::Label)];
+            let text = Row { text: label.text.clone(), spans, ..Row::default() };
+            self.row(&text, x, y, self.theme.color(Part::Foreground), window, cx);
+        }
+    }
+
+    fn thumb(&self, w: &WindowFrame, window: &mut Window) {
+        if let Some(inset) = self.geometry.drawn_thumb(w) {
+            let thumb = fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)));
+            window.paint_quad(thumb.corner_radii(px(inset.width / 2.)));
         }
     }
 
@@ -248,23 +262,24 @@ impl Painter {
         let button = fill(bounds(at), hsla(t.color(Part::PopupBackground)));
         let button = button.corner_radii(px(BADGE_RADIUS)).border_widths(px(BORDER));
         window.paint_quad(button.border_color(hsla(t.color(Part::PopupBorder))));
-        self.label(copy_label(code), at.x + PADDING, at.y, t.color(Part::Foreground), window, cx);
+        // 狭いペインでは、ボタンが文字より細くなる
+        window.with_content_mask(Some(ContentMask { bounds: bounds(at) }), |window| {
+            self.label(copy_label(code), at.x + PADDING, at.y, t.color(Part::Foreground), window, cx);
+        });
     }
 
     fn pictures(&self, w: &WindowFrame, images: &[&Option<Arc<RenderImage>>], window: &mut Window) {
-        window.with_content_mask(Some(ContentMask { bounds: bounds(w.body) }), |window| {
-            for (picture, image) in w.pictures.iter().zip(images) {
-                let at = bounds(self.geometry.picture(w, picture));
-                let Some(image) = image else {
-                    // 読んでいる間と、壊れていて開けないとき。空いているだけだと、何の場所か分からない
-                    let frame = fill(at, gpui::transparent_black()).border_widths(px(BORDER));
-                    window.paint_quad(frame.border_color(hsla(self.theme.color(Part::PopupBorder))));
-                    continue;
-                };
-                // 描けない絵があっても、ほかは描く
-                let _ = window.paint_image(at, at, Corners::default(), (*image).clone(), 0, false);
-            }
-        });
+        for (picture, image) in w.pictures.iter().zip(images) {
+            let at = bounds(self.geometry.picture(w, picture));
+            let Some(image) = image else {
+                // 読んでいる間と、壊れていて開けないとき。空いているだけだと、何の場所か分からない
+                let frame = fill(at, gpui::transparent_black()).border_widths(px(BORDER));
+                window.paint_quad(frame.border_color(hsla(self.theme.color(Part::PopupBorder))));
+                continue;
+            };
+            // 描けない絵があっても、ほかは描く
+            let _ = window.paint_image(at, at, Corners::default(), (*image).clone(), 0, false);
+        }
     }
 
     /// カーソルの形。`is_lit` でなければ、打っている所ではないと分かるように控えめに描く。
@@ -433,12 +448,8 @@ impl Painter {
         let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
         let widest = popup.items.iter().map(|s| self.metrics.width(s)).fold(MIN_POPUP_WIDTH, f32::max);
         let (width, height) = (widest + PADDING * 2., popup.items.len() as f32 * self.line_height());
-        let below = caret.y + self.line_height();
-        let y = if below + height <= self.geometry.height { below } else { (caret.y - height).max(0.) };
-        let x = (caret.x + self.metrics.of(caret.fonts).x_at(caret.text, caret.byte))
-            .min(self.geometry.width - width)
-            .max(0.);
-        self.popup(popup, Rect { x, y, width, height }, PADDING, window, cx);
+        let place = self.geometry.popup(&caret, width, height, &self.metrics);
+        self.popup(popup, place, PADDING, window, cx);
     }
 
     /// `margin` は、端と文字の間。

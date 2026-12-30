@@ -15,7 +15,7 @@ fn timers_ring_in_order_and_cancelled_ones_stay_silent() {
     timers.set(Request(2), Duration::from_millis(5));
     timers.set(Request(3), Duration::from_millis(30));
     timers.cancel(Request(3));
-    let next = || rung.recv_timeout(Duration::from_secs(20)).expect("ring");
+    let next = || rung.recv_timeout(crate::LIMIT).expect("ring");
     assert_eq!([next(), next()], [Request(2), Request(1)]);
 }
 

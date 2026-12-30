@@ -126,7 +126,41 @@ fn links_are_not_followed() {
     assert!(matches!(fetch(&docs, "away/b c.png"), Err(Unseen::Broken(_))));
     // 文書を開いた道の途中のリンクは、使う人が選んだもの
     assert!(fetch(&from, "b c.png").is_ok());
-    assert!(local::file_at(&docs, &docs.join("a.png")).is_some());
+    assert!(local::open_at(&docs, &docs.join("a.png")).is_some());
+}
+
+/// 見つけてから見せるまでに、途中のフォルダがリンクに替わる。
+#[test]
+#[cfg(windows)]
+fn a_folder_that_became_a_link_is_not_followed() {
+    let (root, docs) = shelf();
+    let picture = fetch(&docs, "img/b c.png").expect("a picture");
+    assert!(load(&picture).is_some());
+    let away = root.path().join("away");
+    fs::rename(docs.join("img"), &away).expect("rename");
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(docs.join("img"))
+        .arg(&away)
+        .output();
+    assert!(made.expect("mklink").status.success());
+    assert!(fs::exists(docs.join("img/b c.png")).expect("exists"));
+    assert_eq!(load(&picture), None);
+}
+
+/// 見つけた後で、描けないほど大きなものや、別の形式に替わる。
+#[test]
+fn a_file_that_changed_is_measured_again() {
+    let (_root, docs) = shelf();
+    let picture = fetch(&docs, "a.png").expect("a picture");
+    fs::write(docs.join("a.png"), png(9)).expect("write");
+    assert_eq!(load(&picture), Some(png(9)));
+    for bytes in [png(60_000), b"GIF89a\x01\0\x01\0\0\0\0".to_vec(), Vec::new()] {
+        fs::write(docs.join("a.png"), bytes).expect("write");
+        assert_eq!(load(&picture), None);
+    }
+    fs::remove_file(docs.join("a.png")).expect("remove");
+    assert_eq!(load(&picture), None);
 }
 
 #[test]

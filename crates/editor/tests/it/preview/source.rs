@@ -1,8 +1,11 @@
 //! 元の本文が閉じられたり、名前や場所を変えたりしたとき。
 
+use std::collections::BTreeSet;
+
 use constants::preview::MAX_BYTES;
 use editor::{Effect, Input, Request, Task};
-use testkit::{Harness, root};
+use proptest::prelude::*;
+use testkit::{Harness, read_markdown, root};
 
 use super::{open, resize};
 
@@ -89,4 +92,58 @@ fn a_renamed_source_is_followed() {
     assert_eq!(h.editor.buffer().name, "*Markdown Preview: c.md*");
     h.keys("Enter");
     assert_eq!(h.text(), "new place");
+}
+
+const STEPS: [&str; 12] = [
+    "C-c v",
+    "C-x 3",
+    "C-x o",
+    "C-x 1",
+    "C-x b Enter",
+    "C-x k Enter y",
+    "x",
+    "Enter",
+    "C-/",
+    "C-x C-w C-a C-k n e w . m d Enter y",
+    "reply",
+    "elapse",
+];
+
+proptest! {
+    /// どの順に閉じ、名前を変え、返事が遅れても、要らない仕事は残らず、最後に見せるものは今の本文になる。
+    #[test]
+    fn previews_settle_whatever_happens(steps in prop::collection::vec(prop::sample::select(&STEPS[..]), 0..25)) {
+        let mut h = Harness::default();
+        resize(&mut h, 80, 20);
+        open(&mut h, "docs/a.md", "# a\n\ntext\n");
+        h.hold = true;
+        for step in &steps {
+            match *step {
+                "reply" => h.reply_once(),
+                "elapse" => h.elapse(),
+                keys => _ = h.keys(keys),
+            }
+            let gone: BTreeSet<_> =
+                h.effects.iter().filter_map(|e| if let Effect::Cancel(r) = e { Some(*r) } else { None }).collect();
+            let running = asked(&h).into_iter().filter(|request| !gone.contains(request)).count();
+            let names: Vec<_> = h.editor.buffers().map(|(_, b)| b.name.clone()).collect();
+            let source = |name: &String| Some(name.split_once("Preview: ")?.1.strip_suffix('*')?.to_owned());
+            let live = names.iter().filter_map(source).filter(|source| names.contains(source)).count();
+            prop_assert!(running <= live, "{running} {names:?}");
+        }
+        h.reply();
+        h.elapse();
+        let named = |name: &str| h.editor.buffers().find(|(_, b)| b.name == name).map(|(_, b)| b.text().to_string());
+        for w in &h.frame().windows {
+            let Some((_, buffer)) = h.editor.buffers().find(|(id, _)| *id == w.buffer) else { continue };
+            let Some(source) = buffer.name.strip_prefix("*Markdown Preview: ").and_then(|n| n.strip_suffix('*')) else {
+                continue;
+            };
+            // 元が閉じられていれば、最後に見せたもののまま
+            if let Some(source) = named(source) {
+                let expected = read_markdown(&source);
+                prop_assert_eq!(buffer.text().to_string(), expected, "{:?}", &steps);
+            }
+        }
+    }
 }
