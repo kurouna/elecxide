@@ -52,7 +52,8 @@ fn difference(old: &str, new: &str) -> Shown {
     let (old, new) = (lines(old), lines(new));
     let mut all: Vec<(&str, &str, Option<Face>)> = Vec::new();
     let mut last = 0;
-    for hunk in hunks(&old, &new, Options::default()) {
+    let mut hunks = hunks(&old, &new, Options::default()).into_iter().peekable();
+    while let Some(hunk) = hunks.next() {
         let start = hunk.new.start.saturating_sub(DIFF_CONTEXT).max(last);
         // 前の所と離れていれば、間を省いたと分かるようにする
         if start > last && last > 0 {
@@ -61,7 +62,9 @@ fn difference(old: &str, new: &str) -> Shown {
         all.extend(new[start..hunk.new.start].iter().map(|line| ("  ", *line, None)));
         all.extend(old[hunk.old].iter().map(|line| ("- ", *line, Some(Face::Removed))));
         all.extend(new[hunk.new.clone()].iter().map(|line| ("+ ", *line, Some(Face::Added))));
-        last = (hunk.new.end + DIFF_CONTEXT).min(new.len());
+        // 次の変わった所は、変わったものとして見せる
+        let next = hunks.peek().map_or(new.len(), |next| next.new.start);
+        last = (hunk.new.end + DIFF_CONTEXT).min(next);
         all.extend(new[hunk.new.end..last].iter().map(|line| ("  ", *line, None)));
     }
     let mut shown = Shown { hidden: all.len().saturating_sub(OPEN_LINES), ..Shown::default() };
