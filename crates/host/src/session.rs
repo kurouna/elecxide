@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Duration;
 
 use editor::{
-    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, QUIT_KEY, Reply, Store,
-    TextMeasure,
+    Chord, Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Key, Keymaps, QUIT_KEY,
+    Reply, Store, TextMeasure,
 };
 use settings::{InputMethod, Settings};
 use text::LineEnding;
@@ -53,10 +53,16 @@ enum Conversion {
     Off,
     Starting {
         started: Receiver<io::Result<AnyEngine>>,
-        /// 起動の前に使い始めたなら、それから後の入力。
-        held: Option<Vec<Input>>,
+        /// 起動の前に使い始めたなら、それから後に頼まれたこと。
+        held: Option<Vec<Held>>,
     },
     Ready(Composer<AnyEngine>),
+}
+
+/// エンジンの起動を待たせているもの。
+enum Held {
+    Input(Input),
+    Command(String),
 }
 
 pub struct Session {
@@ -144,7 +150,9 @@ impl Session {
         for file in files {
             session.editor.open(paths.current.join(file));
         }
-        session.run_effects();
+        for effect in session.editor.take_effects() {
+            session.run_effect(effect);
+        }
         session
     }
 
@@ -186,15 +194,13 @@ impl Session {
                     self.tell("Quit", host);
                     return Handled::Yes;
                 }
-                Input::Key(_)
-                | Input::Text(_)
-                | Input::Preedit(_)
-                | Input::Click { .. }
-                | Input::Drag { .. } => {
-                    held.push(input);
+                // 見え方だけを変えるものと、裏の仕事の返事は追い越してよい。残りは、足したときに漏れないよう、すべて待たせる
+                Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => {}
+                Input::Host(ref event) if !matches!(event, HostEvent::CloseRequested) => {}
+                input => {
+                    held.push(Held::Input(input));
                     return Handled::Yes;
                 }
-                _ => {}
             }
         }
         let mut handled = Handled::Yes;
@@ -220,6 +226,9 @@ impl Session {
 
     /// 名前でコマンドを実行する。
     pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
+        if let Conversion::Starting { held: Some(held), .. } = &mut self.conversion {
+            return held.push(Held::Command(name.to_owned()));
+        }
         self.editor.execute(name, None, Vec::new(), host);
         self.finish(host);
     }
@@ -229,7 +238,7 @@ impl Session {
         self.receive_engine(host);
         while let Ok(event) = self.events.try_recv() {
             let _ = self.editor.handle(Input::Host(event), host);
-            self.run_effects();
+            self.run_effects(host);
         }
         self.finish(host);
     }
@@ -251,11 +260,7 @@ impl Session {
     }
 
     fn finish(&mut self, host: &mut dyn Host) {
-        for effect in self.run_effects() {
-            if matches!(effect, Effect::ToggleInputMethod) {
-                self.toggle_input_method(host);
-            }
-        }
+        self.run_effects(host);
         self.follow_settings(host);
         self.highlighter.refresh(&self.editor, host);
     }
@@ -294,52 +299,56 @@ impl Session {
         }
     }
 
-    /// 頼みごとを裏の仕事に渡す。その場で編集器に返すものだけを返す。
-    fn run_effects(&mut self) -> Vec<Effect> {
-        let mut rest = Vec::new();
+    /// 頼みごとを、頼まれた順に行う。
+    fn run_effects(&mut self, host: &mut dyn Host) {
         for effect in self.editor.take_effects() {
-            let job = match effect {
-                Effect::Open { request, path } => Job::Open(request, path),
-                Effect::Save(request, save) => Job::Save(request, save),
-                Effect::Rename { request, from, to } => Job::Rename { request, from, to },
-                Effect::List { request, dir } => Job::List(request, dir),
-                Effect::Remember { store, key, value } => {
-                    let path = match store {
-                        Store::Settings => &self.config_file,
-                        Store::State => &self.state_file,
-                    };
-                    Job::Remember { path: path.clone(), key, value }
+            match effect {
+                Effect::ToggleInputMethod { typed } => {
+                    self.toggle_input_method(host);
+                    typed.into_iter().for_each(|input| self.feed(input, host));
                 }
-                Effect::Start(request, task) => {
-                    let stop = Arc::new(Stop::new(false));
-                    // 終わった仕事は、もう誰も止めるのを見ていない
-                    self.tasks.retain(|(_, stop)| Arc::strong_count(stop) > 1);
-                    self.tasks.push((request, stop.clone()));
-                    Job::Start { request, task, stop }
-                }
-                Effect::Cancel(request) => {
-                    let running = self.tasks.iter().filter(|(r, _)| *r == request);
-                    running.for_each(|(_, stop)| stop.store(true, Relaxed));
-                    continue;
-                }
-                Effect::Timer { request, after } => {
-                    self.start_timer(request, after);
-                    continue;
-                }
-                Effect::Quit => {
-                    self.requests.push(Request::Quit);
-                    continue;
-                }
-                // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
-                Effect::Invoke(_) => continue,
-                Effect::ToggleInputMethod => {
-                    rest.push(effect);
-                    continue;
-                }
-            };
-            self.jobs.send(job);
+                effect => self.run_effect(effect),
+            }
         }
-        rest
+    }
+
+    /// 裏の仕事と UI に渡す。
+    fn run_effect(&mut self, effect: Effect) {
+        let job = match effect {
+            Effect::Open { request, path } => Job::Open(request, path),
+            Effect::Save(request, save) => Job::Save(request, save),
+            Effect::Rename { request, from, to } => Job::Rename { request, from, to },
+            Effect::List { request, dir } => Job::List(request, dir),
+            Effect::Remember { store, key, value } => {
+                let path = match store {
+                    Store::Settings => &self.config_file,
+                    Store::State => &self.state_file,
+                };
+                Job::Remember { path: path.clone(), key, value }
+            }
+            Effect::Start(request, task) => {
+                let stop = Arc::new(Stop::new(false));
+                // 終わった仕事は、もう誰も止めるのを見ていない
+                self.tasks.retain(|(_, stop)| Arc::strong_count(stop) > 1);
+                self.tasks.push((request, stop.clone()));
+                Job::Start { request, task, stop }
+            }
+            Effect::Cancel(request) => {
+                let running = self.tasks.iter().filter(|(r, _)| *r == request);
+                return running.for_each(|(_, stop)| stop.store(true, Relaxed));
+            }
+            Effect::Timer { request, after } => {
+                return self.start_timer(request, after);
+            }
+            Effect::Quit => {
+                return self.requests.push(Request::Quit);
+            }
+            // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
+            Effect::Invoke(_) => return,
+            // `run_effects` が受ける
+            Effect::ToggleInputMethod { .. } => return,
+        };
+        self.jobs.send(job);
     }
 
     fn start_timer(&self, request: editor::Request, after: Duration) {
@@ -399,13 +408,29 @@ impl Session {
         };
         let Some(held) = held else { return };
         self.toggle_input_method(host);
-        for input in held {
-            let printable = if let Input::Key(chord) = &input { chord.printable() } else { None };
-            if self.handle(input, host) == Handled::No
-                && let Some(c) = printable
-            {
-                let _ = self.handle(Input::Text(c.into()), host);
+        for held in held {
+            match held {
+                Held::Input(input) => self.feed(input, host),
+                Held::Command(name) => self.handle_command(&name, host),
             }
+        }
+    }
+
+    /// 待たせていた入力を流す。文字は、打った時と同じにキーとして変換エンジンに見せる。
+    fn feed(&mut self, input: Input, host: &mut dyn Host) {
+        let key = match &input {
+            Input::Key(chord) => Some(*chord),
+            Input::Text(s) => s.parse().ok().filter(char::is_ascii).map(|c| Chord::plain(Key::Char(c))),
+            _ => None,
+        };
+        let Some(chord) = key else {
+            let _ = self.handle(input, host);
+            return;
+        };
+        if self.handle(Input::Key(chord), host) == Handled::No
+            && let Some(c) = chord.printable()
+        {
+            let _ = self.handle(Input::Text(c.into()), host);
         }
     }
 

@@ -138,7 +138,8 @@ impl Editor {
         self.windows.undock(window);
         if let Some(panel) = self.features.panels.at_mut(window) {
             panel.window = None;
-            self.buffers.remove(panel.buffer);
+            let buffer = panel.buffer;
+            self.remove_buffer(buffer);
         }
     }
 

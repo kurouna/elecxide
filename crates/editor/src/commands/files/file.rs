@@ -84,26 +84,24 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             return Ok(());
         }
         let path = c.editor.destination(id).unwrap_or_else(|| PathBuf::from(c.arg(0)));
-        c.editor.save(id, path, false);
-        Ok(())
+        c.editor.save(id, path, false)
     })
     .args(&[SAVE_PATH]),
     CommandSpec::new("write-file", "Save the buffer under another name", TEXT, |c| {
         let id = c.editor.view().buffer;
-        c.editor.save(id, PathBuf::from(c.arg(0)), false);
-        Ok(())
+        c.editor.save(id, PathBuf::from(c.arg(0)), false)
     })
     .args(&[prompt::file(|_| "Write file: ".into())]),
     CommandSpec::new(
         "overwrite-changed-file",
         "Save over a file that changed on disk",
         Traits::INTERNAL,
-        |c| {
-            match c.editor.files.take_conflict() {
-                Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
-                _ => c.echo("Not saved"),
+        |c| match c.editor.files.take_conflict() {
+            Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
+            _ => {
+                c.echo("Not saved");
+                Ok(())
             }
-            Ok(())
         },
     )
     .args(&[prompt::yes_or_no(|ask| {
@@ -180,10 +178,11 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             .needed(|ask| ask.editor.buffer().is_modified()),
         ]),
     CommandSpec::new("quit", "Exit the application", NONE, |c| {
-        if c.arg(0) == "y" {
+        let discards = c.arg(0) == "n";
+        if !discards {
             c.editor.save_modified()?;
         }
-        c.editor.files.quit();
+        c.editor.quit(discards);
         Ok(())
     })
     .args(&[prompt::yes_or_no(|ask| {

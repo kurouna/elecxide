@@ -6,7 +6,7 @@ use crate::command::{Ask, CommandResult, CommandSpec, Context, Prefix, Source, T
 use crate::commands;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Place, Viewport};
-use crate::event::{Effect, Handled, Input, Outcome, Preedit};
+use crate::event::{Handled, Input, Outcome, Preedit};
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
@@ -215,11 +215,7 @@ impl Editor {
         for window in std::mem::take(&mut self.display.reveals) {
             self.with_rows(window, host, display::reveal_cursor);
         }
-        if self.files.take_quit() {
-            let all: Vec<_> = self.buffers.ids().collect();
-            self.note_places(&all);
-            self.effects.push(Effect::Quit);
-        }
+        self.quit_when_ready();
     }
 
     // --- キー ---

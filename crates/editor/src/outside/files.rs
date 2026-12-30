@@ -77,6 +77,13 @@ pub(crate) struct Saving {
     again: bool,
 }
 
+/// 終了を待っている間。
+#[derive(Debug)]
+struct Quitting {
+    /// 捨ててよいと答えた変更。答えた後に打った分は含まない。
+    discarded: Vec<(BufferId, u64)>,
+}
+
 /// 進行中の読み書き。
 #[derive(Debug, Default)]
 pub(crate) struct Files {
@@ -87,7 +94,7 @@ pub(crate) struct Files {
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     conflicts: VecDeque<(BufferId, PathBuf)>,
     /// 書き終わるのを待って終了する。
-    quitting: bool,
+    quitting: Option<Quitting>,
 }
 
 impl Files {
@@ -103,20 +110,8 @@ impl Files {
         self.conflicts.pop_front()
     }
 
-    /// 書き終わったら終える。
-    pub fn quit(&mut self) {
-        self.quitting = true;
-    }
-
     pub fn cancel_quit(&mut self) {
-        self.quitting = false;
-    }
-
-    /// 終えてよくなった。1 度だけ真を返す。
-    pub fn take_quit(&mut self) -> bool {
-        let is_ready = self.quitting && self.saving.is_empty() && self.renaming.is_empty();
-        self.quitting &= !is_ready;
-        is_ready
+        self.quitting = None;
     }
 }
 
@@ -314,9 +309,9 @@ impl Editor {
         }
     }
 
-    fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
+    fn add_file(&mut self, path: &Path, mut loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
         let is_new = loaded.is_none();
-        let content = loaded.as_ref().map(|l| l.content.clone()).unwrap_or_default();
+        let content = loaded.as_mut().map(|l| std::mem::take(&mut l.content)).unwrap_or_default();
         let is_mixed = LineEnding::is_mixed(&content);
         let encoding = loaded.as_ref().map_or(UTF8.into(), |l| l.encoding.clone());
         let mut buffer = Buffer::new("", content, encoding, self.env.line_ending, self.settings().max_undo);
@@ -355,20 +350,44 @@ impl Editor {
         self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
     }
 
+    // --- 終了 ---
+
+    /// 書き終わったら終える。`discards` なら、今ある変更は捨ててよい。
+    pub(crate) fn quit(&mut self, discards: bool) {
+        let discarded = if discards { self.modified() } else { Vec::new() };
+        let discarded = discarded.into_iter().map(|id| (id, self.buffers[id].log().seq())).collect();
+        self.files.quitting = Some(Quitting { discarded });
+    }
+
+    /// 書き終わっていれば終える。待つ間に打った分が残っていれば、終えずに知らせる。
+    pub(crate) fn quit_when_ready(&mut self) {
+        if !self.files.saving.is_empty() || !self.files.renaming.is_empty() {
+            return;
+        }
+        let Some(Quitting { discarded }) = self.files.quitting.take() else { return };
+        let is_kept = |id: &BufferId| !discarded.contains(&(*id, self.buffers[*id].log().seq()));
+        let left: Vec<_> = self.modified().into_iter().filter(is_kept).collect();
+        if !left.is_empty() {
+            return self.echo(format!("Not exiting: {} has unsaved changes", self.names(&left)));
+        }
+        let all: Vec<_> = self.buffers.ids().collect();
+        self.note_places(&all);
+        self.effects.push(Effect::Quit);
+    }
+
     // --- 保存 ---
 
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
-    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, overwrite: bool) {
+    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, overwrite: bool) -> Result<(), String> {
         if self.files.renaming.iter().any(|(_, b)| *b == id) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
-            self.files.quitting = false;
-            return self.echo("Not saved: the file is being renamed");
+            return Err("Not saved: the file is being renamed".into());
         }
         let request = self.request();
-        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        let Some(buffer) = self.buffers.get_mut(id) else { return Ok(()) };
         if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
             saving.again = true;
-            return;
+            return Ok(());
         }
         let guard = match buffer.stamp {
             _ if overwrite => SaveGuard::Overwrite,
@@ -385,6 +404,7 @@ impl Editor {
         };
         self.effects.push(Effect::Save(request, save));
         self.files.saving.push(Saving { request, buffer: id, path, point, again: false });
+        Ok(())
     }
 
     fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>) {
@@ -400,13 +420,11 @@ impl Editor {
                     buffer.mark_saved(point);
                 }
                 self.note_recent(id);
-                if again {
-                    return self.save(id, path, false);
-                }
-                return self.echo(format!("Wrote {shown}"));
+                let next = if again { self.save(id, path, false) } else { Ok(()) };
+                return self.echo(next.err().unwrap_or_else(|| format!("Wrote {shown}")));
             }
             Err(SaveError::Conflict) => {
-                self.files.quitting = false;
+                self.files.cancel_quit();
                 return self.files.conflicts.push_back((id, path));
             }
             Err(SaveError::Unencodable(chars)) => {
@@ -416,7 +434,7 @@ impl Editor {
             }
             Err(SaveError::Other(reason)) => reason,
         };
-        self.files.quitting = false;
+        self.files.cancel_quit();
         self.echo(format!("Not saved: {shown}: {reason}"));
     }
 
@@ -473,8 +491,11 @@ impl Editor {
 
     /// 書き換えたバッファの名前を、尋ねる文に入れる形で返す。
     pub(crate) fn modified_names(&self) -> String {
-        let names: Vec<_> = self.modified().iter().map(|id| self.buffers[*id].name.clone()).collect();
-        names.join(", ")
+        self.names(&self.modified())
+    }
+
+    fn names(&self, ids: &[BufferId]) -> String {
+        ids.iter().map(|id| self.buffers[*id].name.as_str()).collect::<Vec<_>>().join(", ")
     }
 
     /// 未保存のバッファをすべて保存する。ファイルの無いバッファがあれば、どれも保存しない。
@@ -485,7 +506,7 @@ impl Editor {
         }
         for id in &modified {
             if let Some(path) = self.buffers[*id].path.clone() {
-                self.save(*id, path, false);
+                self.save(*id, path, false)?;
             }
         }
         Ok(modified.len())

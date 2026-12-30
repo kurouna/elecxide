@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use editor::{Bottom, Chord, Handled, Input};
+use editor::{Action, Bottom, Chord, Handled, Input};
 use host::input_method::{Engine, Reply, StartEngine};
 use host::{ChooseEngine, Paths, Request, Session};
 use style::Face;
@@ -183,13 +183,18 @@ impl Engine for Shout {
 
 /// 送ると、エンジンの起動が終わる。
 fn with_slow_engine() -> (Running, Sender<()>) {
+    let (engine, go) = slow_engine();
+    (start_with(&[], &[], engine), go)
+}
+
+fn slow_engine() -> (ChooseEngine, Sender<()>) {
     let (go, gate) = channel::<()>();
     let start: StartEngine = Box::new(move || {
         gate.recv().map_err(io::Error::other)?;
         Ok(Box::new(Shout))
     });
     let mut start = Some(start);
-    (start_with(&[], &[], Box::new(move |_, _| Ok(start.take()))), go)
+    (Box::new(move |_, _| Ok(start.take())), go)
 }
 
 #[test]
@@ -352,4 +357,41 @@ fn colours_changed_by_the_user_are_used() {
     let cursor = r.session.editor().settings().theme().color(style::Part::Cursor);
     assert_eq!(cursor, style::Color(0xFF00_00FF));
     r.until("知らせ", |s| s.editor().message() == Some("color-config.json: nrod: unknown theme"));
+}
+
+fn content(s: &Session, name: &str) -> String {
+    let found = s.editor().buffers().find(|(_, b)| b.name == name);
+    found.map(|(_, b)| b.text().to_string()).unwrap_or_default()
+}
+
+#[test]
+fn nothing_overtakes_the_keys_held_for_the_engine() {
+    let (engine, go) = slow_engine();
+    let mut r = start_with(&[("a.txt", ""), ("b.txt", "")], &["a.txt", "b.txt"], engine);
+    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
+    r.keys("C-\\ x y");
+    let a = r.session.editor().buffers().find(|(_, b)| b.name == "a.txt").expect("a.txt").0;
+    let tab = Input::Press { window: None, action: Action::Show(a) };
+    let _ = r.session.handle(tab, &mut r.host);
+    r.keys("z");
+    r.session.handle_command("newline", &mut r.host);
+    go.send(()).expect("engine");
+    r.until("起動", Session::is_composer_on);
+    assert_eq!((content(&r.session, "b.txt"), content(&r.session, "a.txt")), ("XY".into(), "Z\n".into()));
+}
+
+#[test]
+fn turning_the_input_method_on_while_a_file_opens() {
+    let (engine, go) = slow_engine();
+    let mut r = start_with(&[("a.txt", "")], &["a.txt"], engine);
+    r.keys("a C-\\ q r");
+    go.send(()).expect("engine");
+    r.until("文字", |s| content(s, "a.txt").len() == 3);
+    assert_eq!(content(&r.session, "a.txt"), "aQR");
+    assert!(r.session.is_composer_on());
+
+    let mut r = start_with(&[("a.txt", "")], &["a.txt"], Box::new(|_, _| Ok(None)));
+    r.keys("C-\\");
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
 }

@@ -139,7 +139,10 @@ pub enum Effect {
         key: &'static str,
         value: Value,
     },
-    ToggleInputMethod,
+    /// 日本語入力を切り替える。切り替えるより後に打たれていた入力は、変換エンジンに見せてから流し直す。
+    ToggleInputMethod {
+        typed: Vec<Input>,
+    },
     /// `after` だけ経ったら `Reply::Elapsed` を返す。
     Timer {
         request: Request,

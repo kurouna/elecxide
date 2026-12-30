@@ -319,3 +319,51 @@ fn scratch_comes_back() {
     h.command("scratch-buffer");
     assert_eq!((h.editor.buffer().name.as_str(), h.text()), ("*scratch*", String::new()));
 }
+
+#[test]
+fn typing_while_the_last_save_runs_stops_quitting() {
+    let mut h = Harness::new("a|");
+    h.hold = true;
+    h.type_text("b").keys("C-x C-c y").type_text("LOST");
+    h.reply();
+    assert!(!h.has_quit());
+    assert_eq!(h.message(), "Not exiting: test.txt has unsaved changes");
+    h.hold = false;
+    h.keys("C-x C-c y");
+    assert!(h.has_quit());
+    assert_eq!(h.disk("test.txt"), "abLOST");
+}
+
+#[test]
+fn only_the_discarded_changes_may_be_lost() {
+    let discard_during_a_save = || {
+        let mut h = Harness::new("a|");
+        h.hold = true;
+        h.type_text("b").keys("C-x C-s").type_text("c").keys("C-x C-c n");
+        assert!(!h.has_quit());
+        h
+    };
+    let mut h = discard_during_a_save();
+    h.reply();
+    assert!(h.has_quit());
+
+    let mut h = discard_during_a_save();
+    h.type_text("d");
+    h.reply();
+    assert!(!h.has_quit());
+}
+
+#[test]
+fn quitting_while_renaming_never_drops_the_text() {
+    let mut h = Harness::new("a|");
+    h.type_text("b");
+    h.hold = true;
+    h.command("rename-visited-file").keys("C-a C-k").type_text("new.txt").keys("Enter C-x C-c y");
+    assert_eq!(h.message(), "Not saved: the file is being renamed");
+    h.reply();
+    assert!(!h.has_quit());
+    h.hold = false;
+    h.keys("C-x C-c y");
+    assert!(h.has_quit());
+    assert_eq!(h.disk("new.txt"), "ab");
+}
