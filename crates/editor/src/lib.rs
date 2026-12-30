@@ -11,6 +11,7 @@ mod extension;
 mod files;
 mod host;
 mod input;
+mod memory;
 mod model;
 mod options;
 mod paths;
@@ -24,8 +25,9 @@ pub use display::face::Face;
 pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;
 pub use event::{
-    DirEntry, Effect, Handled, HostEvent, Input, LoadedFile, OpenError, Preedit, Renamed, Request, SaveError,
-    SaveGuard, SaveRequest, SavedFile,
+    DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile, MatchedLine,
+    OpenError, Outcome, Preedit, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
+    SearchSummary, Store, Task,
 };
 pub use extension::{Edits, Invocation};
 pub use host::{Cells, Host, TextMeasure};

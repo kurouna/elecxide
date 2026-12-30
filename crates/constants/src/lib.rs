@@ -86,8 +86,31 @@ pub mod display {
     pub const CANDIDATE_ROWS: usize = 12;
 }
 
+/// ファイルを裏で調べる。
+pub mod search {
+    use std::time::Duration;
+
+    /// これより大きいファイルは調べない。
+    pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+    pub const MAX_MATCHES: usize = 10_000;
+    pub const MAX_PROJECT_FILES: usize = 100_000;
+    /// 一覧に見せる 1 行のバイト数。
+    pub const LINE_BYTES: usize = 400;
+    /// 文字のファイルかどうかを見る量。
+    pub const BINARY_HEAD_BYTES: u64 = 8 * 1024;
+    /// まとめて知らせる数と間隔。
+    pub const BATCH_FILES: usize = 5000;
+    pub const BATCH_TIME: Duration = Duration::from_millis(50);
+    /// 同時に読むファイルの数の上限。編集を遅らせないため、すべての CPU は使わない。
+    pub const MAX_WORKERS: usize = 6;
+    /// 中を見ないフォルダ。
+    pub const SKIPPED_DIRS: &[&str] = &[".git", ".svn", ".hg", ".bzr", ".jj", "node_modules"];
+}
+
 /// 一覧のバッファ。
 pub mod listing {
+    /// ミニバッファに一度に出す候補の上限。
+    pub const CANDIDATE_MAX: usize = 300;
     /// `occur` が並べる行の上限。
     pub const OCCUR_MAX_LINES: usize = 10_000;
     /// 1 行に見せるバイト数の上限。改行の無い巨大な行を写し取らないため。
@@ -121,6 +144,14 @@ pub mod ui {
 
 /// ファイル。
 pub mod files {
+    use std::time::Duration;
+
+    /// 終えるとき、書き込みを待つ上限。
+    pub const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+    /// 最近のファイルを覚える数。
+    pub const RECENT_MAX: usize = 20;
+    /// 前にいた位置を覚えるファイルの数。
+    pub const SAVED_PLACES_MAX: usize = 100;
     pub const UTF8: &str = "utf-8";
     /// 保存に選べる文字コード。
     pub const ENCODINGS: &[&str] = &[

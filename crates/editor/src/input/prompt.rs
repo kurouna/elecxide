@@ -12,17 +12,48 @@ use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
 use crate::paths;
 
+fn refusal(choices: &str) -> String {
+    let choices: Vec<_> = choices.chars().map(String::from).collect();
+    format!("Please answer {}", choices.join(" or "))
+}
+
 impl Editor {
     pub(crate) fn ask(&mut self, spec: &'static CommandSpec, prefix: Option<Prefix>, args: Vec<String>) {
         let arg = &spec.args[args.len()];
         let asking = Ask { editor: self, command: spec, prefix, args: &args };
         let (label, initial) = ((arg.label)(&asking), (arg.initial)(&asking));
+        let task = arg.prepare.and_then(|prepare| prepare(self));
         self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
+            task,
             previous: self.last_command,
             recorded_at: self.macros.sequence_start,
             ..Minibuffer::new(spec, args, label, initial)
         }));
+    }
+
+    /// 渡された引数を、尋ねたときと同じように確かめる。
+    pub(crate) fn checked(
+        &self,
+        command: &'static CommandSpec,
+        prefix: Option<Prefix>,
+        given: Vec<String>,
+    ) -> Result<Vec<String>, String> {
+        let mut args = Vec::with_capacity(given.len());
+        for value in given {
+            let arg = command.args.get(args.len());
+            let arg = arg.ok_or_else(|| format!("Too many arguments for {}", command.name))?;
+            let ask = Ask { editor: self, command, prefix, args: &args };
+            let value = match arg.source {
+                _ if !(arg.needed)(&ask) => String::new(),
+                Source::Choice(choices) if value.chars().count() != 1 || !choices.contains(&value) => {
+                    return Err(refusal(choices));
+                }
+                _ => (arg.check)(&ask, value)?,
+            };
+            args.push(value);
+        }
+        Ok(args)
     }
 
     fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
@@ -39,6 +70,7 @@ impl Editor {
     pub(crate) fn close_minibuffer(&mut self) -> Option<Minibuffer> {
         self.show_origin();
         let mb = self.mode.take_prompt()?;
+        self.effects.extend(mb.task.map(Effect::Cancel));
         self.last_command = mb.previous;
         self.macros.sequence_start = mb.recorded_at;
         Some(mb)
@@ -86,9 +118,8 @@ impl Editor {
                 if answer.chars().count() == 1 && choices.contains(&answer) {
                     Ok(answer)
                 } else {
-                    let choices: Vec<_> = choices.chars().map(String::from).collect();
                     self.mode.prompt_mut().into_iter().for_each(|m| m.set_input(""));
-                    Err(format!("Please answer {}", choices.join(" or ")))
+                    Err(refusal(choices))
                 }
             }
             Source::Pick(picker) => match (selected, picker.accepts) {
@@ -157,6 +188,8 @@ impl Editor {
         }
         let typed = mb.input();
         let source = mb.spec().source;
+        let is_typed = mb.typed_at != Some(version);
+        let shown = mb.selected().map(str::to_owned);
         let is_new = mb.completed_at.is_some() && !typed.is_empty();
         let pause = mb.spec().pause.filter(|_| is_new).map(|after| (self.request(), after));
         self.effects.extend(pause.map(|(request, after)| Effect::Timer { request, after }));
@@ -169,7 +202,11 @@ impl Editor {
             }
             Source::File => self.file_candidates(&typed),
         };
+        // 候補が後から増えただけなら、選んだものを変えない
+        let chosen = if is_typed { None } else { shown };
+        let chosen = chosen.and_then(|value| candidates.iter().position(|c| c.value == value));
         let selected = match (source, self.mode.prompt()) {
+            _ if chosen.is_some() => chosen,
             (Source::Pick(picker), Some(mb)) => (picker.select)(&self.asking(mb), &typed, &candidates),
             _ => None,
         };
@@ -177,6 +214,7 @@ impl Editor {
             mb.selected = selected.filter(|i| *i < candidates.len());
             mb.candidates = candidates;
             mb.completed_at = Some(version);
+            mb.typed_at = Some(version);
             mb.pause = pause.map(|(request, _)| request);
         }
         self.preview();

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
-use text::{LineEnding, Text};
+use text::{LineEnding, Pattern, Text};
 
 use crate::display::face::Face;
 use crate::extension::{Edits, Invocation};
@@ -93,10 +93,15 @@ pub enum Effect {
         request: Request,
         dir: PathBuf,
     },
+    /// 時間の掛かる仕事を始める。
+    Start(Request, Task),
+    /// 始めた仕事をやめる。終わっていれば何も起こらない。
+    Cancel(Request),
     /// 拡張のコマンドを実行する。編集は `HostEvent::Edits` で返す。
     Invoke(Invocation),
-    /// 設定を変えた。次回も使うように書き残す。
+    /// 次回も使うように書き残す。
     Remember {
+        store: Store,
         key: &'static str,
         value: Value,
     },
@@ -107,6 +112,110 @@ pub enum Effect {
         after: Duration,
     },
     Quit,
+}
+
+/// 裏で行う仕事。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Task {
+    /// `dir` を含むプロジェクトのファイルを並べる。
+    ListFiles {
+        dir: PathBuf,
+    },
+    Grep(GrepQuery),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrepQuery {
+    pub pattern: String,
+    /// `pattern` を正規表現ではなく、そのままの文字として探す。
+    pub literal: bool,
+    pub case_sensitive: bool,
+    /// 調べるファイルの名前。`*.rs;*.md` の形で、空ならすべて。
+    pub files: String,
+    pub dir: PathBuf,
+}
+
+impl GrepQuery {
+    pub fn pattern(&self) -> Result<Pattern, String> {
+        if self.literal {
+            return Ok(Pattern::literal(&self.pattern, self.case_sensitive));
+        }
+        Pattern::regexp(&self.pattern, self.case_sensitive).map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileList {
+    pub root: PathBuf,
+    /// `/` 区切りの、`root` からのパス。
+    pub files: Vec<String>,
+    /// 最後なら、上限で止めたかどうか。
+    pub end: Option<bool>,
+}
+
+/// 1 つのファイルの一致。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMatches {
+    pub path: PathBuf,
+    /// 探したフォルダからのパス。
+    pub name: String,
+    pub encoding: String,
+    pub lines: Vec<MatchedLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchedLine {
+    /// 0 から始まる番号。
+    pub line: usize,
+    pub text: String,
+    /// `text` は行の頭だけ。
+    pub is_cut: bool,
+    /// 行の中の一致。1 つ以上ある。
+    pub found: Vec<Range<usize>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SearchSummary {
+    pub end: SearchEnd,
+    pub matches: usize,
+    /// 一致のあったファイル。
+    pub files: usize,
+    pub binary: usize,
+    pub too_large: usize,
+    pub unreadable: usize,
+    /// たどらなかったリンク。
+    pub links: usize,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum SearchEnd {
+    #[default]
+    Finished,
+    /// 一致が上限に達した。
+    Limit,
+    Killed,
+    Failed(String),
+}
+
+/// 書き残す先。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Store {
+    /// 使う人が書き換えてもよい設定。
+    Settings,
+    /// 編集器が覚えておくこと。
+    State,
+}
+
+/// 名前で実行したコマンドの結果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// 終えた。伝えることがあれば、その文。
+    Done(Option<String>),
+    /// 足りないことを尋ねている。
+    Asking(String),
+    /// ファイルを待っている。
+    Working,
+    Failed(String),
 }
 
 #[derive(Clone, Debug)]
@@ -188,6 +297,12 @@ pub enum HostEvent {
         language: &'static str,
         spans: Vec<(Range<usize>, Face)>,
     },
+    /// `Task::ListFiles` で見つけた分。
+    Files(Request, FileList),
+    /// `Task::Grep` で見つけた分。
+    Matches(Request, Vec<FileMatches>),
+    /// `Task::Grep` が終わった。
+    Searched(Request, SearchSummary),
     /// `Effect::Timer` の時間が来た。
     Elapsed(Request),
     /// 拡張や AI エージェントからの編集。

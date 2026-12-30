@@ -1,34 +1,76 @@
 //! ファイルの読み書きをする 1 本のスレッド。頼まれた順に行うので、続けての保存が入れ替わらない。
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use editor::{HostEvent, Request, SaveRequest};
+use constants::files::EXIT_TIMEOUT;
+use editor::{FileList, HostEvent, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
+use crate::search::{self, Stop};
 use crate::session::Wake;
 use crate::settings;
 
 pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
-    Rename { request: Request, from: PathBuf, to: PathBuf },
+    Rename {
+        request: Request,
+        from: PathBuf,
+        to: PathBuf,
+    },
     List(Request, PathBuf),
-    Remember { path: PathBuf, key: &'static str, value: Value },
+    /// 先に頼んだ保存が終わってから始めるために、ここを通す。
+    Start {
+        request: Request,
+        task: Task,
+        stop: Arc<Stop>,
+    },
+    Remember {
+        path: PathBuf,
+        key: &'static str,
+        value: Value,
+    },
 }
 
-/// `Worker` を捨てると、残りの仕事を終えてからスレッドも終わる。
-pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Sender<Job> {
+pub(crate) struct Worker {
+    jobs: Option<Sender<Job>>,
+    /// スレッドが終わると閉じる。
+    finished: Receiver<()>,
+}
+
+impl Worker {
+    pub fn send(&self, job: Job) {
+        // 相手のスレッドは `Worker` より先に終わらない
+        let _ = self.jobs.as_ref().map(|jobs| jobs.send(job));
+    }
+
+    /// 頼んだ仕事が終わるのを待つ。応えないディスクでは待ち切らずに諦める。
+    pub fn finish(&mut self) {
+        self.jobs = None;
+        let _ = self.finished.recv_timeout(EXIT_TIMEOUT);
+    }
+}
+
+pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
     let (jobs, inbox): (_, Receiver<Job>) = channel();
+    let (running, finished) = channel();
     thread::spawn(move || {
+        let _running: Sender<()> = running;
         for job in inbox {
             let event = match job {
                 Job::Open(request, path) => HostEvent::Opened(request, files::load(&path)),
                 Job::Save(request, save) => HostEvent::Saved(request, files::save(&save)),
                 Job::Rename { request, from, to } => HostEvent::Renamed(request, files::rename(&from, &to)),
                 Job::List(request, dir) => HostEvent::Listed(request, files::list(&dir)),
+                Job::Start { request, task, stop } => {
+                    let (events, wake) = (events.clone(), wake.clone());
+                    thread::spawn(move || run_task(request, &task, &stop, &events, &wake));
+                    continue;
+                }
                 Job::Remember { path, key, value } => match settings::remember(&path, key, value) {
                     Ok(()) => continue,
                     Err(reason) => HostEvent::Message(reason),
@@ -40,5 +82,25 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Sender<Job> {
             wake();
         }
     });
-    jobs
+    Worker { jobs: Some(jobs), finished }
+}
+
+fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEvent>, wake: &Wake) {
+    // 相手がもういなければ、読む人のいない結果になるだけ
+    let send = |event| {
+        let _ = events.send(event);
+        wake();
+    };
+    match task {
+        Task::ListFiles { dir } => {
+            let root = search::project_root(dir);
+            let list = |files, end| HostEvent::Files(request, FileList { root: root.clone(), files, end });
+            let is_cut = search::list_files(&root, stop, |files| send(list(files, None)));
+            send(list(Vec::new(), Some(is_cut)));
+        }
+        Task::Grep(query) => {
+            let summary = search::grep(query, stop, |files| send(HostEvent::Matches(request, files)));
+            send(HostEvent::Searched(request, summary));
+        }
+    }
 }

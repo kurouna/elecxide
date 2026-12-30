@@ -1,5 +1,6 @@
 //! 開く・保存・終了の進行。実際の読み書きは `Effect` で頼み、返事を `HostEvent` で受け取る。
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use constants::files::UTF8;
@@ -13,16 +14,37 @@ use crate::host::Host;
 use crate::input::dispatch::Step;
 use crate::model::buffer::{Buffer, BufferId, SavePoint};
 use crate::model::highlight::Highlights;
+use crate::model::marker::Marker;
 use crate::model::undo::EditKind;
 use crate::paths;
-use crate::window::layout::Axis;
+use crate::window::layout::{Axis, WindowId};
+
+/// 見せるペイン。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Here,
+    Other,
+    /// 一覧から見せる。もう見せているペインか、一覧ではないペイン。`stay` なら一覧に残る。
+    Beside {
+        stay: bool,
+    },
+}
+
+/// バッファの中の行き先。
+#[derive(Clone, Debug)]
+pub(crate) enum Spot {
+    At(Marker),
+    /// 行と、行の中のバイト。どちらも 0 から。
+    Line(usize, Range<usize>),
+}
 
 /// 読んだ内容の使い道。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) enum OpenUse {
     Visit {
         read_only: bool,
-        other_window: bool,
+        pane: Pane,
+        spot: Option<Spot>,
     },
     /// カーソルの位置に入れる。
     Insert,
@@ -55,7 +77,7 @@ pub(crate) struct Saving {
 impl Editor {
     /// ファイルを開く。もう開いていれば、そのバッファを表示する。
     pub fn open(&mut self, path: impl Into<PathBuf>) {
-        let usage = OpenUse::Visit { read_only: false, other_window: false };
+        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
         self.start_opening(OpenPlan { path: path.into(), usage });
     }
 
@@ -75,13 +97,13 @@ impl Editor {
         if self.opening.is_some() {
             return self.steps.push_back(Step::Open(plan));
         }
-        if let OpenUse::Visit { read_only, other_window } = plan.usage
+        if let &OpenUse::Visit { read_only, pane, ref spot } = &plan.usage
             && let Some(id) = self.buffer_visiting(&plan.path)
         {
             if read_only && let Some(buffer) = self.buffers.get_mut(&id) {
                 buffer.read_only = true;
             }
-            return self.visit(id, other_window);
+            return self.visit(id, pane, spot.as_ref());
         }
         let request = self.request();
         self.echo(format!("Opening {}…", plan.path.display()));
@@ -96,13 +118,60 @@ impl Editor {
         self.echo("Quit");
     }
 
-    fn visit(&mut self, id: BufferId, other_window: bool) {
-        let before = self.windows.configuration();
-        if other_window {
-            self.select_other_window(Axis::Row);
+    pub(crate) fn visit(&mut self, id: BufferId, pane: Pane, spot: Option<&Spot>) {
+        let (before, from) = (self.windows.configuration(), self.windows.active());
+        match pane {
+            Pane::Here => {}
+            Pane::Other => self.select_other_window(Axis::Row),
+            Pane::Beside { .. } => self.select_window_for(id),
         }
         self.show_buffer(id);
+        self.note_recent(id);
+        if let Some(spot) = spot {
+            self.land(id, spot);
+        }
+        if pane == (Pane::Beside { stay: true }) {
+            self.windows.select(from);
+        }
         self.windows.record(before);
+    }
+
+    /// 今のペインを行き先へ動かし、次の打鍵まで目立たせる。
+    fn land(&mut self, id: BufferId, spot: &Spot) {
+        let mut doc = self.pane();
+        let text = doc.text();
+        let line = match spot {
+            Spot::At(at) => text.line_range(text.line_of(at.at())),
+            Spot::Line(line, _) => text.line_range((*line).min(text.line_count() - 1)),
+        };
+        let (at, found) = match spot {
+            Spot::At(at) => (at.at(), line),
+            Spot::Line(_, columns) => {
+                let place = |column: usize| text.floor((line.start + column).min(line.end));
+                let found = place(columns.start)..place(columns.end);
+                (found.start, if found.is_empty() { line } else { found })
+            }
+        };
+        doc.push_mark();
+        doc.set_cursor(at);
+        let locus = doc.buffer.span(found);
+        self.locus = Some((id, locus));
+        self.reveals.push(self.windows.active());
+    }
+
+    /// そのバッファを見せるペインを選ぶ。もう見せているペイン、別のペイン、無ければ下に分けたペイン。
+    pub(crate) fn select_window_for(&mut self, id: BufferId) {
+        if self.view().buffer == id {
+            return;
+        }
+        let shows = |w: &WindowId| self.windows.view(*w).is_some_and(|v| v.buffer == id);
+        match self.windows.ids().into_iter().find(shows) {
+            Some(window) => {
+                self.remember_point();
+                self.windows.select(window);
+            }
+            None => self.select_other_window(Axis::Column),
+        }
     }
 
     /// 別のペインを選ぶ。1 つしか無ければ分ける。
@@ -154,6 +223,9 @@ impl Editor {
                     self.fail(reason);
                 }
             }
+            HostEvent::Files(request, list) => self.files_found(request, list),
+            HostEvent::Matches(request, files) => self.matches_found(request, files),
+            HostEvent::Searched(request, summary) => self.searched(request, &summary),
             HostEvent::Elapsed(request) => self.paused(request, host),
             HostEvent::Message(message) => self.echo(message),
             HostEvent::CloseRequested => {
@@ -172,7 +244,7 @@ impl Editor {
     fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
         self.echo = None;
         let shown = plan.path.display().to_string();
-        let loaded = match (result, plan.usage) {
+        let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),
             (Err(OpenError::NotFound), OpenUse::Visit { .. }) => None,
             (Err(OpenError::NotFound), _) => return self.fail(format!("File not found: {shown}")),
@@ -180,9 +252,9 @@ impl Editor {
             (Err(OpenError::Other(reason)), _) => return self.fail(format!("Cannot open {shown}: {reason}")),
         };
         match (plan.usage, loaded) {
-            (OpenUse::Visit { read_only, other_window }, loaded) => {
+            (OpenUse::Visit { read_only, pane, spot }, loaded) => {
                 let id = self.add_file(&plan.path, loaded, read_only);
-                self.visit(id, other_window);
+                self.visit(id, pane, spot.as_ref());
             }
             (OpenUse::Insert, Some(loaded)) => {
                 let mut doc = self.doc();
@@ -210,6 +282,12 @@ impl Editor {
             if loaded.lossy {
                 self.echo(format!("Some bytes are not valid {}; opened read-only", buffer.encoding));
             }
+        }
+        if let Some((line, column)) = self.place_in(path)
+            && line < buffer.text().line_count()
+        {
+            let line = buffer.text().line_range(line);
+            buffer.last_point = buffer.text().floor((line.start + column).min(line.end));
         }
         if is_new {
             self.echo("(New file)");
@@ -275,6 +353,7 @@ impl Editor {
                     buffer.stamp = Some(file.stamp);
                     buffer.mark_saved(point);
                 }
+                self.note_recent(id);
                 if again {
                     return self.save(id, path, false);
                 }
@@ -344,6 +423,12 @@ impl Editor {
     /// 未保存のバッファ。
     pub(crate) fn modified(&self) -> Vec<BufferId> {
         self.buffers.iter().filter(|(_, b)| b.is_modified()).map(|(id, _)| *id).collect()
+    }
+
+    /// 書き換えたバッファの名前を、尋ねる文に入れる形で返す。
+    pub(crate) fn modified_names(&self) -> String {
+        let names: Vec<_> = self.modified().iter().map(|id| self.buffers[id].name.clone()).collect();
+        names.join(", ")
     }
 
     /// 未保存のバッファをすべて保存する。ファイルの無いバッファがあれば、どれも保存しない。

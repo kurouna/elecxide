@@ -25,6 +25,19 @@ pub(super) const fn file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     )
 }
 
+/// フォルダ。今のファイルのフォルダを入れておき、絶対パスで受け取る。
+pub(super) const fn directory(label: fn(&Ask<'_>) -> String) -> ArgSpec {
+    ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(
+        |ask, typed| {
+            let e = ask.editor;
+            if paths::is_network(typed.trim()) {
+                return Err("Network folders are not searched".into());
+            }
+            Ok(paths::resolve(&typed, &e.base_dir(), &e.env).to_string_lossy().into_owned())
+        },
+    )
+}
+
 /// 正規表現。書き終えるまで確定できない。
 pub(super) const fn regexp(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::Text("regexp"), label).check(|_, typed| {

@@ -7,7 +7,7 @@ use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 use constants::files::UTF8;
 
 use crate::model::language::Language;
-use crate::model::listing::Listing;
+use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
 use crate::model::undo::{History, Version};
 
@@ -120,6 +120,16 @@ impl Buffer {
     pub(crate) fn fill(&mut self, content: String, listing: Listing, max_undo: usize) {
         self.reset(content, UTF8.into(), max_undo);
         self.listing = Some(listing);
+    }
+
+    /// 一覧の終わりに続ける。足した所の始まりを返す。
+    pub(crate) fn extend(&mut self, mut page: Page) -> usize {
+        let (end, line) = (self.text.len(), self.text.line_count());
+        self.apply(&[(end..end, format!("\n{}", std::mem::take(&mut page.text)))]);
+        if let Some(listing) = &mut self.listing {
+            listing.extend(line, page);
+        }
+        end + 1
     }
 
     pub fn set_path(&mut self, path: PathBuf) {

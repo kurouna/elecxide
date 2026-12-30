@@ -4,8 +4,7 @@ use text::LineEnding;
 
 use super::{NONE, WINDOWS, prompt};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, Traits};
-use crate::editor::Editor;
-use crate::files::{OpenPlan, OpenUse};
+use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
@@ -18,12 +17,12 @@ const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {
 .check(existing_or_other);
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("find-file", "Open a file", NONE, |c| visit(c, false, false))
+    CommandSpec::new("find-file", "Open a file", NONE, |c| visit(c, false, Pane::Here))
         .args(&[prompt::file(|_| "Find file: ".into())]),
-    CommandSpec::new("find-file-read-only", "Open a file as read-only", NONE, |c| visit(c, true, false))
+    CommandSpec::new("find-file-read-only", "Open a file as read-only", NONE, |c| visit(c, true, Pane::Here))
         .args(&[prompt::file(|_| "Find file read-only: ".into())]),
     CommandSpec::new("find-file-other-window", "Open a file in the other pane", NONE, |c| {
-        visit(c, false, true)
+        visit(c, false, Pane::Other)
     })
     .args(&[prompt::file(|_| "Find file in other window: ".into())]),
     CommandSpec::new("insert-file", "Insert a file at point", super::EDITS, |c| {
@@ -111,7 +110,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         }
         Ok(())
     })
-    .args(&[prompt::yes_or_no(|ask| format!("Save {}? (y or n) ", modified_names(ask.editor)))
+    .args(&[prompt::yes_or_no(|ask| format!("Save {}? (y or n) ", ask.editor.modified_names()))
         .needed(|ask| !ask.editor.modified().is_empty())]),
     CommandSpec::new("read-only-mode", "Toggle read-only mode", NONE, |c| {
         let buffer = c.doc().buffer;
@@ -181,7 +180,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[prompt::yes_or_no(|ask| {
-        format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", modified_names(ask.editor))
+        format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", ask.editor.modified_names())
     })
     .needed(|ask| !ask.editor.modified().is_empty())]),
 ];
@@ -207,11 +206,6 @@ const RENAME_TO: ArgSpec = ArgSpec::new(Source::File, |_| "Rename visited file t
 const SAVE_PATH: ArgSpec = prompt::file(|_| "File to save in: ".into())
     .needed(|ask| ask.editor.destination(ask.editor.view().buffer).is_none());
 
-fn modified_names(e: &Editor) -> String {
-    let names: Vec<_> = e.modified().iter().map(|id| e.buffers[id].name.clone()).collect();
-    names.join(", ")
-}
-
 fn existing_or_other(ask: &Ask<'_>, typed: String) -> Result<String, String> {
     let e = ask.editor;
     let name = if typed.is_empty() { e.buffers[&e.other_buffer()].name.clone() } else { typed };
@@ -227,9 +221,9 @@ fn named(c: &Context<'_>, n: usize) -> Result<BufferId, String> {
     c.editor.buffer_named(c.arg(n)).ok_or(format!("No buffer named {}", c.arg(n)))
 }
 
-fn visit(c: &mut Context<'_>, read_only: bool, other_window: bool) -> CommandResult {
+fn visit(c: &mut Context<'_>, read_only: bool, pane: Pane) -> CommandResult {
     let path = PathBuf::from(c.arg(0));
-    c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only, other_window } });
+    c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only, pane, spot: None } });
     Ok(())
 }
 

@@ -7,6 +7,7 @@ pub mod codec;
 pub mod files;
 mod highlighter;
 pub mod input_method;
+pub mod search;
 mod session;
 mod settings;
 mod theme;

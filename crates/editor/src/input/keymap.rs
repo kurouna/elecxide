@@ -70,14 +70,18 @@ pub enum Layer {
     Jump,
     /// 一致する行の一覧。
     Occur,
+    /// ファイルから探した行の一覧。
+    Grep,
     /// コマンドの一覧。
     Apropos,
     /// バッファの一覧。
     BufferMenu,
+    /// ブックマークの一覧。
+    Bookmarks,
 }
 
 impl Layer {
-    const ALL: [(Self, &'static str); 9] = [
+    const ALL: [(Self, &'static str); 11] = [
         (Self::Global, "global"),
         (Self::Minibuffer, "minibuffer"),
         (Self::Search, "isearch"),
@@ -85,8 +89,10 @@ impl Layer {
         (Self::IndentRigidly, "indent-rigidly"),
         (Self::Jump, "jump"),
         (Self::Occur, "occur"),
+        (Self::Grep, "grep"),
         (Self::Apropos, "apropos"),
         (Self::BufferMenu, "buffer-menu"),
+        (Self::Bookmarks, "bookmarks"),
     ];
 
     pub fn all() -> impl Iterator<Item = Self> {

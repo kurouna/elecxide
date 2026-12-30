@@ -96,14 +96,15 @@ fn parse_fonts(s: &str) -> Vec<String> {
 
 /// 1 項目だけを書き換える。ほかの項目と並び順は変えない。
 pub(crate) fn remember(path: &Path, key: &str, value: Value) -> Result<(), String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut map = match fs::read_to_string(path) {
         Ok(json) => match serde_json::from_str(&json) {
             Ok(Value::Object(map)) => map,
             // 書きかけの設定を消さない
-            _ => return Err("config.json is not valid JSON; the setting was not saved".into()),
+            _ => return Err(format!("{name} is not valid JSON; \"{key}\" was not saved")),
         },
         Err(e) if e.kind() == ErrorKind::NotFound => Map::new(),
-        Err(e) => return Err(format!("config.json: {e}")),
+        Err(e) => return Err(format!("{name}: {e}")),
     };
     map.insert(key.into(), value);
     let json = format!("{:#}\n", Value::Object(map));
@@ -111,5 +112,5 @@ pub(crate) fn remember(path: &Path, key: &str, value: Value) -> Result<(), Strin
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| files::replace(path, json.as_bytes(), fs::metadata(path).ok().as_ref()));
-    written.map(|_| ()).map_err(|e| format!("config.json: {e}"))
+    written.map(|_| ()).map_err(|e| format!("{name}: {e}"))
 }

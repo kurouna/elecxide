@@ -7,6 +7,8 @@ use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use text::Wrap;
 
 use crate::command::{CommandSpec, Prefix};
+use crate::commands::grep::Grep;
+use crate::commands::project::Project;
 use crate::commands::{Catalog, Dabbrev, Register, Yank};
 use crate::display::Screen;
 use crate::event::{Effect, Input, Preedit, Request};
@@ -17,6 +19,7 @@ use crate::input::key::Chord;
 use crate::input::keymap::Keymaps;
 use crate::input::mode::Mode;
 use crate::input::mouse::Grab;
+use crate::memory::Memory;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::highlight::Highlights;
@@ -91,6 +94,13 @@ pub struct Editor {
     pub(crate) expanded: Vec<Range<usize>>,
     /// `next-error` がたどる一覧。
     pub(crate) results: Option<BufferId>,
+    pub(crate) grep: Option<Grep>,
+    pub(crate) project: Project,
+    pub(crate) memory: Memory,
+    /// 後始末で、カーソルを見える所に出すペイン。
+    pub(crate) reveals: Vec<WindowId>,
+    /// 失敗の理由。`execute` が返す。
+    pub(crate) failure: Option<String>,
     /// 飛んだ先。次のキーを打つまで目立たせる。
     pub(crate) locus: Option<(BufferId, Span)>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
@@ -139,6 +149,11 @@ impl Editor {
             renaming: Vec::new(),
             expanded: Vec::new(),
             results: None,
+            grep: None,
+            project: Project::default(),
+            memory: Memory::default(),
+            reveals: Vec::new(),
+            failure: None,
             locus: None,
             conflicts: VecDeque::new(),
             quitting: false,
@@ -294,6 +309,7 @@ impl Editor {
     }
 
     pub(crate) fn remove_buffer(&mut self, id: BufferId) {
+        self.note_places(&[id]);
         self.buffers.remove(&id);
         self.recent.retain(|b| *b != id);
         self.highlights.remove(&id);

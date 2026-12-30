@@ -1,12 +1,12 @@
 //! 元: elecxzy `keybinds/ConfigCommands.test.ts`、`utils/minibufferUtils.test.ts`
 
-use editor::{Effect, Options, Setting};
+use editor::{Effect, Options, Setting, Store};
 use serde_json::{Value, json};
 use testkit::Harness;
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
     let kept = |e: &Effect| match e {
-        Effect::Remember { key, value } => Some((*key, value.clone())),
+        Effect::Remember { store: Store::Settings, key, value } => Some((*key, value.clone())),
         _ => None,
     };
     h.effects.iter().filter_map(kept).collect()

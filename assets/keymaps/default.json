@@ -42,6 +42,11 @@
     "M-s l": "consult-line",
     "C-'": "avy-goto-char-timer",
     "M-h": "apropos-command",
+    "C-c c": "recentf-open-files",
+    "C-x p f": "project-find-file",
+    "C-c b": "bookmark-bmenu-list",
+    "C-x r l": "bookmark-bmenu-list",
+    "C-x r m": "bookmark-set",
     "C-x C-b": "list-buffers",
 
     "Enter": "newline",
@@ -233,10 +238,38 @@
     "M-p": "listing-previous",
     "q": "quit-window"
   },
+  "grep": {
+    "Enter": "listing-visit",
+    "f": "listing-visit",
+    "F4": "listing-visit",
+    "C-o": "listing-display",
+    "n": "next-error-no-select",
+    "p": "previous-error-no-select",
+    "Tab": "listing-next",
+    "M-n": "listing-next",
+    "S-Tab": "listing-previous",
+    "M-p": "listing-previous",
+    "}": "grep-next-file",
+    "{": "grep-previous-file",
+    "Space": "scroll-up-command",
+    "Backspace": "scroll-down-command",
+    "g": "grep-rerun",
+    "k": "kill-grep",
+    "q": "quit-window"
+  },
   "apropos": {
     "Enter": "listing-visit",
     "n": "next-line",
     "p": "previous-line",
+    "q": "quit-window"
+  },
+  "bookmarks": {
+    "Enter": "listing-visit",
+    "f": "listing-visit",
+    "n": "next-line",
+    "p": "previous-line",
+    "m": "bookmark-bmenu-delete",
+    "d": "bookmark-bmenu-delete",
     "q": "quit-window"
   },
   "buffer-menu": {

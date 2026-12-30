@@ -1,12 +1,14 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
 mod apropos;
+mod bookmark;
 mod buffer_menu;
 mod consult;
 mod dabbrev;
 mod edit;
 mod file;
 mod fill;
+pub(crate) mod grep;
 mod indent;
 mod jump;
 mod kill;
@@ -18,6 +20,7 @@ mod minibuffer;
 mod misc;
 mod motion;
 mod occur;
+pub(crate) mod project;
 mod prompt;
 mod rectangle;
 mod register;
@@ -71,7 +74,10 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     consult::COMMANDS,
     jump::COMMANDS,
     occur::COMMANDS,
+    grep::COMMANDS,
+    project::COMMANDS,
     apropos::COMMANDS,
+    bookmark::COMMANDS,
     buffer_menu::COMMANDS,
     replace::COMMANDS,
     file::COMMANDS,

@@ -71,6 +71,12 @@ fn decode_as(bytes: &[u8], skip: usize, name: &str) -> Decoded {
     Decoded { content, encoding: name.to_owned(), lossy }
 }
 
+/// 先頭の部分だけを見て、UTF-16 らしいか。
+pub(crate) fn is_utf16(head: &[u8]) -> bool {
+    let has_bom = BOMS.iter().any(|(bom, name)| name.starts_with("utf-16") && head.starts_with(bom));
+    has_bom || utf16_by_nuls(&head[..head.len() / 2 * 2]).is_some()
+}
+
 /// 半角文字の多い UTF-16 は、片側のバイトに NUL が並ぶ。
 fn utf16_by_nuls(bytes: &[u8]) -> Option<&'static str> {
     if bytes.is_empty() || !bytes.len().is_multiple_of(2) || !bytes.contains(&0) {

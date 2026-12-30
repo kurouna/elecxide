@@ -1,8 +1,10 @@
 //! 作って見せるバッファ (`*Occur*` など) の、行ごとの行き先。
 
 use std::ops::Range;
+use std::path::PathBuf;
 
 use crate::display::face::Face;
+use crate::files::Spot;
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
@@ -15,6 +17,11 @@ pub(crate) enum Target {
         at: Marker,
     },
     Buffer(BufferId),
+    /// まだ開いていないかもしれないファイル。
+    File {
+        path: PathBuf,
+        spot: Option<Spot>,
+    },
     /// `buffer` のペインでコマンドを実行する。
     Command {
         name: &'static str,
@@ -33,6 +40,18 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
+    /// `next-error` で順に訪ねるもの。
+    pub fn is_results(&self) -> bool {
+        matches!(self.layer, Layer::Occur | Layer::Grep)
+    }
+
+    /// `line` の行から続く項目を足す。
+    pub fn extend(&mut self, line: usize, page: Page) {
+        self.items.extend(page.items.into_iter().map(|(l, target)| (line + l, target)));
+    }
+}
+
+impl Listing {
     pub fn len(&self) -> usize {
         self.items.len()
     }
@@ -41,9 +60,13 @@ impl Listing {
         self.items.get(index).map(|(line, target)| (*line, target))
     }
 
-    /// その行の項目。
+    /// その行の項目。無ければ、次の項目を `Err` で返す。
+    pub fn near(&self, line: usize) -> Result<usize, usize> {
+        self.items.binary_search_by_key(&line, |(l, _)| *l)
+    }
+
     pub fn at_line(&self, line: usize) -> Option<usize> {
-        self.items.binary_search_by_key(&line, |(l, _)| *l).ok()
+        self.near(line).ok()
     }
 
     /// 今の行を示すための、最後に訪ねた行。
@@ -81,6 +104,11 @@ impl Page {
 
     pub fn len(&self) -> usize {
         self.items.len()
+    }
+
+    /// 1 行も無い。
+    pub fn is_empty(&self) -> bool {
+        self.lines == 0
     }
 
     pub fn finish(self, layer: Layer) -> (String, Vec<(Range<usize>, Face)>, Listing) {

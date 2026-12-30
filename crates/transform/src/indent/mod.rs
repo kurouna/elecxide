@@ -48,40 +48,38 @@ pub fn reindent(text: &Text, lines: Range<usize>, dialect: &'static Dialect, tab
         // 行頭の閉じ括弧の分は、もう字下げに出ている
         (columns_of(indentation(&line), tab_width) + (levels.net - levels.lowest) * tab).max(0)
     });
-    let with_tabs = uses_tabs(text, context.into_iter().chain(lines.clone()));
-    let mut edits = Vec::new();
+    // 文字列とコメントの続きは字下げではないので、タブか空白かを決めるのにも使わない
+    let mut more_tabs: i64 = context.map_or(0, |line| tab_vote(&text.line(line)));
+    let mut targets = Vec::new();
     for line in lines {
         let start = text.line_start(line);
         let line = text.line(line);
         let continues = scanner.continues();
         let levels = scanner.line(&line);
         if !continues {
-            let was = indentation(&line);
-            let (was, new) = if line.trim().is_empty() {
-                (&*line, String::new())
+            if line.trim().is_empty() {
+                targets.push((start, line.into_owned(), 0));
             } else {
-                (was, make(columns + levels.lowest * tab, tab_width, with_tabs))
-            };
-            if was != new {
-                edits.push((start..start + was.len(), new));
+                more_tabs += tab_vote(&line);
+                targets.push((start, indentation(&line).to_owned(), columns + levels.lowest * tab));
             }
         }
         columns = (columns + levels.net * tab).max(0);
     }
-    edits
+    let moved = targets.into_iter().filter_map(|(start, was, columns)| {
+        let new = make(columns, tab_width, more_tabs > 0);
+        (was != new).then(|| (start..start + was.len(), new))
+    });
+    moved.collect()
 }
 
-/// 字下げのある行の多くが、タブで始まる。
-fn uses_tabs(text: &Text, lines: impl Iterator<Item = usize>) -> bool {
-    let mut more_tabs = 0;
-    for line in lines.filter(|l| !is_blank_line(text, *l)) {
-        match text.char_at(text.line_start(line)) {
-            Some('\t') => more_tabs += 1,
-            Some(' ') => more_tabs -= 1,
-            _ => {}
-        }
+/// 行頭がタブなら 1、空白なら -1。多い方で字下げを作る。
+fn tab_vote(line: &str) -> i64 {
+    match line.as_bytes().first() {
+        Some(b'\t') => 1,
+        Some(b' ') => -1,
+        _ => 0,
     }
-    more_tabs > 0
 }
 
 /// 改行した後の字下げ。

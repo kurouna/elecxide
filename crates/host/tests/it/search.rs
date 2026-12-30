@@ -1,0 +1,166 @@
+//! 元: elecxzy `electron/main/grep/{grepCore,grepScan}.test.ts`、`electron/main/ProjectFilesService.test.ts`
+
+use std::fs;
+use std::path::Path;
+
+use constants::search::MAX_MATCHES;
+use editor::{FileMatches, GrepQuery, SearchEnd, SearchSummary};
+use host::search::{Stop, grep, list_files, project_root};
+use proptest::prelude::*;
+use tempfile::TempDir;
+
+fn tree(files: &[(&str, &[u8])]) -> TempDir {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, content) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(path, content).expect("write");
+    }
+    dir
+}
+
+fn query(dir: &Path, pattern: &str) -> GrepQuery {
+    let dir = dir.to_owned();
+    GrepQuery { pattern: pattern.into(), literal: false, case_sensitive: false, files: String::new(), dir }
+}
+
+fn run(query: &GrepQuery) -> (Vec<FileMatches>, SearchSummary) {
+    let mut all = Vec::new();
+    let summary = grep(query, &Stop::new(false), |found| all.extend(found));
+    (all, summary)
+}
+
+/// `名前:行:本文` の並び。
+fn rows(files: &[FileMatches]) -> Vec<String> {
+    let rows = files.iter().flat_map(|f| f.lines.iter().map(move |l| (f, l)));
+    rows.map(|(f, l)| format!("{}:{}:{}", f.name.replace('\\', "/"), l.line + 1, l.text)).collect()
+}
+
+fn listed(dir: &Path) -> Vec<String> {
+    let mut all = Vec::new();
+    assert!(!list_files(dir, &Stop::new(false), |found| all.extend(found)));
+    all
+}
+
+#[test]
+fn matches_come_in_file_order() {
+    let dir =
+        tree(&[("b/x.rs", b"no\nlet foo;\r\nfoo foo"), ("a.txt", b"foo"), ("c.md", b"Foo bar"), ("d", b"")]);
+    let (files, summary) = run(&query(dir.path(), "foo"));
+    assert_eq!(rows(&files), ["a.txt:1:foo", "b/x.rs:2:let foo;", "b/x.rs:3:foo foo", "c.md:1:Foo bar"]);
+    assert_eq!((summary.matches, summary.files, &summary.end), (5, 3, &SearchEnd::Finished));
+    assert_eq!(files[1].lines[1].found, [0..3, 4..7]);
+}
+
+#[test]
+fn letters_and_regexps() {
+    let dir = tree(&[("a.txt", "a.c\nabc\nΑ日本\n".as_bytes())]);
+    let find = |pattern: &str, literal: bool| {
+        rows(&run(&GrepQuery { literal, ..query(dir.path(), pattern) }).0).join(",")
+    };
+    assert_eq!(find("a.c", false), "a.txt:1:a.c,a.txt:2:abc");
+    assert_eq!(find("a.c", true), "a.txt:1:a.c");
+    assert_eq!(find("^a|本$", false), "a.txt:1:a.c,a.txt:2:abc,a.txt:3:Α日本");
+    assert_eq!(find("A", false), "", "大文字を打てば区別する");
+    let (_, summary) = run(&query(dir.path(), "("));
+    assert!(matches!(summary.end, SearchEnd::Failed(_)));
+}
+
+#[test]
+fn an_empty_match_counts_once_a_line() {
+    let dir = tree(&[("a.txt", b"xyz\n\n")]);
+    let (files, summary) = run(&query(dir.path(), "a*"));
+    assert_eq!((summary.matches, files[0].lines[0].found.as_slice()), (3, std::slice::from_ref(&(0..0))));
+}
+
+#[test]
+fn file_names_are_filtered() {
+    let dir = tree(&[("a.ts", b"x"), ("b.TS", b"x"), ("c.md", b"x"), ("Makefile", b"x"), ("d.tsx", b"x")]);
+    let names = |files: &str| {
+        let query = GrepQuery { files: files.into(), ..query(dir.path(), "x") };
+        run(&query).0.into_iter().map(|f| f.name).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(names("*.ts"), "a.ts b.TS");
+    assert_eq!(names("*.ts;*.md"), "a.ts b.TS c.md");
+    assert_eq!(names("?.ts*  Make*"), "Makefile a.ts b.TS d.tsx");
+    assert_eq!(names("*.*"), "Makefile a.ts b.TS c.md d.tsx");
+    let (_, summary) = run(&GrepQuery { files: "src/*.ts".into(), ..query(dir.path(), "x") });
+    assert_eq!(summary.end, SearchEnd::Failed("File patterns match names only, not paths: src/*.ts".into()));
+}
+
+#[test]
+fn encodings_are_read_and_binaries_are_skipped() {
+    let utf16: Vec<u8> =
+        [0xFF, 0xFE].into_iter().chain("日本 x".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+    let dir = tree(&[
+        ("bin", b"x\0\0x"),
+        ("sjis.txt", b"\x93\xFA\x96\x7B x \x82\xA0\x82\xA2\x82\xA4"),
+        ("u16.txt", &utf16),
+    ]);
+    let (files, summary) = run(&query(dir.path(), "本 x"));
+    let encodings: Vec<_> = files.iter().map(|f| f.encoding.as_str()).collect();
+    assert_eq!((encodings, summary.binary), (vec!["shift_jis", "utf-16le-with-signature"], 1));
+}
+
+#[test]
+fn ignored_files_are_left_out() {
+    let dir = tree(&[
+        (".git/config", b"x"),
+        (".gitignore", b"/target\n*.log\n"),
+        ("src/a.rs", b"x"),
+        ("src/a.log", b"x"),
+        ("target/b.rs", b"x"),
+        ("node_modules/c.js", b"x"),
+    ]);
+    assert_eq!(listed(dir.path()), [".gitignore", "src/a.rs"]);
+    assert_eq!(rows(&run(&query(dir.path(), "x")).0), ["src/a.rs:1:x"]);
+    assert_eq!(project_root(&dir.path().join("src")), dir.path());
+}
+
+#[test]
+fn without_a_repository_the_folder_is_the_root() {
+    let dir = tree(&[("a/b.txt", b"")]);
+    let inner = dir.path().join("a");
+    // 一時フォルダの上に作業ツリーがあれば、そちらになる
+    assert!(inner.starts_with(project_root(&inner)));
+}
+
+#[test]
+fn too_many_matches_stop_the_search() {
+    let many = "x\n".repeat(MAX_MATCHES + 5);
+    let dir = tree(&[("a", many.as_bytes()), ("b", b"x")]);
+    let (files, summary) = run(&query(dir.path(), "x"));
+    assert_eq!((summary.matches, summary.end), (MAX_MATCHES, SearchEnd::Limit));
+    assert_eq!((files.len(), files[0].lines.len()), (1, MAX_MATCHES));
+}
+
+#[test]
+fn a_stopped_search_ends() {
+    let dir = tree(&[("a", b"x")]);
+    let mut count = 0;
+    let summary = grep(&query(dir.path(), "x"), &Stop::new(true), |_| count += 1);
+    assert_eq!((summary.end, count), (SearchEnd::Killed, 0));
+}
+
+#[test]
+fn a_missing_folder_is_an_error() {
+    let (_, summary) = run(&query(Path::new("no/such/dir"), "x"));
+    assert!(matches!(summary.end, SearchEnd::Failed(reason) if reason.contains("is not a directory")));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    /// 並行に調べても、1 行ずつ数えたものと同じになる。
+    #[test]
+    fn nothing_is_lost(contents in prop::collection::vec("[ab\n]{0,40}", 0..30)) {
+        let names: Vec<_> = (0..contents.len()).map(|i| format!("{i:03}")).collect();
+        let files: Vec<_> = names.iter().zip(&contents).map(|(n, c)| (n.as_str(), c.as_bytes())).collect();
+        let dir = tree(&files);
+        let mut expected = Vec::new();
+        for (name, content) in names.iter().zip(&contents) {
+            let lines = content.split('\n').enumerate().filter(|(_, l)| l.contains("ab"));
+            expected.extend(lines.map(|(i, l)| format!("{name}:{}:{l}", i + 1)));
+        }
+        prop_assert_eq!(rows(&run(&query(dir.path(), "ab")).0), expected);
+    }
+}

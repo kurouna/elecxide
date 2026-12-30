@@ -156,6 +156,13 @@ fn program() -> impl Strategy<Value = Vec<String>> {
     })
 }
 
+#[test]
+fn string_contents_do_not_choose_tabs() {
+    let lines = ["\tf(`", " a", " b`);", "{", "x", "}"];
+    let out = run(&lines, 0..lines.len(), &Dialect::JAVASCRIPT, TAB);
+    assert_eq!(out, ["f(`", " a", " b`);", "{", "\tx", "}"]);
+}
+
 proptest! {
     /// 字下げを剥がしても戻り、整ったものは動かず、どの範囲だけを揃えても同じになる。
     #[test]

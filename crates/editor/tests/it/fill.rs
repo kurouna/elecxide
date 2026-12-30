@@ -1,7 +1,7 @@
 //! 元: elecxzy `keybinds/EmacsCommands.commands.test.ts` (fill)、`utils/autoFill.test.ts`。
 //! 折り方そのものは `transform` で確かめる。
 
-use editor::{Effect, Input, Options};
+use editor::{Effect, Input, Options, Store};
 use testkit::Harness;
 
 fn with_column(wrap_column: usize, auto_fill: bool, marked: &str) -> Harness {
@@ -44,7 +44,9 @@ fn setting_the_wrap_column() {
     let mut h = with_column(70, false, "あい|うえ");
     assert_eq!(h.keys("C-u 4 0 C-x f").message(), "Wrap column set to 40 (was 70)");
     assert_eq!(h.keys("C-u C-x f").message(), "Wrap column set to 4 (was 40)");
-    assert!(matches!(&h.effects[1], Effect::Remember { key: "wrapColumn", value } if value == 4));
+    assert!(
+        matches!(h.effects.last(), Some(Effect::Remember { store: Store::Settings, key: "wrapColumn", value }) if value == 4)
+    );
     h.keys("C-x f 9 0 0 Enter");
     assert!(h.editor.prompt().is_some(), "直せるように開いたまま");
     h.keys("Backspace Enter");

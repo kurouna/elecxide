@@ -55,6 +55,8 @@ pub(crate) const SETTINGS: &[Setting] = &[
         Flag(|o| &mut o.electric_pair), "whether closing brackets and quotes are inserted automatically"),
     setting("electricIndentMode", "electric-indent-mode", "Electric Indent Mode", &["electric-indent-mode"],
         Flag(|o| &mut o.electric_indent), "whether new lines are indented"),
+    setting("savePlaceMode", "save-place-mode", "Save Place Mode", &["save-place-mode"],
+        Flag(|o| &mut o.save_place), "whether a reopened file starts where you left it"),
     setting("autoFillMode", "auto-fill-mode", "Auto Fill Mode", &["auto-fill-mode"],
         Flag(|o| &mut o.auto_fill), "whether lines are broken at the wrap column as you type"),
     setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],

@@ -6,7 +6,7 @@ use transform::{Fill, fill, paragraph_around};
 
 use super::{EDITS, NONE, lines::selected_lines, prompt};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source};
-use crate::event::Effect;
+use crate::event::{Effect, Store};
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
 
@@ -70,7 +70,11 @@ fn set_column(c: &mut Context<'_>) -> CommandResult {
     };
     let column = column(n)?;
     let previous = std::mem::replace(&mut c.editor.options.wrap_column, column);
-    c.editor.effects.push(Effect::Remember { key: "wrapColumn", value: column.into() });
+    c.editor.effects.push(Effect::Remember {
+        store: Store::Settings,
+        key: "wrapColumn",
+        value: column.into(),
+    });
     c.echo(format!("Wrap column set to {column} (was {previous})"));
     Ok(())
 }

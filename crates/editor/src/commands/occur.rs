@@ -30,8 +30,7 @@ fn occur(c: &mut Context<'_>) -> CommandResult {
         Some(n) => format!("{n} matches for \"{query}\" in buffer {name}"),
         None => format!("Showing first {} matching lines for \"{query}\" in buffer {name}", page.len()),
     });
-    c.editor.show_listing("*Occur*", Layer::Occur, page);
-    c.editor.results = Some(c.editor.view().buffer);
+    c.editor.results = Some(c.editor.show_listing("*Occur*", Layer::Occur, page));
     Ok(())
 }
 

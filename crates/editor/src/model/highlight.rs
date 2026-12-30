@@ -18,6 +18,11 @@ impl Highlights {
         Self { seq, spans }
     }
 
+    /// 本文の `at` から後の色を足す。もうある色より後ろでなければならない。
+    pub fn extend(&mut self, at: usize, spans: Vec<(Range<usize>, Face)>) {
+        self.spans.extend(spans.into_iter().map(|(r, face)| (at + r.start..at + r.end, face)));
+    }
+
     /// 本文の今の版に合わせる。古すぎれば捨てる。
     pub fn catch_up(&mut self, log: &ChangeLog) {
         if self.seq == log.seq() {

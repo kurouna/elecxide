@@ -6,7 +6,7 @@ use crate::command::{Ask, CommandResult, CommandSpec, Context, Prefix, Source, T
 use crate::commands;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
-use crate::event::{Effect, Handled, Input, Preedit};
+use crate::event::{Effect, Handled, Input, Outcome, Preedit};
 use crate::files::OpenPlan;
 use crate::host::{Host, TextMeasure};
 use crate::input::key::{Chord, Key, describe};
@@ -19,7 +19,10 @@ use crate::window::layout::WindowId;
 /// 順に行う仕事。ファイルを開いている間はここで待つ。
 #[derive(Debug)]
 pub(crate) enum Step {
+    /// マクロの 1 打。
     Input(Input),
+    /// ファイルを待つ間に打たれた分。
+    Typed(Input),
     Open(OpenPlan),
     /// 残りの回数だけマクロを打つ。本文の合計が `limit` を超えたらやめる。
     Macro {
@@ -103,16 +106,8 @@ impl Editor {
                 self.cancel_opening()
             }
             Input::Key(chord) if self.opening.is_some() && chord.printable().is_some() => return Handled::No,
-            input => {
-                if let Some(recording) = &mut self.macros.recording {
-                    recording.push(input.clone());
-                }
-                if self.opening.is_some() {
-                    self.steps.push_back(Step::Input(input));
-                } else {
-                    handled = self.step(input, host);
-                }
-            }
+            input if self.opening.is_some() => self.steps.push_back(Step::Typed(input)),
+            input => handled = self.typed(input, host),
         }
         self.drain(host);
         self.settle(host);
@@ -120,13 +115,31 @@ impl Editor {
     }
 
     /// 名前でコマンドを実行する。足りない引数があれば、ミニバッファで尋ねる。
-    pub fn execute(&mut self, name: &str, prefix: Option<Prefix>, args: Vec<String>, host: &mut dyn Host) {
+    pub fn execute(
+        &mut self,
+        name: &str,
+        prefix: Option<Prefix>,
+        args: Vec<String>,
+        host: &mut dyn Host,
+    ) -> Outcome {
+        (self.echo, self.failure) = (None, None);
         match self.catalog.get(name) {
-            Some(spec) => self.run(spec, prefix, args, host),
-            None => self.echo(format!("Unknown command: {name}")),
+            Some(spec) => match self.checked(spec, prefix, args) {
+                Ok(args) => self.run(spec, prefix, args, host),
+                Err(reason) => self.fail(reason),
+            },
+            None => self.fail(format!("Unknown command: {name}")),
         }
         self.drain(host);
         self.settle(host);
+        if let Some(reason) = self.failure.take() {
+            return Outcome::Failed(reason);
+        }
+        match self.mode.prompt() {
+            Some(mb) => Outcome::Asking(mb.label.clone()),
+            None if self.opening.is_some() => Outcome::Working,
+            None => Outcome::Done(self.echo.clone()),
+        }
     }
 
     /// カーソルと選択を置く。`mark` があれば、そこからカーソルまでを選ぶ。
@@ -158,6 +171,7 @@ impl Editor {
         {
             match step {
                 Step::Input(input) => _ = self.step(input, host),
+                Step::Typed(input) => self.typed_ahead(input, host),
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd { buffer, first } => {
@@ -188,6 +202,25 @@ impl Editor {
         for input in self.macros.last.iter().rev() {
             self.steps.push_front(Step::Input(input.clone()));
         }
+    }
+
+    /// 使う人の入力。マクロの再生と違って、記録する。
+    fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        if let Some(recording) = &mut self.macros.recording {
+            recording.push(input.clone());
+        }
+        self.step(input, host)
+    }
+
+    /// ファイルを待つ間に打たれた分。文字は、割り当てのあるキーだったかもしれない。
+    fn typed_ahead(&mut self, input: Input, host: &mut dyn Host) {
+        if let Input::Text(s) = &input
+            && let Ok(c) = s.parse::<char>()
+            && self.typed(Input::Key(Chord::plain(Key::Char(c))), host) == Handled::Yes
+        {
+            return;
+        }
+        _ = self.typed(input, host);
     }
 
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {
@@ -227,8 +260,13 @@ impl Editor {
                 display::reveal_cursor(rows, view, below);
             });
         }
+        for window in std::mem::take(&mut self.reveals) {
+            self.with_rows(window, host, |rows, view| display::reveal_cursor(rows, view, 0));
+        }
         if self.quitting && self.saving.is_empty() && self.renaming.is_empty() {
             self.quitting = false;
+            let all: Vec<_> = self.buffers.keys().copied().collect();
+            self.note_places(&all);
             self.effects.push(Effect::Quit);
         }
     }
@@ -496,6 +534,7 @@ impl Editor {
         if let Some(end) = self.steps.iter().position(|s| matches!(s, Step::MacroEnd { .. })) {
             self.steps.drain(..end);
         }
+        self.failure = Some(message.clone());
         self.echo(message);
     }
 }

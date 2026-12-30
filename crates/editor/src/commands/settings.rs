@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use super::NONE;
 use super::prompt::matching;
 use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
-use crate::event::Effect;
+use crate::event::{Effect, Store};
 use crate::setting::{SETTINGS, Setting};
 
 /// `set-` `get-` と切り替え。同じ名前のコマンドがほかにあれば、そちらを使う。
@@ -78,7 +78,7 @@ impl crate::editor::Editor {
         let mut options = self.options.clone();
         if setting.set(&mut options, &value).is_some() {
             self.set_options(options);
-            self.effects.push(Effect::Remember { key: setting.key, value });
+            self.effects.push(Effect::Remember { store: Store::Settings, key: setting.key, value });
         }
     }
 }

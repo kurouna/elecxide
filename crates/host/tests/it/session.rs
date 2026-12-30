@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use editor::{Chord, Face, Handled, Input};
+use editor::{Bottom, Chord, Face, Handled, Input};
 use host::{Paths, Request, Session};
 use tempfile::TempDir;
 use testkit::FakeHost;
@@ -178,4 +178,59 @@ fn quitting_with_the_real_helper_is_quick() {
     let start = std::time::Instant::now();
     r.session.shut_down();
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}
+
+#[test]
+fn searching_files_and_going_to_a_match() {
+    let mut r = start(&[("a.txt", "one\n"), ("b.txt", "x\nsome one\n")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    // 保存してから探す
+    r.keys("o n e Space M-x g r e p Enter C-a C-k o n e Enter Enter Enter y");
+    r.until("検索の終わり", |s| s.editor().message().is_some_and(|m| m.starts_with("Grep finished")));
+    let text = r.text();
+    let rows: Vec<_> = text.lines().skip(3).collect();
+    let end = "Grep finished with 3 matches found (2 files)";
+    assert_eq!(rows, ["a.txt:1:one one", "b.txt:2:some one", "", end]);
+    r.keys("M-n M-n Enter");
+    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
+    assert_eq!(r.session.editor().view().cursor(), "x\nsome ".len());
+}
+
+#[test]
+fn picking_a_project_file() {
+    let mut r = start(&[("a.txt", "a"), ("notes.md", "n")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("C-x p f n o t");
+    r.until("一覧", |s| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        matches!(frame.bottom, Bottom::Prompt { popup, .. } if popup.items == ["notes.md"])
+    });
+    r.keys("Enter");
+    r.until("読み込み", |s| s.editor().buffer().name == "notes.md");
+}
+
+#[test]
+fn what_was_learned_is_there_next_time() {
+    let mut r = start(&[("a.txt", "one\ntwo\n")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("C-n C-f C-x r m C-x C-c");
+    assert!(r.session.take_requests().contains(&Request::Quit));
+    r.session.shut_down();
+
+    let root = r.dir.path().to_owned();
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root };
+    let (sender, woken) = channel();
+    r.woken = woken;
+    r.session = Session::start(&paths, vec!["a.txt".into()], Arc::new(move || _ = sender.send(())));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    assert_eq!(r.session.editor().view().cursor(), 5);
+    r.keys("C-c b");
+    assert!(r.text().starts_with("a.txt  "), "{}", r.text());
+}
+
+#[test]
+fn a_broken_state_file_starts_empty() {
+    let mut r = start(&[("a.txt", "one"), ("state.json", "[")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    assert_eq!(r.text(), "one");
 }

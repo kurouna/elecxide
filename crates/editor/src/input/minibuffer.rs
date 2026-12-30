@@ -43,10 +43,14 @@ pub(crate) struct Minibuffer {
     pub history_at: Option<usize>,
     /// 候補を作ったときの版。
     pub completed_at: Option<u64>,
+    /// 最後に候補を作った入力の版。候補だけが増えたのと見分ける。
+    pub typed_at: Option<u64>,
     /// 候補を見せる前のペイン。
     pub origin: Option<(WindowId, View)>,
     /// いま見せている候補。
     pub shown: Option<String>,
+    /// 候補を集めている仕事。
+    pub task: Option<Request>,
     /// 打つのが止まるのを待っている。
     pub pause: Option<Request>,
 }
@@ -73,8 +77,10 @@ impl Minibuffer {
             notice: None,
             history_at: None,
             completed_at: None,
+            typed_at: None,
             origin: None,
             shown: None,
+            task: None,
             pause: None,
         }
     }

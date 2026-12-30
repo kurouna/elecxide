@@ -4,18 +4,22 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use editor::{Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, TextMeasure};
+use editor::{
+    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, Store, TextMeasure,
+};
 use text::LineEnding;
 
 use crate::highlighter::Highlighter;
 use crate::input_method::{Composer, Mozc};
+use crate::search::Stop;
 use crate::settings::{InputMethod, Settings};
 use crate::theme::Theme;
-use crate::worker::{self, Job};
+use crate::worker::{self, Job, Worker};
 
 /// 裏の仕事が終わったことを UI に知らせる。どのスレッドからも呼ばれる。
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -49,13 +53,16 @@ pub struct Session {
     settings: Settings,
     theme: Theme,
     config_file: PathBuf,
+    state_file: PathBuf,
     engine: Engine,
-    jobs: Sender<Job>,
+    jobs: Worker,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
     sender: Sender<HostEvent>,
     wake: Wake,
     requests: Vec<Request>,
+    /// 走っている仕事と、それを止める印。
+    tasks: Vec<(editor::Request, Arc<Stop>)>,
 }
 
 impl Session {
@@ -90,6 +97,10 @@ impl Session {
             editor.set_keymaps(keymaps);
         }
 
+        let state_file = paths.config.join("state.json");
+        let state = fs::read_to_string(&state_file).ok().and_then(|json| serde_json::from_str(&json).ok());
+        editor.restore(&state.unwrap_or_default());
+
         let (sender, events) = channel();
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));
@@ -104,9 +115,11 @@ impl Session {
             settings,
             theme,
             config_file,
+            state_file,
             engine,
             events,
             requests: Vec::new(),
+            tasks: Vec::new(),
         };
         for file in files {
             session.editor.open(paths.current.join(file));
@@ -145,8 +158,10 @@ impl Session {
         std::mem::take(&mut self.requests)
     }
 
-    /// 終える前に呼ぶ。変換エンジンが学習を書き終えるのを待つ。
+    /// 終える前に呼ぶ。頼んだ書き込みと、変換エンジンの学習が終わるのを待つ。
     pub fn shut_down(&mut self) {
+        self.tasks.iter().for_each(|(_, stop)| stop.store(true, Relaxed));
+        self.jobs.finish();
         self.engine = Engine::Off;
     }
 
@@ -219,8 +234,24 @@ impl Session {
                 Effect::Save(request, save) => Job::Save(request, save),
                 Effect::Rename { request, from, to } => Job::Rename { request, from, to },
                 Effect::List { request, dir } => Job::List(request, dir),
-                Effect::Remember { key, value } => {
-                    Job::Remember { path: self.config_file.clone(), key, value }
+                Effect::Remember { store, key, value } => {
+                    let path = match store {
+                        Store::Settings => &self.config_file,
+                        Store::State => &self.state_file,
+                    };
+                    Job::Remember { path: path.clone(), key, value }
+                }
+                Effect::Start(request, task) => {
+                    let stop = Arc::new(Stop::new(false));
+                    // 終わった仕事は、もう誰も止めるのを見ていない
+                    self.tasks.retain(|(_, stop)| Arc::strong_count(stop) > 1);
+                    self.tasks.push((request, stop.clone()));
+                    Job::Start { request, task, stop }
+                }
+                Effect::Cancel(request) => {
+                    let running = self.tasks.iter().filter(|(r, _)| *r == request);
+                    running.for_each(|(_, stop)| stop.store(true, Relaxed));
+                    continue;
                 }
                 Effect::Timer { request, after } => {
                     self.start_timer(request, after);
@@ -237,8 +268,7 @@ impl Session {
                     continue;
                 }
             };
-            // 相手のスレッドは `Session` より先に終わらない
-            let _ = self.jobs.send(job);
+            self.jobs.send(job);
         }
         rest
     }

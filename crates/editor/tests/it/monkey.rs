@@ -1,8 +1,8 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
-use editor::{Edits, HostEvent, Input};
+use editor::{Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, SearchSummary, Task};
 use proptest::prelude::*;
-use testkit::Harness;
+use testkit::{Harness, root};
 
 const KEYS: &[&str] = &[
     "M-s o",
@@ -12,6 +12,14 @@ const KEYS: &[&str] = &[
     "M-g n",
     "M-g p",
     "C-'",
+    "C-x p f",
+    "C-c c",
+    "C-c b",
+    "C-x r m",
+    "M-x g r e p Enter",
+    "M-n",
+    "}",
+    "g",
     "n",
     "q",
     "a",
@@ -112,6 +120,36 @@ fn edit_from_outside(h: &mut Harness, seed: usize) {
     let _ = h.send(Input::Host(HostEvent::Edits(edits)));
 }
 
+/// 裏の仕事が、2 回に分けて見つけたことにする。開いているファイルと、無いファイルと、行き過ぎた位置。
+fn answer_tasks(h: &mut Harness) {
+    let started = |e: &mut Effect| matches!(e, Effect::Start(..));
+    for effect in h.effects.extract_if(.., started).collect::<Vec<_>>() {
+        let Effect::Start(request, task) = effect else { continue };
+        let events = match task {
+            Task::ListFiles { .. } => ["test.txt", "none"].map(|name| {
+                let end = (name == "none").then_some(false);
+                HostEvent::Files(request, FileList { root: root(), files: vec![name.into()], end })
+            }),
+            Task::Grep(_) => {
+                let line = |line, found| MatchedLine {
+                    line,
+                    text: "日本 x".into(),
+                    is_cut: true,
+                    found: vec![found],
+                };
+                let lines = vec![line(1, 1..2), line(99, 0..500)];
+                let name = "test.txt".to_owned();
+                let file = FileMatches { path: root().join(&name), name, encoding: "utf-8".into(), lines };
+                let summary = SearchSummary { matches: 2, files: 1, ..SearchSummary::default() };
+                [HostEvent::Matches(request, vec![file]), HostEvent::Searched(request, summary)]
+            }
+        };
+        for event in events {
+            let _ = h.send(Input::Host(event));
+        }
+    }
+}
+
 proptest! {
     #[test]
     fn random_keys_keep_the_editor_sound(keys in prop::collection::vec(0..KEYS.len() + 8, 0..120)) {
@@ -121,6 +159,7 @@ proptest! {
                 Some(key) => _ = h.keys(key),
                 None => edit_from_outside(&mut h, k),
             }
+            answer_tasks(&mut h);
             let frame = h.frame();
             let active: Vec<_> = frame.windows.iter().filter(|w| w.is_active).collect();
             prop_assert_eq!(active.len(), 1);

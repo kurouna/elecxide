@@ -29,6 +29,8 @@ pub struct Options {
     /// 構文に色を付ける。
     pub font_lock: bool,
     pub datetime_format: String,
+    /// ファイルを開き直したら、前にいた位置から始める。
+    pub save_place: bool,
 }
 
 impl Default for Options {
@@ -51,6 +53,7 @@ impl Default for Options {
             show_paren: true,
             font_lock: true,
             datetime_format: DATETIME_FORMAT.into(),
+            save_place: true,
         }
     }
 }

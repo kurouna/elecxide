@@ -11,6 +11,7 @@ use transform::deindent;
 
 use crate::display::Rows;
 use crate::editor::Editor;
+use crate::event::Request;
 use crate::host::{Host, TextMeasure};
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillSide;
@@ -164,6 +165,8 @@ pub struct ArgSpec {
     pub(crate) check: fn(&Ask<'_>, String) -> Result<String, String>,
     /// 尋ねる必要があるか。無ければ空文字で埋める。
     pub(crate) needed: fn(&Ask<'_>) -> bool,
+    /// 尋ね始めるときに、候補を集める仕事を始める。閉じれば止める。
+    pub(crate) prepare: Option<fn(&mut Editor) -> Option<Request>>,
     /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
     pub(crate) preview: Option<fn(&mut Editor, &str)>,
     /// 打つのがこれだけ止まったら確定する。
@@ -195,6 +198,7 @@ impl ArgSpec {
             initial: |_| String::new(),
             check: |_, s| Ok(s),
             needed: |_| true,
+            prepare: None,
             preview: None,
             pause: None,
         }
@@ -212,6 +216,11 @@ impl ArgSpec {
 
     pub(crate) const fn needed(mut self, needed: fn(&Ask<'_>) -> bool) -> Self {
         self.needed = needed;
+        self
+    }
+
+    pub(crate) const fn prepare(mut self, prepare: fn(&mut Editor) -> Option<Request>) -> Self {
+        self.prepare = Some(prepare);
         self
     }
 
