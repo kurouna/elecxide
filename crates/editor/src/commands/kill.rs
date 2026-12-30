@@ -43,7 +43,7 @@ fn kill_line(c: &mut Context<'_>) -> CommandResult {
     if n.is_none() && c.doc().buffer.visual_line {
         let row = c.on_screen(|rows, view| {
             let row = rows.row_at(view.cursor);
-            row.wraps().then_some(view.cursor..row.range.end)
+            row.wraps().then(|| view.cursor..rows.next_start(&row))
         });
         if let Some(range) = row {
             c.kill(range, KillSide::After);

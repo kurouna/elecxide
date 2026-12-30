@@ -21,8 +21,9 @@ mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY};
+pub use display::blocks::{BlockRow, Side};
 pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
-pub use editor::Editor;
+pub use editor::{Block, Editor};
 pub use environment::Environment;
 pub use event::{
     DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile, MatchedLine,

@@ -5,7 +5,7 @@ use constants::editing::MAX_REPEAT_BYTES;
 use crate::command::{Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
 use crate::display::{self, Rows};
-use crate::editor::{Editor, Viewport};
+use crate::editor::{Editor, Place, Viewport};
 use crate::event::{Effect, Handled, Input, Outcome, Preedit};
 use crate::files::OpenPlan;
 use crate::host::{Host, TextMeasure};
@@ -52,7 +52,7 @@ impl Editor {
             }
             Input::Scroll { window, rows: n } => {
                 _ = self.with_rows(window, host, |rows, view| {
-                    view.top = display::clamp(rows, rows.step(view.top, n));
+                    view.top = display::clamp(rows, rows.step(&view.top, n));
                 })
             }
             Input::ScrollTo { window, progress } => {
@@ -202,17 +202,10 @@ impl Editor {
         self.buffers.touch(self.view().buffer);
         self.refresh_minibuffer();
         if std::mem::take(&mut self.display.reveal) {
-            let composing = self.composing().to_owned();
-            self.with_rows(self.windows.active(), host, |rows, view| {
-                // 変換中の文字で伸びる段も見せる
-                let row = rows.row_at(view.cursor);
-                let before = rows.text.slice(row.range.start..view.cursor);
-                let below = if composing.is_empty() { 0 } else { rows.breaks(&(before + &*composing)).len() };
-                display::reveal_cursor(rows, view, below);
-            });
+            self.with_rows(self.windows.active(), host, display::reveal_cursor);
         }
         for window in std::mem::take(&mut self.display.reveals) {
-            self.with_rows(window, host, |rows, view| display::reveal_cursor(rows, view, 0));
+            self.with_rows(window, host, display::reveal_cursor);
         }
         if self.files.take_quit() {
             let all: Vec<_> = self.buffers.ids().collect();
@@ -404,9 +397,9 @@ impl Editor {
         measure: &dyn TextMeasure,
         body: impl FnOnce(&Rows<'_>, &mut View) -> R,
     ) -> Option<R> {
-        let screen = self.screen(window, measure);
+        let layout = self.layout(Place::Window(window), measure);
         let view = self.windows.view_mut(window)?;
-        Some(body(&Rows::new(self.buffers[view.buffer].text(), screen, measure), view))
+        Some(body(&Rows::new(self.buffers[view.buffer].text(), layout, measure), view))
     }
 
     // --- コマンド ---

@@ -69,8 +69,8 @@ impl Painter {
         window.with_content_mask(Some(ContentMask { bounds: bounds(body) }), |window| {
             for (i, row) in w.rows.iter().enumerate() {
                 let y = self.geometry.row_y(w, i);
-                if row.is_current
-                    && let Some(color) = self.theme.style(Face::CurrentLine).background
+                if let Some(tint) = row.tint
+                    && let Some(color) = self.theme.style(tint).background
                 {
                     window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
                 }

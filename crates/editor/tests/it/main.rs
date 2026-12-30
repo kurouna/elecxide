@@ -6,6 +6,7 @@ mod fill;
 mod frame;
 mod grep;
 mod indent;
+mod insert;
 mod jump;
 mod keymap;
 mod keys;

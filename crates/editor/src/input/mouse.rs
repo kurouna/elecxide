@@ -5,7 +5,7 @@ use std::ops::Range;
 use text::Text;
 
 use crate::display::Rows;
-use crate::editor::Editor;
+use crate::editor::{Editor, Place};
 use crate::host::TextMeasure;
 use crate::model::marker::Span;
 use crate::window::layout::WindowId;
@@ -113,11 +113,11 @@ impl Editor {
         let (_, rect) = rects.iter().find(|(id, _)| *id == window)?;
         let view = self.windows.view(window)?;
         let buffer = &self.buffers[view.buffer];
-        let rows = Rows::new(buffer.text(), self.screen(window, measure), measure);
+        let rows = Rows::new(buffer.text(), self.layout(Place::Window(window), measure), measure);
         let down = f64::from((y - rect.y) / self.display.viewport.line_height) + view.top.hidden;
-        let (row, _) = rows.walk(&rows.row_at(view.top.at), down.floor() as i64);
+        let (row, _) = rows.walk(&rows.top(&view.top), down.floor() as i64);
         let has_cursor = rows.row_at(view.cursor) == row;
         let x = x - rect.x - self.gutter(buffer, measure) + if has_cursor { view.scroll_x } else { 0. };
-        Some(rows.byte_at(&row, has_cursor.then_some(view.cursor), x))
+        Some(rows.byte_at(&row, view.cursor, x))
     }
 }

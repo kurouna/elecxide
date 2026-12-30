@@ -3,8 +3,7 @@ use text::{Text, byte_at_column, column_at_byte};
 
 use super::{FIELD, NONE, TRANSPARENT, VERTICAL, prompt};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Prefix, Source};
-use crate::display::{self, Rows, Screen};
-use crate::host::TextMeasure;
+use crate::display::{self, Screen};
 use crate::window::layout::WindowId;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -139,8 +138,8 @@ fn line_edge(c: &mut Context<'_>, start: bool) -> CommandResult {
     let down = c.count() - 1;
     if c.doc().buffer.visual_line {
         c.on_screen(|rows, view| {
-            let (row, _) = rows.walk(&rows.row_at(view.cursor), down);
-            view.cursor = if start { row.range.start } else { rows.end_of(&row) };
+            let (row, _) = rows.walk_text(&rows.row_at(view.cursor), down);
+            view.cursor = if start { rows.start_of(&row) } else { rows.end_of(&row) };
         });
         return Ok(());
     }
@@ -196,7 +195,7 @@ fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
         let done = display::move_rows(rows, view, n);
         if done > 0 {
             // 画面の中でのカーソルの高さを保つ
-            view.top = display::clamp(rows, rows.step(view.top, n as f64));
+            view.top = display::clamp(rows, rows.step(&view.top, n as f64));
         }
         (n, done)
     });
@@ -208,15 +207,13 @@ fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
     if window == c.editor.windows.active() {
         return Err("No other window to scroll".into());
     }
-    let host: &dyn TextMeasure = c.host;
-    let screen = c.editor.screen(window, host);
-    let n = c.number().unwrap_or(page_rows(&screen)) * direction;
-    if let Some(view) = c.editor.windows.view_mut(window) {
-        let rows = Rows::new(c.editor.buffers[view.buffer].text(), screen, host);
-        view.top = display::clamp(&rows, rows.step(view.top, n as f64));
+    let n = c.number();
+    c.editor.with_rows(window, c.host, |rows, view| {
+        let n = n.unwrap_or(page_rows(&rows.screen)) * direction;
+        view.top = display::clamp(rows, rows.step(&view.top, n as f64));
         // 選んだときに画面が戻らないよう、カーソルも見える所へ連れて行く
-        display::pull_cursor(&rows, view);
-    }
+        display::pull_cursor(rows, view);
+    });
     Ok(())
 }
 
@@ -230,8 +227,8 @@ fn recenter(c: &mut Context<'_>) -> CommandResult {
             Some(n) if n >= 0 => n.min(last),
             Some(n) => (last + 1 + n).max(0),
         };
-        let cursor = Rows::anchor(&rows.row_at(view.cursor));
-        view.top = display::clamp(rows, rows.step(cursor, -row as f64));
+        let cursor = rows.anchor(&rows.row_at(view.cursor));
+        view.top = display::clamp(rows, rows.step(&cursor, -row as f64));
     });
     Ok(())
 }

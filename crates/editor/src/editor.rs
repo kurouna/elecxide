@@ -3,10 +3,12 @@
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use serde_json::Value;
 use settings::{Setting, Settings};
+use style::Face;
 use text::Wrap;
 
 use crate::commands::{Catalog, Features};
-use crate::display::Screen;
+use crate::display::blocks::{BlockRow, Side};
+use crate::display::{Blocks, Inline, Layout, Screen};
 use crate::environment::Environment;
 use crate::event::{Effect, Store};
 use crate::files::Files;
@@ -22,7 +24,7 @@ use crate::model::buffers::Buffers;
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
 use crate::model::marker::Span;
-use crate::model::view::View;
+use crate::model::view::{View, ViewBlock};
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::{Configuration, Windows};
 
@@ -285,27 +287,81 @@ impl Editor {
         (height / self.display.viewport.line_height - 1.).max(1.)
     }
 
-    /// ペインの本文を出す場所。
-    pub(crate) fn screen(&self, window: WindowId, measure: &dyn TextMeasure) -> Screen {
+    /// 文字を打つ所。
+    pub(crate) fn input_place(&self) -> Place {
+        if self.mode.prompt().is_some() { Place::Field } else { Place::Window(self.windows.active()) }
+    }
+
+    /// 本文を段に並べる材料。
+    pub(crate) fn layout(&self, place: Place, measure: &dyn TextMeasure) -> Layout {
+        let window = match place {
+            Place::Window(window) => window,
+            Place::Field => self.windows.active(),
+        };
         let rects = self.windows.rects(self.window_area());
         let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
         let view = self.windows.view(window).unwrap_or(self.windows.active_view());
         let buffer = &self.buffers[view.buffer];
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
-        let wrap = if view.is_rectangle() {
+        let wrap = if place == Place::Field || view.is_rectangle() {
             None
         } else if buffer.visual_line {
             Some(Wrap::Word)
         } else {
             (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
         };
-        Screen {
+        let screen = Screen {
             rows: self.rows_of(window),
             width: width - self.gutter(buffer, measure),
             wrap,
             tab_width: self.settings().tab_width,
-        }
+        };
+        let blocks = if place == Place::Field { &[][..] } else { &view.blocks };
+        let blocks = blocks.iter().map(|b| (buffer.text().line_of(b.line.at()), b.side, b.rows.clone()));
+        Layout { screen, inlines: self.inlines(place), blocks: Blocks::new(blocks) }
     }
+
+    /// 本文に差し込んで見せる文字。
+    fn inlines(&self, place: Place) -> Vec<Inline> {
+        let preedit = &self.keyboard.preedit;
+        if place != self.input_place() || preedit.text.is_empty() {
+            return Vec::new();
+        }
+        let len = preedit.text.len();
+        let target = preedit.target.clone().filter(|t| t.end <= len);
+        let caret = target.as_ref().map_or(len, |t| t.start);
+        let spans = [(0..len, Face::Preedit)].into_iter().chain(target.map(|t| (t, Face::PreeditTarget)));
+        let at = self.mode.prompt().map_or(self.view().cursor, |mb| mb.view.cursor);
+        vec![Inline { at, text: preedit.text.clone(), spans: spans.collect(), caret: Some(caret) }]
+    }
+
+    /// ペインに、本文に無い段を足して見せる。前に足したものは消える。
+    pub fn set_blocks(&mut self, window: WindowId, blocks: Vec<Block>) {
+        let Some(view) = self.windows.view_mut(window) else { return };
+        let Some(buffer) = self.buffers.get_mut(view.buffer) else { return };
+        let place = |b: Block| {
+            let start = buffer.text().line_start(b.line.min(buffer.text().line_count() - 1));
+            ViewBlock { line: buffer.marker(start), side: b.side, rows: b.rows.into() }
+        };
+        view.blocks = blocks.into_iter().map(place).collect();
+    }
+}
+
+/// 本文を見せる所。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Window(WindowId),
+    /// ミニバッファの入力欄。
+    Field,
+}
+
+/// 行の前か後ろに足す段。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// 0 から始まる行の番号。
+    pub line: usize,
+    pub side: Side,
+    pub rows: Vec<BlockRow>,
 }
 
 #[expect(clippy::expect_used, reason = "表示しているバッファは消せない (kill が代わりを立てる)")]

@@ -310,10 +310,9 @@ impl Context<'_> {
     /// 今の入力先を、段の並びとして使う。ミニバッファは折り返さない。
     pub fn on_screen<R>(&mut self, body: impl FnOnce(&Rows<'_>, &mut View) -> R) -> R {
         let host: &dyn TextMeasure = self.host;
-        let mut screen = self.editor.screen(self.editor.windows.active(), host);
-        screen.wrap = screen.wrap.filter(|_| self.editor.mode.prompt().is_none());
+        let layout = self.editor.layout(self.editor.input_place(), host);
         let doc = self.editor.doc();
-        body(&Rows::new(doc.buffer.text(), screen, host), doc.view)
+        body(&Rows::new(doc.buffer.text(), layout, host), doc.view)
     }
 
     /// `n` 回。2 回以上なら 1 回の undo にまとめる。

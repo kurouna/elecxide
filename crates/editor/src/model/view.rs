@@ -1,10 +1,14 @@
 use std::ops::Range;
+use std::rc::Rc;
 
 use constants::editing::MARK_RING_MAX;
 use text::{Bias, Patch, Text};
 use transform::Rectangle;
 
+use crate::display::Part;
+use crate::display::blocks::{BlockRow, Side};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::marker::Marker;
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。
 #[derive(Clone, Copy, Debug)]
@@ -14,12 +18,28 @@ pub(crate) struct Goal {
 }
 
 /// 画面の上端が本文のどこにあるか。全体の高さを持たないので、ファイルの大きさで動きも精度も変わらない。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Anchor {
-    /// 上端の行にある本文の位置。
+    /// 上端の段にある本文の位置。
     pub at: usize,
-    /// その行がどれだけ上に隠れているか (0 以上 1 未満、行の高さに対する割合)。
+    /// 足した段なら、その番号。本文の段なら、`at` にある差し込みのどこから始まるか。
+    pub part: Part,
+    /// その段がどれだけ上に隠れているか (0 以上 1 未満、段の高さに対する割合)。
     pub hidden: f64,
+}
+
+impl Default for Anchor {
+    fn default() -> Self {
+        Self { at: 0, part: Part::Above(0), hidden: 0. }
+    }
+}
+
+/// ビューが足した段。本文に付いて動く。
+#[derive(Clone, Debug)]
+pub(crate) struct ViewBlock {
+    pub line: Marker,
+    pub side: Side,
+    pub rows: Rc<[BlockRow]>,
 }
 
 /// 選択とキルの形。
@@ -45,6 +65,7 @@ pub struct View {
     pub(crate) top: Anchor,
     /// カーソルのある行を左へずらす幅。
     pub(crate) scroll_x: f32,
+    pub(crate) blocks: Vec<ViewBlock>,
     /// どの変更まで追い付いたか。
     seen: u64,
 }
@@ -60,6 +81,7 @@ impl View {
             goal: None,
             top: Anchor::default(),
             scroll_x: 0.,
+            blocks: Vec::new(),
             seen: buffer.log().seq(),
         }
     }
