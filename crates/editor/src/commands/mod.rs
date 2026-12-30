@@ -1,6 +1,7 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
 mod agent;
+mod answer;
 mod calc;
 mod diff;
 mod files;
@@ -99,6 +100,7 @@ pub(crate) struct Features {
     runs: once::Runs,
     shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
+    waits: answer::Waits,
     yank: Option<kill::Yank>,
 }
 
@@ -146,7 +148,7 @@ pub const LAYERS: &[Layer] = &[
     indent::LAYER,
     interactive::LAYER,
     occur::LAYER,
-    once::LAYER,
+    answer::LAYER,
     panel::LAYER,
     preview::LAYER,
 ];
