@@ -17,7 +17,6 @@ use crate::commands::panels::panel::{self, Body, PanelSpec};
 use crate::commands::prompt::yes_or_no;
 use crate::commands::{INTERNAL, LAYOUT, NONE};
 use crate::input::keymap::Layer;
-use crate::outside::paths;
 use crate::window::windows::Edge;
 
 pub(super) use session::Agent;
@@ -32,6 +31,8 @@ pub(in crate::commands) const PANEL: PanelSpec =
 const TOGGLE: &str = "toggle-agent-sidebar";
 const SEND: &str = "agent-send";
 const STOP: &str = "agent-stop";
+const ALLOW: &str = "agent-allow";
+const REJECT: &str = "agent-reject";
 const NEW: &str = "agent-new-conversation";
 const SET_OPTION: &str = "agent-set-option";
 
@@ -40,10 +41,13 @@ const REFUSED: &str = "Not allowed: the agent was not started";
 
 /// 初めてのフォルダなら、触らせてよいか尋ねる。始めないのなら尋ねない。
 const TRUST: ArgSpec = yes_or_no(|ask| {
-    let e = ask.editor;
-    let (name, line) = e.agent_line().unwrap_or_default();
-    let dir = paths::abbreviate(&e.agent_dir(ask.command.name == NEW), &e.env);
-    format!("Let {name} read, change and run things in {dir}? It is started with: {line} (y or n) ")
+    let (name, _) = ask.editor.agent_line().unwrap_or_default();
+    format!("Let {name} read, change and run things in this folder? (y or n) ")
+})
+.details(|ask| {
+    let (_, line) = ask.editor.agent_line().unwrap_or_default();
+    let dir = ask.editor.agent_dir(ask.command.name == NEW);
+    vec![format!("Folder:   {}", dir.display()), format!("Command:  {line}")]
 })
 .needed(|ask| starts(ask) && !ask.editor.trusts_agent(ask.command.name == NEW));
 
@@ -99,10 +103,10 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
                 .needed(|ask| ask.editor.is_agent_busy() && ask.args.first().is_none_or(|a| a != "n")),
         ]),
         CommandSpec::new(STOP, "Stop what the coding agent is doing", NONE, |c| c.editor.stop_agent()),
-        CommandSpec::new("agent-allow", "Allow what the coding agent asks to do", NONE, |c| {
+        CommandSpec::new(ALLOW, "Allow what the coding agent asks to do", NONE, |c| {
             c.editor.answer_agent(true)
         }),
-        CommandSpec::new("agent-reject", "Reject what the coding agent asks to do", NONE, |c| {
+        CommandSpec::new(REJECT, "Reject what the coding agent asks to do", NONE, |c| {
             c.editor.answer_agent(false)
         }),
         CommandSpec::new("agent-press", "Open or press what is at the cursor", INTERNAL, |c| {

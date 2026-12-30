@@ -85,7 +85,7 @@ impl Editor {
         Ok(args)
     }
 
-    fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
+    pub(crate) fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
         Ask {
             editor: self,
             command: mb.command,

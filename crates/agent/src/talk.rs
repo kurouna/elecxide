@@ -116,6 +116,8 @@ impl Talk {
     /// 依頼を送った。
     pub fn asked(&mut self, text: String) {
         self.entries.push(Arc::new(Entry::Said { who: Speaker::User, message: None, text }));
+        // 前の仕事の計画は、もう進まない
+        self.plan.clear();
         self.state = State::Working;
     }
 

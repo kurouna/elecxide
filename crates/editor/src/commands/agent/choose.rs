@@ -116,7 +116,9 @@ impl Editor {
         &self,
         buffer: crate::model::buffer::BufferId,
     ) -> Vec<(&'static str, String)> {
-        let agent = self.features.agent.as_ref().filter(|a| a.composer == buffer);
+        // 答えを待っている間は、答え方のほうを見せる
+        let agent = self.features.agent.as_ref();
+        let agent = agent.filter(|a| a.composer == buffer && a.talk.question().is_none());
         agent.iter().flat_map(|a| &a.talk.knobs).map(|k| (SET_OPTION, k.shown().to_owned())).collect()
     }
 

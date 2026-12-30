@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ::agent::{Event, Order as Wish, PRESETS, Press, State, Talk};
 use document::Drawings;
 
-use super::{COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, SEND, STOP, TALK_LAYER};
+use super::{ALLOW, COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, REJECT, SEND, STOP, TALK_LAYER};
 use crate::command::CommandResult;
 use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
@@ -44,6 +44,12 @@ impl Agent {
     }
 }
 
+/// 書く所で押せるもの。
+type Actions = &'static [(&'static str, &'static str)];
+const SENDS: Actions = &[(SEND, "send")];
+const STOPS: Actions = &[(STOP, "stop")];
+const ANSWERS: Actions = &[(ALLOW, "allow"), (REJECT, "deny")];
+
 impl Editor {
     /// サイドバーに並べるバッファ。まだ無ければ作る。
     pub(super) fn agent_panes(&mut self) -> Vec<(BufferId, f32)> {
@@ -52,7 +58,7 @@ impl Editor {
             let mut shown = Buffer::sidebar(PANEL.title, TALK_LAYER, true, ending);
             shown.actions = &[(NEW, "new")];
             let mut composer = Buffer::sidebar("Message", COMPOSER_LAYER, false, ending);
-            composer.actions = &[(SEND, "send"), (STOP, "stop")];
+            composer.actions = SENDS;
             let mut talk = Talk::default();
             talk.end();
             self.features.agent = Some(Agent {
@@ -270,6 +276,17 @@ impl Editor {
         }
     }
 
+    /// 今できることを、キーと一緒に書く所の下に出す。
+    fn show_what_can_be_done(&mut self) {
+        let Some(agent) = &self.features.agent else { return };
+        let actions = match agent.talk.state {
+            _ if agent.talk.question().is_some() => ANSWERS,
+            State::Idle | State::Over => SENDS,
+            _ => STOPS,
+        };
+        self.buffers.get_mut(agent.composer).into_iter().for_each(|buffer| buffer.actions = actions);
+    }
+
     /// 手が空いていれば、待っている依頼を送る。保存を頼んであれば、書き終わってから。
     fn send_queued(&mut self) {
         if self.files.is_saving() {
@@ -288,6 +305,7 @@ impl Editor {
 
     pub(crate) fn keep_agent(&mut self) {
         self.send_queued();
+        self.show_what_can_be_done();
         self.draw_agent();
     }
 }

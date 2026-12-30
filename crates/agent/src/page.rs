@@ -128,7 +128,9 @@ impl Page<'_> {
             .text(mark, Some(face))
             .text(&format!(" {} ", kind_name(tool.kind)), Some(Face::Strong));
         let title = one_line(&tool.title);
-        let title = if title.is_empty() { "…" } else { &title };
+        // `Read a.rs` のように、同じ動詞で始まる題が多い
+        let title = title.strip_prefix(&format!("{} ", kind_name(tool.kind))).unwrap_or(&title);
+        let title = if title.is_empty() { "…" } else { title };
         // 題は、エージェントの付けたもの。何をするのかは、下に出すコマンドと書き換えで分かる
         let has_more = !tool.content.is_empty() || tool.command.is_some();
         let mut line = if has_more { line.press(title, &Press::Fold(i)) } else { line.text(title, None) };
@@ -146,7 +148,11 @@ impl Page<'_> {
         }
         for content in &tool.content {
             match content {
-                ToolContent::Change(change) => self.change(i, change, is_folded),
+                ToolContent::Change(change) => {
+                    // 題の行にあれば、繰り返さない
+                    let is_named = matches!(&tool.places[..], [place] if place.path == change.path);
+                    self.change(i, change, is_folded, is_named);
+                }
                 ToolContent::Text(text) if !is_folded => self.read(&cut(text)),
                 ToolContent::Text(_) => {}
             }
@@ -163,14 +169,16 @@ impl Page<'_> {
     }
 
     /// 書き換えは、畳んでいても初めの方を見せる。何が変わったかは、いつも見えていてほしい。
-    fn change(&mut self, i: usize, change: &Change, is_folded: bool) {
+    fn change(&mut self, i: usize, change: &Change, is_folded: bool, is_named: bool) {
         let shown = show(change, if is_folded { CLOSED_DIFF_LINES } else { OPEN_LINES });
         if shown.text.is_empty() {
             return;
         }
         let place = Place { path: change.path.clone(), line: None };
         let open = Press::Open { path: change.path.clone(), line: None };
-        self.add(Line::default().press(&self.place_name(&place), &open).block());
+        if !is_named {
+            self.add(Line::default().press(&self.place_name(&place), &open).block());
+        }
         self.add(Content::Code { language: String::new(), text: shown.text, spans: shown.spans });
         if shown.hidden > 0 {
             let more = format!("… {} more lines", shown.hidden);

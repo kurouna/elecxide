@@ -420,6 +420,9 @@ impl Editor {
             if let Some(about) = mb.spec().about {
                 popup.notes = popup.items.iter().map(|item| about(self, item)).collect();
             }
+            if let Some(details) = mb.spec().details {
+                popup = Popup::new(details(&self.asking(mb)).iter().map(String::as_str), None);
+            }
             return Bottom::Prompt {
                 label: mb.label.clone(),
                 input: Box::new(input),

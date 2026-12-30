@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use constants::display::{DOCK_SHARE, DOCK_SHARE_RANGE, WINNER_RING_MAX};
+use constants::display::{DOCK_SHARE_RANGE, DOCK_SHARES, WINNER_RING_MAX};
 
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::buffers::Buffers;
@@ -59,12 +59,6 @@ struct Dock {
     share: f32,
 }
 
-impl Default for Dock {
-    fn default() -> Self {
-        Self { layout: None, share: DOCK_SHARE }
-    }
-}
-
 /// 引いて動かせる境目の名前。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BorderId {
@@ -111,7 +105,7 @@ impl Windows {
         Self {
             layout: Layout::window(window),
             target: window,
-            docks: Default::default(),
+            docks: DOCK_SHARES.map(|share| Dock { layout: None, share }),
             focused_dock: None,
             windows: [(window, Window { shown: id, views: [(id, view)].into() })].into(),
             next_id: 1,
@@ -212,7 +206,7 @@ impl Windows {
                     Edge::Left => (at - area.x) / area.width,
                     Edge::Right => (area.x + area.width - at) / area.width,
                 });
-                self.set_dock_share(*edge, share.unwrap_or(DOCK_SHARE));
+                self.set_dock_share(*edge, share.unwrap_or(DOCK_SHARES[*edge as usize]));
             }
             BorderId::Split { edge: Some(edge), path } => {
                 let dock = &mut self.docks[*edge as usize].layout;

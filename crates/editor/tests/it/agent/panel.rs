@@ -1,7 +1,7 @@
 //! 出し入れと、始まりと終わり。
 
 use agent::{Event, Order as Wish};
-use editor::{Effect, HostEvent, Input};
+use editor::{Bottom, Effect, HostEvent, Input};
 use serde_json::json;
 use testkit::{Harness, root};
 
@@ -26,11 +26,11 @@ fn a_folder_is_asked_about_once() {
     let mut h = Harness::default();
     h.open("a.rs", "|");
     h.command(TOGGLE);
-    let (label, _) = h.editor.prompt().expect("a question");
-    assert!(
-        label.starts_with("Let Claude read, change and run things in ") && label.contains("npx"),
-        "{label}"
-    );
+    let Bottom::Prompt { label, popup, .. } = h.frame().bottom else { panic!("no question") };
+    assert!(label.starts_with("Let Claude read, change and run things"), "{label}");
+    // どこで、何を起こすのか。問いの 1 行には収まらない
+    let [folder, command] = &popup.items[..] else { panic!("{:?}", popup.items) };
+    assert!(folder.ends_with(&root().display().to_string()) && command.contains("npx"), "{popup:?}");
     h.keys("n");
     assert!(started(&h).is_empty() && panes(&h).is_empty());
     h.command(TOGGLE).keys("y");

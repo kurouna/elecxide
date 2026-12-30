@@ -190,3 +190,28 @@ fn the_plan_the_queue_and_the_ways_to_sign_in_come_last() {
     talk.take(Event::Ready);
     assert!(presses(&talk).is_empty());
 }
+
+/// 種類と同じ動詞も、題の行にあるファイルも、2 度は書かない。
+#[test]
+fn a_tool_does_not_repeat_itself() {
+    let mut talk = talk();
+    let places = Some(vec![Place { path: root().join("a.rs"), line: Some(1) }]);
+    talk.take(Event::Tool(ToolChange { title: Some("Edit a.rs".into()), places, ..edit(None, "x") }));
+    let text = sheet(&talk).text;
+    assert!(text.starts_with("✓ Edit a.rs") && text.matches("a.rs").count() == 2, "{text}");
+    // 頭の文字が同じだけのものは、削らない
+    let readme =
+        ToolChange { kind: Some(ToolKind::Read), title: Some("Readme".into()), ..tool("r", ToolState::Done) };
+    talk.take(Event::Tool(readme));
+    assert!(sheet(&talk).text.contains("Read Readme"));
+}
+
+#[test]
+fn an_old_plan_goes_with_the_next_request() {
+    let mut talk = talk();
+    talk.take(Event::Plan(vec![Step { text: "first".into(), state: StepState::Running }]));
+    talk.take(Event::Rested(Rest::Finished));
+    assert!(sheet(&talk).text.contains("first"), "途中で終わったことが分かる");
+    talk.asked("next".into());
+    assert!(!sheet(&talk).text.contains("first"));
+}

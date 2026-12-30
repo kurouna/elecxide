@@ -3,7 +3,7 @@
 use agent::{Choice, Event, Knob, Order as Wish};
 use testkit::Harness;
 
-use super::{TOGGLE, hear, panes, ready, started, told, trusting};
+use super::{TOGGLE, asks, finished, hear, panes, ready, started, told, trusting};
 
 fn knob(id: &str, value: &str) -> Knob {
     let choice = |id: &str| Choice { id: id.into(), name: format!("The {id}"), about: String::new() };
@@ -40,6 +40,24 @@ fn the_context_left_is_shown() {
     assert_eq!(panes(&h)[0].mode_line.name, "Claude  25%");
     hear(&mut h, vec![Event::Usage { used: 50, size: 0 }]);
     assert_eq!(panes(&h)[0].mode_line.name, "Claude");
+}
+
+/// 今できることだけを、キーと一緒に出す。
+#[test]
+fn what_can_be_done_now_is_shown_with_its_key() {
+    let mut h = ready();
+    let actions =
+        |h: &Harness| panes(h)[1].mode_line.actions.iter().map(|(_, a)| a.clone()).collect::<Vec<_>>();
+    hear(&mut h, vec![Event::Knobs(vec![knob("model", "x")])]);
+    assert_eq!(actions(&h), ["Enter send"]);
+    h.type_text("go").keys("Enter");
+    assert_eq!(actions(&h), ["C-c C-c stop"]);
+    hear(&mut h, vec![asks(1)]);
+    assert_eq!(actions(&h), ["C-c C-a allow", "C-c C-r deny"]);
+    assert!(panes(&h)[1].mode_line.choices.is_empty(), "狭いので、答え方だけを出す");
+    h.keys("C-c C-r");
+    hear(&mut h, vec![finished()]);
+    assert_eq!((actions(&h), panes(&h)[1].mode_line.choices.len()), (vec!["Enter send".to_owned()], 1));
 }
 
 /// 使う人が足したエージェントも、同じ名前なら使う人の行も、選べる。

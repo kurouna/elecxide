@@ -85,7 +85,8 @@ pub mod display {
     /// 設定の一覧で、右端に見せる値の長さ。
     pub const SETTING_VALUE_CHARS: usize = 20;
     /// 片側のサイドバーの幅。全体に対する割合。
-    pub const DOCK_SHARE: f32 = 0.24;
+    /// 左は一覧、右は読むものが多い。
+    pub const DOCK_SHARES: [f32; 2] = [0.24, 0.26];
     /// 引いて変えられる幅。両側に出しても、本文が残る。
     pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
     /// 端と文字の間の余白。数字の幅に対する割合。本文、モードライン、ミニバッファで同じものを使う。
