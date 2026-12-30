@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use plamo::elecdex::{self, Attempt, Setup};
 use plamo::http::{Request, Response};
 use plamo::server::{self, Completion, End};
-use plamo::{Origin, Prompt, unshield};
+use plamo::{Origin, Prompt, Unshield};
 use translate::{Answer, Engine, Event, Halt, Job, Order, Passage, Translation};
 
 use super::disk::Disk;
@@ -380,26 +380,33 @@ impl Engine for Desk<'_> {
             let why = "A block is too long for the translation model: split it with blank lines";
             return Err(Halt::Failed(why.into()));
         };
-        let (mut completion, mut text, mut end) = (Completion::default(), String::new(), None);
+        let (mut completion, mut end) = (Completion::default(), None);
+        // 流すものと、終わりに渡すものは、同じ文字
+        let (mut reader, mut text) = (Unshield::default(), String::new());
+        let mut add = |part: &str| {
+            if !part.is_empty() {
+                hear(part);
+                text += part;
+            }
+        };
         self.ask_to_work(&request, &mut |bytes| {
             for part in completion.take(bytes) {
-                hear(&part.text);
-                text += &part.text;
+                add(&reader.take(&part.text));
                 end = end.or(part.end);
             }
             end.is_some()
         })?;
         if let Some(part) = completion.finish().filter(|_| end.is_none()) {
-            hear(&part.text);
-            text += &part.text;
+            add(&reader.take(&part.text));
             end = part.end;
         }
+        add(&reader.finish());
         // 終わりの印が無ければ、途中までしか届いていない。それを訳文にしない
         let end = end.ok_or_else(|| {
             let why = "elecdex TRANSLATE server closed the connection before the translation finished";
             Halt::Failed(why.into())
         })?;
-        Ok(Answer { text: unshield(&text), is_cut: end == End::Cut })
+        Ok(Answer { text, is_cut: end == End::Cut })
     }
 }
 

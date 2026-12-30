@@ -130,7 +130,8 @@ proptest! {
             let running = asked(&h).into_iter().filter(|request| !gone.contains(request)).count();
             let buffers: BTreeMap<_, _> = h.editor.buffers().map(|(id, b)| (id, b.name.clone())).collect();
             for (id, name) in &buffers {
-                let Some(source) = name.split_once("Preview: ").and_then(|(_, n)| n.strip_suffix('*')) else { continue };
+                // 同じ名前が 2 つあれば、終わりに `<2>` が付く
+                let Some((source, _)) = name.split_once("Preview: ").and_then(|(_, n)| n.rsplit_once('*')) else { continue };
                 let named = buffers.iter().find(|(_, name)| *name == source).map(|(id, _)| *id);
                 sources.entry(*id).or_insert(named);
             }

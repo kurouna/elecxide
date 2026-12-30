@@ -21,7 +21,7 @@ const SHORT: Duration = Duration::from_millis(100);
 #[test]
 fn text_is_translated_by_an_engine_of_our_own() {
     let mut run = Run::new(&[]);
-    let id = run.ask("One.\n\nTwo.");
+    let id = run.ask("One.\n\n<|plamo:tag|>");
     let (mut events, mut text) = (Vec::new(), String::new());
     let done = loop {
         let reports = run.next().expect("running");
@@ -31,14 +31,14 @@ fn text_is_translated_by_an_engine_of_our_own() {
             break how.clone().expect("translated");
         }
     };
-    assert_eq!(done.text, "[One.]\n\n[Two.]");
+    assert_eq!(done.text, "[One.]\n\n[<|plamo:tag|>]");
     assert_eq!(events[..2], [Event::Starting, Event::Progress { done: 0, total: 2 }]);
     events.iter().for_each(|e| {
         if let Event::Text(part) = e {
             text += part
         }
     });
-    assert_eq!(text, done.text);
+    assert_eq!(text, done.text, "流れるものと、終わりに渡るものは同じ");
 }
 
 #[test]

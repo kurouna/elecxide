@@ -55,8 +55,32 @@ fn shield(text: &str) -> String {
 }
 
 /// `shield` で足した分を取る。訳文に写されたものを、元の綴りに戻す。
-pub fn unshield(text: &str) -> String {
+fn unshield(text: &str) -> String {
     rewrite(text, |joiners, out| out.push_str(joiners.strip_prefix(JOINER).unwrap_or(joiners)))
+}
+
+/// 細切れに届く訳文を、届いたそばから元の綴りに戻す。綴りの途中かもしれない終わりは、続きが届くまで持っておく。
+#[derive(Debug, Default)]
+pub struct Unshield {
+    rest: String,
+}
+
+impl Unshield {
+    pub fn take(&mut self, text: &str) -> String {
+        self.rest += text;
+        let is_open = |at: &usize| {
+            let after = self.rest[at + 1..].trim_start_matches(JOINER);
+            after.len() < OPENING.len() && OPENING.starts_with(after)
+        };
+        let end = self.rest.rfind('<').filter(is_open).unwrap_or(self.rest.len());
+        let rest = self.rest.split_off(end);
+        unshield(&std::mem::replace(&mut self.rest, rest))
+    }
+
+    /// もう続きは来ない。
+    pub fn finish(&mut self) -> String {
+        unshield(&std::mem::take(&mut self.rest))
+    }
 }
 
 /// `<` と `|plamo:` の間の、見えない文字の並びを書き換える。

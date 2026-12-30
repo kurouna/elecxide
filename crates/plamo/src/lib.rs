@@ -11,4 +11,4 @@ pub mod server;
 
 pub use launch::{Launch, is_engine_variable};
 pub use origin::{Origin, Refusal};
-pub use prompt::{Prompt, STOPS, unshield};
+pub use prompt::{Prompt, STOPS, Unshield};

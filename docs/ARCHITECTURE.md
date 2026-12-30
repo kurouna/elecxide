@@ -497,7 +497,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | Git (済) | 引数と出力の解析 (`git` クレート) | `Operation` に 1 つ |
 | Markdown と HTML のプレビュー (済)、PDF | どちらも同じ「文書の木」に直す | 5.11。`Format` に 1 つと、`host::worker::preview` に 1 行 |
 | 日本語入力 (Mozc、shunti) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
-| 翻訳 (済) | `translate`: 文を片に分け、訳をつなぐ。`plamo`: モデルへの頼み方 | 仕事は `Task::Translator` 1 つ。エンジンを替えるなら `plamo` と `host::translation` を替える |
+| 翻訳 (済) | `translate`: 文を片に分け、訳をつなぐ。`plamo`: モデルへの頼み方 | 仕事は `Task::Translator` 1 つ。エンジンを替えるなら `plamo` と `host::translation` を替え、訳せる言語と文体が違えば `translate/language.rs` の表も直す |
 | シェル、AI CLI (済) | `shell`: 出力の取り込み (色の指示、行の書き直し)、見せ方、送る文 | AI の CLI は `AGENTS` に 1 行。`*shell*` は守る範囲のあるバッファ (5.3) で、終わりにいるカーソルが出力に付いて行く (`Buffer::with_output`) |
 | 配色 (済) | `assets/themes` に 1 ファイル | `BUILT_IN` に 1 行 |
 | カーソルの演出 (3 種は済) | `effects::kinds` に 1 ファイル | `EFFECTS` に 1 行 |

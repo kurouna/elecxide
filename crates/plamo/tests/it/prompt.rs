@@ -3,7 +3,7 @@
 //! 期待する文字列は、本物の llama-server に PLaMo 3 Translate を読ませ、`/apply-template` で開かせたもの。
 //! 本物とは `host` の試験で突き合わせる。
 
-use plamo::{Prompt, STOPS, unshield};
+use plamo::{Prompt, STOPS, Unshield};
 use proptest::prelude::*;
 use translate::{Language, Passage, Style};
 
@@ -11,6 +11,18 @@ fn prompt(text: &str, target: &str, style: Option<Style>, history: &[(&str, &str
     let history: Vec<_> = history.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect();
     let target = Language::find(target).expect("language");
     Prompt::new(&Passage { text, target, style, history: &history }, true).0
+}
+
+/// 細切れに届いた順に読み、画面に流れるものをつなぐ。
+fn unshield_all<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut reader = Unshield::default();
+    let mut out: String = parts.into_iter().map(|part| reader.take(part)).collect();
+    out += &reader.finish();
+    out
+}
+
+fn unshield(text: &str) -> String {
+    unshield_all([text])
 }
 
 #[test]
@@ -109,4 +121,24 @@ proptest! {
         let (sent, _) = rest.split_once("<|plamo:tag|>output").expect("output");
         prop_assert_eq!(unshield(sent), text);
     }
+}
+
+proptest! {
+    /// どこで割れて届いても、まとめて読んだときと同じ。
+    #[test]
+    fn it_does_not_matter_where_the_answer_is_split(text in text()) {
+        let letters: Vec<_> = text.char_indices().map(|(at, c)| &text[at..at + c.len_utf8()]).collect();
+        prop_assert_eq!(unshield_all(letters), unshield(&text));
+    }
+}
+
+/// 見えない文字は、流している間も画面に出ない。綴りの途中でなければ、待たせない。
+#[test]
+fn only_an_unfinished_spelling_is_held_back() {
+    let mut reader = Unshield::default();
+    assert_eq!(reader.take("a < b <\u{2060}"), "a < b ");
+    assert_eq!(reader.take("|pla"), "");
+    assert_eq!(reader.take("mo:tag|> c"), "<|plamo:tag|> c");
+    assert_eq!((reader.take("<b"), reader.take("<|")), ("<b".into(), String::new()));
+    assert_eq!(reader.finish(), "<|");
 }
