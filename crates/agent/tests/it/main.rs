@@ -4,6 +4,7 @@ mod changes;
 mod page;
 mod press;
 mod talk;
+mod visible;
 
 use std::path::PathBuf;
 
