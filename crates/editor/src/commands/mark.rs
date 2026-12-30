@@ -47,7 +47,7 @@ fn exchange(c: &mut Context<'_>) -> CommandResult {
     let cursor = doc.cursor();
     doc.set_cursor(mark);
     doc.view.mark = Some(cursor);
-    doc.view.mark_active = true;
+    doc.view.selecting.get_or_insert_default();
     Ok(())
 }
 

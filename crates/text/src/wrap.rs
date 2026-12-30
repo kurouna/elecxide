@@ -15,6 +15,8 @@ pub enum Wrap {
     Char,
     /// 単語の途中では折らない。
     Word,
+    /// 段落の整形。つなぎ直すと元に戻る所 (空白と、空白を入れずにつなぐ文字の間) でだけ折る。
+    Paragraph,
 }
 
 /// 行頭に置かない文字。
@@ -32,6 +34,16 @@ const MAX_PUSH: usize = 8;
 pub fn is_wrap_prohibited(before: &str, after: &str) -> bool {
     after.chars().next().is_some_and(|c| NO_START.contains(c))
         || before.chars().next().is_some_and(|c| NO_END.contains(c))
+}
+
+/// 日本語のように、行をつなぐときに空白を入れない文字。
+pub fn joins_without_space(c: char) -> bool {
+    matches!(c as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef | 0x1f300..=0x1faff | 0x20000..=0x3ffff)
+}
+
+fn is_joined(before: &str, after: &str) -> bool {
+    let ends = before.chars().next_back().zip(after.chars().next());
+    ends.is_some_and(|(a, b)| joins_without_space(a) && joins_without_space(b))
 }
 
 fn is_space(g: &str) -> bool {
@@ -81,7 +93,7 @@ pub fn wrap_breaks(
 fn place(cells: &[(usize, &str)], row: usize, fit: usize, wrap: Wrap) -> Option<usize> {
     let prohibited = |k: usize| is_wrap_prohibited(cells[k - 1].1, cells[k].1);
     let mut after_space = None;
-    if wrap == Wrap::Word {
+    if wrap != Wrap::Char {
         let has_text = cells[row..fit].iter().any(|(_, g)| !is_space(g));
         if is_space(cells[fit].1) && has_text {
             let next = (fit..cells.len()).find(|k| !is_space(cells[*k].1))?;
@@ -92,7 +104,11 @@ fn place(cells: &[(usize, &str)], row: usize, fit: usize, wrap: Wrap) -> Option<
         }
         let boundary = |k: usize| {
             let (before, after) = (cells[k - 1].1, cells[k].1);
-            !is_space(after) && (is_space(before) || is_wide(before) || is_wide(after)) && !prohibited(k)
+            let is_open = match wrap {
+                Wrap::Paragraph => is_joined(before, after),
+                _ => is_wide(before) || is_wide(after),
+            };
+            !is_space(after) && (is_space(before) || is_open) && !prohibited(k)
         };
         if let Some(k) = (row + 1..=fit).rev().find(|k| boundary(*k)) {
             return Some(k);

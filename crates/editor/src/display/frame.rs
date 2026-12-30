@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
 use text::{Pattern, Text};
+use transform::Rectangle;
 
 use crate::display::face::Face;
 use crate::display::{self, Rows, VisualRow};
@@ -119,6 +120,7 @@ struct Marks<'a> {
     /// 色を付ける行。
     current_line: Option<usize>,
     region: Option<Range<usize>>,
+    rectangle: Option<Rectangle>,
     /// 一致をすべて示す。
     pattern: Option<&'a Pattern>,
     /// いちばん手前に出すもの。
@@ -256,7 +258,8 @@ impl Editor {
         let mut marks = Marks {
             is_active,
             current_line: (is_active && self.options.highlight_line).then(|| text.line_of(view.cursor)),
-            region: view.region(text),
+            region: view.region(text).filter(|_| !view.is_rectangle()),
+            rectangle: view.rectangle(text, self.options.tab_width),
             pattern: None,
             over: Vec::new(),
         };
@@ -272,7 +275,7 @@ impl Editor {
                 marks.pattern = Some(&r.pattern);
                 marks.over.push((r.at.range(), Face::CurrentMatch));
             }
-            Mode::Edit | Mode::Prompt(_) => {}
+            Mode::Edit | Mode::Prompt(_) | Mode::Transient(_) => {}
         }
         if self.options.show_paren && marks.pattern.is_none() {
             match matching_bracket(text, view.cursor) {
@@ -286,6 +289,7 @@ impl Editor {
 
     /// 段に色を付ける。後に加えたものほど手前に出る。
     fn paint(&self, row: &mut Row, buffer: BufferId, range: &Range<usize>, marks: &Marks<'_>) {
+        let text = self.buffers[&buffer].text();
         let mut add = |at: Range<usize>, face: Face| {
             let at = at.start.max(range.start)..at.end.min(range.end);
             if at.start < at.end {
@@ -298,8 +302,11 @@ impl Editor {
         if let Some(region) = &marks.region {
             add(region.clone(), Face::Region);
         }
+        if let Some(rectangle) = marks.rectangle.as_ref().filter(|r| r.lines.contains(&row.line)) {
+            rectangle.range_in(text, row.line).into_iter().for_each(|at| add(at, Face::Region));
+        }
         if let Some(pattern) = marks.pattern {
-            let source = self.buffers[&buffer].text().slice(range.clone());
+            let source = text.slice(range.clone());
             for m in pattern.matches_in(&source) {
                 add(range.start + m.start..range.start + m.end, Face::Match);
             }
@@ -361,7 +368,7 @@ impl Editor {
             let error = search.error.as_ref().map(|e| format!("  [{e}]")).unwrap_or_default();
             return Bottom::Echo(format!("{}{}{error}", search.label(), search.query));
         }
-        Bottom::Echo(self.mode.replace().map(|r| r.label.clone()).unwrap_or_default())
+        Bottom::Echo(self.mode.hint().to_owned())
     }
 }
 

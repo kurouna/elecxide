@@ -18,7 +18,7 @@ pub type CommandResult = Result<(), String>;
 bitflags! {
     /// dispatcher がまとめて行う処理の印。
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct Traits: u8 {
+    pub struct Traits: u16 {
         /// 本文を変える。読み取り専用のバッファでは実行しない。
         const EDITS = 1;
         /// キルする。続けて実行したキルは 1 つにつながる。
@@ -31,6 +31,10 @@ bitflags! {
         const TRANSPARENT = 1 << 4;
         /// 画面の構成を変える。変わっていれば winner の履歴に残す。
         const WINDOWS = 1 << 5;
+        /// 選択範囲に働く。無ければ、引数を尋ねる前に断る。
+        const REGION = 1 << 6;
+        /// キーや問い合わせからだけ使い、`M-x` の候補には出さない。
+        const INTERNAL = 1 << 7;
     }
 }
 
@@ -90,7 +94,7 @@ pub struct ArgSpec {
     /// 確定した文字を調べて直す。誤りなら閉じずに理由を出す。
     pub(crate) check: fn(&Editor, &[String], String) -> Result<String, String>,
     /// 尋ねる必要があるか。無ければ空文字で埋める。
-    pub(crate) needed: fn(&Editor, &[String]) -> bool,
+    pub(crate) needed: fn(&Editor, Option<Prefix>, &[String]) -> bool,
 }
 
 impl Source {
@@ -102,7 +106,7 @@ impl Source {
 
 impl ArgSpec {
     pub(crate) const fn new(source: Source, label: fn(&Editor, &[String]) -> String) -> Self {
-        Self { source, label, initial: |_| String::new(), check: |_, _, s| Ok(s), needed: |_, _| true }
+        Self { source, label, initial: |_| String::new(), check: |_, _, s| Ok(s), needed: |_, _, _| true }
     }
 
     pub(crate) const fn initial(mut self, initial: fn(&Editor) -> String) -> Self {
@@ -118,7 +122,7 @@ impl ArgSpec {
         self
     }
 
-    pub(crate) const fn needed(mut self, needed: fn(&Editor, &[String]) -> bool) -> Self {
+    pub(crate) const fn needed(mut self, needed: fn(&Editor, Option<Prefix>, &[String]) -> bool) -> Self {
         self.needed = needed;
         self
     }
@@ -214,7 +218,7 @@ impl Context<'_> {
         if self.previous.is_some_and(|p| p.traits.contains(Traits::KILLS)) {
             self.editor.kill_ring.append(&text, side);
         } else {
-            self.editor.kill_ring.push(&text);
+            self.editor.kill_ring.push(text);
         }
         self.export_kill();
     }
@@ -224,7 +228,7 @@ impl Context<'_> {
         if self.editor.options.clipboard_integration
             && let Some(top) = self.editor.kill_ring.current()
         {
-            self.host.set_clipboard(top);
+            self.host.set_clipboard(&top.text);
         }
     }
 

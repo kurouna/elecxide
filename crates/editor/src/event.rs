@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use serde_json::Value;
 use text::{LineEnding, Text};
 
 use crate::display::face::Face;
@@ -90,7 +91,7 @@ pub enum Effect {
     /// 設定を変えた。次回も使うように書き残す。
     Remember {
         key: &'static str,
-        value: bool,
+        value: Value,
     },
     ToggleInputMethod,
     Quit,

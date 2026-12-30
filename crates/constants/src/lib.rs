@@ -30,6 +30,10 @@ pub mod editing {
     pub const MAX_REPEAT_BYTES: usize = 64 * 1024 * 1024;
     /// 貼り付けを繰り返す回数の上限。
     pub const MAX_YANK_REPEAT: i64 = 1000;
+    /// 改行のときに括弧を数える行の長さの上限。これより長い行では、前の行の字下げを写すだけにする。
+    pub const INDENT_SCAN_MAX_BYTES: usize = 64 * 1024;
+    /// 段落を折る桁の上限。
+    pub const WRAP_COLUMN_MAX: usize = 200;
     /// ミニバッファの履歴の件数 (種類ごと)。
     pub const PROMPT_HISTORY_MAX: usize = 100;
     /// 動的補完で候補を探す範囲 (前後それぞれ)。

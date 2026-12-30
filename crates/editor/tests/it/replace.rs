@@ -84,3 +84,15 @@ fn replacing_without_asking() {
     assert_eq!(run("a ¦a| a", "replace-string-region").0, "a b| a");
     assert_eq!(run("|c", "replace-string").1, "No matches found for \"a\" in the requested range.");
 }
+
+/// Emacs と同じく、クリックは置換を終えてから、いつもの動きをする。
+#[test]
+fn a_click_ends_the_replacement() {
+    let mut h = Harness::new("|a a a\nb");
+    h.keys("M-% a Enter x Enter y");
+    let window = h.editor.windows().active();
+    let _ = h.send(editor::Input::Click { window, x: 0., y: 1., extend: false, clicks: 1 });
+    assert_eq!(h.state(), "x a a\n|b");
+    h.type_text("y");
+    assert_eq!(h.text(), "x a a\nyb");
+}

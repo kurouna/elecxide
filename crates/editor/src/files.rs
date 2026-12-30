@@ -151,8 +151,7 @@ impl Editor {
             HostEvent::Message(message) => self.echo(message),
             HostEvent::CloseRequested => {
                 self.close_minibuffer();
-                self.finish_search();
-                self.mode.take_replace();
+                self.finish_mode();
                 self.cancel_keys();
                 if let Some(quit) = self.catalog.get("quit") {
                     self.run(quit, None, Vec::new(), host);

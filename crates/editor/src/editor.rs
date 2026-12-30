@@ -313,7 +313,10 @@ impl Editor {
         let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
         let view = self.windows.view(window).unwrap_or(self.windows.active_view());
         let buffer = &self.buffers[&view.buffer];
-        let wrap = if buffer.visual_line {
+        // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
+        let wrap = if view.is_rectangle() {
+            None
+        } else if buffer.visual_line {
             Some(Wrap::Word)
         } else {
             (!buffer.truncate_lines.unwrap_or(!self.options.line_wrapping)).then_some(Wrap::Char)

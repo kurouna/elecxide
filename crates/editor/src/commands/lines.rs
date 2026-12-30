@@ -2,9 +2,13 @@
 
 use std::ops::Range;
 
-use text::Text;
+use text::{Pattern, joins_without_space};
+use transform::{
+    Duplicates, Filter, LastNewline, align, duplicate_lines, filter_lines, is_blank_line, remove_lines,
+    sort_lines, trailing_whitespace,
+};
 
-use super::{EDITS, NO_REGION, motion::indentation_end};
+use super::{EDITS, EDITS_REGION, NO_REGION, motion::indentation_end, prompt, rectangle};
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, repeated};
 use crate::model::doc::{Doc, Point};
 use crate::model::undo::EditKind;
@@ -16,34 +20,57 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         EDITS,
         delete_blank_lines,
     ),
+    CommandSpec::new("delete-trailing-whitespace", "Delete trailing whitespace in the buffer", EDITS, |c| {
+        trailing(c, false)
+    }),
     CommandSpec::new(
-        "delete-trailing-whitespace",
-        "Delete trailing whitespace in the buffer",
-        EDITS,
-        trailing,
+        "delete-trailing-whitespace-region",
+        "Delete trailing whitespace in the region",
+        EDITS_REGION,
+        |c| trailing(c, true),
     ),
     CommandSpec::new("join-line", "Join the current line with the next one", EDITS, join_line),
     CommandSpec::new("duplicate-line", "Duplicate the current line below", EDITS, |c| duplicate(c, false)),
     CommandSpec::new("duplicate-dwim", "Duplicate the region, or the current line", EDITS, |c| {
         duplicate(c, true)
     }),
-    CommandSpec::new("comment-dwim", "Comment or uncomment the region", EDITS, |c| comment(c, false)),
-    CommandSpec::new("comment-line", "Comment or uncomment lines and move on", EDITS, |c| comment(c, true)),
-    CommandSpec::new("sort-lines", "Sort the lines in the region", EDITS, sort_lines),
+    CommandSpec::new("comment-dwim", "Comment or uncomment the region", EDITS, |c| comment(c, Comment::Dwim)),
+    CommandSpec::new("comment-region", "Comment out every line in the region", EDITS, |c| {
+        comment(c, Comment::Add)
+    }),
+    CommandSpec::new("uncomment-region", "Uncomment every line in the region", EDITS, |c| {
+        comment(c, Comment::Remove)
+    }),
+    CommandSpec::new("comment-line", "Comment or uncomment lines and move on", EDITS, |c| {
+        comment(c, Comment::Lines)
+    }),
+    CommandSpec::new("sort-lines", "Sort the lines in the region", EDITS_REGION, sort),
+    CommandSpec::new(
+        "delete-duplicate-lines",
+        "Delete duplicate lines in the region, keeping the first of each",
+        EDITS_REGION,
+        delete_duplicates,
+    ),
+    CommandSpec::new("keep-lines", "Delete the lines that do not match a regexp", EDITS, |c| {
+        filter(c, Filter::Keep)
+    })
+    .args(&[prompt::regexp(|_, _| "Keep lines matching regexp: ".into())]),
+    CommandSpec::new("flush-lines", "Delete the lines that match a regexp", EDITS, |c| {
+        filter(c, Filter::Flush)
+    })
+    .args(&[prompt::regexp(|_, _| "Flush lines matching regexp: ".into())]),
+    CommandSpec::new("align-regexp", "Align the lines of the region on a regexp", EDITS_REGION, align_regexp)
+        .args(&[prompt::regexp(|_, _| "Align regexp: ".into())]),
 ];
 
-/// 選択範囲がかかっている行。最後の行の先頭で終わる選択は、その行を含めない。
+/// 選択範囲 (矩形でもよい) がかかっている行。最後の行の先頭で終わる選択は、その行を含めない。
 pub(super) fn selected_lines(doc: &Doc<'_>) -> Option<Range<usize>> {
-    let range = doc.selection()?;
+    let range = doc.region().filter(|r| !r.is_empty())?;
     let text = doc.text();
     let first = text.line_of(range.start);
     let last = text.line_of(range.end);
     let last = if last > first && text.line_start(last) == range.end { last - 1 } else { last };
     Some(first..last + 1)
-}
-
-fn is_blank(text: &Text, line: usize) -> bool {
-    text.line(line).trim().is_empty()
 }
 
 /// 空行の並びの上なら 1 つにする (1 つだけなら消す)。空行でなければ、すぐ下の空行を消す。
@@ -52,13 +79,13 @@ fn delete_blank_lines(c: &mut Context<'_>) -> CommandResult {
     let text = doc.text();
     let last = text.line_count() - 1;
     let line = text.line_of(doc.cursor());
-    let on_blank = is_blank(text, line);
+    let on_blank = is_blank_line(text, line);
     let mut first = if on_blank { line } else { line + 1 };
-    while on_blank && first > 0 && is_blank(text, first - 1) {
+    while on_blank && first > 0 && is_blank_line(text, first - 1) {
         first -= 1;
     }
     let mut end = first;
-    while end <= last && is_blank(text, end) {
+    while end <= last && is_blank_line(text, end) {
         end += 1;
     }
     if first >= end {
@@ -78,26 +105,19 @@ fn delete_blank_lines(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
-fn trailing(c: &mut Context<'_>) -> CommandResult {
+/// 行末の空白を消す。`region` なら選択範囲だけで、無ければ断る。
+fn trailing(c: &mut Context<'_>, region: bool) -> CommandResult {
     let mut doc = c.doc();
-    let range = doc.selection().unwrap_or(0..doc.len());
-    let source = doc.text().slice(range.clone()).into_owned();
-    let mut end = range.start;
-    let mut edits = Vec::new();
-    for line in source.split('\n') {
-        let kept = line.trim_end_matches([' ', '\t', '\u{3000}']).len();
-        if kept < line.len() {
-            edits.push((end + kept..end + line.len(), ""));
-        }
-        end += line.len() + 1;
-    }
+    let selected = doc.region().filter(|r| !r.is_empty());
+    let edits = trailing_whitespace(doc.text(), selected.unwrap_or(0..doc.len()));
     doc.edit(&edits, EditKind::Paste, Point::Before);
+    let place = if region { " in region" } else { "" };
+    c.echo(if edits.is_empty() {
+        format!("No trailing whitespace{}", if region { place } else { " to delete" })
+    } else {
+        format!("Deleted trailing whitespace on {}{place}", counted(edits.len(), "line"))
+    });
     Ok(())
-}
-
-/// 日本語のように、行をつなぐときに空白を入れない文字。
-fn joins_without_space(c: char) -> bool {
-    matches!(c as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef | 0x20000..=0x3ffff)
 }
 
 fn join_line(c: &mut Context<'_>) -> CommandResult {
@@ -122,6 +142,9 @@ fn join_line(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn duplicate(c: &mut Context<'_>, dwim: bool) -> CommandResult {
+    if dwim && c.doc().view.is_rectangle() {
+        return rectangle::duplicate(c);
+    }
     let count = c.count();
     let mut doc = c.doc();
     if let Some(range) = doc.selection().filter(|_| dwim) {
@@ -136,27 +159,88 @@ fn duplicate(c: &mut Context<'_>, dwim: bool) -> CommandResult {
     Ok(())
 }
 
-fn sort_lines(c: &mut Context<'_>) -> CommandResult {
+fn sort(c: &mut Context<'_>) -> CommandResult {
     let reverse = matches!(c.prefix, Some(Prefix::Universal(_)));
     let mut doc = c.doc();
     let lines = selected_lines(&doc).ok_or(NO_REGION)?;
-    let ranges: Vec<_> = lines.map(|l| doc.text().line_range(l)).collect();
-    let before: Vec<_> = ranges.iter().map(|r| doc.text().slice(r.clone()).into_owned()).collect();
-    let mut sorted = before.clone();
-    sorted.sort_unstable();
-    if reverse {
-        sorted.reverse();
-    }
-    // 行の数は変わらないので、中身の変わる行だけを入れ替える
-    let moved = ranges.into_iter().zip(sorted).zip(before);
-    let edits: Vec<_> = moved.filter(|((_, new), old)| new != old).map(|(edit, _)| edit).collect();
+    let edits = sort_lines(doc.text(), lines, reverse);
     doc.edit(&edits, EditKind::Paste, Point::After);
     Ok(())
 }
 
+/// `C-u` は最後の 1 つを残し、2 回は隣り合ったものだけを、3 回は空の行を残して消す。
+fn delete_duplicates(c: &mut Context<'_>) -> CommandResult {
+    let which = match c.prefix {
+        Some(Prefix::Universal(4)) => Duplicates::KeepLast,
+        Some(Prefix::Universal(16)) => Duplicates::Adjacent,
+        Some(Prefix::Universal(64)) => Duplicates::KeepBlanks,
+        _ => Duplicates::KeepFirst,
+    };
+    let mut doc = c.doc();
+    let lines = selected_lines(&doc).ok_or(NO_REGION)?;
+    let found = duplicate_lines(doc.text(), lines, which);
+    let edits = remove_lines(doc.text(), &found, LastNewline::Remove);
+    doc.edit(&edits, EditKind::Paste, Point::Before);
+    c.echo(match found.len() {
+        0 => "No duplicate lines found".into(),
+        n => format!("Deleted {}", counted(n, "duplicate line")),
+    });
+    Ok(())
+}
+
+/// 選択範囲の中か、カーソルから末尾まで。
+fn filter(c: &mut Context<'_>, filter: Filter) -> CommandResult {
+    let pattern =
+        Pattern::regexp(c.arg(0), c.editor.options.case_sensitive_search).map_err(|e| e.to_string())?;
+    let mut doc = c.doc();
+    let selected = doc.region().filter(|r| !r.is_empty());
+    let place = if selected.is_some() { "in the region" } else { "from the cursor to the end" };
+    let range = selected.unwrap_or(doc.cursor()..doc.len());
+    let found = filter_lines(doc.text(), range, &pattern, filter);
+    let edits = remove_lines(doc.text(), &found, LastNewline::Keep);
+    doc.edit(&edits, EditKind::Paste, Point::Before);
+    let kind = if filter == Filter::Keep { "non-matching" } else { "matching" };
+    c.echo(match found.len() {
+        0 => format!("No {kind} lines {place}"),
+        n => format!("Deleted {}", counted(n, &format!("{kind} line"))),
+    });
+    Ok(())
+}
+
+fn align_regexp(c: &mut Context<'_>) -> CommandResult {
+    let pattern =
+        Pattern::regexp(c.arg(0), c.editor.options.case_sensitive_search).map_err(|e| e.to_string())?;
+    let tab_width = c.editor.options.tab_width;
+    let mut doc = c.doc();
+    let lines = selected_lines(&doc).ok_or(NO_REGION)?;
+    let (edits, count) = align(doc.text(), lines, &pattern, tab_width);
+    doc.edit(&edits, EditKind::Paste, Point::After);
+    c.echo(if edits.is_empty() {
+        format!("No alignment needed for: {}", c.arg(0))
+    } else {
+        format!("Aligned {}", counted(count, "line"))
+    });
+    Ok(())
+}
+
+fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
 // --- コメント ---
 
-fn comment(c: &mut Context<'_>, whole_lines: bool) -> CommandResult {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Comment {
+    /// 付いていれば外し、でなければ付ける。
+    Dwim,
+    /// `Dwim` と同じで、数だけの行に働いて次の行へ進む。
+    Lines,
+    Add,
+    Remove,
+}
+
+fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
+    let whole_lines = how == Comment::Lines;
     let count = c.count();
     let mut doc = c.doc();
     let language = doc.buffer.language;
@@ -175,10 +259,14 @@ fn comment(c: &mut Context<'_>, whole_lines: bool) -> CommandResult {
         here..here + 1
     });
     let content = || lines.clone().map(|l| doc.text().line(l)).filter(|l| !l.trim().is_empty());
-    let uncomment = content().next().is_some() && content().all(|l| is_commented(&l, marks));
+    let uncomment = match how {
+        Comment::Add => false,
+        Comment::Remove => true,
+        _ => content().next().is_some() && content().all(|l| is_commented(&l, marks)),
+    };
     let edits: Vec<_> = lines
         .clone()
-        .filter(|l| lines.len() == 1 || !is_blank(doc.text(), *l))
+        .filter(|l| lines.len() == 1 || !is_blank_line(doc.text(), *l))
         .flat_map(|l| {
             let start = doc.text().line_start(l);
             let line = doc.text().line(l);

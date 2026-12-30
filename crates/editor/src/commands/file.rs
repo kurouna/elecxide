@@ -4,7 +4,7 @@ use constants::files::ENCODINGS;
 use text::LineEnding;
 
 use super::{NONE, WINDOWS, prompt};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, Traits};
 use crate::editor::Editor;
 use crate::files::{OpenPlan, OpenUse};
 use crate::model::buffer::BufferId;
@@ -40,7 +40,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[prompt::yes_or_no(|e, _| format!("Discard changes to {}? (y or n) ", e.buffer().name))
-        .needed(|e, _| e.buffer().is_modified())]),
+        .needed(|e, _, _| e.buffer().is_modified())]),
     CommandSpec::new("save-buffer", "Save the current buffer", NONE, |c| {
         let id = c.editor.view().buffer;
         if c.editor.destination(id).is_some() && !c.editor.buffer().is_modified() {
@@ -58,13 +58,18 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[prompt::file(|_, _| "Write file: ".into())]),
-    CommandSpec::new("overwrite-changed-file", "Save over a file that changed on disk", NONE, |c| {
-        match c.editor.conflicts.pop_front() {
-            Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
-            _ => c.echo("Not saved"),
-        }
-        Ok(())
-    })
+    CommandSpec::new(
+        "overwrite-changed-file",
+        "Save over a file that changed on disk",
+        Traits::INTERNAL,
+        |c| {
+            match c.editor.conflicts.pop_front() {
+                Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
+                _ => c.echo("Not saved"),
+            }
+            Ok(())
+        },
+    )
     .args(&[prompt::yes_or_no(|e, _| {
         let path = e.conflicts.front().map(|(_, p)| p.display().to_string()).unwrap_or_default();
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
@@ -76,7 +81,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[prompt::yes_or_no(|e, _| format!("Save {}? (y or n) ", modified_names(e)))
-        .needed(|e, _| !e.modified().is_empty())]),
+        .needed(|e, _, _| !e.modified().is_empty())]),
     CommandSpec::new("read-only-mode", "Toggle read-only mode", NONE, |c| {
         let buffer = c.doc().buffer;
         buffer.read_only = !buffer.read_only;
@@ -118,13 +123,13 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             },
         ),
         prompt::yes_or_no(|_, args| format!("Buffer {} modified; kill anyway? (y or n) ", args[0]))
-            .needed(|e, args| e.buffer_named(&args[0]).is_some_and(|b| e.buffers[&b].is_modified())),
+            .needed(|e, _, args| e.buffer_named(&args[0]).is_some_and(|b| e.buffers[&b].is_modified())),
     ]),
     CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", WINDOWS, |c| kill(c, true))
         .args(&[
-            ArgSpec::new(Source::Buffer, |_, _| String::new()).needed(|_, _| false),
+            ArgSpec::new(Source::Buffer, |_, _| String::new()).needed(|_, _, _| false),
             prompt::yes_or_no(|e, _| format!("Buffer {} modified; kill anyway? (y or n) ", e.buffer().name))
-                .needed(|e, _| e.buffer().is_modified()),
+                .needed(|e, _, _| e.buffer().is_modified()),
         ]),
     CommandSpec::new("quit", "Exit the application", NONE, |c| {
         if c.arg(0) == "y" {
@@ -136,12 +141,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::yes_or_no(|e, _| {
         format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", modified_names(e))
     })
-    .needed(|e, _| !e.modified().is_empty())]),
+    .needed(|e, _, _| !e.modified().is_empty())]),
 ];
 
 /// ファイルのあるバッファなら尋ねずにそのパスを使う。
-const SAVE_PATH: ArgSpec =
-    prompt::file(|_, _| "File to save in: ".into()).needed(|e, _| e.destination(e.view().buffer).is_none());
+const SAVE_PATH: ArgSpec = prompt::file(|_, _| "File to save in: ".into())
+    .needed(|e, _, _| e.destination(e.view().buffer).is_none());
 
 fn modified_names(e: &Editor) -> String {
     let names: Vec<_> = e.modified().iter().map(|id| e.buffers[id].name.clone()).collect();

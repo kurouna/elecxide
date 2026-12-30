@@ -1,5 +1,7 @@
 //! 引数の宣言でよく使う部品。
 
+use text::Pattern;
+
 use crate::command::{ArgSpec, Source};
 use crate::editor::Editor;
 use crate::paths;
@@ -16,6 +18,17 @@ pub(super) const fn file(label: fn(&Editor, &[String]) -> String) -> ArgSpec {
             return Err("Type a file name".into());
         }
         Ok(paths::resolve(&typed, &e.base_dir(), &e.env).to_string_lossy().into_owned())
+    })
+}
+
+/// 正規表現。書き終えるまで確定できない。
+pub(super) const fn regexp(label: fn(&Editor, &[String]) -> String) -> ArgSpec {
+    ArgSpec::new(Source::Text, label).check(|_, _, typed| {
+        if typed.is_empty() {
+            return Err("Empty regexp".into());
+        }
+        Pattern::regexp(&typed, false).map_err(|e| e.to_string())?;
+        Ok(typed)
     })
 }
 

@@ -8,7 +8,7 @@ use text::{Bias, Text, normalize_newlines};
 use crate::model::buffer::Buffer;
 use crate::model::marker::Span;
 use crate::model::undo::{EditKind, Op};
-use crate::model::view::View;
+use crate::model::view::{Shape, View};
 
 /// 編集の後のカーソル。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,18 @@ impl Doc<'_> {
         self.buffer.span(start..start + with.len())
     }
 
+    /// 文字を差し込み、入れた文字に付いて動く範囲を返す。`edits` は消す範囲を持たないこと。
+    pub(crate) fn insert_spans(&mut self, edits: &[(Range<usize>, String)], cursor: usize) -> Vec<Span> {
+        self.edit(edits, EditKind::Paste, Point::At(cursor));
+        let mut grown = 0;
+        let place = |(at, with): &(Range<usize>, String)| {
+            let start = at.start + grown;
+            grown += with.len();
+            self.buffer.span(start..start + with.len())
+        };
+        edits.iter().map(place).collect()
+    }
+
     /// 1 文字なら続けて打つとまとまり、2 文字以上なら独立した 1 回になる。
     pub fn insert(&mut self, at: usize, with: &str) {
         let kind = if with.chars().nth(1).is_some() { EditKind::Paste } else { EditKind::Insert };
@@ -88,7 +100,7 @@ impl Doc<'_> {
         if self.buffer.read_only {
             return;
         }
-        self.view.mark_active = false;
+        self.view.selecting = None;
         let edits: Vec<_> = edits
             .iter()
             .map(|(range, with)| (self.text().clip(range.clone()), normalized(with.as_ref())))
@@ -103,6 +115,18 @@ impl Doc<'_> {
         self.set_cursor(after);
         op.after = self.view.cursor;
         self.buffer.history.record(kind, op);
+    }
+
+    /// 選択を残したまま、行の形だけを変える。
+    pub(crate) fn edit_selected<S: AsRef<str>>(
+        &mut self,
+        edits: &[(Range<usize>, S)],
+        kind: EditKind,
+        point: Point,
+    ) {
+        let selecting = self.view.selecting;
+        self.edit(edits, kind, point);
+        self.view.selecting = selecting;
     }
 
     /// 本文を変え、ビューを付いて行かせる。カーソルの新しい位置を返す。
@@ -166,11 +190,11 @@ impl Doc<'_> {
 
     pub fn set_mark(&mut self, at: usize) {
         self.view.push_mark(self.buffer.text().floor(at));
-        self.view.mark_active = true;
+        self.view.selecting = Some(Shape::Text);
     }
 
     pub fn clear_mark(&mut self) {
-        self.view.mark_active = false;
+        self.view.selecting = None;
     }
 
     /// リングの新しいマークへ戻る。リングが空なら今のマークへ。どちらも無ければ `false`。
@@ -178,7 +202,7 @@ impl Doc<'_> {
         let Some(at) = self.view.mark_ring.pop().or(self.view.mark) else { return false };
         self.set_cursor(at);
         self.view.mark = Some(self.view.cursor);
-        self.view.mark_active = false;
+        self.view.selecting = None;
         true
     }
 
@@ -186,9 +210,9 @@ impl Doc<'_> {
         self.view.region(self.text())
     }
 
-    /// 空でない選択範囲。
+    /// 選んでいる、空でない続いた文字。矩形のときは `None` で、矩形を知らないコマンドが間の文字まで変えない。
     pub fn selection(&self) -> Option<Range<usize>> {
-        self.region().filter(|r| !r.is_empty())
+        self.region().filter(|r| !r.is_empty() && !self.view.is_rectangle())
     }
 }
 

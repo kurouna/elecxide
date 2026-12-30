@@ -34,7 +34,7 @@ fn newlines() {
     check("  ab|c", "C-j", "  ab\n  |c");
     check("　ab|", "C-j", "　ab\n　|");
     check("a|b", "C-o", "a|\nb");
-    check(" | ab", "C-j", " \n | ab");
+    check(" | ab", "C-j", " \n |ab");
 }
 
 #[test]

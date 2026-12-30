@@ -64,15 +64,22 @@ pub enum Layer {
     Minibuffer,
     Search,
     Replace,
+    /// 矢印キーで字下げをずらす間。
+    IndentRigidly,
 }
 
 impl Layer {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Global, "global"),
         (Self::Minibuffer, "minibuffer"),
         (Self::Search, "isearch"),
         (Self::Replace, "query-replace"),
+        (Self::IndentRigidly, "indent-rigidly"),
     ];
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::ALL.iter().map(|(layer, _)| *layer)
+    }
 
     /// 割り当ての無いキーを下の層へ渡さない。
     fn is_modal(self) -> bool {

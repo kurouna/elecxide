@@ -11,7 +11,7 @@ fn keys(s: &str) -> Vec<Chord> {
 fn every_default_key_runs_an_existing_command() {
     let h = Harness::default();
     let maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
-    for layer in [Layer::Global, Layer::Minibuffer, Layer::Search, Layer::Replace] {
+    for layer in Layer::all() {
         assert!(maps.layer(layer).iter().next().is_some());
         for (k, command) in maps.layer(layer).iter() {
             assert!(h.editor.commands().get(command).is_some(), "{k:?} {command}");
@@ -24,10 +24,7 @@ fn no_default_key_hides_another() {
     // 短いキー列に割り当てると、それで始まる長いキー列は消える。書いた数と残った数を比べる
     let written = DEFAULT_KEYMAP.lines().filter(|l| l.contains("\": \"")).count();
     let maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
-    let kept: usize = [Layer::Global, Layer::Minibuffer, Layer::Search, Layer::Replace]
-        .into_iter()
-        .map(|l| maps.layer(l).iter().count())
-        .sum();
+    let kept: usize = Layer::all().map(|l| maps.layer(l).iter().count()).sum();
     assert_eq!(kept, written);
 }
 

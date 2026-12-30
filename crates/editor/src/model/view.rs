@@ -2,6 +2,7 @@ use std::ops::Range;
 
 use constants::editing::MARK_RING_MAX;
 use text::{Bias, Patch, Text};
+use transform::Rectangle;
 
 use crate::model::buffer::{Buffer, BufferId};
 
@@ -21,13 +22,24 @@ pub(crate) struct Anchor {
     pub hidden: f64,
 }
 
+/// 選択とキルの形。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    /// 続いた文字。
+    #[default]
+    Text,
+    /// 矩形。
+    Rectangle,
+}
+
 /// 1 つのペインで 1 つのバッファを見ている状態。
 #[derive(Clone, Debug)]
 pub struct View {
     pub buffer: BufferId,
     pub(crate) cursor: usize,
     pub(crate) mark: Option<usize>,
-    pub(crate) mark_active: bool,
+    /// 選んでいるなら、その形。
+    pub(crate) selecting: Option<Shape>,
     pub(crate) mark_ring: Vec<usize>,
     pub(crate) goal: Option<Goal>,
     pub(crate) top: Anchor,
@@ -43,7 +55,7 @@ impl View {
             buffer: id,
             cursor: buffer.text().floor(buffer.last_point),
             mark: None,
-            mark_active: false,
+            selecting: None,
             mark_ring: Vec::new(),
             goal: None,
             top: Anchor::default(),
@@ -54,7 +66,7 @@ impl View {
 
     /// 選択を外した写し。ペインを分けたときの、新しい側。
     pub(crate) fn unselected(&self) -> Self {
-        Self { mark_active: false, ..self.clone() }
+        Self { selecting: None, ..self.clone() }
     }
 
     pub fn cursor(&self) -> usize {
@@ -66,7 +78,11 @@ impl View {
     }
 
     pub fn is_mark_active(&self) -> bool {
-        self.mark_active
+        self.selecting.is_some()
+    }
+
+    pub fn is_rectangle(&self) -> bool {
+        self.selecting == Some(Shape::Rectangle)
     }
 
     pub fn mark_ring(&self) -> &[usize] {
@@ -89,7 +105,7 @@ impl View {
             None => {
                 self.cursor = text.floor(self.cursor);
                 self.mark = self.mark.map(|m| text.floor(m));
-                self.mark_active = false;
+                self.selecting = None;
                 self.mark_ring.iter_mut().for_each(|m| *m = text.floor(*m));
             }
         }
@@ -100,7 +116,7 @@ impl View {
     /// 自分が加えた変更。カーソルは呼び出し側が決める。
     pub(crate) fn follow_own(&mut self, patch: &Patch, seq: u64) {
         self.shift_others(patch);
-        self.mark_active = false;
+        self.selecting = None;
         self.seen = seq;
     }
 
@@ -109,6 +125,12 @@ impl View {
         for m in self.mark.iter_mut().chain(&mut self.mark_ring) {
             *m = patch.shift(*m, Bias::Before);
         }
+    }
+
+    /// 選んでいる矩形。
+    pub(crate) fn rectangle(&self, text: &Text, tab_width: usize) -> Option<Rectangle> {
+        let mark = self.mark.filter(|_| self.is_rectangle())?;
+        Rectangle::between(text, self.cursor, mark, tab_width)
     }
 
     pub(crate) fn push_mark(&mut self, at: usize) {
@@ -123,9 +145,9 @@ impl View {
         }
     }
 
-    /// 選んでいる範囲 (空の範囲もある)。マークが有効なときだけ。
+    /// カーソルとマークの間 (空の範囲もある)。マークが有効なときだけ。矩形なら、対角の間になる。
     pub fn region(&self, text: &Text) -> Option<Range<usize>> {
-        let mark = self.mark.filter(|_| self.mark_active)?;
+        let mark = self.mark.filter(|_| self.is_mark_active())?;
         Some(text.clip(self.cursor.min(mark)..self.cursor.max(mark)))
     }
 }

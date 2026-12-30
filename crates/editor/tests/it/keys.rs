@@ -44,7 +44,7 @@ fn text_input_is_refused_where_single_keys_are_expected() {
     let accepts = |keys: &str| Harness::new("|a").keys(keys).editor.accepts_text();
     assert!(accepts("C-f") && accepts("M-x") && accepts("C-s"));
     assert!(accepts("M-z"), "「。」まで消す、のように日本語も打つ");
-    for keys in ["C-x", "C-u", "C-q", "C-x r s", "x C-x k Enter"] {
+    for keys in ["C-x", "C-u", "C-q", "C-x r i", "x C-x k Enter"] {
         assert!(!accepts(keys), "{keys}");
     }
 }

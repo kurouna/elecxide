@@ -1,4 +1,4 @@
-use super::{NONE, TRANSPARENT};
+use super::{INTERNAL, NONE, TRANSPARENT};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::event::Effect;
 use crate::input::dispatch::Argument;
@@ -8,7 +8,7 @@ use crate::options::Options;
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(Source::Command, |_, _| "M-x ".into())];
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("execute-extended-command", "Run a command by name", TRANSPARENT, |c| {
+    CommandSpec::new("execute-extended-command", "Run a command by name", INTERNAL, |c| {
         let spec = c.editor.catalog.get(c.arg(0)).ok_or("[No match]")?;
         c.editor.run(spec, c.prefix, Vec::new(), c.host);
         Ok(())
@@ -67,6 +67,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("show-paren-mode", "Toggle highlighting of matching brackets", NONE, |c| {
         toggle(c, "show-paren-mode", "showParenMode", |o| &mut o.show_paren)
     }),
+    CommandSpec::new("auto-fill-mode", "Toggle breaking lines at the wrap column as you type", NONE, |c| {
+        toggle(c, "auto-fill-mode", "autoFillMode", |o| &mut o.auto_fill)
+    }),
     CommandSpec::new("electric-pair-mode", "Toggle inserting closing brackets", NONE, |c| {
         toggle(c, "electric-pair-mode", "electricPairMode", |o| &mut o.electric_pair)
     }),
@@ -85,7 +88,7 @@ fn toggle(
     let value = field(&mut c.editor.options);
     *value = !*value;
     let value = *value;
-    c.editor.effects.push(Effect::Remember { key, value });
+    c.editor.effects.push(Effect::Remember { key, value: value.into() });
     c.echo(format!("{mode} {}", if value { "enabled" } else { "disabled" }));
     Ok(())
 }

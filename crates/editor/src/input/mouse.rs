@@ -57,10 +57,10 @@ impl Editor {
     ) {
         self.cancel_keys();
         self.echo = None;
-        if self.mode.prompt().is_some() || self.mode.replace().is_some() {
+        if self.mode.prompt().is_some() {
             return;
         }
-        self.finish_search();
+        self.finish_mode();
         let Some(at) = self.text_at(window, point, measure) else { return };
         if window != self.windows.active() {
             self.remember_point();

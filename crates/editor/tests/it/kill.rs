@@ -6,18 +6,19 @@ use testkit::{Harness, check};
 #[test]
 fn the_ring_drops_duplicates_and_the_oldest() {
     let mut ring = KillRing::new(2);
+    let texts = |ring: &KillRing| ring.iter().map(|k| k.text.clone()).collect::<Vec<_>>();
     ring.push("a");
     ring.push("a");
     ring.push("");
-    assert_eq!(ring.iter().collect::<Vec<_>>(), ["a"]);
+    assert_eq!(texts(&ring), ["a"]);
     ring.push("b\r\nc");
     ring.push("d");
-    assert_eq!(ring.iter().collect::<Vec<_>>(), ["d", "b\nc"]);
-    assert_eq!(ring.rotate(), Some("b\nc"));
-    assert_eq!(ring.rotate(), Some("d"));
+    assert_eq!(texts(&ring), ["d", "b\nc"]);
+    assert_eq!(ring.rotate().map(|k| k.text.as_str()), Some("b\nc"));
+    assert_eq!(ring.rotate().map(|k| k.text.as_str()), Some("d"));
     ring.append("e", KillSide::After);
     ring.append("c", KillSide::Before);
-    assert_eq!(ring.current(), Some("cde"));
+    assert_eq!(ring.current().map(|k| k.text.as_str()), Some("cde"));
 }
 
 #[test]

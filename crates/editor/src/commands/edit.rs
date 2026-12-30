@@ -1,4 +1,4 @@
-use super::{EDITS, EDITS_FIELD, FIELD, NONE, typing};
+use super::{EDITS, EDITS_FIELD, FIELD, NONE, rectangle, typing};
 use crate::command::{CommandResult, CommandSpec, Context, repeated};
 use crate::model::doc::Doc;
 use crate::model::undo::EditKind;
@@ -105,6 +105,9 @@ fn open_line(c: &mut Context<'_>) -> CommandResult {
 
 /// 選んでいれば選択範囲を、でなければ `n` 文字を消す。
 fn delete(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    if c.doc().view.is_rectangle() {
+        return rectangle::delete(c);
+    }
     let n = c.count() * direction;
     let mut doc = c.doc();
     if let Some(range) = doc.selection() {

@@ -5,6 +5,13 @@ use crate::input::minibuffer::Minibuffer;
 use crate::search::isearch::Search;
 use crate::search::replace::QueryReplace;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Transient {
+    pub layers: &'static [Layer],
+    /// 使えるキーの説明。
+    pub hint: &'static str,
+}
+
 #[derive(Debug, Default)]
 pub(crate) enum Mode {
     /// 本文。
@@ -16,6 +23,8 @@ pub(crate) enum Mode {
     Search(Box<Search>),
     /// 問い合わせ置換。
     Replace(Box<QueryReplace>),
+    /// 続けて押すキーだけを先に受け取る。ほかのキーを押せば終わり、そのキーはいつもどおり働く。
+    Transient(Transient),
 }
 
 impl Mode {
@@ -26,6 +35,16 @@ impl Mode {
             Self::Prompt(_) => &[Layer::Global, Layer::Minibuffer],
             Self::Search(_) => &[Layer::Global, Layer::Search],
             Self::Replace(_) => &[Layer::Global, Layer::Replace],
+            Self::Transient(t) => t.layers,
+        }
+    }
+
+    /// ほかに何も出していないとき、下に出しておく説明。
+    pub fn hint(&self) -> &str {
+        match self {
+            Self::Replace(r) => &r.label,
+            Self::Transient(t) => t.hint,
+            _ => "",
         }
     }
 

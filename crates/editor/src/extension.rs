@@ -42,7 +42,7 @@ impl Editor {
         let spec = CommandSpec::new(String::leak(name), String::leak(doc), Traits::EDITS, |c| {
             let request = c.editor.request();
             let command = c.command;
-            let doc = c.doc();
+            let mut doc = c.doc();
             let invocation = Invocation {
                 request,
                 command,
@@ -52,7 +52,7 @@ impl Editor {
                 cursor: doc.cursor(),
                 selection: doc.selection(),
             };
-            doc.view.mark_active = false;
+            doc.clear_mark();
             c.editor.effects.push(Effect::Invoke(invocation));
             Ok(())
         });

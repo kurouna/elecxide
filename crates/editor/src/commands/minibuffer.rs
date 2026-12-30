@@ -1,14 +1,16 @@
 use super::FIELD;
-use crate::command::{CommandResult, CommandSpec, Context, Source};
+use crate::command::{CommandResult, CommandSpec, Context, Source, Traits};
 use crate::paths;
 
+const PROMPT: Traits = FIELD.union(Traits::INTERNAL);
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("minibuffer-accept", "Confirm the input", FIELD, |c| {
+    CommandSpec::new("minibuffer-accept", "Confirm the input", PROMPT, |c| {
         c.editor.accept(c.host);
         Ok(())
     }),
-    CommandSpec::new("minibuffer-complete", "Complete the input", FIELD, complete),
-    CommandSpec::new("minibuffer-abort", "Cancel the prompt", FIELD, |c| {
+    CommandSpec::new("minibuffer-complete", "Complete the input", PROMPT, complete),
+    CommandSpec::new("minibuffer-abort", "Cancel the prompt", PROMPT, |c| {
         let asked = c.editor.mode.prompt().map(|p| p.command.name);
         c.editor.close_minibuffer();
         if asked.is_some_and(|command| command == "overwrite-changed-file") {
@@ -17,12 +19,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.quitting = false;
         Err("Quit".into())
     }),
-    CommandSpec::new("minibuffer-next-candidate", "Select the next candidate", FIELD, |c| select(c, 1)),
-    CommandSpec::new("minibuffer-previous-candidate", "Select the previous candidate", FIELD, |c| {
+    CommandSpec::new("minibuffer-next-candidate", "Select the next candidate", PROMPT, |c| select(c, 1)),
+    CommandSpec::new("minibuffer-previous-candidate", "Select the previous candidate", PROMPT, |c| {
         select(c, -1)
     }),
-    CommandSpec::new("minibuffer-older", "Use an earlier input", FIELD, |c| c.editor.recall(true)),
-    CommandSpec::new("minibuffer-newer", "Use a later input", FIELD, |c| c.editor.recall(false)),
+    CommandSpec::new("minibuffer-older", "Use an earlier input", PROMPT, |c| c.editor.recall(true)),
+    CommandSpec::new("minibuffer-newer", "Use a later input", PROMPT, |c| c.editor.recall(false)),
 ];
 
 fn select(c: &mut Context<'_>, direction: i64) -> CommandResult {

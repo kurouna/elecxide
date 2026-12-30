@@ -5,6 +5,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use editor::{HostEvent, Request, SaveRequest};
+use serde_json::Value;
 
 use crate::files;
 use crate::session::Wake;
@@ -14,7 +15,7 @@ pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
     List(Request, PathBuf),
-    Remember { path: PathBuf, key: &'static str, value: bool },
+    Remember { path: PathBuf, key: &'static str, value: Value },
 }
 
 /// `Worker` を捨てると、残りの仕事を終えてからスレッドも終わる。

@@ -1,8 +1,11 @@
 //! 文字と改行の入力。括弧の補完と自動の字下げもここで決める。
 
-use super::{EDITS_FIELD, motion::indentation_end};
+use transform::{break_line, indentation, newline_indent};
+
+use super::EDITS_FIELD;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, repeated};
-use crate::model::doc::Doc;
+use crate::model::doc::{Doc, Point};
+use crate::model::language::Blocks;
 use crate::model::undo::EditKind;
 
 /// 打った文字を入れる。キーには割り当てず、文字の入力から直接呼ぶ。
@@ -33,6 +36,9 @@ fn self_insert(c: &mut Context<'_>) -> CommandResult {
     let count = c.count();
     let s = c.arg(0).to_owned();
     let (pairs, overwrite) = (c.editor.options.electric_pair, c.editor.overwrite);
+    let options = &c.editor.options;
+    let is_filling = options.auto_fill && c.editor.mode.prompt().is_none();
+    let fill = is_filling.then_some((options.wrap_column, options.tab_width));
     let mut doc = c.doc();
     if pairs
         && !overwrite
@@ -59,8 +65,21 @@ fn self_insert(c: &mut Context<'_>) -> CommandResult {
     };
     let kind = if range.is_empty() && single_char(&s).is_some() { EditKind::Insert } else { EditKind::Paste };
     let end = range.start + s.len();
-    doc.replace_to(range, &s, kind, end);
+    match fill {
+        Some(fill) => doc.transaction(|doc| {
+            doc.replace_to(range, &s, kind, end);
+            auto_fill(doc, fill);
+        }),
+        None => doc.replace_to(range, &s, kind, end),
+    }
     Ok(())
+}
+
+/// カーソルのある行が幅を越えていれば折る。
+fn auto_fill(doc: &mut Doc<'_>, (column, tab_width): (usize, usize)) {
+    let line = doc.text().line_of(doc.cursor());
+    let edits = break_line(doc.text(), line, column, tab_width);
+    doc.edit(&edits, EditKind::Paste, Point::After);
 }
 
 fn single_char(s: &str) -> Option<char> {
@@ -115,35 +134,37 @@ fn apply_pair(doc: &mut Doc<'_>, pair: Pair) {
     }
 }
 
-/// カーソルのある行の字下げ (全角の空白も含む)。カーソルより後ろは含めない。
-fn indentation(doc: &Doc<'_>) -> String {
-    let line = doc.text().line_of(doc.cursor());
-    let start = doc.text().line_start(line);
-    let end = indentation_end(doc.text(), line).min(doc.cursor());
-    doc.text().slice(start..end).into_owned()
-}
-
-/// 改行を入れる。`indent` なら前の行の字下げを引き継ぐ。
+/// 改行を入れる。`indent` なら、括弧の段に合わせて字下げする。
 pub(super) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
     let count = c.count();
-    let tab = " ".repeat(c.editor.options.tab_width);
+    let tab_width = c.editor.options.tab_width;
     let electric = c.editor.options.electric_pair;
     let indent = indent || c.editor.options.electric_indent;
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
-    let before = doc.text().char_before(range.start);
-    let indentation = if indent { indentation(&doc) } else { String::new() };
-    let opened = before.is_some_and(|b| "([{「（".contains(b));
-    let inner = if indent && opened { format!("{indentation}{tab}") } else { indentation.clone() };
-    let empty_pair = range.is_empty()
-        && before.and_then(close_of).is_some_and(|c| doc.text().char_at(range.end) == Some(c));
+    let text = doc.text();
+    let next = text.char_at(range.end);
+    let empty_pair =
+        range.is_empty() && text.char_before(range.start).and_then(close_of).is_some_and(|c| next == Some(c));
+    let (mut to, mut inner, mut closing) = (range.end, String::new(), String::new());
+    if indent {
+        let line = text.line_start(text.line_of(range.start));
+        let after = text.slice(range.end..text.line_range(text.line_of(range.end)).end);
+        let language = doc.buffer.language;
+        let colon = language.blocks == Blocks::Colons;
+        let indents =
+            newline_indent(&text.slice(line..range.start), &after, language.dialect, colon, tab_width);
+        (inner, closing) = (indents.inner, indents.closing);
+        // 後ろの行の空白と二重にしない
+        to += if inner.is_empty() { 0 } else { indentation(&after).len() };
+    }
     if electric && count == 1 && empty_pair {
         let cursor = range.start + 1 + inner.len();
-        doc.replace_to(range, &format!("\n{inner}\n{indentation}"), EditKind::Paste, cursor);
+        doc.replace_to(range, &format!("\n{inner}\n{closing}"), EditKind::Paste, cursor);
         return Ok(());
     }
     let inserted = repeated("\n", count)? + if count > 0 { &inner } else { "" };
     let end = range.start + inserted.len();
-    doc.replace_to(range, &inserted, EditKind::Paste, end);
+    doc.replace_to(range.start..to, &inserted, EditKind::Paste, end);
     Ok(())
 }

@@ -16,6 +16,7 @@ pub enum EditKind {
     Delete,
     /// いつも独立した 1 回になる。
     Paste,
+    /// 続けてずらすとまとまる。
     Indent,
     Comment,
 }
@@ -268,6 +269,9 @@ fn bytes(group: &Group) -> usize {
 /// 前の群の続きとしてまとめるか。語・文・括弧の切れ目で分け、思ったより多く戻らないようにする。
 fn continues(group: &Group, kind: EditKind, op: &Op) -> bool {
     let Some(last) = group.ops.last().filter(|_| group.kind == kind) else { return false };
+    if kind == EditKind::Indent {
+        return true;
+    }
     let ([was], [is]) = (&last.places[..], &op.places[..]) else { return false };
     match kind {
         EditKind::Insert => {
@@ -285,6 +289,6 @@ fn continues(group: &Group, kind: EditKind, op: &Op) -> bool {
                 && group.ops.len() <= TYPING_GROUP_MAX_OPS
         }
         EditKind::Delete => is.at == was.at || is.at + is.removed == was.at,
-        EditKind::Paste | EditKind::Indent | EditKind::Comment => false,
+        _ => false,
     }
 }

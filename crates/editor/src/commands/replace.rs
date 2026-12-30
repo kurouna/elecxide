@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use text::Pattern;
 
-use super::{EDITS, NO_REGION, TRANSPARENT};
+use super::{EDITS, INTERNAL, NO_REGION};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::editor::Editor;
 use crate::input::mode::Mode;
@@ -49,13 +49,13 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         replace(c, range)
     })
     .args(FROM_TO),
-    CommandSpec::new("query-replace-yes", "Replace this match", TRANSPARENT, |c| answer(c, true, true)),
-    CommandSpec::new("query-replace-no", "Skip this match", TRANSPARENT, |c| answer(c, false, true)),
-    CommandSpec::new("query-replace-last", "Replace this match and stop", TRANSPARENT, |c| {
+    CommandSpec::new("query-replace-yes", "Replace this match", INTERNAL, |c| answer(c, true, true)),
+    CommandSpec::new("query-replace-no", "Skip this match", INTERNAL, |c| answer(c, false, true)),
+    CommandSpec::new("query-replace-last", "Replace this match and stop", INTERNAL, |c| {
         answer(c, true, false)
     }),
-    CommandSpec::new("query-replace-all", "Replace all remaining matches", TRANSPARENT, all),
-    CommandSpec::new("query-replace-quit", "Stop replacing", TRANSPARENT, |c| {
+    CommandSpec::new("query-replace-all", "Replace all remaining matches", INTERNAL, all),
+    CommandSpec::new("query-replace-quit", "Stop replacing", INTERNAL, |c| {
         finish(c);
         Ok(())
     }),

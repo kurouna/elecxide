@@ -21,4 +21,4 @@ pub use search::{Direction, Match, Pattern, PatternError, is_case_sensitive};
 pub use sentence::sentence_ranges;
 pub use text::{LineCol, Text};
 pub use width::{byte_at_column, char_width, column_at_byte, display_width};
-pub use wrap::{Wrap, is_wrap_prohibited, wrap_breaks};
+pub use wrap::{Wrap, is_wrap_prohibited, joins_without_space, wrap_breaks};

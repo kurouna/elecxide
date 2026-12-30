@@ -1,0 +1,184 @@
+//! 元: elecxzy `utils/indentRules.*.test.ts`、`utils/electricIndent.test.ts`。
+//! 例は `fixtures/indent.json` に入力と答えの組で持つ (elecxzy のテストから取り出したもの)。
+
+use std::ops::Range;
+
+use proptest::prelude::*;
+use serde_json::Value;
+use text::Text;
+use transform::{Dialect, newline_indent, reindent, shift};
+
+use crate::apply;
+
+const TAB: usize = 4;
+
+/// elecxzy のモードの名前から。知らないモードは JavaScript と同じに読む。
+fn dialect(mode: &Value) -> &'static Dialect {
+    match mode.as_str().unwrap_or_default().to_lowercase().as_str() {
+        "rust" => &Dialect::RUST,
+        "csharp" => &Dialect::CSHARP,
+        "swift" => &Dialect::SWIFT,
+        "cpp" => &Dialect::CPP,
+        "php" => &Dialect::PHP,
+        "go" => &Dialect::GO,
+        "css" | "scss" | "less" => &Dialect::CSS,
+        "c" | "java" | "kotlin" | "dart" | "protobuf" => &Dialect::C,
+        "python" | "yaml" => &Dialect::HASH,
+        _ => &Dialect::JAVASCRIPT,
+    }
+}
+
+fn number(value: &Value) -> usize {
+    usize::try_from(value.as_u64().expect("a number")).expect("small")
+}
+
+fn lines(value: &Value) -> Vec<&str> {
+    value.as_array().expect("lines").iter().map(|l| l.as_str().expect("a line")).collect()
+}
+
+fn run(source: &[&str], range: Range<usize>, dialect: &'static Dialect, tab: usize) -> Vec<String> {
+    let source = source.join("\n");
+    let edits = reindent(&Text::from(source.as_str()), range, dialect, tab);
+    apply(&source, &edits).split('\n').map(str::to_owned).collect()
+}
+
+fn js(source: &str) -> String {
+    let source: Vec<_> = source.split('\n').collect();
+    run(&source, 0..source.len(), &Dialect::JAVASCRIPT, TAB).join("\n")
+}
+
+#[test]
+fn the_cases_of_elecxzy() {
+    let cases: Value = serde_json::from_str(include_str!("../fixtures/indent.json")).expect("valid");
+    let rows = |name: &str| cases[name].as_array().expect("rows").clone();
+    let mut wrong = Vec::new();
+    for case in rows("reindent") {
+        let source = lines(&case[2]);
+        let got = run(&source, 0..source.len(), dialect(&case[0]), number(&case[1]));
+        if got != lines(&case[3]) {
+            wrong.push(format!("{case}\n   got {got:?}"));
+        }
+    }
+    for case in rows("after") {
+        let tab = number(&case[1]);
+        let got = run(&[case[2].as_str().expect("a line"), "x"], 1..2, dialect(&case[0]), tab);
+        let columns = text::display_width(got[1].trim_end_matches('x'), tab);
+        if columns != number(&case[3]) {
+            wrong.push(format!("{case}\n   got {columns}"));
+        }
+    }
+    for case in rows("newline") {
+        let [before, after, inner, closing] = [2, 3, 4, 5].map(|i| case[i].as_str().expect("a string"));
+        let colon = matches!(case[0].as_str(), Some("python" | "yaml" | "Python" | "YAML"));
+        let got = newline_indent(before, after, dialect(&case[0]), colon, number(&case[1]));
+        if (&*got.inner, &*got.closing) != (inner, closing) {
+            wrong.push(format!("{case}\n   got {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn text_that_spans_lines_is_left_alone() {
+    assert_eq!(js("{\nlet a = `\n  x {\n\n`;\nb\n}"), "{\n    let a = `\n  x {\n\n`;\n    b\n}");
+    assert_eq!(js("{\n/*\n * a (\n   */\nb\n}"), "{\n    /*\n * a (\n   */\n    b\n}");
+    // 途中から始めても、そこが文字列の中だと分かる
+    let source = ["let a = `", "  x", "  `;", "  b"];
+    assert_eq!(run(&source, 1..4, &Dialect::JAVASCRIPT, TAB), ["let a = `", "  x", "  `;", "b"]);
+}
+
+#[test]
+fn tabs_are_kept_where_they_are_used() {
+    assert_eq!(js("a {\n\tb\nc {\nd"), "a {\n\tb\n\tc {\n\t\td");
+}
+
+#[test]
+fn shifting_by_columns() {
+    let run = |source: &str, columns| {
+        let text = Text::from(source);
+        apply(source, &shift(&text, 0..text.line_count(), columns, TAB))
+    };
+    assert_eq!(run("a\n  b\n\n\tc", 1), " a\n   b\n\n\t c");
+    assert_eq!(run("a\n  b\n    c", -3), "a\nb\n c");
+    assert_eq!(run("\ta\n\t\tb", -4), "a\n\tb");
+}
+
+#[test]
+fn a_huge_line_only_passes_its_indentation_on() {
+    let before = "  ".to_owned() + &"{".repeat(100_000);
+    assert_eq!(newline_indent(&before, "", &Dialect::C, false, TAB).inner, "  ");
+}
+
+/// 開く行・間の行・閉じる行と、中身を何段深くするか。
+const BLOCKS: &[(&[&str], usize)] = &[
+    (&["if (a) {", "}"], 1),
+    (&["if (a) {", "} else {", "}"], 1),
+    (&["try {", "} catch (e) {", "} finally {", "}"], 1),
+    (&["xs.forEach((x) => {", "});"], 1),
+    (&["const a = [{", "}];"], 1),
+    (&["const f = xs.map((x) => ({", "}));"], 1),
+    (&["useEffect(() => {", "}, [dep]);"], 1),
+    (&["foo(", ");"], 1),
+    (&["foo(bar(", "));"], 2),
+    (&["if (a) { if (b) {", "}}"], 2),
+];
+
+/// 正しく字下げされたプログラム。
+fn program() -> impl Strategy<Value = Vec<String>> {
+    let statement = prop::sample::select(vec!["a();", "const x = 1;", "return y;", ""])
+        .prop_map(|s| vec![(0, s.to_owned())]);
+    let nested = statement.prop_recursive(3, 40, 3, |inner| {
+        let body = prop::collection::vec(inner, 0..3).prop_map(|b| b.concat());
+        (prop::sample::select(BLOCKS), prop::collection::vec(body, 3)).prop_map(
+            |((parts, levels), bodies)| {
+                let mut out = vec![(0, parts[0].to_owned())];
+                for (part, body) in parts[1..].iter().zip(bodies) {
+                    out.extend(body.into_iter().map(|(level, line)| (level + levels, line)));
+                    out.push((0, (*part).to_owned()));
+                }
+                out
+            },
+        )
+    });
+    prop::collection::vec(nested, 1..5).prop_map(|blocks| {
+        let line = |(level, line): (usize, String)| match line.as_str() {
+            "" => line,
+            _ => " ".repeat(level * TAB) + &line,
+        };
+        blocks.concat().into_iter().map(line).collect()
+    })
+}
+
+proptest! {
+    /// 字下げを剥がしても戻り、整ったものは動かず、どの範囲だけを揃えても同じになる。
+    #[test]
+    fn any_part_of_a_program_comes_out_the_same(
+        program in program(),
+        (from, to) in (any::<prop::sample::Index>(), any::<prop::sample::Index>()),
+    ) {
+        let whole: Vec<_> = program.iter().map(String::as_str).collect();
+        let (from, to) = (from.index(whole.len()), to.index(whole.len()));
+        let range = from.min(to)..from.max(to) + 1;
+        prop_assert_eq!(&run(&whole, range.clone(), &Dialect::JAVASCRIPT, TAB), &program);
+        let mut stripped = whole.clone();
+        stripped[range.clone()].iter_mut().for_each(|l| *l = l.trim_start());
+        prop_assert_eq!(&run(&stripped, range, &Dialect::JAVASCRIPT, TAB), &program);
+    }
+
+    #[test]
+    fn nothing_but_indentation_changes(
+        lines in prop::collection::vec("[ \\t　a{}()\\[\\]'\"`/*#\\\\あr@=:]{0,14}", 1..8),
+        which in 0..8_usize,
+    ) {
+        let all = [
+            &Dialect::C, &Dialect::JAVASCRIPT, &Dialect::GO, &Dialect::CSS, &Dialect::RUST,
+            &Dialect::CSHARP, &Dialect::SWIFT, &Dialect::PHP,
+        ];
+        let source: Vec<_> = lines.iter().map(String::as_str).collect();
+        let once = run(&source, 0..source.len(), all[which], TAB);
+        let bare = |l: &str| l.trim_start_matches([' ', '\t', '\u{3000}']).to_owned();
+        prop_assert_eq!(once.iter().map(|l| bare(l)).collect::<Vec<_>>(), source.iter().map(|l| bare(l)).collect::<Vec<_>>());
+        let again: Vec<_> = once.iter().map(String::as_str).collect();
+        prop_assert_eq!(&run(&again, 0..again.len(), all[which], TAB), &once);
+    }
+}

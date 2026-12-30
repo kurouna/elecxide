@@ -3,6 +3,8 @@
 mod dabbrev;
 mod edit;
 mod file;
+mod fill;
+mod indent;
 mod kill;
 mod lines;
 mod macros;
@@ -11,6 +13,7 @@ mod minibuffer;
 mod misc;
 mod motion;
 mod prompt;
+mod rectangle;
 mod register;
 mod replace;
 mod search;
@@ -28,7 +31,7 @@ pub(crate) use register::Register;
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
-const NO_REGION: &str = "The mark is not set now, or the region is empty.";
+pub(crate) const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 /// 途中の操作をやめるキー。開いている途中やキー列の途中など、割り当てを引けない所でも効く。
 pub(crate) const QUIT_KEY: Chord = Chord { ctrl: true, ..Chord::plain(Key::Char('g')) };
@@ -40,15 +43,21 @@ const EDITS_FIELD: Traits = EDITS.union(FIELD);
 const KILLS: Traits = EDITS_FIELD.union(Traits::KILLS);
 const VERTICAL: Traits = Traits::VERTICAL;
 const TRANSPARENT: Traits = Traits::TRANSPARENT;
+const REGION: Traits = Traits::REGION;
+const EDITS_REGION: Traits = EDITS.union(REGION);
+const INTERNAL: Traits = TRANSPARENT.union(Traits::INTERNAL);
 const WINDOWS: Traits = Traits::WINDOWS;
 
 const BUILT_IN: &[&[CommandSpec]] = &[
     motion::COMMANDS,
     edit::COMMANDS,
     lines::COMMANDS,
+    fill::COMMANDS,
+    indent::COMMANDS,
     dabbrev::COMMANDS,
     kill::COMMANDS,
     mark::COMMANDS,
+    rectangle::COMMANDS,
     register::COMMANDS,
     search::COMMANDS,
     replace::COMMANDS,
@@ -90,32 +99,8 @@ impl Catalog {
         self.commands.values().copied()
     }
 
+    /// `M-x` の候補に出す名前。
     pub(crate) fn names(&self) -> impl Iterator<Item = &'static str> + Clone {
-        self.commands.keys().copied().filter(|n| !INTERNAL.contains(n))
+        self.commands.values().filter(|c| !c.traits.contains(Traits::INTERNAL)).map(|c| c.name)
     }
 }
-
-/// キーや問い合わせからだけ使い、`M-x` の候補には出さないもの。
-const INTERNAL: &[&str] = &[
-    "execute-extended-command",
-    "overwrite-changed-file",
-    "minibuffer-accept",
-    "minibuffer-complete",
-    "minibuffer-abort",
-    "minibuffer-next-candidate",
-    "minibuffer-previous-candidate",
-    "minibuffer-older",
-    "minibuffer-newer",
-    "isearch-exit",
-    "isearch-abort",
-    "isearch-delete-char",
-    "isearch-repeat-forward",
-    "isearch-repeat-backward",
-    "isearch-yank-word",
-    "isearch-yank-kill",
-    "query-replace-yes",
-    "query-replace-no",
-    "query-replace-all",
-    "query-replace-last",
-    "query-replace-quit",
-];

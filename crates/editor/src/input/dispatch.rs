@@ -288,8 +288,7 @@ impl Editor {
             return self.echo(format!("Unknown command: {name}"));
         };
         if layer == Layer::Global {
-            self.finish_search();
-            self.mode.take_replace();
+            self.finish_mode();
         }
         if layer == Layer::Global && self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
             self.argument = None;
@@ -297,6 +296,14 @@ impl Editor {
         }
         let prefix = self.take_prefix();
         self.run(spec, prefix, Vec::new(), host);
+    }
+
+    /// 検索や置換の途中なら終えて、本文に戻る。ミニバッファには触らない。
+    pub(crate) fn finish_mode(&mut self) {
+        self.finish_search();
+        if self.mode.prompt().is_none() {
+            self.mode = Mode::Edit;
+        }
     }
 
     fn unbound(&mut self, host: &mut dyn Host) -> Handled {
@@ -397,6 +404,7 @@ impl Editor {
             }
             return;
         }
+        self.finish_mode();
         self.run(&commands::SELF_INSERT, prefix, vec![s.to_owned()], host);
     }
 
@@ -422,8 +430,11 @@ impl Editor {
         mut args: Vec<String>,
         host: &mut dyn Host,
     ) {
+        if let Err(message) = self.ready(spec) {
+            return self.fail(message);
+        }
         while let Some(arg) = spec.args.get(args.len()) {
-            if (arg.needed)(self, &args) {
+            if (arg.needed)(self, prefix, &args) {
                 return self.ask(spec, prefix, args);
             }
             args.push(String::new());
@@ -433,6 +444,18 @@ impl Editor {
         }
     }
 
+    /// 実行できるか。答えさせてから断らないよう、引数を尋ねる前にも確かめる。
+    fn ready(&mut self, spec: &CommandSpec) -> CommandResult {
+        let doc = self.doc();
+        if spec.traits.contains(Traits::EDITS) && doc.buffer.read_only {
+            return Err(commands::READ_ONLY.into());
+        }
+        if spec.traits.contains(Traits::REGION) && doc.region().is_none_or(|r| r.is_empty()) {
+            return Err(commands::NO_REGION.into());
+        }
+        Ok(())
+    }
+
     fn perform(
         &mut self,
         spec: &'static CommandSpec,
@@ -440,10 +463,8 @@ impl Editor {
         args: &[String],
         host: &mut dyn Host,
     ) -> CommandResult {
+        self.ready(spec)?;
         let doc = self.doc();
-        if spec.traits.contains(Traits::EDITS) && doc.buffer.read_only {
-            return Err(commands::READ_ONLY.into());
-        }
         if !spec.traits.intersects(Traits::VERTICAL | Traits::TRANSPARENT) {
             doc.view.goal = None;
         }

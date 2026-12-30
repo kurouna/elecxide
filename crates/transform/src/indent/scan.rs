@@ -1,0 +1,359 @@
+//! 括弧を数える走査。文字列とコメントの中は飛ばす。
+
+use super::dialect::{Backticks, Dialect, HashComments, RawStrings};
+
+/// 行の始めにいる所。文字列とコメントは行をまたぐことがある。
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Place {
+    Code,
+    /// ブロックコメント。入れ子の深さ。
+    Comment(usize),
+    Quoted(u8),
+    Raw(RawEnd),
+}
+
+/// エスケープの効かない文字列の終わり方。
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RawEnd {
+    terminator: String,
+    /// 2 つ続いたら閉じない (C# の `""`)。
+    doubling: bool,
+}
+
+/// 開いたままの括弧。閉じるときは、開いたときに深くした分だけ戻す。
+#[derive(Debug)]
+struct Open {
+    bracket: u8,
+    levels: i64,
+    line: usize,
+}
+
+/// 1 行での段の増減。括弧の数ではない。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Levels {
+    /// 途中で最も浅くなった所 (0 以下)。行頭に並ぶ閉じ括弧の分で、この行自身の字下げになる。
+    pub lowest: i64,
+    /// 行全体の増減。
+    pub net: i64,
+}
+
+#[derive(Debug)]
+pub(super) struct Scanner {
+    dialect: &'static Dialect,
+    place: Place,
+    open: Vec<Open>,
+    line: usize,
+    last: Option<u8>,
+}
+
+impl Scanner {
+    pub fn new(dialect: &'static Dialect) -> Self {
+        Self { dialect, place: Place::Code, open: Vec::new(), line: 0, last: None }
+    }
+
+    /// 前の行から続く文字列かコメントの中にいる。行頭の空白も中身なので、変えてはいけない。
+    pub fn continues(&self) -> bool {
+        self.place != Place::Code
+    }
+
+    /// 開いたままの括弧を忘れる。続いている文字列とコメントは残す。
+    pub fn forget_brackets(&mut self) {
+        self.open.clear();
+    }
+
+    /// 括弧の外で、本文が `c` で終わっている。
+    pub fn ends_with(&self, c: u8) -> bool {
+        self.open.is_empty() && self.last == Some(c)
+    }
+
+    pub fn line(&mut self, line: &str) -> Levels {
+        self.line += 1;
+        self.rest(line)
+    }
+
+    /// 同じ行の続き。
+    ///
+    /// 同じ行で開いたままの `(` `[` は、後から開いた `{` に段を譲る。`xs.forEach((x) => {` は
+    /// 括弧が 2 つでも 1 段で、`});` で 1 段戻る。`{` どうしは譲らない。
+    pub fn rest(&mut self, line: &str) -> Levels {
+        let bytes = line.as_bytes();
+        let mut levels = Levels::default();
+        let mut closed_brace = false;
+        let mut i = 0;
+        self.last = None;
+        while let Some(&c) = bytes.get(i) {
+            if self.continues() {
+                i = self.skip(line, i);
+                continue;
+            }
+            if self.dialect.bare_urls
+                && let Some(end) = bare_url(line, i)
+            {
+                i = end;
+                continue;
+            }
+            if let Some((end, len)) = raw_string(self.dialect.raw_strings, line, i) {
+                self.place = Place::Raw(end);
+                i += len;
+                continue;
+            }
+            let next = bytes.get(i + 1).copied();
+            if self.dialect.slash_comments && c == b'/' {
+                match next {
+                    Some(b'/') => break,
+                    Some(b'*') => {
+                        self.place = Place::Comment(1);
+                        i += 2;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if c == b'#' {
+                match self.dialect.hash_comments {
+                    HashComments::All => break,
+                    HashComments::ExceptAttributes if next != Some(b'[') => break,
+                    _ => {}
+                }
+            }
+            if !matches!(c, b' ' | b'\t') {
+                self.last = Some(c);
+            }
+            i += match c {
+                b'/' if self.dialect.regex => regex_len(line, i).unwrap_or(1),
+                b'\'' if self.dialect.lifetimes => char_literal_len(&line[i..]).unwrap_or(1),
+                b'"' | b'\'' => {
+                    self.place = Place::Quoted(c);
+                    1
+                }
+                b'`' if self.dialect.backticks != Backticks::None => {
+                    self.place = Place::Quoted(c);
+                    1
+                }
+                b'{' | b'[' | b'(' => {
+                    if c == b'{' {
+                        let same_line = self.open.iter_mut().rev().take_while(|o| o.line == self.line);
+                        for open in same_line.filter(|o| o.bracket != b'{') {
+                            levels.net -= std::mem::take(&mut open.levels);
+                        }
+                    }
+                    self.open.push(Open { bracket: c, levels: 1, line: self.line });
+                    levels.net += 1;
+                    1
+                }
+                b'}' | b']' | b')' => {
+                    // 数え始める前に開いた括弧は、`{` に段を譲っていたかを閉じ方から推し量る
+                    let guess = i64::from(c == b'}' || !closed_brace);
+                    levels.net -= self.open.pop().map_or(guess, |open| open.levels);
+                    levels.lowest = levels.lowest.min(levels.net);
+                    closed_brace |= c == b'}';
+                    1
+                }
+                _ => 1,
+            };
+        }
+        // 引用符の文字列は行をまたげない。閉じ忘れで後ろの行を飲み込まない
+        if matches!(self.place, Place::Quoted(b'"' | b'\'')) {
+            self.place = Place::Code;
+        }
+        levels
+    }
+
+    /// 文字列かコメントの中を進む。
+    fn skip(&mut self, line: &str, i: usize) -> usize {
+        let bytes = line.as_bytes();
+        let c = bytes[i];
+        let next = bytes.get(i + 1).copied();
+        match &mut self.place {
+            Place::Code => i + 1,
+            Place::Comment(depth) => match (c, next) {
+                (b'*', Some(b'/')) => {
+                    *depth -= 1;
+                    if *depth == 0 {
+                        self.place = Place::Code;
+                    }
+                    i + 2
+                }
+                (b'/', Some(b'*')) if self.dialect.nested_comments => {
+                    *depth += 1;
+                    i + 2
+                }
+                _ => i + 1,
+            },
+            Place::Quoted(quote) => {
+                let is_raw = *quote == b'`' && self.dialect.backticks == Backticks::Raw;
+                if c == b'\\' && !is_raw {
+                    return i + 2;
+                }
+                if c == *quote {
+                    self.place = Place::Code;
+                }
+                i + 1
+            }
+            Place::Raw(end) => match end.find(line, i) {
+                Some(at) => {
+                    self.place = Place::Code;
+                    at
+                }
+                None => line.len(),
+            },
+        }
+    }
+}
+
+impl RawEnd {
+    /// 終わりの次の位置。
+    fn find(&self, line: &str, mut from: usize) -> Option<usize> {
+        loop {
+            let end = from + line[from..].find(&self.terminator)? + self.terminator.len();
+            if !(self.doubling && line[end..].starts_with(&self.terminator)) {
+                return Some(end);
+            }
+            from = end + self.terminator.len();
+        }
+    }
+}
+
+fn is_word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+fn run_len(s: &str, c: char) -> usize {
+    s.len() - s.trim_start_matches(c).len()
+}
+
+/// `i` から始まる raw string の終わり方と、始まりの記号の長さ。
+fn raw_string(kind: RawStrings, line: &str, i: usize) -> Option<(RawEnd, usize)> {
+    let c = line.as_bytes()[i];
+    let starts = match kind {
+        RawStrings::None => false,
+        RawStrings::Rust => matches!(c, b'r' | b'b' | b'c'),
+        RawStrings::CSharp => matches!(c, b'"' | b'@'),
+        RawStrings::Swift => matches!(c, b'"' | b'#'),
+        RawStrings::Cpp => c == b'R',
+    };
+    if !starts {
+        return None;
+    }
+    let (before, rest) = line.split_at(i);
+    let ends_word = |s: &str| s.bytes().next_back().is_some_and(is_word);
+    let end = |terminator: String| RawEnd { terminator, doubling: false };
+    match kind {
+        RawStrings::None => None,
+        RawStrings::Rust => {
+            let body = rest.strip_prefix(['b', 'c']).unwrap_or(rest).strip_prefix('r')?;
+            let hashes = run_len(body, '#');
+            let opens = !ends_word(before) && body[hashes..].starts_with('"');
+            opens.then(|| (end(format!("\"{}", "#".repeat(hashes))), rest.len() - body.len() + hashes + 1))
+        }
+        RawStrings::CSharp => {
+            if let Some(body) = rest.strip_prefix('@') {
+                let body = body.strip_prefix('$').unwrap_or(body).strip_prefix('"')?;
+                return Some((RawEnd { terminator: "\"".into(), doubling: true }, rest.len() - body.len()));
+            }
+            let quotes = run_len(rest, '"');
+            (quotes >= 3).then(|| (end("\"".repeat(quotes)), quotes))
+        }
+        RawStrings::Swift => {
+            let hashes = run_len(rest, '#');
+            let quotes = match run_len(&rest[hashes..], '"') {
+                0 => return None,
+                1 | 2 if hashes == 0 => return None,
+                1 | 2 => 1,
+                _ => 3,
+            };
+            Some((end("\"".repeat(quotes) + &"#".repeat(hashes)), hashes + quotes))
+        }
+        RawStrings::Cpp => {
+            let body = rest.strip_prefix("R\"")?;
+            let (delimiter, _) = body.split_once('(')?;
+            let is_delimiter = delimiter.len() <= 16 && !delimiter.contains([' ', '\t', ')', '\\', '"']);
+            let opens = is_delimiter && !ends_word(before.trim_end_matches(['L', 'u', 'U', '8']));
+            opens.then(|| (end(format!("){delimiter}\"")), 3 + delimiter.len()))
+        }
+    }
+}
+
+/// `'x'` `'\n'` `'\u{1F600}'`。ライフタイムなら `None`。
+fn char_literal_len(s: &str) -> Option<usize> {
+    let body = &s[1..];
+    let inner = if body.starts_with("\\u{") {
+        body.find('}')? + 1
+    } else if let Some(escaped) = body.strip_prefix('\\') {
+        1 + escaped.chars().next()?.len_utf8()
+    } else {
+        body.chars().next().filter(|c| *c != '\'')?.len_utf8()
+    };
+    body[inner..].starts_with('\'').then_some(inner + 2)
+}
+
+/// 直前にあれば、`/` は割り算ではなく正規表現の始まり。
+///
+/// `<` を入れると JSX の `</div>` を、`)` `]` を入れると割り算を、正規表現と読んでしまう。
+const BEFORE_REGEX: &str = "(,=:[!&|?;+-*%^~";
+const WORDS_BEFORE_REGEX: &[&str] = &[
+    "return",
+    "typeof",
+    "case",
+    "in",
+    "of",
+    "instanceof",
+    "new",
+    "delete",
+    "void",
+    "throw",
+    "yield",
+    "await",
+    "do",
+    "else",
+];
+
+/// `i` の `/` から始まり、同じ行で閉じる正規表現の長さ。
+fn regex_len(line: &str, i: usize) -> Option<usize> {
+    let before = line[..i].trim_end_matches([' ', '\t', '\u{3000}']);
+    let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    let word = &before[head.len()..];
+    let expected = if word.is_empty() {
+        before.is_empty() || before.ends_with(|c| BEFORE_REGEX.contains(c)) || before.ends_with("=>")
+    } else {
+        WORDS_BEFORE_REGEX.contains(&word) && !head.ends_with('.')
+    };
+    if !expected {
+        return None;
+    }
+    let (mut in_class, mut escaped) = (false, false);
+    for (n, c) in line.bytes().enumerate().skip(i + 1) {
+        match c {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'[' => in_class = true,
+            b']' => in_class = false,
+            b'/' if !in_class => return Some(n + 1 - i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// 引用符の無い `url(…//…)` の次の位置。`//` を行コメントと読まないため。
+fn bare_url(line: &str, i: usize) -> Option<usize> {
+    let bytes = line.as_bytes();
+    if !bytes.get(i..i + 4)?.eq_ignore_ascii_case(b"url(") {
+        return None;
+    }
+    let mut depth = 0;
+    for (n, c) in line.bytes().enumerate().skip(i + 3) {
+        match c {
+            b'"' | b'\'' | b'`' => return None,
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return line[i..n].contains("//").then_some(n + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}

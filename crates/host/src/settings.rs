@@ -4,6 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use constants::editing::WRAP_COLUMN_MAX;
 use editor::Options;
 use serde_json::{Map, Value};
 
@@ -74,6 +75,7 @@ impl Settings {
             "killRegionDwim" => Some(&mut o.kill_region_dwim),
             "lineNumberMode" => Some(&mut o.line_numbers),
             "lineWrapping" => Some(&mut o.line_wrapping),
+            "autoFillMode" => Some(&mut o.auto_fill),
             "hlLineMode" => Some(&mut o.highlight_line),
             "showParenMode" => Some(&mut o.show_paren),
             _ => None,
@@ -85,6 +87,7 @@ impl Settings {
         let count = |max: u64| value.as_u64().filter(|n| (1..=max).contains(n)).map(|n| n as usize);
         let path = || value.as_str().map(|s| (!s.trim().is_empty()).then(|| PathBuf::from(s.trim())));
         match key {
+            "wrapColumn" => o.wrap_column = count(WRAP_COLUMN_MAX as u64)?,
             "tabWidth" => o.tab_width = count(16)?,
             "maxUndoLimit" => o.max_undo = count(100_000)?,
             "killRingMax" => o.kill_ring_max = count(10_000)?,
@@ -113,7 +116,7 @@ fn parse_fonts(s: &str) -> Vec<String> {
 }
 
 /// 1 項目だけを書き換える。ほかの項目と並び順は変えない。
-pub(crate) fn remember(path: &Path, key: &str, value: bool) -> Result<(), String> {
+pub(crate) fn remember(path: &Path, key: &str, value: Value) -> Result<(), String> {
     let mut map = match fs::read_to_string(path) {
         Ok(json) => match serde_json::from_str(&json) {
             Ok(Value::Object(map)) => map,
@@ -123,7 +126,7 @@ pub(crate) fn remember(path: &Path, key: &str, value: bool) -> Result<(), String
         Err(e) if e.kind() == ErrorKind::NotFound => Map::new(),
         Err(e) => return Err(format!("config.json: {e}")),
     };
-    map.insert(key.into(), value.into());
+    map.insert(key.into(), value);
     let json = format!("{:#}\n", Value::Object(map));
     let written = path
         .parent()

@@ -18,6 +18,7 @@ platform = { path = "crates/platform" }
 syntax = { path = "crates/syntax" }
 testkit = { path = "crates/testkit" }
 text = { path = "crates/text" }
+transform = { path = "crates/transform" }
 ui-gpui = { path = "crates/ui-gpui" }
 
 bitflags = "2"

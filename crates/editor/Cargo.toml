@@ -14,6 +14,7 @@ bitflags.workspace = true
 constants.workspace = true
 serde_json.workspace = true
 text.workspace = true
+transform.workspace = true
 
 [dev-dependencies]
 constants.workspace = true

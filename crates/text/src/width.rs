@@ -2,6 +2,8 @@
 
 use unicode_width::UnicodeWidthChar;
 
+use crate::Text;
+
 /// `column` の位置に置いたときの幅。タブは次のタブ位置まで。
 pub fn char_width(c: char, column: usize, tab_width: usize) -> usize {
     let tab = tab_width.max(1);
@@ -28,4 +30,21 @@ pub fn byte_at_column(line: &str, target: usize, tab_width: usize) -> usize {
         column += width;
     }
     line.len()
+}
+
+impl Text {
+    /// 行の中で `column` にある位置と、そこの実際の桁。必要な所までしか読まないので、長い行でもよい。
+    pub fn at_column(&self, line: usize, column: usize, tab_width: usize) -> (usize, usize) {
+        let range = self.line_range(line);
+        let (mut at, mut reached) = (range.start, 0);
+        for c in self.chunks(range).flat_map(str::chars) {
+            let width = char_width(c, reached, tab_width);
+            if reached + width > column {
+                break;
+            }
+            at += c.len_utf8();
+            reached += width;
+        }
+        (at, reached)
+    }
 }

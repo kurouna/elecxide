@@ -54,6 +54,11 @@
     "M-u": "upcase-word",
     "M-l": "downcase-word",
     "M-c": "capitalize-word",
+    "M-q": "fill-paragraph",
+    "M-Q": "unfill-paragraph",
+    "C-x f": "set-wrap-column",
+    "C-x Tab": "indent-rigidly",
+    "C-M-\\": "indent-region",
     "M-;": "comment-dwim",
     "C-x C-;": "comment-line",
     "C-\\": "toggle-input-method",
@@ -85,6 +90,10 @@
     "M-=": "count-words-region",
     "C-x =": "what-cursor-position",
 
+    "C-x Space": "rectangle-mark-mode",
+    "C-x r k": "kill-rectangle",
+    "C-x r y": "yank-rectangle",
+    "C-x r t": "string-rectangle",
     "C-x r s": "copy-to-register",
     "C-x r i": "insert-register",
     "C-x r Space": "point-to-register",
@@ -180,5 +189,14 @@
     "Enter": "query-replace-quit",
     "Escape": "query-replace-quit",
     "C-g": "query-replace-quit"
+  },
+  "indent-rigidly": {
+    "ArrowLeft": "indent-rigidly-left",
+    "ArrowRight": "indent-rigidly-right",
+    "S-ArrowLeft": "indent-rigidly-left-to-tab-stop",
+    "S-ArrowRight": "indent-rigidly-right-to-tab-stop",
+    "Enter": "transient-exit",
+    "Escape": "transient-exit",
+    "C-g": "transient-exit"
   }
 }

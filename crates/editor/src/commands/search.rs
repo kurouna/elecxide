@@ -1,6 +1,6 @@
 use text::Direction;
 
-use super::{NONE, TRANSPARENT};
+use super::{INTERNAL, NONE};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::editor::Editor;
 use crate::input::mode::Mode;
@@ -20,16 +20,16 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("isearch-backward-regexp", "Search backward for a regexp", NONE, |c| {
         start(c, Direction::Backward, true)
     }),
-    CommandSpec::new("isearch-repeat-forward", "Go to the next match", TRANSPARENT, |c| {
+    CommandSpec::new("isearch-repeat-forward", "Go to the next match", INTERNAL, |c| {
         repeat(c, Direction::Forward)
     }),
-    CommandSpec::new("isearch-repeat-backward", "Go to the previous match", TRANSPARENT, |c| {
+    CommandSpec::new("isearch-repeat-backward", "Go to the previous match", INTERNAL, |c| {
         repeat(c, Direction::Backward)
     }),
     CommandSpec::new(
         "isearch-delete-char",
         "Delete the last character of the search string",
-        TRANSPARENT,
+        INTERNAL,
         |c| {
             let query = c.editor.mode.search().map(|s| s.query.clone()).unwrap_or_default();
             let mut chars = query.chars();
@@ -38,23 +38,23 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             Ok(())
         },
     ),
-    CommandSpec::new("isearch-yank-word", "Add the next word to the search string", TRANSPARENT, |c| {
+    CommandSpec::new("isearch-yank-word", "Add the next word to the search string", INTERNAL, |c| {
         let doc = c.doc();
         let end = doc.text().next_word_end(doc.cursor());
         let word = doc.text().slice(doc.cursor()..end).into_owned();
         c.editor.extend_search(&word);
         Ok(())
     }),
-    CommandSpec::new("isearch-yank-kill", "Add the last kill to the search string", TRANSPARENT, |c| {
-        let kill = c.host.clipboard().or(c.editor.kill_ring.current().map(str::to_owned));
+    CommandSpec::new("isearch-yank-kill", "Add the last kill to the search string", INTERNAL, |c| {
+        let kill = c.host.clipboard().or(c.editor.kill_ring.current().map(|k| k.text.clone()));
         c.editor.extend_search(&kill.ok_or("Kill ring is empty")?);
         Ok(())
     }),
-    CommandSpec::new("isearch-exit", "End the search here", TRANSPARENT, |c| {
+    CommandSpec::new("isearch-exit", "End the search here", INTERNAL, |c| {
         c.editor.finish_search();
         Ok(())
     }),
-    CommandSpec::new("isearch-abort", "End the search and go back", TRANSPARENT, |c| {
+    CommandSpec::new("isearch-abort", "End the search and go back", INTERNAL, |c| {
         if let Some(search) = c.editor.mode.take_search() {
             c.doc().set_cursor(search.origin.at());
         }

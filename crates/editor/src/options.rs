@@ -6,12 +6,16 @@ use text::LineEnding;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub tab_width: usize,
+    /// 段落を折る桁。
+    pub wrap_column: usize,
     pub max_undo: usize,
     pub kill_ring_max: usize,
     pub case_sensitive_search: bool,
     pub clipboard_integration: bool,
     pub electric_pair: bool,
     pub electric_indent: bool,
+    /// 打っている行が `wrap_column` を越えたら折る。
+    pub auto_fill: bool,
     /// 選択が無いときの `C-w` で、前の単語を消す。
     pub kill_region_dwim: bool,
     pub line_numbers: bool,
@@ -25,12 +29,14 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             tab_width: 4,
+            wrap_column: 70,
             max_undo: 100,
             kill_ring_max: 60,
             case_sensitive_search: false,
             clipboard_integration: true,
             electric_pair: false,
             electric_indent: false,
+            auto_fill: false,
             kill_region_dwim: false,
             line_numbers: false,
             line_wrapping: false,

@@ -1,11 +1,15 @@
 use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, normalize_newlines};
+use transform::insert_rectangle;
 
-use super::{EDITS_FIELD, KILLS, NO_REGION};
+use super::{EDITS_FIELD, KILLS, NO_REGION, rectangle};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::model::buffer::BufferId;
-use crate::model::kill_ring::KillSide;
-use crate::model::marker::Span;
+use crate::model::doc::Point;
+use crate::model::kill_ring::{Kill, KillSide};
+use crate::model::marker::{Marker, Span};
+use crate::model::undo::EditKind;
+use crate::model::view::Shape;
 
 /// 本文は変えないが、続けて実行すると 1 つにつながる。
 const SAVES: Traits = Traits::FIELD.union(Traits::KILLS);
@@ -81,6 +85,9 @@ fn kill_whole_line(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn kill_region(c: &mut Context<'_>) -> CommandResult {
+    if c.doc().view.is_rectangle() {
+        return rectangle::kill(c);
+    }
     match c.doc().selection() {
         Some(range) => c.kill(range, KillSide::After),
         None if c.editor.options.kill_region_dwim => return kill_words(c, -1),
@@ -91,6 +98,9 @@ fn kill_region(c: &mut Context<'_>) -> CommandResult {
 
 /// 選択が無ければ今の行を写す。
 fn copy_region(c: &mut Context<'_>) -> CommandResult {
+    if c.doc().view.is_rectangle() {
+        return rectangle::copy(c);
+    }
     let mut doc = c.doc();
     let (range, message) = match doc.selection() {
         Some(range) => (range, "Copied to kill ring"),
@@ -166,9 +176,9 @@ fn zap(c: &mut Context<'_>, through: bool) -> CommandResult {
 fn yank(c: &mut Context<'_>) -> CommandResult {
     if c.editor.options.clipboard_integration
         && let Some(outside) = c.host.clipboard().map(normalize_newlines)
-        && c.editor.kill_ring.current() != Some(&outside)
+        && c.editor.kill_ring.current().is_none_or(|k| k.text != outside)
     {
-        c.editor.kill_ring.push(&outside);
+        c.editor.kill_ring.push(outside);
     }
     let times = match c.prefix {
         Some(Prefix::Number(n)) => n.max(0),
@@ -178,8 +188,9 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
         return Err(format!("Yank limited to {MAX_YANK_REPEAT} repeats (requested {times})"));
     }
     let stay = matches!(c.prefix, Some(Prefix::Universal(_)));
-    let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.to_owned();
-    insert_kill(c, &repeated(&kill, times)?, stay);
+    let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.clone();
+    let yank = insert(c, &kill, times, stay)?;
+    c.editor.last_yank = Some(yank);
     Ok(())
 }
 
@@ -187,25 +198,47 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
 #[derive(Debug)]
 pub(crate) struct Yank {
     buffer: BufferId,
-    at: Span,
+    /// 入れた文字。矩形なら行ごとに離れている。
+    places: Vec<Span>,
+    start: Marker,
+    /// 貼り付けた後のカーソル。
+    cursor: Marker,
     /// 貼り付けの undo の番号。入れ替えも、この 1 回にまとめる。
     group: u64,
 }
 
-fn insert_kill(c: &mut Context<'_>, kill: &str, stay: bool) {
-    let in_field = c.editor.mode.prompt().is_some();
-    let kill = if in_field { kill.replace('\n', " ") } else { kill.to_owned() };
+/// カーソルの所へ入れる。選んでいれば置き換える。`stay` なら、カーソルは前に残る。
+pub(super) fn insert(c: &mut Context<'_>, kill: &Kill, times: i64, stay: bool) -> Result<Yank, String> {
+    let tab_width = c.editor.options.tab_width;
+    let is_field = c.editor.mode.prompt().is_some();
+    let rows = if kill.shape == Shape::Rectangle && !is_field {
+        // 繰り返すときは横に並べる
+        kill.text.split('\n').map(|row| repeated(row, times)).collect::<Result<_, _>>()?
+    } else {
+        let text = repeated(&kill.text, times)?;
+        vec![if is_field { text.replace('\n', " ") } else { text }]
+    };
     let mut doc = c.doc();
-    let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
-    let start = range.start;
-    let end = start + kill.len();
+    let selected = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
+    let start = selected.start;
     if !stay {
         doc.push_mark();
     }
     let group = doc.buffer.history.next_id();
-    let at = doc.replace_span(range, &kill, if stay { start } else { end });
-    let buffer = doc.view.buffer;
-    c.editor.last_yank = Some(Yank { buffer, at, group });
+    let places = doc.transaction(|doc| {
+        doc.replace_to(selected, "", EditKind::Paste, start);
+        let (edits, end) = match rows.as_slice() {
+            [text] => (vec![(start..start, text.clone())], start + text.len()),
+            rows => {
+                let rows: Vec<_> = rows.iter().map(String::as_str).collect();
+                insert_rectangle(doc.text(), start, &rows, tab_width)?
+            }
+        };
+        Ok::<_, String>(doc.insert_spans(&edits, if stay { start } else { end }))
+    })?;
+    let cursor = doc.cursor();
+    let (start, cursor) = (doc.buffer.marker(start), doc.buffer.marker(cursor));
+    Ok(Yank { buffer: doc.view.buffer, places, start, cursor, group })
 }
 
 fn yank_pop(c: &mut Context<'_>) -> CommandResult {
@@ -215,18 +248,19 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     let last = c.editor.last_yank.take();
     let doc = c.doc();
     let (buffer, cursor) = (doc.view.buffer, doc.cursor());
-    let is_there = |y: &Yank| y.buffer == buffer && [y.at.range().start, y.at.range().end].contains(&cursor);
-    let mut yank = last.filter(is_there).ok_or("Cursor moved after yank")?;
-    let kill = c.editor.kill_ring.rotate().ok_or("Kill ring is empty")?.to_owned();
+    let last =
+        last.filter(|y| y.buffer == buffer && y.cursor.at() == cursor).ok_or("Cursor moved after yank")?;
+    let kill = c.editor.kill_ring.rotate().ok_or("Kill ring is empty")?.clone();
     let mut doc = c.doc();
-    let range = yank.at.range();
-    let end = range.start + kill.len();
-    let is_latest = doc.buffer.history.next_id() == yank.group + 1;
-    yank.at = doc.replace_span(range, &kill, end);
+    let next = doc.buffer.history.next_id();
+    let start = last.start.at();
+    let old: Vec<_> = last.places.iter().map(|at| (at.range(), "")).collect();
+    doc.edit(&old, EditKind::Paste, Point::At(start));
+    let mut yank = insert(c, &kill, 1, false)?;
+    let doc = c.doc();
     // 間にほかの編集が入っていれば、それを巻き込まない
-    if is_latest {
-        doc.buffer.history.merge_since(yank.group);
-    }
+    let first = if next == last.group + 1 { last.group } else { next };
+    doc.buffer.history.merge_since(first);
     yank.group = doc.buffer.history.next_id() - 1;
     c.editor.last_yank = Some(yank);
     c.echo("Yank Pop");
