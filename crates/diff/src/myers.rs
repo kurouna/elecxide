@@ -4,30 +4,48 @@
 //! 斜めの線 `k` は、横 - 縦が `k` の所。`reach[k]` は、その線の上でいちばん先まで進んだ所の横の位置。
 //!
 //! 論文に無い工夫:
-//! - 決めた回数だけ書き換えても出会わなければ、いちばん進んだ所で分ける。手間は長さの 2 乗ではなく `WORK` で収まり、
-//!   控えの大きさにも上限ができる。大きくて、しかもそこまで違うものだけ、違う所が最少とは限らなくなる。
+//! - 1 度の探索の手間に上限を付ける。届いたら、`matches_within` はあきらめ、`matches` はいちばん進んだ所で分ける。
+//!   分けたときだけ、違う所が最少とは限らなくなる。
 //! - 升目の端に着いた線の外側は、もう先へ進めないので調べない。
 
 use crate::Run;
 
-/// 升目を調べる回数の目安。長さの和が 8,000 までなら、どれほど違っても答えは最少になる。
+/// 1 度の探索で、書き換えてみる回数と、同じものをたどる回数の、それぞれの上限。
+/// 長さの和が 8,000 までなら、どれほど違っても届かないので、答えは最少になる。
 const WORK: usize = 1 << 25;
-/// 長くても、1 度の探索で片側からこれだけは書き換えてみる。
-const STEPS: usize = 256;
+/// 最少の答えを求めてみるときに、長くても片側からこれだけは書き換えてみる。あきらめるまで 30 ms ほど。
+const HOPEFUL_STEPS: usize = 3000;
 /// 違いが少ないと見て試すときの、片側から書き換える回数の上限。
-const NEAR_STEPS: usize = 32;
+pub(crate) const NEAR_STEPS: usize = 32;
+/// 分けながら比べるときに、長くても片側からこれだけは書き換えてみる。
+const FEWEST_STEPS: usize = 256;
 
-/// 同じ所を、順不同で `found` に渡す。
-pub(crate) fn matches<T: Copy + Eq>(old: &[T], new: &[T], found: &mut impl FnMut(Run)) {
-    let steps = STEPS.max(WORK / (old.len() + new.len()).max(1));
+/// 分けながら最後まで比べても、全体の手間が長さの 2 乗では増えない、片側から書き換える回数。
+pub(crate) fn fair_steps(len: usize) -> usize {
+    FEWEST_STEPS.max(WORK / len.max(1))
+}
+
+/// 最少の答えを求めてみるときの、片側から書き換える回数。`d` 回までに、`d` の 2 乗ほどの升目を調べる。
+pub(crate) fn hopeful_steps(len: usize) -> usize {
+    HOPEFUL_STEPS.max(fair_steps(len))
+}
+
+/// 同じ所を、順不同で `found` に渡す。片側から `steps` 回書き換えても出会わなければ、進んだ所で分けて続ける。
+pub(crate) fn matches<T: Copy + Eq>(old: &[T], new: &[T], steps: usize, found: &mut impl FnMut(Run)) {
     Search { steps, ..Search::default() }.solve(old, new, (0, 0), found);
 }
 
-/// 違いが少ないものだけを、そのまま比べる。多ければ、すぐにあきらめて `None`。
-pub(crate) fn matches_if_near<T: Copy + Eq>(old: &[T], new: &[T]) -> Option<Vec<Run>> {
+/// 違いが最少になる、同じ所を、順不同で。片側から `steps` 回までの書き換えで求まらなければ `None`。
+pub(crate) fn matches_within<T: Copy + Eq>(old: &[T], new: &[T], steps: usize) -> Option<Vec<Run>> {
     let mut runs = Vec::new();
-    let mut search = Search { steps: NEAR_STEPS, gives_up: true, ..Search::default() };
-    search.solve(old, new, (0, 0), &mut |run| runs.push(run)).then_some(runs)
+    let mut search = Search { steps, ..Search::default() };
+    let found = &mut |run| runs.push(run);
+    let Some((a, b, at)) = trimmed(old, new, (0, 0), found) else { return Some(runs) };
+    // 初めに出会えれば、分けた両側の書き換えはその半分なので、もう打ち切られることはない
+    let (x, y) = search.split(a, b).ok()?;
+    search.solve(&a[..x], &b[..y], at, found);
+    search.solve(&a[x..], &b[y..], (at.0 + x, at.1 + y), found);
+    Some(runs)
 }
 
 /// 頭から続く、同じものの数。
@@ -40,49 +58,59 @@ pub(crate) fn same_tail<T: Copy + Eq>(a: &[T], b: &[T]) -> usize {
     a.iter().rev().zip(b.iter().rev()).take_while(|(a, b)| a == b).count()
 }
 
+type Rest<'a, T> = (&'a [T], &'a [T], (usize, usize));
+
+/// 両端の同じ所と、1 つしか残らないものを片付ける。まだ探すものがあれば、それを返す。
+fn trimmed<'a, T: Copy + Eq>(
+    mut a: &'a [T],
+    mut b: &'a [T],
+    mut at: (usize, usize),
+    found: &mut impl FnMut(Run),
+) -> Option<Rest<'a, T>> {
+    let head = same_head(a, b);
+    if head > 0 {
+        found(Run { old: at.0, new: at.1, len: head });
+        (a, b, at) = (&a[head..], &b[head..], (at.0 + head, at.1 + head));
+    }
+    let tail = same_tail(a, b);
+    if tail > 0 {
+        (a, b) = (&a[..a.len() - tail], &b[..b.len() - tail]);
+        found(Run { old: at.0 + a.len(), new: at.1 + b.len(), len: tail });
+    }
+    match (a, b) {
+        ([], _) | (_, []) => None,
+        ([one], many) | (many, [one]) => {
+            if let Some(i) = many.iter().position(|other| other == one) {
+                let (x, y) = if a.len() == 1 { (0, i) } else { (i, 0) };
+                found(Run { old: at.0 + x, new: at.1 + y, len: 1 });
+            }
+            None
+        }
+        _ => Some((a, b, at)),
+    }
+}
+
 #[derive(Default)]
 struct Search {
     /// 1 度の探索で、片側から書き換える回数の上限。
     steps: usize,
-    /// `steps` 回で出会わなければ、分けずにやめる。
-    gives_up: bool,
     forward: Front,
     backward: Front,
 }
 
 impl Search {
-    /// `at` は、`a` と `b` の頭の、全体での位置。途中でやめたら偽。
-    fn solve<T: Copy + Eq>(
+    /// `at` は、`a` と `b` の頭の、全体での位置。
+    fn solve<'a, T: Copy + Eq>(
         &mut self,
-        mut a: &[T],
-        mut b: &[T],
+        mut a: &'a [T],
+        mut b: &'a [T],
         mut at: (usize, usize),
         found: &mut impl FnMut(Run),
-    ) -> bool {
-        loop {
-            let head = same_head(a, b);
-            if head > 0 {
-                found(Run { old: at.0, new: at.1, len: head });
-                (a, b, at) = (&a[head..], &b[head..], (at.0 + head, at.1 + head));
-            }
-            let tail = same_tail(a, b);
-            if tail > 0 {
-                (a, b) = (&a[..a.len() - tail], &b[..b.len() - tail]);
-                found(Run { old: at.0 + a.len(), new: at.1 + b.len(), len: tail });
-            }
-            match (a, b) {
-                ([], _) | (_, []) => return true,
-                ([one], many) | (many, [one]) => {
-                    if let Some(i) = many.iter().position(|other| other == one) {
-                        let (x, y) = if a.len() == 1 { (0, i) } else { (i, 0) };
-                        found(Run { old: at.0 + x, new: at.1 + y, len: 1 });
-                    }
-                    return true;
-                }
-                _ => {}
-            }
+    ) {
+        while let Some(rest) = trimmed(a, b, at, found) {
+            (a, b, at) = rest;
             // 両端が違い、どちらも空でないので、書き換えは 2 回以上。だから、どちらの側も元より小さくなる
-            let Some((x, y)) = self.split(a, b) else { return false };
+            let (Ok((x, y)) | Err((x, y))) = self.split(a, b);
             let (left, right) = ((&a[..x], &b[..y]), (&a[x..], &b[y..]));
             let middle = (at.0 + x, at.1 + y);
             // 小さい方だけを再帰にすれば、深さは長さの対数で済む
@@ -94,14 +122,12 @@ impl Search {
                 (small, small_at) = (right, middle);
                 (a, b) = left;
             }
-            if !self.solve(small.0, small.1, small_at, found) {
-                return false;
-            }
+            self.solve(small.0, small.1, small_at, found);
         }
     }
 
-    /// 書き換えのいちばん少ない道が通る所。
-    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Option<(usize, usize)> {
+    /// 書き換えのいちばん少ない道が通る所。上限までに見つからなければ、`Err` で、いちばん進んだ所。
+    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Result<(usize, usize), (usize, usize)> {
         let size = (a.len(), b.len());
         let (n, delta) = (a.len() as isize, a.len() as isize - b.len() as isize);
         let steps = self.steps.min(size.0.midpoint(size.1) + 1);
@@ -110,23 +136,25 @@ impl Search {
         backward.clear(steps);
         // 書き換えの回数の偶奇は `delta` と同じなので、出会うのは片方の番だけ
         let is_odd = delta % 2 != 0;
+        let mut reached = 0;
         for d in 0..=steps as isize {
+            if forward.followed + backward.followed > WORK {
+                break;
+            }
+            reached = d;
             let same = |x, y| same_head(&a[x..], &b[y..]);
             let meets = |k, x| is_odd && x + backward.reach(delta - k, d - 1) >= n;
             if let Some(met) = forward.advance(d, size, same, meets) {
-                return Some(met);
+                return Ok(met);
             }
             let same = |x, y| same_tail(&a[..size.0 - x], &b[..size.1 - y]);
             let meets = |k, x| !is_odd && x + forward.reach(delta - k, d) >= n;
             if let Some((x, y)) = backward.advance(d, size, same, meets) {
-                return Some((size.0 - x, size.1 - y));
+                return Ok((size.0 - x, size.1 - y));
             }
         }
-        if self.gives_up {
-            return None;
-        }
-        let [(x, y), (u, v)] = [forward, backward].map(|front| front.farthest(steps as isize));
-        Some(if x + y >= u + v { (x, y) } else { (size.0 - u, size.1 - v) })
+        let [(x, y), (u, v)] = [forward, backward].map(|front| front.farthest(reached));
+        Err(if x + y >= u + v { (x, y) } else { (size.0 - u, size.1 - v) })
     }
 }
 
@@ -139,6 +167,8 @@ struct Front {
     /// まだ先へ進める線。
     low: isize,
     high: isize,
+    /// 同じものをたどった回数。
+    followed: usize,
 }
 
 impl Front {
@@ -150,7 +180,7 @@ impl Front {
             self.reach.resize(2 * steps + 3, 0);
         }
         self.center = steps as isize + 1;
-        (self.low, self.high) = (isize::MIN, isize::MAX);
+        (self.low, self.high, self.followed) = (isize::MIN, isize::MAX, 0);
     }
 
     fn at(&self, k: isize) -> usize {
@@ -186,6 +216,7 @@ impl Front {
             let x = (before + 1).max(*after) as usize;
             let y = (x as isize - k) as usize;
             let len = same(x, y);
+            self.followed += len;
             let (x, y) = (x + len, y + len);
             (*here, before) = (x as isize, *after);
             if meets(k, x as isize) {
@@ -202,10 +233,10 @@ impl Front {
         None
     }
 
-    /// `d` 回までで、いちばん進んだ所。
+    /// `d` 回までで、いちばん進んだ所。同じだけ進んだなら、片側だけを読み飛ばしていない方。
     fn farthest(&self, d: isize) -> (usize, usize) {
         let reached = (-d..=d).map(|k| (self.reach(k, d), k)).filter(|(x, _)| *x != Self::NOWHERE);
-        let (x, k) = reached.max_by_key(|(x, k)| 2 * x - k).unwrap_or_default();
+        let (x, k) = reached.max_by_key(|(x, k)| (2 * x - k, -k.abs())).unwrap_or_default();
         (x as usize, (x - k) as usize)
     }
 }

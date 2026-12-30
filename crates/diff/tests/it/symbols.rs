@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use diff::{common, symbols};
+use diff::symbols;
 use proptest::prelude::*;
 
 use crate::{change, check, least, size};
@@ -11,7 +11,7 @@ fn the_example_of_the_paper() {
     let (a, b) = (b"ABCABBA", b"CBABAC");
     let found = symbols(a, b);
     assert!(check(a, b, &found), "{found:?}");
-    assert_eq!((size(&found), common(a, b)), (5, 4));
+    assert_eq!(size(&found), 5);
 }
 
 #[test]
@@ -67,7 +67,6 @@ fn very_uneven_inputs() {
     for short in [vec![3, 3], vec![9, 3, 9], vec![6, 5, 4, 3, 2, 1, 0], vec![0; 700]] {
         assert!(check(&long, &short, &symbols(&long, &short)));
         assert!(check(&short, &long, &symbols(&short, &long)));
-        assert_eq!(common(&long, &short), common(&short, &long));
     }
 }
 
@@ -78,6 +77,5 @@ proptest! {
         let found = symbols(&a, &b);
         prop_assert!(check(&a, &b, &found), "{found:?}");
         prop_assert_eq!(size(&found), least(&a, &b));
-        prop_assert_eq!(common(&a, &b) * 2 + size(&found), a.len() + b.len());
     }
 }

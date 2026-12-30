@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 
-use crate::Run;
 use crate::myers::{self, same_head, same_tail};
+use crate::{Run, anchors};
 
 /// 相手にもあるものの番号と、元の並びでの位置。
 #[derive(Default)]
@@ -32,10 +32,14 @@ pub(crate) fn matches<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> Vec<Run> {
     let mut runs =
         vec![Run { old: 0, new: 0, len: head }, Run { old: head + a.len(), new: head + b.len(), len: tail }];
     let [a, b] = numbered(a, b);
-    myers::matches(&a.numbers, &b.numbers, &mut |run| {
+    let steps = myers::hopeful_steps(a.numbers.len() + b.numbers.len());
+    let same = myers::matches_within(&a.numbers, &b.numbers, steps)
+        .unwrap_or_else(|| anchors::matches(&a.numbers, &b.numbers));
+    for run in same {
         let places = a.places[run.old..][..run.len].iter().zip(&b.places[run.new..][..run.len]);
         for (i, (&old, &new)) in places.enumerate() {
             let (old, new) = (head + old as usize, head + new as usize);
+            // 除いたものが間に無ければ、続いた 1 つにする
             match runs
                 .last_mut()
                 .filter(|last| i > 0 && (last.old + last.len, last.new + last.len) == (old, new))
@@ -44,7 +48,7 @@ pub(crate) fn matches<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> Vec<Run> {
                 None => runs.push(Run { old, new, len: 1 }),
             }
         }
-    });
+    }
     runs
 }
 
@@ -65,6 +69,7 @@ fn numbered<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> [Kept; 2] {
             kept[1].push(number, place);
         }
     }
+    drop(numbers);
     let shared = old.into_iter().enumerate().filter(|(_, number)| is_shared[*number as usize]);
     shared.for_each(|(place, number)| kept[0].push(number, place));
     kept
@@ -110,7 +115,8 @@ impl Hasher for Folding {
             short[..rest.len()].copy_from_slice(rest);
             short
         });
-        self.fold(u64::from_le_bytes(last) ^ (bytes.len() as u64) << 56);
+        self.fold(u64::from_le_bytes(last));
+        self.fold(bytes.len() as u64);
     }
 
     fn write_u8(&mut self, byte: u8) {

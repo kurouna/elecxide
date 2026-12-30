@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use diff::{Change, lines};
 use proptest::prelude::*;
 
@@ -63,6 +65,77 @@ fn long_repetitions_finish() {
     let found = lines(&old, &new);
     assert!(check(&old, &new, &found));
     assert!(size(&found) <= 4000 + 2);
+}
+
+/// 大きなファイルの中でかたまりを写したり動かしたりしても、違う所はその分だけ。どちら向きに比べても同じ。
+#[test]
+fn moved_blocks_are_the_only_changes() {
+    let numbered: Vec<String> = (0..100_000).map(|i| format!("line {i}")).collect();
+    // 5 行に 1 行は、ほかにもある行
+    let line = |i: usize| if i.is_multiple_of(5) { "}" } else { numbered[i].as_str() };
+    let part = |r: Range<usize>| r.map(line);
+    let whole: Vec<_> = part(0..100_000).collect();
+    let copied: Vec<_> = part(0..10_000)
+        .chain(part(50_000..50_300))
+        .chain(part(10_000..90_000))
+        .chain(part(20_000..20_300))
+        .chain(part(90_000..100_000))
+        .collect();
+    let moved = |n: usize| part(100_000 - n..100_000).chain(part(0..100_000 - n)).collect::<Vec<_>>();
+    // 9,000 行を動かすと、最少の答えを探すのをあきらめて、目印で分ける
+    for (new, most) in [(copied, 600), (moved(300), 600), (moved(9000), 18_000)] {
+        for (a, b) in [(&whole, &new), (&new, &whole)] {
+            let found = lines(a, b);
+            assert!(check(a, b, &found));
+            assert!(size(&found) <= most, "{} {most}", size(&found));
+        }
+    }
+}
+
+/// 段落は、空の行で切れる所に置く。途中の同じ行で切ると、2 つの段落に分かれて見える。
+#[test]
+fn a_paragraph_is_added_whole() {
+    let found = of("h\n\n- p\n- r", "h\n\n- p\n- q\n\n- p\n- r");
+    assert_eq!(found, [change(2..2, 2..5)]);
+}
+
+/// 目印になる行が 1 つも無くても、動いたのが少しなら、最少の答えを探しきる。
+#[test]
+fn a_moved_block_is_found_without_landmarks() {
+    let numbered: Vec<String> = (0..50_000).map(|i| format!("line {i}")).collect();
+    let old: Vec<_> = numbered.iter().chain(&numbered).map(String::as_str).collect();
+    let new: Vec<_> = old[1000..].iter().chain(&old[..1000]).copied().collect();
+    for (a, b) in [(&old, &new), (&new, &old)] {
+        let found = lines(a, b);
+        assert!(check(a, b, &found));
+        assert!(size(&found) <= 2000, "{}", size(&found));
+    }
+}
+
+/// 目印の順番が入れ替わっていても、同じ順に並ぶものだけを対応させる。
+#[test]
+fn swapped_landmarks_do_not_cross() {
+    let old: Vec<String> = (0..20_000).map(|i| format!("line {i}")).collect();
+    let old: Vec<_> = old.iter().map(String::as_str).collect();
+    let new: Vec<_> = old.chunks(2).flat_map(|pair| [pair[1], pair[0]]).collect();
+    let found = lines(&old, &new);
+    assert!(check(&old, &new, &found));
+    assert_eq!(size(&found), 20_000, "2 行ごとに 1 行が動いた");
+}
+
+/// 目印の無い所も、分けた中で比べる。
+#[test]
+fn what_is_between_landmarks_is_compared() {
+    let block =
+        |i: usize, name: &str| [format!("fn {name}{i}"), "{".into(), format!("{}", i % 9), "}".into()];
+    let of = |name| {
+        (0..8000).flat_map(|i| block(i, if i.is_multiple_of(4) { "same" } else { name })).collect::<Vec<_>>()
+    };
+    let (a, b) = (of("old"), of("new"));
+    let [a, b] = [&a, &b].map(|lines| lines.iter().map(String::as_str).collect::<Vec<_>>());
+    let found = lines(&a, &b);
+    assert!(check(&a, &b, &found));
+    assert_eq!(size(&found), 6000 * 2, "名前の行だけが違う");
 }
 
 fn some_lines() -> impl Strategy<Value = Vec<&'static str>> {

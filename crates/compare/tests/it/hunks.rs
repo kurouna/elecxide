@@ -1,4 +1,4 @@
-use compare::{Options, characters, hunks, key, lines, similarity};
+use compare::{Options, characters, hunks, key, lines};
 use constants::compare::MAX_LINE_CHARS;
 use proptest::prelude::*;
 
@@ -54,15 +54,6 @@ fn characters_name_the_parts_that_differ() {
     assert_eq!(of("f(&str)", "f(&Path)"), ["[3..6]", "[3..7]"], "たまたま同じ t では切らない");
     assert_eq!(characters(&"x".repeat(MAX_LINE_CHARS + 1), "x"), None);
     assert!(characters(&"あ".repeat(MAX_LINE_CHARS), "x").is_some(), "文字の数で数える");
-}
-
-#[test]
-fn similarity_goes_from_zero_to_one() {
-    assert_eq!(similarity("", ""), 1.);
-    assert_eq!(similarity("abc", "abc"), 1.);
-    assert_eq!(similarity("abc", "xyz"), 0.);
-    assert_eq!(similarity("abcd", "abxx"), 0.5);
-    assert_eq!(similarity("", "a"), 0.);
 }
 
 #[test]

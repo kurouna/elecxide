@@ -11,7 +11,7 @@ use std::ops::Range;
 
 use text::Text;
 
-pub use characters::{characters, similarity};
+pub use characters::characters;
 pub use copy::replacement;
 pub use hunks::{Hunk, Options, hunks, key, lines};
 pub use pairs::{Pair, pairs};

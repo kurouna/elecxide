@@ -51,20 +51,3 @@ fn in_bytes(s: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     let starts: Vec<_> = s.char_indices().map(|(at, _)| at).chain([s.len()]).collect();
     ranges.into_iter().map(|r| starts[r.start]..starts[r.end]).collect()
 }
-
-/// 似ている度合い。同じなら 1、共通する文字が無いか、長すぎて比べないなら 0。
-pub fn similarity(old: &str, new: &str) -> f32 {
-    if is_long(old) || is_long(new) {
-        return 0.;
-    }
-    if old.is_ascii() && new.is_ascii() {
-        return shared(old.as_bytes(), new.as_bytes());
-    }
-    let [a, b] = [old, new].map(|s| s.chars().collect::<Vec<_>>());
-    shared(&a, &b)
-}
-
-fn shared<T: Copy + Eq>(old: &[T], new: &[T]) -> f32 {
-    let all = old.len() + new.len();
-    if all == 0 { 1. } else { 2. * diff::common(old, new) as f32 / all as f32 }
-}

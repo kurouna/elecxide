@@ -1,4 +1,5 @@
 mod lines;
+mod pattern;
 mod symbols;
 
 use std::ops::Range;

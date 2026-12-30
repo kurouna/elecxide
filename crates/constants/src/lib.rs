@@ -192,8 +192,8 @@ pub mod compare {
     /// 行の中の違う所の間に、同じ文字がこれだけ続いていなければ、まとめて違う所とする。
     pub const MIN_COMMON_CHARS: usize = 3;
     /// 似た行の組を探す、行の数の積の上限。超えたら順番どおりに組む。
-    pub const MAX_PAIRING_CELLS: usize = 2500;
-    /// 組を探す手間 (比べる組ごとの、長さの和の 2 乗の合計) の上限。
+    pub const MAX_PAIRING_CELLS: usize = 40_000;
+    /// 組を探す手間 (比べる組ごとの、旧の文字数 ÷ 64 × 新の文字数の合計) の上限。
     pub const MAX_PAIRING_COST: usize = 20_000_000;
     /// これより似ていれば、同じ行が書き換わったものと見なす。
     pub const PAIRING_THRESHOLD: f32 = 0.45;
