@@ -18,6 +18,7 @@ mod prompt;
 mod settings;
 mod shell;
 mod text;
+mod translation;
 mod window;
 
 use std::collections::BTreeMap;
@@ -72,6 +73,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     preview::COMMANDS,
     files::COMMANDS,
     shell::COMMANDS,
+    translation::COMMANDS,
     &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
 ];
 
@@ -100,6 +102,7 @@ pub(crate) struct Features {
     runs: once::Runs,
     shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
+    translator: translation::Translator,
     waits: answer::Waits,
     yank: Option<kill::Yank>,
 }
