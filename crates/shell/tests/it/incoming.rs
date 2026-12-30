@@ -55,6 +55,29 @@ fn colours_and_titles_are_dropped() {
     assert_eq!(shown(["\u{1b}]never ends\nnext\u{1b}[99\nlast"]), "\nnext\nlast", "次の行は飲み込まない");
 }
 
+#[test]
+fn an_order_that_is_broken_off_does_not_leak() {
+    assert_eq!(shown(["a\u{1b}\u{1b}[31mb"]), "ab", "続けて届いた ESC");
+    assert_eq!(shown(["a\u{1b}[3\u{1b}[31mb\u{1b}(\u{1b}[0mc"]), "abc", "途中で始まり直す");
+    assert_eq!(shown(["a\u{1b}\nb\u{1b}(\nc\u{1b}]t\u{1b}\nd"]), "a\nb\nc\nd");
+}
+
+#[test]
+fn only_plain_orders_erase() {
+    assert_eq!(shown(["abc\r\u{1b}[?2Kd"]), "dbc", "`?` の付いたものは別の指示");
+    assert_eq!(shown(["abc\r\u{1b}[1;2Kd"]), "dbc", "頭から今の所まで消す指示には従わない");
+    assert_eq!(shown(["abc\r\u{1b}[;2Kd"]), "d");
+    assert_eq!(shown(["abc\r\u{1b}[2;5Kd"]), "d");
+}
+
+#[test]
+fn a_move_can_be_as_far_as_it_likes() {
+    for n in [usize::MAX.to_string(), "9".repeat(30)] {
+        assert_eq!(shown([&*format!("ab\u{1b}[D\u{1b}[{n}Cc")]), "abc");
+        assert_eq!(shown([&*format!("ab\u{1b}[{n}Dc\u{1b}[{n}Gd")]), "cbd");
+    }
+}
+
 fn piece() -> impl Strategy<Value = String> {
     let orders = [
         "\r",
@@ -67,6 +90,10 @@ fn piece() -> impl Strategy<Value = String> {
         "\u{1b}[2G",
         "\u{1b}[D",
         "\u{1b}]0;t\u{7}",
+        "\u{1b}",
+        "\u{1b}[",
+        "\u{1b}[18446744073709551615C",
+        "\u{1b}[?2K",
     ];
     prop_oneof![proptest::sample::select(orders.to_vec()).prop_map(str::to_owned), "[a-zあ-お漢😀 ]{1,6}"]
 }

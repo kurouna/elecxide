@@ -106,3 +106,17 @@ proptest! {
         prop_assert!(monthly(rate + 1).monthly >= monthly(rate).monthly);
     }
 }
+
+#[test]
+fn a_rate_beyond_the_limit_is_refused() {
+    let too_large = "the numbers are too large";
+    assert_eq!(returns(&[1e-308, 1e308]).expect_err("too large"), too_large);
+    assert_eq!(volatility(&[1e-308, 1e308, 1e-308]).expect_err("too large"), too_large);
+}
+
+/// 月の利率を 1 に足すと消えるほど小さくても、割り算の相手は 0 にならない。
+#[test]
+fn a_tiny_rate_is_almost_no_interest() {
+    let loan = loan(1200., 1e-15, 1.).expect("loan");
+    assert_eq!((loan.monthly, loan.months), (100., 12));
+}

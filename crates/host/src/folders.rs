@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use constants::compare::{MAX_FOLDER_FILES, SKIPPED_FOLDERS};
+use constants::compare::{MAX_FOLDER_FILES, READ_BYTES, SKIPPED_FOLDERS};
 use editor::{FolderComparison, Likeness};
 
 use crate::process::control::Control;
@@ -31,7 +31,7 @@ pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderCompar
         }
         let likeness = match (a.found.get(name), b.found.get(name)) {
             (Some(Some(x)), Some(Some(y))) if x != y => Likeness::Differs,
-            (Some(Some(_)), Some(Some(_))) => match is_same(&old.join(name), &new.join(name)) {
+            (Some(Some(_)), Some(Some(_))) => match is_same(&old.join(name), &new.join(name), control) {
                 Ok(true) => Likeness::Same,
                 Ok(false) => Likeness::Differs,
                 Err(_) => Likeness::Unknown,
@@ -80,11 +80,11 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
     Ok(files)
 }
 
-/// 中身のバイト列が同じか。
-fn is_same(a: &Path, b: &Path) -> io::Result<bool> {
-    let [mut a, mut b] = [BufReader::new(File::open(a)?), BufReader::new(File::open(b)?)];
-    let [mut x, mut y] = [[0; 16 * 1024]; 2];
-    loop {
+/// 中身のバイト列が同じか。止められたら、違うものとする。
+fn is_same(a: &Path, b: &Path, control: &Control) -> io::Result<bool> {
+    let [mut a, mut b] = [File::open(a)?, File::open(b)?];
+    let [mut x, mut y] = [[0; READ_BYTES]; 2];
+    while !control.is_stopped() {
         let n = fill(&mut a, &mut x)?;
         if n != fill(&mut b, &mut y)? || x[..n] != y[..n] {
             return Ok(false);
@@ -93,6 +93,7 @@ fn is_same(a: &Path, b: &Path) -> io::Result<bool> {
             return Ok(true);
         }
     }
+    Ok(false)
 }
 
 /// 終わりに着くまで、いっぱいに読む。

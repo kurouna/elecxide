@@ -11,7 +11,7 @@ use shell::{End, Ran};
 
 use super::control::Control;
 use super::decoder::Decoder;
-use super::{Running, Signal, Stream, next};
+use super::{Running, Signal, Stream, enter, next};
 
 /// どこまで付き合うか。
 pub(crate) struct Limits {
@@ -48,6 +48,15 @@ pub(crate) fn gather(
     limits: &Limits,
     control: &Control,
 ) -> io::Result<Gathered> {
+    if control.is_stopped() {
+        // 動かしてから止めると、その間にファイルを変えうる
+        return Ok(Gathered {
+            output: Vec::new(),
+            errors: Vec::new(),
+            finish: Finish::Stopped,
+            is_cut: false,
+        });
+    }
     let Running { tree, signals, input: pipe } = Running::start(command, input.is_some(), is_tied, control)?;
     if let Some(input) = input {
         let _ = pipe.send(input.into_bytes());
@@ -93,7 +102,7 @@ pub(crate) fn gather(
 pub fn run(request: &RunRequest, control: &Control) -> Result<Ran, String> {
     let RunRequest { line, dir, input, seconds, is_from_path } = request;
     let mut command = platform::command_line(line);
-    command.current_dir(dir);
+    enter(&mut command, dir).map_err(|e| format!("Cannot run a shell in {}: {e}", dir.display()))?;
     if *is_from_path {
         platform::ignore_current_dir(&mut command);
     }

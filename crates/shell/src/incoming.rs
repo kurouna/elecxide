@@ -82,7 +82,14 @@ impl Incoming {
     }
 
     fn one(&mut self, c: char, edit: &mut Edit) {
-        match std::mem::take(&mut self.escape) {
+        let escape = std::mem::take(&mut self.escape);
+        // 途中でまた始まれば、初めから読み直す。行の終わりは、どの指示も飲み込まない
+        match (c, &escape) {
+            (ESC, _) => return self.escape = Escape::Started,
+            ('\n', _) => return self.write(c, edit),
+            _ => {}
+        }
+        match escape {
             Escape::None => self.write(c, edit),
             Escape::Started => {
                 self.escape = match c {
@@ -95,8 +102,6 @@ impl Incoming {
             Escape::One => {}
             Escape::Control(argument) => match c {
                 '@'..='~' => self.order(c, &argument, edit),
-                // 終わらない指示が、後の行を飲み込まないようにする
-                '\n' => self.write(c, edit),
                 _ => {
                     let has_room = argument.len() < ARGUMENT_MAX;
                     self.escape = Escape::Control(if has_room {
@@ -107,10 +112,8 @@ impl Incoming {
                 }
             },
             Escape::Title => match c {
+                // `ESC \` でも終わる
                 BELL => {}
-                // `ESC \` で終わる。`ESC` の後の 1 文字は、下で捨てる
-                ESC => self.escape = Escape::Started,
-                '\n' => self.write(c, edit),
                 _ => self.escape = Escape::Title,
             },
         }
@@ -118,10 +121,21 @@ impl Incoming {
 
     /// 行の中の位置と、行の消し方だけに従う。
     fn order(&mut self, name: char, argument: &str, edit: &mut Edit) {
-        let count = argument.parse::<usize>().ok();
+        // `?` などが付いたものは、同じ名前の別の指示
+        if argument.starts_with(|c| matches!(c, '<'..='?')) {
+            return;
+        }
+        let first = argument.split(';').next().unwrap_or_default();
+        let count = match first.parse::<usize>() {
+            Ok(n) => Some(n),
+            Err(_) if first.is_empty() => None,
+            // 数え切れない大きさ
+            Err(_) if first.bytes().all(|b| b.is_ascii_digit()) => Some(usize::MAX),
+            Err(_) => return,
+        };
         match (name, count) {
             ('G', n) => self.at = self.nth(n.unwrap_or(1).max(1) - 1),
-            ('C', n) => self.at = self.nth(self.column() + n.unwrap_or(1).max(1)),
+            ('C', n) => self.at = self.nth(self.column().saturating_add(n.unwrap_or(1).max(1))),
             ('D', n) => self.at = self.nth(self.column().saturating_sub(n.unwrap_or(1).max(1))),
             ('K' | 'J', None | Some(0)) => self.cut(self.at, edit),
             ('K', Some(2)) => {
@@ -147,7 +161,6 @@ impl Incoming {
 
     fn write(&mut self, c: char, edit: &mut Edit) {
         match c {
-            ESC => self.escape = Escape::Started,
             '\r' => self.at = 0,
             '\n' => {
                 let start = if edit.is_past { 0 } else { edit.kept };

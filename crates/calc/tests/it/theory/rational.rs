@@ -8,7 +8,7 @@ fn read(text: &str) -> Vec<String> {
 }
 
 fn sum(text: &str) -> Rational {
-    Rational::sum(&rationals(text).expect(text))
+    Rational::sum(&rationals(text).expect(text)).expect(text)
 }
 
 fn ratio(is_negative: bool, n: Natural, d: Natural) -> f64 {
@@ -125,7 +125,7 @@ fn a_large_selection_ends_soon() {
     let text = "coffee 1/3 and 250 yen plus some prose here\n".repeat(10_000);
     let found = rationals(&text).expect("rational");
     assert_eq!(found.len(), 20_000);
-    assert_eq!(Rational::sum(&found).to_string(), "7510000/3");
+    assert_eq!(Rational::sum(&found).expect("sum").to_string(), "7510000/3");
 }
 
 #[test]
@@ -149,9 +149,9 @@ proptest! {
         let backward: Vec<_> = pairs.iter().rev().map(one).collect();
         prop_assert_eq!(Rational::sum(&forward), Rational::sum(&backward));
         let negated: Vec<_> = pairs.iter().map(|(n, d)| one(&(-n, *d))).chain(forward.clone()).collect();
-        prop_assert_eq!(Rational::sum(&negated).to_string(), "0");
+        prop_assert_eq!(Rational::sum(&negated).expect("sum").to_string(), "0");
         let near: f64 = pairs.iter().map(|(n, d)| *n as f64 / *d as f64).sum();
-        prop_assert!((Rational::sum(&forward).to_f64() - near).abs() < 1e-9);
+        prop_assert!((Rational::sum(&forward).expect("sum").to_f64() - near).abs() < 1e-9);
     }
 
     #[test]
@@ -174,4 +174,27 @@ proptest! {
             prop_assert!(value.to_f64().is_finite());
         }
     }
+}
+
+#[test]
+fn a_sum_whose_denominator_keeps_growing_is_refused() {
+    let started = std::time::Instant::now();
+    let too_long = || Err("the exact sum is too long".into());
+    let all = |text: &str| Rational::sum(&rationals(text).expect("rational"));
+    // どれも共通の約数が無いので、分母は掛け合わせた長さになる
+    let harmonic: String = (1..=20_000).map(|i| format!("1/{i} ")).collect();
+    assert_eq!(all(&harmonic), too_long());
+    let long: String = (0..200).map(|i| format!("1/1{}{} ", "0".repeat(900), 2 * i + 1)).collect();
+    assert_eq!(all(&long), too_long());
+    assert!(all(&(1..=500).map(|i| format!("1/{i} ")).collect::<String>()).is_ok());
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
+
+#[test]
+fn the_largest_values_stay_finite() {
+    for text in ["1e308", "1.7976931348623157e308", "-1e308", "9e307"] {
+        assert_eq!(sum(text).to_f64(), text.parse::<f64>().expect("number"), "{text}");
+    }
+    assert_eq!(sum("1e308 1e308").to_f64(), f64::INFINITY);
+    assert_eq!(sum("1e308 1/3").to_f64(), 1e308);
 }

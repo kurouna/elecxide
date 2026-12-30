@@ -1,5 +1,6 @@
 //! 価格の並びの収益と、ローンの返済。
 
+use crate::finite;
 use crate::format::{counted, grouped, percent};
 use crate::rewrite::round_half_up;
 use crate::statistics::Statistics;
@@ -26,7 +27,9 @@ pub struct Returns {
 pub fn returns(prices: &[f64]) -> Result<Returns, String> {
     check_prices(prices)?;
     let periods = prices.len() - 1;
-    let growth = prices[periods] / prices[0];
+    let growth = finite(prices[periods] / prices[0])?;
+    // 百分率で見せるので、100 倍しても収まること
+    finite(growth * 100.)?;
     Ok(Returns { total: growth - 1., per_period: growth.powf(1. / periods as f64) - 1., periods })
 }
 
@@ -35,7 +38,8 @@ pub fn volatility(prices: &[f64]) -> Result<f64, String> {
     check_prices(prices)?;
     let returns: Vec<_> = prices.windows(2).map(|w| w[1] / w[0] - 1.).collect();
     let stats = Statistics::of(&returns).filter(|s| s.count > 1);
-    Ok(stats.ok_or("at least three prices are needed for a volatility")?.stdev)
+    let stdev = stats.ok_or("at least three prices are needed for a volatility")?.stdev;
+    finite(stdev * 100.).map(|_| stdev)
 }
 
 /// いちばん深い下落。位置は 0 から。
@@ -88,8 +92,9 @@ pub fn loan(principal: f64, rate: f64, years: f64) -> Result<Loan, String> {
         return Err("the term must cover at least one month".into());
     }
     let rate = rate / 100. / 12.;
-    let exact =
-        if rate == 0. { principal / months } else { principal * rate / (1. - (1. + rate).powf(-months)) };
+    // 1 に足すと消えるほど小さい利率でも、残るように計算する
+    let paid = -(-months * rate.ln_1p()).exp_m1();
+    let exact = if paid == 0. { principal / months } else { principal * rate / paid };
     let monthly = exact.ceil();
     let total = monthly * months;
     if !total.is_finite() {

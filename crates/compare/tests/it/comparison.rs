@@ -24,8 +24,9 @@ fn both_sides_say_what_to_draw() {
 #[test]
 fn a_new_file_is_all_added() {
     let found = compared("", "a\nb");
-    assert_eq!(found.sides[0], Side { gaps: vec![(0, 2)], ..Side::default() });
+    assert_eq!(found.sides[0], Side { gaps: vec![(1, 1)], ..Side::default() }, "空の本文も 1 行に見える");
     assert_eq!(found.sides[1].rows, [(0..2, Kind::Added)]);
+    assert_eq!(compared("a", "").sides[1], Side::default());
 }
 
 /// 違いの多さの 2 乗で遅くなる方法なら、これは数十秒かかる。
@@ -62,5 +63,8 @@ proptest! {
             }
             (i, j) = (h.old.end, h.new.end);
         }
+        // 空の本文も、見せるときは 1 行
+        let rows = |text: &str| text.split('\n').count();
+        prop_assert_eq!(height(&found.sides[0], rows(&a)), height(&found.sides[1], rows(&b)));
     }
 }

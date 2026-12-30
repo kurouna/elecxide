@@ -88,3 +88,13 @@ fn network_folders_are_refused() {
     h.execute("diff", &["//host/share/dir", "//host/share/dir"]);
     assert_eq!(h.message(), "Network folders are not compared");
 }
+
+#[test]
+fn closing_the_list_stops_comparing_again() {
+    let mut h = listed();
+    h.hold = true;
+    h.keys("g q");
+    assert!(h.effects.iter().any(|e| matches!(e, editor::Effect::Cancel(_))), "{:?}", h.effects);
+    h.reply();
+    assert_eq!(names(&h), ["test.txt"]);
+}

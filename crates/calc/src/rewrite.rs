@@ -2,7 +2,7 @@
 
 use crate::statistics::Statistics;
 use crate::theory::integers::NOT_A_MODULUS;
-use crate::whole;
+use crate::{finite, whole};
 
 const NO_NUMBERS: &str = "no numbers to transform";
 
@@ -16,10 +16,11 @@ fn each(values: &[f64], f: impl Fn(f64) -> f64) -> Column {
 /// 全体に占める割合 (%)。
 pub fn percentages(values: &[f64]) -> Column {
     let stats = Statistics::of(values).ok_or(NO_NUMBERS)?;
-    if stats.sum == 0. {
+    let sum = finite(stats.sum)?;
+    if sum == 0. {
         return Err("the numbers add up to zero, so there is no share to compute".into());
     }
-    each(values, |v| v / stats.sum * 100.)
+    each(values, |v| v / sum * 100.)
 }
 
 /// 前の数との差。列の長さを変えないよう、最初は 0 にする。
@@ -44,10 +45,11 @@ pub fn cumulative(values: &[f64]) -> Column {
 /// 平均を 0、標準偏差を 1 にそろえた値。
 pub fn z_scores(values: &[f64]) -> Column {
     let stats = Statistics::of(values).ok_or(NO_NUMBERS)?;
-    if stats.stdev == 0. {
+    let spread = finite(stats.stdev)?;
+    if spread == 0. {
         return Err("every number is the same, so there is no spread to divide by".into());
     }
-    each(values, |v| (v - stats.mean) / stats.stdev)
+    each(values, |v| (v - stats.mean) / spread)
 }
 
 /// 四捨五入。負の数の半分は 0 の方へ寄る。
@@ -59,7 +61,9 @@ pub(crate) fn round_half_up(value: f64) -> f64 {
 /// 小数点の後ろの `digits` 桁に丸める。負なら 10 の位、100 の位と上がる。
 pub(crate) fn round_to(value: f64, digits: i32) -> f64 {
     let scale = 10f64.powi(digits);
-    round_half_up(value * scale) / scale
+    let scaled = value * scale;
+    // 溢れるほど大きければ、丸める桁はもう無い
+    if scaled.is_finite() { round_half_up(scaled) / scale } else { value }
 }
 
 pub fn rounded(values: &[f64], digits: i64) -> Column {

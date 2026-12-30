@@ -186,7 +186,7 @@ fn a_factor_and_a_modulus_are_expressions() {
 #[test]
 fn a_number_too_large_to_write_is_kept() {
     let h = answered("1e308 2", "calc-scale-region", "10");
-    assert_eq!((h.text().as_str(), h.message()), ("1e308 20", "Multiplied 1 number by 10"));
+    assert_eq!((h.text().as_str(), h.message()), ("1e308 20", "Multiplied 1 number by 10, 1 skipped"));
 }
 
 #[test]

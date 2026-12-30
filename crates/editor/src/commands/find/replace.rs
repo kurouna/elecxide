@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use text::Pattern;
+use text::{Pattern, normalize_newlines};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{EDITS, INTERNAL, NO_REGION};
@@ -79,7 +79,7 @@ fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
 }
 
 fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
-    let (from, to) = (c.arg(0).to_owned(), c.arg(1).to_owned());
+    let (from, to) = (c.arg(0).to_owned(), normalize_newlines(c.arg(1).to_owned()));
     let case_sensitive = c.editor.settings().case_sensitive_search;
     let (pattern, template) = if regexp {
         let pattern = Pattern::regexp(&from, case_sensitive).map_err(|e| e.to_string())?;

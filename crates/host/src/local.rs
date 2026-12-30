@@ -17,6 +17,11 @@ pub fn is_dir(path: &Path) -> bool {
     metadata(path).is_some_and(|m| m.is_dir())
 }
 
+/// 確かに無いか。触ってはいけないものや、見る権利の無いものは、無いとは言えない。
+pub fn is_absent(path: &Path) -> bool {
+    !is_network(path) && fs::symlink_metadata(path).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+}
+
 /// `limit` より大きければ読まない。
 pub fn read(path: &Path, limit: u64) -> Option<String> {
     metadata(path).filter(|m| m.is_file() && m.len() <= limit)?;
@@ -54,7 +59,7 @@ pub fn has_no_links(dir: &Path) -> bool {
     entries.into_iter().all(|entry| {
         let kind = entry.and_then(|entry| Ok((entry.file_type()?, entry.path())));
         match kind {
-            Ok((kind, path)) if kind.is_dir() => has_no_links(&path) || metadata(&path).is_none(),
+            Ok((kind, path)) if kind.is_dir() => has_no_links(&path) || is_absent(&path),
             Ok((kind, _)) => kind.is_file(),
             Err(e) => e.kind() == ErrorKind::NotFound,
         }

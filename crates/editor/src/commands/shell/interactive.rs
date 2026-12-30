@@ -183,7 +183,7 @@ impl Editor {
 
     fn restart_shell(&mut self) {
         let Some(id) = self.features.shell.as_ref().map(|shell| shell.buffer) else { return };
-        self.shell_said("\n^C\n");
+        self.shell_noted("\n^C\n");
         self.start_shell(id);
         self.echo("Restarted the shell");
     }
@@ -202,13 +202,20 @@ impl Editor {
             Reply::Ended(Ok(())) if was_interrupted => self.restart_shell(),
             Reply::Ended(how) => {
                 shell.request = None;
-                self.shell_said("\nProcess finished\n");
+                self.shell_noted("\nProcess finished\n");
                 if let Err(reason) = how {
                     self.echo(reason);
                 }
             }
             _ => {}
         }
+    }
+
+    /// こちらの知らせを書く。前のシェルが指示の途中で終わっていても、続きとは読まない。
+    fn shell_noted(&mut self, text: &str) {
+        let Some(shell) = &mut self.features.shell else { return };
+        shell.incoming = Incoming::default();
+        self.shell_said(text);
     }
 
     /// 出力を、打ちかけの行の前に書く。その行にいたカーソルは、行と一緒に動く。

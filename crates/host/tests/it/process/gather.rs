@@ -65,7 +65,7 @@ fn it_runs_in_the_folder_and_reads_the_input() {
 fn it_is_ended_when_the_time_runs_out_or_the_user_stops() {
     let dir = temp();
     let started = Instant::now();
-    let slow = RunRequest { seconds: 1, ..request(dir.path(), LONG) };
+    let slow = RunRequest { seconds: 3, ..request(dir.path(), LONG) };
     let ran = run(&slow);
     assert_eq!((ran.output.trim_end(), ran.end), ("begun", End::TimedOut), "そこまでの出力は残る");
 
@@ -79,6 +79,8 @@ fn it_is_ended_when_the_time_runs_out_or_the_user_stops() {
     assert_eq!(ran.end, End::Stopped);
     let early = gather::run(&request(dir.path(), LONG), &crate::stopped()).expect("run");
     assert_eq!(early.end, End::Stopped, "聞き始める前に止めても");
+    let _ = gather::run(&request(dir.path(), "echo x>made.txt"), &crate::stopped());
+    assert!(!dir.path().join("made.txt").exists(), "少しも動かさない");
     assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
 }
 
@@ -117,4 +119,13 @@ fn a_program_beside_the_file_is_not_taken_for_the_one_on_the_path() {
         assert_eq!(run(&request).output.trim_end(), "beside");
     }
     assert_eq!(run(&RunRequest { is_from_path: true, ..request }).end, End::NotFound);
+}
+
+/// `cmd.exe` は、ネットワークの上で起こすと、Windows のフォルダで動き出す。
+#[test]
+fn nothing_is_run_on_a_share() {
+    let dir = temp();
+    let share = crate::repository::like_a_share(dir.path());
+    let reason = gather::run(&request(&share, "echo x"), &Control::default()).expect_err("share");
+    assert!(reason.ends_with("it is a network folder"), "{reason}");
 }

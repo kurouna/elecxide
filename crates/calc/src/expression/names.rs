@@ -4,7 +4,7 @@ use std::f64::consts::{E, GOLDEN_RATIO, PI, TAU};
 
 use crate::format::plain;
 use crate::rewrite::{SQUARE_METERS_PER_TSUBO, round_half_up, round_to};
-use crate::theory::integers::{gcd2, lcm2};
+use crate::theory::integers::{gcd, lcm};
 use crate::whole;
 
 /// 170 の階乗を超えると、倍精度では表せない。
@@ -49,8 +49,8 @@ pub(super) enum Function {
     Two(fn(f64, f64) -> f64),
     OneOrTwo(fn(f64, Option<f64>) -> Outcome),
     Many(fn(&[f64]) -> f64),
-    /// 整数だけを受けて、前から順に畳む。
-    Integers(fn(f64, f64) -> f64, f64),
+    /// 整数だけを受ける。
+    Integers(fn(&[f64]) -> Outcome),
     /// 32 ビットの整数の演算。
     Bits(fn(i32, i32) -> i32),
 }
@@ -90,8 +90,8 @@ const FUNCTIONS: &[(&str, Function)] = &[
     ("avg", Many(|xs| xs.iter().sum::<f64>() / xs.len() as f64)),
     ("sum", Many(|xs| xs.iter().sum())),
     ("fact", TryOne(factorial)),
-    ("gcd", Integers(gcd2, 0.)),
-    ("lcm", Integers(lcm2, 1.)),
+    ("gcd", Integers(gcd)),
+    ("lcm", Integers(lcm)),
     ("and", Bits(|a, b| a & b)),
     ("or", Bits(|a, b| a | b)),
     ("xor", Bits(|a, b| a ^ b)),
@@ -114,9 +114,7 @@ impl Function {
             (OneOrTwo(f), &[x, y]) => f(x, Some(y)),
             (Bits(f), &[a, b]) => Ok(f64::from(f(int32(a, name)?, int32(b, name)?))),
             (Many(f), [_, ..]) => Ok(f(args)),
-            (Integers(f, first), [_, ..]) if args.iter().all(|x| whole(*x).is_some()) => {
-                Ok(args.iter().copied().fold(first, f))
-            }
+            (Integers(f), [_, ..]) if args.iter().all(|x| whole(*x).is_some()) => f(args),
             (Integers(..), [_, ..]) => Err(format!("{name} needs whole numbers")),
             (Many(_) | Integers(..), []) => Err(format!("{name} needs at least one argument")),
             (OneOrTwo(_), _) => Err(format!("{name} takes 1-2 arguments, got {}", args.len())),
@@ -136,7 +134,10 @@ fn round(x: f64, digits: Option<f64>) -> Outcome {
     match digits {
         None => Ok(round_half_up(x)),
         Some(d) if d.fract() == 0. && d.abs() <= MAX_ROUND_DIGITS => Ok(round_to(x, d as i32)),
-        Some(_) => Err(format!("round needs 0-{} digits", plain(MAX_ROUND_DIGITS))),
+        Some(_) => Err({
+            let most = plain(MAX_ROUND_DIGITS);
+            format!("round needs -{most} to {most} digits")
+        }),
     }
 }
 

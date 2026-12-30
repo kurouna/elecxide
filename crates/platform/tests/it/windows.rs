@@ -111,3 +111,16 @@ fn a_junction_is_a_link_to_a_folder() {
     let kind = |path| std::fs::symlink_metadata(path).expect("metadata").file_type();
     assert!(platform::is_dir_link(kind(&link), &link) && !platform::is_dir_link(kind(&real), &real));
 }
+
+/// explorer とごみ箱は、`/` や `\\?\` の付いたパスを読めない。
+#[test]
+fn paths_are_written_as_the_shell_reads_them() {
+    for (path, plain) in [
+        (r"C:/a/b.txt", r"C:\a\b.txt"),
+        (r"\\?\c:\a\日本.txt", r"C:\a\日本.txt"),
+        (r"\\host\share\a.txt", r"\\host\share\a.txt"),
+        (r"C:\", r"C:\"),
+    ] {
+        assert_eq!(platform::plain_path(path.as_ref()).as_os_str(), plain, "{path}");
+    }
+}

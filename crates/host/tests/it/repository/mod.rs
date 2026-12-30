@@ -66,6 +66,8 @@ fn nothing_is_read_on_a_share() {
     // 触っても結果に出ないことがあるので、入口も確かめる
     assert!(local::metadata(&share).is_none() && !local::is_dir(&share) && !local::has_no_links(&share));
     assert_eq!(local::read(&share.join(".git"), 100), None);
+    assert!(!local::is_absent(&share.join("none")), "触れないなら、無いとは言えない");
+    assert!(local::is_absent(&dir.path().join("none")));
     assert_eq!(local::dir_at(&share, "store"), None);
 }
 

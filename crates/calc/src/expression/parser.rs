@@ -58,20 +58,23 @@ impl Parser<'_> {
             Some("-") => Ok(-self.unary()?),
             Some("+") => self.unary(),
             Some(not) => Ok(f64::from(!int32(self.unary()?, not)?)),
-            None => {
-                let mut value = self.power()?;
-                while self.eat(&["!"]).is_some() {
-                    value = factorial(value)?;
-                }
-                Ok(value)
-            }
+            None => self.power(),
         }
     }
 
     /// `-2^2` は -4、`2^-1` は 0.5、`2^3^2` は右から。
     fn power(&mut self) -> Outcome {
-        let base = self.primary()?;
+        let base = self.postfix()?;
         if self.eat(&["^"]).is_some() { Ok(base.powf(self.unary()?)) } else { Ok(base) }
+    }
+
+    /// `3!^2` は 36、`2^3!` は 64。
+    fn postfix(&mut self) -> Outcome {
+        let mut value = self.primary()?;
+        while self.eat(&["!"]).is_some() {
+            value = factorial(value)?;
+        }
+        Ok(value)
     }
 
     fn primary(&mut self) -> Outcome {

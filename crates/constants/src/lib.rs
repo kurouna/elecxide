@@ -181,6 +181,8 @@ pub mod compare {
     pub const SKIPPED_FOLDERS: &[&str] = &[".git", ".hg", ".svn", "node_modules"];
     /// これより大きい本文は比べない。
     pub const MAX_BYTES: usize = 50 * 1024 * 1024;
+    /// ファイルの中身を比べるとき、1 度に読む量。
+    pub const READ_BYTES: usize = 16 * 1024;
 }
 
 /// 電卓。
@@ -197,6 +199,8 @@ pub mod calc {
     pub const BINOMIAL_MAX_STEPS: i64 = 20_000;
     /// 正確に足す 1 つの数の桁の上限。約分の手間が、桁の数の 2 乗で増えるため。
     pub const EXACT_MAX_DIGITS: usize = 1000;
+    /// 正確な和の分子と分母の上限 (2 進の桁)。10 進で約 3,000 桁。
+    pub const EXACT_SUM_MAX_BITS: usize = 10_000;
     /// 小数を分数に書き直すときの、分母の上限。
     pub const FRACTION_MAX_DENOMINATOR: f64 = 100_000.;
     /// 連分数に開く項の数。これより先は、倍精度の誤差しか出ない。

@@ -74,8 +74,9 @@ impl RandomRange {
                 (i128::from(min) + offset as i128).to_string()
             }
             Self::Decimal { min, max, decimals } => {
+                // 幅を先に求めると、広い範囲で溢れる
                 let ratio = (roll >> 11) as f64 / (1u64 << 53) as f64;
-                let text = format!("{:.decimals$}", (min + (max - min) * ratio).clamp(min, max));
+                let text = format!("{:.decimals$}", (min * (1. - ratio) + max * ratio).clamp(min, max));
                 if text.bytes().any(|b| (b'1'..=b'9').contains(&b)) {
                     text
                 } else {

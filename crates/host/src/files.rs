@@ -127,8 +127,10 @@ pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io
         }
         file.sync_all()?;
         drop(file);
+        // 置き換えた後に見ると、その間にほかが書いたものを、自分の書いたものと取り違える
+        let written = fs::metadata(&temporary)?;
         fs::rename(&temporary, target)?;
-        fs::metadata(target)
+        Ok(written)
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);

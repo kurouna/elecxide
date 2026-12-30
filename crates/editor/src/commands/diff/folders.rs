@@ -84,9 +84,11 @@ impl Editor {
             self.cancel(request);
         }
         let [old, new] = sides.clone();
-        let request =
-            self.start(Task::CompareFolders { old, new }, None, |e, answer, _| e.folders_compared(answer));
         let last = self.features.diff.folders.take().filter(|f| f.sides == sides);
+        // 一覧を閉じたら、比べるのもやめる
+        let list = last.as_ref().and_then(|f| f.list);
+        let task = Task::CompareFolders { old, new };
+        let request = self.start(task, list, |e, answer, _| e.folders_compared(answer));
         let folders = last.unwrap_or(Folders {
             sides,
             found: FolderComparison::default(),

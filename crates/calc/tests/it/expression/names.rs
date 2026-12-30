@@ -67,7 +67,7 @@ fn the_number_of_arguments_is_checked() {
         ("round(1,2,3)", "round takes 1-2 arguments, got 3"),
         ("sqrt 4", "Expected ( before 4"),
         ("min", "Expected ("),
-        ("round(1,16)", "round needs 0-15 digits"),
+        ("round(1,16)", "round needs -15 to 15 digits"),
     ]);
 }
 
@@ -227,4 +227,27 @@ fn divisors_and_multiples_need_whole_numbers() {
         ("gcd(2.5)", "gcd needs whole numbers"),
         ("lcm(2.5,3)", "lcm needs whole numbers"),
     ]);
+}
+
+/// 途中の積が倍精度を超えると、無限大の余りを取り続けて終わらなくなる。
+#[test]
+fn a_huge_least_common_multiple_is_refused() {
+    let primes = "9007199254740881,9007199254740847,9007199254740761,9007199254740727,9007199254740677";
+    let many = (0..21).map(|i| (9_007_199_254_740_881_u64 - 2 * i).to_string()).collect::<Vec<_>>().join(",");
+    for args in [primes, &many] {
+        let expected = Err("the least common multiple is too large to be exact".into());
+        assert_eq!(calc::evaluate(&format!("lcm({args})"), None), expected);
+    }
+    assert_eq!(calc::evaluate(&format!("gcd({primes})"), None), Ok(1.));
+    assert_eq!(calc::evaluate("lcm(9007199254740991, 9007199254740991)", None), Ok(9_007_199_254_740_991.));
+}
+
+/// elecxzy は誤りにする。
+#[test]
+fn a_factorial_can_be_raised() {
+    for (input, value) in
+        [("3!^2", 36.), ("3!!^2", 518_400.), ("2^3!", 64.), ("-3!^2", -36.), ("2^3!^2", 2f64.powi(36))]
+    {
+        assert_eq!(calc::evaluate(input, None), Ok(value), "{input}");
+    }
 }

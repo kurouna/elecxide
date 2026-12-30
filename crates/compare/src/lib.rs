@@ -1,6 +1,6 @@
 //! 2 つの本文を比べ、左右に並べるための対応を求める。
 //!
-//! 行は `\n` で分ける。終わりの改行の後ろにも空の行があり、空の本文は 0 行とする。
+//! 行は `\n` で分ける。終わりの改行の後ろにも空の行がある。空の本文は、比べるときは 0 行、見せるときは 1 行。
 
 mod characters;
 mod copy;
@@ -43,6 +43,12 @@ impl Side {
         }
     }
 
+    /// 空の本文にも、見せる行は 1 つある。その行が、相手の 1 行目と並ぶ。
+    fn fill_empty(&mut self) {
+        let missing = self.gaps.iter().map(|(_, count)| count).sum::<usize>();
+        self.gaps = if missing > 1 { vec![(1, missing - 1)] } else { Vec::new() };
+    }
+
     fn gap(&mut self, line: usize) {
         match self.gaps.last_mut() {
             Some((last, count)) if *last == line => *count += 1,
@@ -63,6 +69,9 @@ impl Comparison {
     pub fn new(old: &Text, new: &Text, options: Options, stop: &dyn Fn() -> bool) -> Option<Self> {
         let texts = [old.slice(0..old.len()), new.slice(0..new.len())];
         let [a, b] = [lines(&texts[0]), lines(&texts[1])];
+        if stop() {
+            return None;
+        }
         let starts = [starts(&a), starts(&b)];
         let mut found = Self { hunks: hunks(&a, &b, options), ..Self::default() };
         for hunk in &found.hunks {
@@ -94,6 +103,11 @@ impl Comparison {
                         j = y + 1;
                     }
                 }
+            }
+        }
+        for (side, lines) in found.sides.iter_mut().zip([&a, &b]) {
+            if lines.is_empty() {
+                side.fill_empty();
             }
         }
         Some(found)

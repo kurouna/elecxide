@@ -89,9 +89,13 @@ fn exact(c: &mut Context<'_>) -> CommandResult {
     if found.is_empty() {
         return Err(NO_NUMBERS.into());
     }
-    let sum = Rational::sum(&found);
+    let sum = Rational::sum(&found).map_err(failed)?;
     let (written, near) = (sum.to_string(), sum.to_f64());
-    let about = if sum.is_whole() { String::new() } else { format!(", about {}", number(near)) };
+    let about = if sum.is_whole() || near.is_infinite() {
+        String::new()
+    } else {
+        format!(", about {}", number(near))
+    };
     let message = format!("Exact sum: {written} ({}{about})", counted(found.len(), "number"));
     give_here(c, Answer { message, written, value: Some(near) })
 }

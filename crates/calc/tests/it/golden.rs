@@ -67,9 +67,9 @@ fn answer(kind: &str, input: &Value) -> Value {
             let basis = if m.is_japanese { "japanese" } else { "english" };
             json!([m.characters, m.paragraphs, m.sheets, m.minutes, basis])
         }
-        "rational" => {
-            calc::rationals(text).map_or(Value::Null, |r| calc::Rational::sum(&r).to_string().into())
-        }
+        "rational" => calc::rationals(text).map_or(Value::Null, |r| {
+            calc::Rational::sum(&r).map_or(Value::Null, |sum| sum.to_string().into())
+        }),
         "gcd" => calc::gcd(&floats(input)).map_or(Value::Null, Value::from),
         "lcm" => calc::lcm(&floats(input)).map_or(Value::Null, Value::from),
         "theory" => calc::number_theory(&floats(input)).into(),

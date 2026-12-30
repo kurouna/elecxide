@@ -1,5 +1,6 @@
 //! 数列の見立て。
 
+use crate::finite;
 use crate::format::number;
 
 /// 多項式と見なす次数の上限。高くすると、どんな並びにも式が当てはまる。
@@ -29,18 +30,23 @@ pub fn sequence(values: &[f64]) -> Result<Sequence, String> {
         return Ok(Sequence { pattern: Pattern::Constant, next: first });
     }
     let differences = differences(values);
+    // 溢れた差どうしは「同じ」に見えてしまう
+    differences.iter().try_for_each(|d| finite(*d).map(drop))?;
     if is_constant(&differences) {
         let difference = differences[0];
-        return Ok(Sequence { pattern: Pattern::Arithmetic { difference }, next: last + difference });
+        let next = finite(last + difference)?;
+        return Ok(Sequence { pattern: Pattern::Arithmetic { difference }, next });
     }
     if values.iter().all(|v| *v != 0.) {
         let ratios: Vec<_> = values.windows(2).map(|w| w[1] / w[0]).collect();
+        ratios.iter().try_for_each(|r| finite(*r).map(drop))?;
         if is_constant(&ratios) {
             let ratio = ratios[0];
-            return Ok(Sequence { pattern: Pattern::Geometric { ratio }, next: last * ratio });
+            return Ok(Sequence { pattern: Pattern::Geometric { ratio }, next: finite(last * ratio)? });
         }
     }
-    polynomial(last, differences).ok_or("the numbers do not follow a simple pattern".into())
+    let found = polynomial(last, differences).ok_or("the numbers do not follow a simple pattern")?;
+    finite(found.next).map(|_| found)
 }
 
 const TOO_FEW: &str = "at least three numbers are needed to guess a sequence";

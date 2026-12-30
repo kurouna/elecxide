@@ -69,15 +69,18 @@ impl Doc<'_> {
     /// 範囲を置き換え、入れた文字に付いて動く範囲を返す。
     pub(crate) fn replace_span(&mut self, range: Range<usize>, with: &str, cursor: usize) -> Span {
         let start = range.start;
+        // 入れるときに改行をそろえるので、範囲もその長さで数える
+        let with = &*normalized(with);
         self.replace_to(range, with, EditKind::Paste, cursor);
         self.buffer.span(start..start + with.len())
     }
 
     /// 文字を差し込み、入れた文字に付いて動く範囲を返す。`edits` は消す範囲を持たないこと。
     pub(crate) fn insert_spans(&mut self, edits: &[(Range<usize>, String)], cursor: usize) -> Vec<Span> {
-        self.edit(edits, EditKind::Paste, Point::At(cursor));
+        let edits: Vec<_> = edits.iter().map(|(at, with)| (at.clone(), normalized(with))).collect();
+        self.edit(&edits, EditKind::Paste, Point::At(cursor));
         let mut grown = 0;
-        let place = |(at, with): &(Range<usize>, String)| {
+        let place = |(at, with): &(Range<usize>, Cow<'_, str>)| {
             let start = at.start + grown;
             grown += with.len();
             self.buffer.span(start..start + with.len())

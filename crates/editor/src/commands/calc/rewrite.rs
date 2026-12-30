@@ -72,8 +72,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     spec("calc-scale-region", "Multiply each number by a factor you type", |c| {
         let factor = typed(c)?;
-        let (written, _) = write_column(c, "scaling", |values| scaled(values, factor))?;
-        c.echo(format!("Multiplied {} by {}", counted(written, "number"), number(factor)));
+        let (written, left) = write_column(c, "scaling", |values| scaled(values, factor))?;
+        c.echo(format!("Multiplied {} by {}{}", counted(written, "number"), number(factor), skipped(left)));
         Ok(())
     })
     .args(&[expression(FACTOR, |_| "Multiply by: ".into())])

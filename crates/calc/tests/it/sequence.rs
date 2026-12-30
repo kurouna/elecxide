@@ -46,3 +46,12 @@ proptest! {
         assert_close(found.next, f64::from(c + step * 8), 1e-9);
     }
 }
+
+#[test]
+fn values_near_the_limit_are_refused() {
+    for values in
+        [&[1e308, -1e308, 1e308][..], &[-1e308, 1e308, 1.], &[1e-308, 1e308, 1e-308], &[1e306, 1e307, 1e308]]
+    {
+        assert_eq!(sequence(values), Err("the numbers are too large".into()), "{values:?}");
+    }
+}

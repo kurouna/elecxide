@@ -8,7 +8,7 @@ use editor::{Order, Reply};
 
 use super::control::Control;
 use super::decoder::Decoder;
-use super::{Chunk, Running, Signal};
+use super::{Chunk, Running, Signal, enter};
 use crate::codec;
 
 /// まだ編集器に渡していない出力。
@@ -41,9 +41,11 @@ impl Batch {
 
 /// 終わるまで動かす。`program` は、`Ctrl+C` を送るのに使う自分の写し。
 pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
+    if control.is_stopped() {
+        return send(Reply::Ended(Ok(())), true);
+    }
     let mut command = platform::shell();
-    command.current_dir(dir);
-    let running = match Running::start_merged(command, control) {
+    let running = match enter(&mut command, dir).and_then(|()| Running::start_merged(command, control)) {
         Ok(running) => running,
         Err(e) => {
             let reason = format!("Cannot start a shell in {}: {e}", dir.display());

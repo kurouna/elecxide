@@ -228,6 +228,45 @@ fn the_commands_are_only_for_the_shell() {
     }
 }
 
+/// 書き出したら、ただのファイル。動いていたシェルは終わり、次は新しいものを開く。
+#[test]
+fn writing_it_to_a_file_lets_the_shell_go() {
+    let mut h = shell();
+    let old = running(&h);
+    h.execute("write-file", &["log.txt"]);
+    assert_eq!((h.editor.buffer().name.as_str(), h.disk("sub/log.txt")), ("log.txt", "hello\n$ "));
+    assert!(is_canceled(&h, old));
+    h.answer_to(old, Reply::Said("\rlate".into()), false);
+    assert_eq!(h.text(), "hello\n$ ");
+    h.keys("M-<").type_text("x");
+    assert_eq!(h.text(), "xhello\n$ ");
+    h.command("shell");
+    assert_eq!((h.editor.buffer().name.as_str(), starts(&h)), ("*shell*", 2));
+}
+
+#[test]
+fn a_quoted_character_is_refused_at_once() {
+    let mut h = shell();
+    h.keys("M-< C-q C-a");
+    assert_eq!((h.message(), h.text().as_str()), ("Text is read-only", "hello\n$ "));
+    h.keys("M->");
+    assert_eq!(h.message(), "", "次のコマンドのせいにしない");
+}
+
+/// 前のシェルが、指示の途中で終わった。
+#[test]
+fn a_broken_order_does_not_reach_the_next_shell() {
+    for broken in ["\u{1b}", "\u{1b}[3", "\u{1b}(", "\u{1b}]title"] {
+        let mut h = shell();
+        say(&mut h, broken);
+        let request = running(&h);
+        h.answer_to(request, Reply::Ended(Ok(())), true);
+        h.command("shell");
+        say(&mut h, "new");
+        assert_eq!(h.text(), "hello\n$ \nProcess finished\nnew", "{broken:?}");
+    }
+}
+
 #[test]
 fn both_panes_follow_the_output() {
     let mut h = shell();

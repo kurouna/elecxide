@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::TOO_LARGE;
 use crate::format::{counted, grouped, number};
 
 /// 値の並びのまとめ。
@@ -33,7 +34,9 @@ impl Statistics {
         let (min, max) = (*sorted.first()?, *sorted.last()?);
         let count = values.len();
         let sum: f64 = values.iter().sum();
-        let mean = sum / count as f64;
+        // 和が溢れても、平均は値の間にある
+        let mean =
+            if sum.is_finite() { sum / count as f64 } else { values.iter().map(|v| v / count as f64).sum() };
         // 2 乗の和から平均の 2 乗を引くと桁落ちするので、差を取ってから 2 乗する
         let squares: f64 = values.iter().map(|v| (v - mean).powi(2)).sum();
         let population_variance = squares / count as f64;
@@ -59,7 +62,8 @@ impl Statistics {
     /// エコー行に出す 1 行。
     pub fn summary(&self) -> String {
         let count = counted(self.count, "number");
-        format!("Sum: {} ({count}, mean {})", grouped(self.sum), grouped(self.mean))
+        let sum = if self.sum.is_finite() { grouped(self.sum) } else { "too large".into() };
+        format!("Sum: {sum} ({count}, mean {})", grouped(self.mean))
     }
 
     /// 1 行に 1 つずつの一覧。値は、そのまま計算に使えるよう区切らない。
@@ -74,7 +78,14 @@ impl Statistics {
 fn quantile(sorted: &[f64], at: f64) -> f64 {
     let place = (sorted.len() - 1) as f64 * at;
     let (lower, upper) = (sorted[place.floor() as usize], sorted[place.ceil() as usize]);
-    if lower == upper { lower } else { lower + (upper - lower) * place.fract() }
+    let step = upper - lower;
+    if lower == upper {
+        lower
+    } else if step.is_finite() {
+        lower + step * place.fract()
+    } else {
+        lower * (1. - place.fract()) + upper * place.fract()
+    }
 }
 
 /// 同じ回数なら、先に出たもの。
@@ -170,7 +181,7 @@ impl Metric {
             Self::Product if stats.product.is_finite() => Ok(stats.product),
             Self::Product => Err("the product is too large to be exact"),
         }?;
-        if value.is_finite() { Ok(value) } else { Err("the numbers are too large") }
+        if value.is_finite() { Ok(value) } else { Err(TOO_LARGE) }
     }
 
     /// エコー行に出す 1 行。

@@ -173,3 +173,11 @@ proptest! {
         assert_close(all(square_meters(&all(tsubo(&[area]))))[0], area, 1e-6);
     }
 }
+
+#[test]
+fn values_near_the_limit_are_never_replaced_by_wrong_ones() {
+    let too_large = || Err("the numbers are too large".into());
+    assert_eq!(calc::percentages(&[1e308, 1e308]), too_large());
+    assert_eq!(calc::z_scores(&[-1e308, 1e308]), too_large());
+    assert_eq!(all(calc::rounded(&[1e300, -1e308], 15)), [1e300, -1e308]);
+}

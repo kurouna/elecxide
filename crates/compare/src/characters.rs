@@ -45,7 +45,7 @@ pub fn similarity(old: &str, new: &str) -> f32 {
 }
 
 fn compared(old: &str, new: &str) -> Option<(InternedInput<char>, Diff)> {
-    let is_long = |s: &str| s.len() > MAX_LINE_CHARS && s.chars().count() > MAX_LINE_CHARS;
+    let is_long = |s: &str| s.chars().nth(MAX_LINE_CHARS).is_some();
     if is_long(old) || is_long(new) {
         return None;
     }

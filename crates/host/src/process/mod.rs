@@ -6,13 +6,14 @@ pub mod gather;
 pub mod live;
 
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
 use constants::process::READ_CHUNK;
-use editor::Order;
+use editor::{Order, is_network};
 use platform::Tree;
 
 use control::Control;
@@ -57,6 +58,17 @@ struct Running {
     signals: Receiver<Signal>,
     /// 子へ送る口。手放すと、子の入力が終わる。
     input: Sender<Vec<u8>>,
+}
+
+/// `dir` で動かす。
+///
+/// `cmd.exe` は、ネットワークの上に居られないと、黙って Windows のフォルダで動く。そこのファイルを変えさせない。
+fn enter(command: &mut Command, dir: &Path) -> io::Result<()> {
+    if is_network(dir) {
+        return Err(io::Error::other("it is a network folder"));
+    }
+    command.current_dir(dir);
+    Ok(())
 }
 
 impl Running {

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f5cd3ea05ebe49a7dee1299a4a955abebc8d15934f3646fe78095c602f9a95fa # shrinks to pieces = ["\u{1b}", "\u{1b}[K", "\u{1b}[18446744073709551615C"], cuts = []

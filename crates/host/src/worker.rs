@@ -103,6 +103,10 @@ fn run_task(
     events: &Sender<HostEvent>,
     wake: &Wake,
 ) {
+    // 始める前にやめたものは、何も変えない。返事を待つ人も、もういない
+    if control.is_stopped() {
+        return;
+    }
     // 相手がもういなければ、読む人のいない結果になるだけ
     let send = |reply, done| {
         let _ = events.send(HostEvent::Reply { request, reply, done });

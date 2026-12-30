@@ -49,7 +49,7 @@ fn common_dir(git_dir: &Path) -> Option<PathBuf> {
 /// `dir` を含む作業ツリーと、そこだけで除くものを書いたファイル。
 pub fn excludes(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     let root = root(dir);
-    let file = common_dir(&git_dir(&root)?)?.join("info").join("exclude");
+    let file = local::dir_at(&common_dir(&git_dir(&root)?)?, "info")?.join("exclude");
     local::metadata(&file).is_some_and(|m| m.is_file()).then_some((root, file))
 }
 
@@ -72,7 +72,7 @@ enum Named {
 }
 
 fn named(path: &Path, limit: u64) -> Named {
-    if local::metadata(path).is_none() {
+    if local::is_absent(path) {
         return Named::Absent;
     }
     let Some(content) = local::read(path, limit) else { return Named::Elsewhere };
@@ -84,7 +84,7 @@ fn named(path: &Path, limit: u64) -> Named {
 
 fn has_plain_config(dir: &Path) -> bool {
     ["config", "config.worktree"].iter().map(|name| dir.join(name)).all(|path| {
-        local::metadata(&path).is_none()
+        local::is_absent(&path)
             || local::read(&path, CONFIG_MAX_BYTES)
                 .is_some_and(|config| !git::safety::reads_elsewhere(&config))
     })

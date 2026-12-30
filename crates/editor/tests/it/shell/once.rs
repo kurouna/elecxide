@@ -114,6 +114,11 @@ fn only_a_whole_answer_replaces_the_region() {
         assert_eq!(h.text(), "hello world", "{bad:?}");
         assert!(buffer(&h, OUTPUT).is_some_and(|t| t.starts_with("X\nY\n")), "{bad:?}");
     }
+    // 改行をそろえた分だけ短くなっても、カーソルは入れた文字の終わり
+    let mut h = Harness::new("a|b");
+    h.keys("C-u M-!").type_text("x").keys("Enter");
+    fine(&mut h, "1\r\n2\r\n3\r\n");
+    assert_eq!(h.state(), "a1\n2\n3\n|b");
     // 無くなるのが答えなら、消す
     let mut h = Harness::new("¦hello| world");
     h.keys("C-u M-|").type_text("x").keys("Enter");

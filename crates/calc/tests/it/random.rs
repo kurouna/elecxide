@@ -109,3 +109,12 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_range_as_wide_as_the_limit_stays_finite() {
+    let nines = "9".repeat(308);
+    let range = RandomRange::parse(&format!("-{nines}.0..{nines}.0")).expect("range");
+    let drawn = range.draw(100, 1);
+    assert!(drawn.iter().all(|n| n.parse::<f64>().is_ok_and(f64::is_finite)), "{drawn:?}");
+    assert!(drawn.iter().any(|n| n.starts_with('-')) && drawn.iter().any(|n| !n.starts_with('-')));
+}

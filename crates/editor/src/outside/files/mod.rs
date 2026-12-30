@@ -226,6 +226,11 @@ impl Editor {
     fn set_path(&mut self, id: BufferId, path: PathBuf) {
         // 前のファイルを読んでも、もう使えない
         self.stop_loading(id);
+        // 一覧やシェルを書き出すと、ただのファイルになる。動いているものは、もう書き足せない
+        if self.buffers.get(id).is_some_and(|b| b.layer.is_some()) {
+            self.cancel_jobs_of(id);
+            self.features.release(id);
+        }
         let name = self.buffers.unique_name(&paths::name_of(&path), Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
             for (_, asked) in self.files.conflicts.iter_mut().filter(|(owner, _)| *owner == id) {

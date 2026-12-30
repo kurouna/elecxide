@@ -234,10 +234,12 @@ impl Natural {
     pub fn ratio(&self, by: &Self) -> Option<f64> {
         // 商が 64 桁を超えるようにしておけば、余りは 0 かどうかだけでよい
         let extra = (by.bits() + 66).saturating_sub(self.bits());
-        let (quotient, rest) = self.raised(extra).divided(by)?;
-        let doubled = quotient.raised(1);
-        let exact = if rest.is_zero() { doubled } else { doubled.plus(&Self::from(1)) };
-        Some(scaled(exact.to_f64(), -(extra as i32) - 1))
+        let (mut quotient, rest) = self.raised(extra).divided(by)?;
+        // 余りがあることは、丸めるときに落とす桁に残す。桁を増やすと、大きい値が溢れる
+        if let Some(lowest) = quotient.0.first_mut().filter(|_| !rest.is_zero()) {
+            *lowest |= 1;
+        }
+        Some(scaled(quotient.to_f64(), -(extra as i32)))
     }
 }
 

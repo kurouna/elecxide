@@ -3,7 +3,7 @@
 use editor::Prefix;
 use testkit::Harness;
 
-use super::{NO_NUMBERS, NOT_RECTANGULAR, rectangle, select_all};
+use super::{NO_NUMBERS, NOT_RECTANGULAR, killed, rectangle, select_all};
 
 /// 選択が無くても使えるもの。
 const FREE: &[&str] = &["calc", "calc-eval-region", "calc-random"];
@@ -112,6 +112,9 @@ fn broken_input_never_breaks_the_editor() {
         "9007199254740991 9007199254740990",
         "-0 0 0",
         "1e308 1e308 -1e308",
+        "-1e308 1e308 -1e308",
+        "1e-308 1e308 1e-308",
+        "1e400 1/3",
         "1e999 5",
         "1e-320 2e-320 3",
         "9007199254740993 9007199254740991 2",
@@ -139,6 +142,11 @@ fn broken_input_never_breaks_the_editor() {
                 run(&mut h, command, prefix, typed);
                 assert_eq!(h.editor.buffer().text().structure_errors(), Vec::<String>::new());
                 assert_eq!(h.editor.prompt(), None, "{command}");
+                // 計算できなかったことは、数ではなく理由で伝える
+                let shown = format!("{} {} {}", h.message(), h.text(), killed(&h));
+                for broken in ["Infinity", "NaN", "inf"] {
+                    assert!(!shown.contains(broken), "{command} {text}: {shown}");
+                }
             }
         }
     }

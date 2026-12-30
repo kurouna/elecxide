@@ -10,7 +10,7 @@ use crate::event::{Handled, Input, Outcome, Preedit};
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
-use crate::model::buffer::{BufferId, BufferKind};
+use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::outside::files::OpenPlan;
@@ -165,6 +165,11 @@ impl Editor {
         let before = self.whereabouts();
         self.display.reveal |= matches!(input, Input::Key(_) | Input::Text(_));
         let handled = self.take(input, host);
+        // コマンドを通らない編集も、断ったらその場で知らせる。残すと、次のコマンドのせいになる
+        let is_refused = |refused: bool, buffer: &mut Buffer| buffer.take_refusal() | refused;
+        if self.buffers.iter_mut().fold(false, is_refused) {
+            self.fail(commands::PROTECTED.into());
+        }
         self.display.reveal |= self.whereabouts() != before;
         handled
     }

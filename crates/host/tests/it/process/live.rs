@@ -83,12 +83,14 @@ fn errors_come_in_the_order_they_were_written() {
 #[test]
 fn nothing_is_lost_however_much_is_said() {
     let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::write(dir.path().join("big.txt"), "0123456\n".repeat(200_000)).expect("write");
+    // 終わりを待つ時間のうちに渡せるより、ずっと多い
+    let count = 1_000_000;
+    std::fs::write(dir.path().join("big.txt"), "0123456\n".repeat(count)).expect("write");
     let mut shell = Shell::start(dir.path());
     shell.line(if cfg!(windows) { "type big.txt" } else { "cat big.txt" });
     shell.line("exit");
     shell.until(|s| s.ended.is_some());
-    assert_eq!(shell.said.matches("0123456").count(), 200_000);
+    assert_eq!(shell.said.matches("0123456").count(), count);
 }
 
 #[test]
@@ -114,4 +116,21 @@ fn a_missing_folder_is_told() {
     let mut shell = Shell::start(&dir.path().join("gone"));
     shell.until(|s| s.ended.is_some());
     assert!(shell.ended.is_some_and(|e| e.is_err_and(|e| e.starts_with("Cannot start a shell in "))));
+}
+
+#[test]
+fn a_shell_stopped_before_it_starts_says_nothing() {
+    let said = std::cell::RefCell::new(Vec::new());
+    let dir = tempfile::tempdir().expect("temp dir");
+    live::run(dir.path(), None, &crate::stopped(), |reply, done| said.borrow_mut().push((reply, done)));
+    assert!(matches!(said.into_inner()[..], [(Reply::Ended(Ok(())), true)]));
+}
+
+/// `cmd.exe` は、ネットワークの上で起こすと、Windows のフォルダで動き出す。
+#[test]
+fn a_shell_never_starts_on_a_share() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut shell = Shell::start(&crate::repository::like_a_share(dir.path()));
+    shell.until(|s| s.ended.is_some());
+    assert!(shell.ended.is_some_and(|e| e.is_err_and(|e| e.ends_with("it is a network folder"))));
 }

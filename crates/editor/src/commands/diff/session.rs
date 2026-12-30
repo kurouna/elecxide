@@ -43,12 +43,16 @@ pub(super) struct Session {
     /// 最後に写した先と、その直後の版。
     copied: Option<(BufferId, Version)>,
     /// 最後にそろえたときの、左右の上端とカーソル。無ければ、そろえ直す。
-    tops: Option<[Anchor; 2]>,
+    tops: Option<[Top; 2]>,
+    /// カーソルのある行。
     cursors: Option<[usize; 2]>,
     /// まだ 1 度も結果を見せていない。
     is_new: bool,
     is_editing: bool,
 }
+
+/// ペインの上端と、横に送った量。
+type Top = (Anchor, f32);
 
 /// 比べた結果と、比べた本文の版。
 #[derive(Debug)]
@@ -76,6 +80,7 @@ impl Editor {
         origin: Option<Origin>,
     ) -> CommandResult {
         if buffers[0] == buffers[1] {
+            self.close_guests(&guests);
             return Err("Both sides are the same buffer".into());
         }
         let last = self.end_diff();
@@ -130,8 +135,15 @@ impl Editor {
         Some(session)
     }
 
+    /// 消えるバッファを比べていれば、やめる。残すと、無いバッファを見に行く。
+    pub(crate) fn leave_diff_of(&mut self, id: BufferId) -> Vec<BufferId> {
+        let is_side = self.features.diff.session.as_ref().is_some_and(|s| s.buffers.contains(&id));
+        let session = if is_side { self.end_diff() } else { None };
+        session.map_or_else(Vec::new, |session| session.guests)
+    }
+
     /// 書き換えておらず、どこにも出ていないものだけを閉じる。
-    fn close_guests(&mut self, guests: &[BufferId]) {
+    pub(crate) fn close_guests(&mut self, guests: &[BufferId]) {
         for &id in guests {
             let is_shown =
                 self.windows.ids().into_iter().any(|w| self.windows.view(w).is_some_and(|v| v.buffer == id));
@@ -152,6 +164,10 @@ impl Editor {
     pub(super) fn load_beside(&mut self, id: BufferId, path: PathBuf) {
         self.load(id, path, |e, answer, _| {
             let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
+            // 待っている間にほかへ移ったのなら、もう要らない
+            if e.windows.target_view().buffer != id || e.mode.prompt().is_some() {
+                return;
+            }
             let Some(path) = e.buffers.get(id).and_then(|b| b.path.clone()) else { return };
             let done = result.map_err(|_| format!("Cannot read {}", path.display())).and_then(|loaded| {
                 let name = format!("{} <disk>", paths::name_of(&path));
@@ -218,7 +234,8 @@ impl Editor {
         let is_new = std::mem::take(&mut session.is_new);
         let count = hunks.len();
         session.found = Some(Found { seqs, hunks, chosen: None });
-        (session.tops, session.cursors) = (None, None);
+        // 行のそろえ方は変わっても、もう片側のカーソルまで動かすことはない
+        session.tops = None;
         for ((window, id), side) in windows.into_iter().zip(buffers).zip(sides) {
             self.set_blocks(window, OWNER, fillers(&side, &self.buffers[id]));
             let marks = marks(&side, &self.buffers[id]);
@@ -359,19 +376,18 @@ impl Editor {
         let Some(hunk) = session.found.as_ref().and_then(|f| f.hunks.get(index)).cloned() else { return };
         let (windows, buffers) = (session.windows, session.buffers);
         let focus = windows.iter().position(|w| *w == self.windows.focus()).unwrap_or(1);
-        let (mut cursors, mut at) = ([0; 2], [0; 2]);
+        let mut at = [0; 2];
         for (side, (window, id)) in windows.into_iter().zip(buffers).enumerate() {
             let text = self.buffers[id].text();
             let line = lines_of(&hunk, side).start.min(text.line_count() - 1);
             at[side] = line;
-            cursors[side] = text.line_start(line);
             if let Some(view) = self.windows.view_mut(window) {
-                view.cursor = cursors[side];
+                view.cursor = text.line_start(line);
                 (view.goal, view.selecting) = (None, None);
             }
         }
         session.found.iter_mut().for_each(|found| found.chosen = Some((index, at)));
-        (session.tops, session.cursors) = (None, Some(cursors));
+        (session.tops, session.cursors) = (None, Some(at));
         self.display.shown_lines = Some((windows[focus], lines_of(&hunk, focus)));
     }
 
@@ -403,11 +419,12 @@ impl Editor {
         self.features.diff.session.iter_mut().for_each(|s| (s.tops, s.cursors) = (tops, cursors));
     }
 
-    /// 左右の上端と、カーソル。
-    fn places(&self, windows: [WindowId; 2]) -> Option<([Anchor; 2], [usize; 2])> {
+    /// 左右の上端と、カーソルのある行。同じ行の中で動いただけなら、もう片側は動かさない。
+    fn places(&self, windows: [WindowId; 2]) -> Option<([Top; 2], [usize; 2])> {
         let [a, b] = windows.map(|w| self.windows.view(w));
         let (a, b) = a.zip(b)?;
-        Some(([a.top, b.top], [a.cursor, b.cursor]))
+        let line = |view: &View| self.buffers[view.buffer].text().line_of(view.cursor);
+        Some(([(a.top, a.scroll_x), (b.top, b.scroll_x)], [line(a), line(b)]))
     }
 
     // --- 写す ---

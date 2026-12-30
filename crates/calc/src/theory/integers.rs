@@ -8,46 +8,38 @@ use crate::{MAX_SAFE, whole};
 const NOT_WHOLE: &str = "both numbers must be whole numbers";
 pub(crate) const NOT_A_MODULUS: &str = "the modulus must be a whole number of 2 or more";
 
-/// 整数どうしの最大公約数。
-pub(crate) fn gcd2(a: f64, b: f64) -> f64 {
-    let (mut a, mut b) = (a.abs(), b.abs());
-    while b != 0. {
+/// すべて丸められていない整数なら、その並び。
+fn whole_all(values: &[f64]) -> Result<Vec<i64>, String> {
+    if values.is_empty() {
+        return Err("no numbers to work with".into());
+    }
+    let whole: Option<_> = values.iter().copied().map(whole).collect();
+    whole.ok_or("every number must be a whole number".into())
+}
+
+/// 整数のまま計算する。倍精度では、大きくなりすぎた値の余りが数でなくなり、終わらない。
+fn gcd2(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
         (a, b) = (b, a % b);
     }
     a
 }
 
-/// 整数どうしの最小公倍数。大きければ丸められる。
-pub(crate) fn lcm2(a: f64, b: f64) -> f64 {
-    if a == 0. || b == 0. { 0. } else { (a / gcd2(a, b) * b).abs() }
-}
-
-fn check(values: &[f64]) -> Result<(), String> {
-    match values {
-        [] => Err("no numbers to work with".into()),
-        _ if values.iter().any(|v| whole(*v).is_none()) => Err("every number must be a whole number".into()),
-        _ => Ok(()),
-    }
-}
-
 pub fn gcd(values: &[f64]) -> Result<f64, String> {
-    check(values)?;
-    Ok(values.iter().copied().fold(0., gcd2))
+    let values = whole_all(values)?;
+    Ok(values.iter().map(|v| v.unsigned_abs()).fold(0, gcd2) as f64)
 }
 
 pub fn lcm(values: &[f64]) -> Result<f64, String> {
-    check(values)?;
-    if values.contains(&0.) {
+    let values = whole_all(values)?;
+    if values.contains(&0) {
         return Ok(0.);
     }
-    values.iter().try_fold(1., |all, v| {
-        let all = lcm2(all, *v);
-        if all > MAX_SAFE {
-            Err("the least common multiple is too large to be exact".into())
-        } else {
-            Ok(all)
-        }
-    })
+    let all = values.iter().map(|v| v.unsigned_abs()).try_fold(1_u64, |all, v| {
+        let all = (all / gcd2(all, v)).checked_mul(v)?;
+        (all <= MAX_SAFE as u64).then_some(all)
+    });
+    all.map(|all| all as f64).ok_or("the least common multiple is too large to be exact".into())
 }
 
 /// 素因数分解。0 と ±1 には素因数が無い。

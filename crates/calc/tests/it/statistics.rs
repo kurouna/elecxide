@@ -166,3 +166,15 @@ proptest! {
         prop_assert_eq!(stats(&values).mode, first.filter(|_| most > 1));
     }
 }
+
+#[test]
+fn values_near_the_limit_do_not_overflow_on_the_way() {
+    let spread = stats(&[-1e308, 1e308]);
+    assert_eq!((spread.mean, spread.median, spread.q1, spread.q3), (0., 0., -5e307, 5e307));
+    assert_eq!(Metric::Range.of(&spread), Err("the numbers are too large"));
+    let same = stats(&[1e308, 1e308]);
+    assert_eq!((same.mean, same.median), (1e308, 1e308));
+    assert_eq!(Metric::Sum.of(&same), Err("the numbers are too large"));
+    assert_eq!(same.summary(), "Sum: too large (2 numbers, mean 1e+308)");
+    assert!(!spread.report().contains("Inf") && !spread.report().contains("NaN"), "{}", spread.report());
+}

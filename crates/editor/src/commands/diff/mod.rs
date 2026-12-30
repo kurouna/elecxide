@@ -71,6 +71,9 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
             TEXT,
             |c| {
                 let sides = [PathBuf::from(c.arg(0)), PathBuf::from(c.arg(1))];
+                if let Some((request, _)) = c.editor.features.diff.asked.take() {
+                    c.editor.cancel(request);
+                }
                 let request = c.editor.start(Task::Stat(sides.to_vec()), None, |e, answer, _| {
                     let Some((_, sides)) = e.features.diff.asked.take_if(|(r, _)| *r == answer.request)
                     else {

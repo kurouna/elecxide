@@ -263,7 +263,8 @@ fn long_lines_are_not_wrapped() {
 #[test]
 fn a_new_file_is_compared_with_an_empty_one() {
     let mut h = compared("", "a\nb");
-    assert_eq!(shown(&sides(&h)[1]), ["+a", "+b"]);
+    let [a, b] = sides(&h);
+    assert_eq!((shown(&a), shown(&b)), (vec![" ".into(), ".".into()], vec!["+a".into(), "+b".into()]));
     assert_eq!(texts(h.keys("b")), ["a\nb", "a\nb"]);
 }
 
@@ -275,6 +276,8 @@ fn what_cannot_be_compared_is_refused() {
     assert_eq!(told("test.txt", "none.txt"), format!("No such file: {}", root().join("none.txt").display()));
     assert_eq!(told("test.txt", "dir"), "Compare two files or two folders");
     assert_eq!(told("test.txt", "test.txt"), "Both sides are the same buffer");
+    assert_eq!(told("dir/x.txt", "dir/x.txt"), "Both sides are the same buffer");
+    assert!(h.editor.buffers().all(|(_, b)| b.name != "x.txt"), "開きかけたものを残さない");
     assert_eq!(h.execute("diff-buffers", &["test.txt", "nope"]).message(), "No buffer named nope");
     assert_eq!(h.command("diff-next-difference").message(), "Not in a comparison");
 }
@@ -330,6 +333,65 @@ fn unsaved_buffers_are_compared() {
     assert_eq!(label(&h), "Diff 1/1");
 }
 
+/// 尋ねている間でも、比べているバッファは消えうる。
+#[test]
+fn removing_a_side_ends_it_even_while_asking() {
+    for gone in ["a.txt", "b.txt"] {
+        let mut h = compared(OLD, NEW);
+        h.keys("M-x");
+        h.editor.execute("kill-buffer", None, vec![gone.into()], &mut h.host);
+        h.settle();
+        let _ = h.frame();
+        h.keys("C-g");
+        assert!(h.frame().windows.iter().all(|w| w.signs == 0.), "{gone}");
+        assert_eq!(h.command("diff-next-difference").message(), "Not in a comparison");
+    }
+}
+
+#[test]
+fn moving_along_a_line_leaves_the_other_side_alone() {
+    let mut h = compared(OLD, NEW);
+    h.keys("C-x o C-e C-Space C-n C-x o");
+    let left = |h: &Harness| {
+        let view = h.editor.windows().view(sides(h)[0].id).expect("view");
+        (view.cursor(), view.is_mark_active())
+    };
+    let mut before = left(&h);
+    before.1 = true;
+    h.keys("C-f C-f Enter").type_text("xy").keys("C-b C-e");
+    assert_eq!(left(&h), before, "選んだ所もカーソルも残る");
+    h.keys("C-n");
+    assert_ne!(left(&h), before, "行を移れば付いて行く");
+}
+
+#[test]
+fn only_the_last_request_is_answered() {
+    let mut h = Harness::new("|test");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.write(name, name);
+    }
+    h.hold = true;
+    h.execute("diff", &[&path("a.txt"), &path("b.txt")]);
+    h.execute("diff", &[&path("a.txt"), &path("c.txt")]);
+    let cancelled = h.effects.iter().filter(|e| matches!(e, Effect::Cancel(_))).count();
+    assert_eq!(cancelled, 1);
+    h.reply();
+    assert_eq!(names(&h), ["a.txt", "c.txt"]);
+}
+
+/// 読んでいる間にほかを見たのなら、画面を取り上げない。
+#[test]
+fn a_late_answer_does_not_take_the_screen() {
+    let mut h = Harness::new("te|st");
+    h.open("b.txt", "|b");
+    h.keys("C-x b").type_text("test.txt").keys("Enter");
+    h.hold = true;
+    h.command("diff-buffer-with-file").keys("C-x b").type_text("b.txt").keys("Enter");
+    h.reply();
+    assert_eq!(names(&h), ["b.txt"]);
+    assert!(h.editor.buffers().all(|(_, b)| !b.name.contains("<disk>")));
+}
+
 const KEYS: &[&str] = &[
     "n",
     "p",
@@ -374,9 +436,9 @@ proptest! {
             let marked: Vec<_> = windows.iter().filter(|w| w.mode_line.comparison.is_some()).collect();
             prop_assert_eq!(windows.iter().filter(|w| w.signs > 0.).count(), marked.len(), "{}", KEYS[k]);
             let [a, b] = marked[..] else { continue };
-            if h.editor.buffer_of(a.buffer).expect("a").text().is_empty()
-                || h.editor.buffer_of(b.buffer).expect("b").text().is_empty()
-            {
+            let is_empty = |w: &editor::WindowFrame| h.editor.buffer_of(w.buffer).expect("buffer").text().is_empty();
+            // 空の本文の 1 行には、印が付かない
+            if is_empty(a) || is_empty(b) {
                 continue;
             }
             // 上下に分けたペインとは高さが違う

@@ -213,8 +213,8 @@ def evaluate(text):
         o = op()
         if o in ('-', '+', '~') and o: at += 1; v = unary(depth); return -v if o == '-' else v if o == '+' else F(~i32(v))
         v = atom(depth)
-        if op() == '^': at += 1; v = fine(power(v, unary(depth)))
         while op() == '!': at += 1; v = fact(v)
+        if op() == '^': at += 1; v = fine(power(v, unary(depth)))
         return v
     def atom(depth):
         nonlocal at

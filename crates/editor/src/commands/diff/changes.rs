@@ -66,8 +66,18 @@ impl Editor {
             },
         ];
         let is_from_panel = self.windows.focused_dock().is_some();
+        self.drop_waiting();
         self.features.diff.waiting = Some(Waiting { file, is_from_panel, halves });
         self.open_change();
+    }
+
+    /// 前に頼んだものを待つのをやめる。
+    fn drop_waiting(&mut self) {
+        for half in self.features.diff.waiting.take().into_iter().flat_map(|w| w.halves) {
+            if let Half::Asked(request, _) = half {
+                self.cancel(request);
+            }
+        }
     }
 
     /// 記録してある片側を尋ねる。無い側は、空の本文にする。

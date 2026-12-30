@@ -98,6 +98,11 @@ impl Features {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
+        self.release(id);
+    }
+
+    /// 一覧やシェルでなくなったバッファから、手を離す。
+    pub fn release(&mut self, id: BufferId) {
         self.diff.forget(id);
         self.results.take_if(|r| *r == id);
         self.shell.take_if(|shell| shell.is_of(id));

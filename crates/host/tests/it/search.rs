@@ -191,4 +191,9 @@ fn what_the_store_excludes_is_read_only_nearby() {
     let share = crate::repository::like_a_share(away.path());
     assert!(share.join("commondir").exists(), "触れば読める");
     assert_eq!(listed(&share), ["a.txt", "b.txt", "sub/b.txt"]);
+    // 途中がリンクでも、その先は見に行かない
+    let store = tempfile::tempdir().expect("dir");
+    crate::repository::link_folder(&store.path().join("info"), &away.path().join("info"));
+    assert!(store.path().join("info/exclude").exists(), "触れば読める");
+    assert_eq!(listed(store.path()), ["a.txt", "b.txt", "sub/b.txt"]);
 }

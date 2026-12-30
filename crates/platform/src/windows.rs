@@ -184,8 +184,7 @@ unsafe extern "system" fn watch_ime(
     result
 }
 
-/// OS のファイルの一覧で見せる。
-pub fn reveal(path: &Path) {
+pub(crate) fn reveal(path: &Path) {
     // explorer は、引用符が `/select,` の後ろだけを囲んでいないと読めない。パスに引用符は使えない
     let mut select = OsString::from("/select,\"");
     select.push(path);

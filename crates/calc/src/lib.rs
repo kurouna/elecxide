@@ -42,6 +42,14 @@ pub use theory::report::number_theory;
 /// 前から順で、重ならない置き換え。
 pub type Edits = Vec<(Range<usize>, String)>;
 
+/// 途中の値が倍精度を超えて、答えを出せないとき。
+const TOO_LARGE: &str = "the numbers are too large";
+
+/// 答えに使える値だけを通す。溢れた値は、次の計算でもっともらしい数に化けることがある。
+fn finite(value: f64) -> Result<f64, String> {
+    if value.is_finite() { Ok(value) } else { Err(TOO_LARGE.into()) }
+}
+
 /// 倍精度で 1 つずつ数えられる整数の上限 (2^53 - 1)。
 const MAX_SAFE: f64 = 9_007_199_254_740_991.;
 

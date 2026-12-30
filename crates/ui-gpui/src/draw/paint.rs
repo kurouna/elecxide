@@ -148,7 +148,7 @@ impl Painter {
                 });
                 if let Some((sign, face)) = row.sign {
                     let color = self.theme.style(face).color.unwrap_or(self.theme.color(Part::Foreground));
-                    let x = w.rect.x + w.gutter - digit * 2.;
+                    let x = w.rect.x + w.gutter - margin - digit;
                     self.label(sign.encode_utf8(&mut [0; 4]), x, y, color, window, cx);
                 }
                 if let Some(number) = row.number {
@@ -156,7 +156,7 @@ impl Painter {
                     let width = self.metrics.width(&number);
                     self.label(
                         &number,
-                        w.rect.x + w.gutter - digit - w.signs - width,
+                        w.rect.x + w.gutter - margin - w.signs - width,
                         y,
                         if current == Some(row.line) { here } else { self.theme.color(Part::LineNumber) },
                         window,

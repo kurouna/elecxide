@@ -52,7 +52,7 @@ impl Tree {
         Ok((child, Self(tree)))
     }
 
-    /// 自分が終わるか手放せば、子も、子が起こしたものも終わる。`release` を呼べば、残す。
+    /// 自分が終わるか手放せば、子も、子が起こしたものも終わる (Windows だけ)。`release` を呼べば、残す。
     pub fn spawn_tied(command: &mut Command) -> io::Result<(Child, Self)> {
         let (child, tree) = Self::spawn(command)?;
         tree.0.tie(true);

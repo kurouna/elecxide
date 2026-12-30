@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use constants::calc::EXACT_MAX_DIGITS;
+use constants::calc::{EXACT_MAX_DIGITS, EXACT_SUM_MAX_BITS};
 
 use super::natural::Natural;
 use crate::literal::{Literal, denominator, literal};
@@ -49,15 +49,19 @@ impl Rational {
     }
 
     /// 半分ずつ足す。前から順に足すと、大きくなった分母を何度も約分することになる。
-    pub fn sum(values: &[Self]) -> Self {
-        match values {
+    ///
+    /// 分母に共通の約数が無いと、足すたびに桁が増えて終わらなくなるので、長くなりすぎたら断る。
+    pub fn sum(values: &[Self]) -> Result<Self, String> {
+        let sum = match values {
             [] => Self::zero(),
             [one] => one.clone(),
             _ => {
                 let (a, b) = values.split_at(values.len() / 2);
-                Self::sum(a).plus(&Self::sum(b))
+                Self::sum(a)?.plus(&Self::sum(b)?)
             }
-        }
+        };
+        let is_short = sum.numerator.bits().max(sum.denominator.bits()) <= EXACT_SUM_MAX_BITS;
+        is_short.then_some(sum).ok_or("the exact sum is too long".into())
     }
 
     pub fn is_whole(&self) -> bool {

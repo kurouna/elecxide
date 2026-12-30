@@ -3,7 +3,7 @@
 //! OS を分ける `cfg` と `unsafe` は、このクレートの外に書かない。
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 
 #[cfg(unix)]
 mod unix;
@@ -27,8 +27,7 @@ pub use process::{
 
 pub use os::{
     FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar,
-    ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, reveal, set_composition_area,
-    toggle_ime,
+    ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, set_composition_area, toggle_ime,
 };
 
 /// 設定を置くフォルダの名前。
@@ -52,12 +51,34 @@ pub fn config_dir() -> PathBuf {
     os::config_root().join(APP_DIR)
 }
 
+/// OS のファイルの一覧やごみ箱が読める書き方。Windows では `/` と、頭の `\\?\` を読めない。
+pub fn plain_path(path: &Path) -> PathBuf {
+    path.components()
+        .map(|part| match part {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::VerbatimDisk(disk) => format!("{}:", char::from(disk)).into(),
+                _ => prefix.as_os_str().to_owned(),
+            },
+            part => part.as_os_str().to_owned(),
+        })
+        .collect()
+}
+
 /// ただ 1 つのものを指しているか。`*` や `?` があると、合うものすべてを消す OS がある。
 pub fn is_exact(path: &Path) -> bool {
     path.is_absolute() && path.file_name().is_some() && !path.to_string_lossy().contains(['*', '?', '\0'])
 }
 
+/// OS のファイルの一覧で見せる。
+pub fn reveal(path: &Path) {
+    os::reveal(&plain_path(path));
+}
+
 /// ごみ箱に入れる。
 pub fn trash(path: &Path) -> io::Result<()> {
-    if is_exact(path) { os::trash(path) } else { Err(io::Error::from(io::ErrorKind::InvalidInput)) }
+    if is_exact(path) {
+        os::trash(&plain_path(path))
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
+    }
 }
