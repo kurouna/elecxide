@@ -131,7 +131,8 @@ fn turning_plugins_on_and_off_adds_and_removes_their_commands() {
 #[test]
 fn trying_the_setting_does_nothing_yet() {
     let mut h = Harness::new("|");
-    h.keys("M-x").type_text("set-enable-plugins").keys("Enter").type_text("on");
+    h.keys("M-x").type_text("set-enable-plugins").keys("Enter").type_text("on").keys("C-n");
+    assert!(h.editor.settings().enable_plugins, "試しに見せている");
     assert_eq!(orders(&mut h).len(), 0);
     h.keys("Enter");
     assert_eq!(orders(&mut h).len(), 1);

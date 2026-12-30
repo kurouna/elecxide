@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use constants::plugin::{MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES};
 use plugin::{Brake, Edit, Output};
@@ -113,28 +113,28 @@ fn a_hungry_plugin_is_stopped() {
     assert!(run(table, "").expect_err("table").contains("table"));
 }
 
-/// ブレーキを引けば止まる。ほかの呼び出しのブレーキでは止まらない。
+/// ブレーキを引けば止まる。同じエンジンの、ほかの呼び出しは止めない。
 #[test]
-fn an_endless_plugin_stops_when_the_brake_is_pulled() {
-    let wat = plugin("", "(loop (br 0)) (i64.const 0)");
-    let program = load(wat).expect("module");
-    let (brake, other) = (Brake::default(), Brake::default());
-    let pulled = brake.clone();
-    let running = std::thread::spawn(move || {
-        let start = Instant::now();
-        (program.run(&input(""), &pulled), start.elapsed())
-    });
+fn an_endless_plugin_stops_when_its_own_brake_is_pulled() {
+    let program = load(plugin("", "(loop (br 0)) (i64.const 0)")).expect("module");
+    let start = |brake: &Brake| {
+        let (program, brake) = (program.clone(), brake.clone());
+        std::thread::spawn(move || program.run(&input(""), &brake))
+    };
+    let (mine, other) = (Brake::default(), Brake::default());
+    let (running, running_other) = (start(&mine), start(&other));
+    let stop = |brake: &Brake, running: std::thread::JoinHandle<_>| {
+        while !running.is_finished() {
+            brake.pull();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        running.join().expect("no panic")
+    };
     std::thread::sleep(Duration::from_millis(50));
-    other.pull();
+    assert_eq!(stop(&other, running_other), Err("It was stopped".into()));
     std::thread::sleep(Duration::from_millis(50));
     assert!(!running.is_finished(), "ほかのブレーキで止まった");
-    while !running.is_finished() {
-        brake.pull();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let (said, took) = running.join().expect("no panic");
-    assert_eq!(said, Err("It was stopped".into()));
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    assert_eq!(stop(&mine, running), Err("It was stopped".into()));
 }
 
 #[test]
