@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use compare::{Comparison, Kind, Options, Side};
 use proptest::prelude::*;
 use text::Text;
@@ -24,6 +26,20 @@ fn a_new_file_is_all_added() {
     let found = compared("", "a\nb");
     assert_eq!(found.sides[0], Side { gaps: vec![(0, 2)], ..Side::default() });
     assert_eq!(found.sides[1].rows, [(0..2, Kind::Added)]);
+}
+
+/// 違いの多さの 2 乗で遅くなる方法なら、これは数十秒かかる。
+#[test]
+fn many_differences_are_found_quickly() {
+    let text = |every: usize| -> String {
+        (0..40_000)
+            .map(|i| if i % every == 0 { format!("new {i}\n") } else { format!("line {i}\n") })
+            .collect()
+    };
+    let (old, new) = (text(usize::MAX), text(3));
+    let started = Instant::now();
+    assert_eq!(compared(&old, &new).hunks.len(), 13_333);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
 }
 
 #[test]
