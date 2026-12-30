@@ -73,3 +73,43 @@ fn a_preedit_target_is_put_on_character_boundaries() {
     let _ = h.send(Input::Preedit(preedit));
     check_frame(&h, "preedit target 1..2 in \"かな\"");
 }
+
+/// 問いの欄、`C-q`、貼り付け、置換も、入れた文字のすぐ後ろにカーソルが来る。
+#[test]
+fn text_with_crlf_is_put_in_order_wherever_it_goes() {
+    let crlf = || Input::Text("a\r\nb".into());
+    let mut h = Harness::new("|xyz");
+    h.keys("M-%");
+    let _ = h.send(crlf());
+    h.type_text("c");
+    assert_eq!(h.editor.prompt().expect("a prompt").1, "a\nbc");
+
+    let mut h = Harness::new("|xyz a\nbc");
+    h.keys("C-s");
+    let _ = h.send(crlf());
+    h.type_text("c");
+    assert_eq!(h.state(), "xyz a\nbc|");
+
+    let mut h = Harness::new("|xyz");
+    h.keys("C-u 2 C-q");
+    let _ = h.send(crlf());
+    assert_eq!(h.state(), "a\nba\nb|xyz");
+
+    let mut h = Harness::new("|xyz");
+    h.host.clipboard = Some("a\r\nb".into());
+    h.keys("C-u 2 C-y");
+    assert_eq!(h.state(), "a\nba\nb|xyz");
+    h.keys("C-/").keys("C-u C-y");
+    assert_eq!(h.state(), "|a\nbxyz");
+
+    for command in ["query-replace", "query-replace-regexp"] {
+        let mut h = Harness::new("|x x x");
+        h.execute(command, &["x", "a\r\nx"]);
+        h.keys("y");
+        assert_eq!(h.state(), "a\nx x| x", "入れた文字の中は、もう探さない");
+        h.keys("!");
+        assert_eq!((h.text().as_str(), h.message()), ("a\nx a\nx a\nx", "Replaced 3 occurrences"));
+        h.keys("C-/ C-/");
+        assert_eq!(h.text(), "x x x");
+    }
+}

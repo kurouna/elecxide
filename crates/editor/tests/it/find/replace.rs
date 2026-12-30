@@ -164,3 +164,44 @@ fn the_cursor_goes_to_the_end_of_what_was_replaced() {
     h.execute("replace-string-buffer", &["q", "bb"]);
     assert_eq!(h.state(), "x |a z");
 }
+
+/// 長さの無い一致や、行の端での一致でも、`!` は 1 つずつ `y` と答えたのと同じになり、1 回の undo で戻る。
+#[test]
+fn the_rest_equals_answering_yes_to_each() {
+    for (before, from, to, after) in [
+        ("|a\n\nb", "^", "> ", "> a\n> \n> b"),
+        ("|a\n\nb", "$", ";", "a;\n;\nb;"),
+        ("|a\n\nb\n", "$", ";", "a;\n;\nb;\n;"),
+        ("|baac", "a*", "-", "-b-c-"),
+        ("|aab", "a*", "x", "xbx"),
+        ("|日a本", "a*", "-", "-日-本-"),
+        ("|aa aa", "^a", "", "a aa"),
+        // 前の一致を消しても、次の一致が何だったかは変わらない
+        ("|ab ab", r"a|\Bb", "", " "),
+        ("|ab", r"(a)|\B(b)", r"\2\1", "ab"),
+        ("|a a\na", "a$", "b", "a b\nb"),
+        ("|", "^", "x", "x"),
+    ] {
+        let start = before.replace('|', "");
+        let ask = || {
+            let mut h = Harness::new(before);
+            h.execute("query-replace-regexp", &[from, to]);
+            h
+        };
+        let mut one_by_one = ask();
+        for _ in 0..20 {
+            if one_by_one.editor.is_searching() {
+                one_by_one.keys("y");
+            }
+        }
+        assert_eq!(one_by_one.text(), after, "{before:?} {from} を 1 つずつ");
+        let mut at_once = ask();
+        at_once.keys("!");
+        assert_eq!(at_once.text(), after, "{before:?} {from} を一度に");
+        assert_eq!(at_once.message(), one_by_one.message(), "{before:?} {from}");
+        at_once.keys("C-/");
+        assert_eq!(at_once.text(), start, "{before:?} {from}");
+        at_once.keys("M-_");
+        assert_eq!(at_once.text(), after, "{before:?} {from}");
+    }
+}

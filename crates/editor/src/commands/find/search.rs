@@ -1,4 +1,4 @@
-use text::Direction;
+use text::{Direction, normalize_newlines};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::{INTERNAL, NONE};
@@ -94,7 +94,9 @@ impl Editor {
         }
     }
 
+    /// 本文の改行は `\n` だけなので、探す文字もそろえる。
     fn set_query(&mut self, query: String) {
+        let query = normalize_newlines(query);
         self.with_search(|search, buffer| search.set_query(buffer, query));
     }
 

@@ -10,18 +10,35 @@ use crate::Text;
 static SEGMENTER: LazyLock<WordSegmenterBorrowed<'static>> =
     LazyLock::new(|| WordSegmenter::new_auto(WordBreakInvariantOptions::default()));
 
-/// 区切りごとの範囲と、それが単語 (空白や記号でない) か。
-fn segments(s: &str) -> impl Iterator<Item = (Range<usize>, bool)> {
+struct Segment {
+    range: Range<usize>,
+    /// 単語か。空白や記号なら `false`。
+    is_word: bool,
+    /// 調べた所の外に何があっても、この区切りは変わらないか。
+    is_sure: bool,
+}
+
+/// 区切りごとの範囲。`ends` は、`s` の始まりと終わりが、その先を調べなくてよい端か。
+///
+/// 語がそこで切れるかは、隣の区切りの先の文字で決まる (`can'` は `t` が続けば 1 つの語)。だから、隣の区切りも
+/// 端に接していないときだけ、確かとする。
+fn segments(s: &str, ends: [bool; 2]) -> impl Iterator<Item = Segment> {
     let mut start = 0;
-    SEGMENTER.segment_str(s).iter_with_word_type().filter_map(move |(end, kind)| {
+    let all = SEGMENTER.segment_str(s).iter_with_word_type().filter_map(move |(end, kind)| {
         let range = start..end;
         start = end;
         (!range.is_empty()).then(|| (range, kind.is_word_like()))
+    });
+    let (mut all, mut before) = (all.peekable(), None);
+    std::iter::from_fn(move || {
+        let (range, is_word) = all.next()?;
+        let before = before.replace(range.start);
+        let is_sure =
+            [before.is_some_and(|start| start > 0), all.peek().is_some_and(|(after, _)| after.end < s.len())];
+        Some(Segment { range, is_word, is_sure: (0..2).all(|side| ends[side] || is_sure[side]) })
     })
 }
 
-/// 調べた所の端に接する語は、そこで切れているだけかもしれない。
-///
 /// 調べる長さを倍にしながら、`look` が答えるまで試す。`look` に渡すのは、長さと、もう広げないか。
 fn widen<T>(look: impl Fn(usize, bool) -> Option<T>) -> Option<T> {
     let mut size = WORD_WINDOW_BYTES;
@@ -42,10 +59,9 @@ impl Text {
         while at < self.len() {
             let found = widen(|size, is_widest| {
                 let window = self.slice(at..at + size);
-                let is_whole = is_widest || at + window.len() == self.len();
-                let word = segments(&window).find(|(_, is_word)| *is_word);
+                let word = segments(&window, [true, at + window.len() == self.len()]).find(|s| s.is_word);
                 match word {
-                    Some((word, _)) => (word.end < window.len() || is_whole).then_some(Ok(at + word.end)),
+                    Some(word) => (word.is_sure || is_widest).then_some(Ok(at + word.range.end)),
                     None => Some(Err(at + window.len())),
                 }
             });
@@ -65,11 +81,9 @@ impl Text {
             let found = widen(|size, is_widest| {
                 let start = self.floor(at.saturating_sub(size));
                 let window = self.slice(start..at);
-                let word = segments(&window).filter(|(_, is_word)| *is_word).last();
+                let word = segments(&window, [start == 0, true]).filter(|s| s.is_word).last();
                 match word {
-                    Some((word, _)) => {
-                        (word.start > 0 || start == 0 || is_widest).then_some(Ok(start + word.start))
-                    }
+                    Some(word) => (word.is_sure || is_widest).then_some(Ok(start + word.range.start)),
                     None => Some(Err(start)),
                 }
             });
@@ -90,10 +104,13 @@ impl Text {
             let start = self.floor(at.saturating_sub(size / 2)).max(line.start);
             let end = self.floor(at + size / 2).min(line.end);
             let window = self.slice(start..end);
-            let mut all = segments(&window).map(|(r, _)| start + r.start..start + r.end);
-            let word = all.find(|r| r.contains(&at)).unwrap_or(at..at);
-            let is_cut = word.start == start && start > line.start || word.end == end && end < line.end;
-            (!is_cut || is_widest).then_some(word)
+            let mut all = segments(&window, [start == line.start, end == line.end]);
+            match all.find(|s| s.range.contains(&(at - start))) {
+                Some(Segment { range, is_sure, .. }) => {
+                    (is_sure || is_widest).then_some(start + range.start..start + range.end)
+                }
+                None => Some(at..at),
+            }
         });
         found.unwrap_or(at..at)
     }

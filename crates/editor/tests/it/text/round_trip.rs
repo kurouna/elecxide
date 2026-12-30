@@ -68,7 +68,8 @@ const EDIT_KEYS: &[&str] = &[
     "M-z a",
     "M-w",
     "Insert",
-    "C-q",
+    // 続きを残すと、次の `C-x C-x` と `C-s` から `C-x C-s` ができて、途中で保存する
+    "C-q C-x",
     "M-% a Enter b Enter",
     "y",
     "n",

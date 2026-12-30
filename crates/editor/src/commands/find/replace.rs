@@ -96,35 +96,40 @@ fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
         (Pattern::literal(&from, case_sensitive), Template::literal(&to))
     };
     let mut doc = c.doc();
-    let at = QueryReplace::find(doc.text(), &pattern, doc.cursor(), false)
+    let (at, asked) = QueryReplace::find(doc.text(), &pattern, &template, doc.cursor(), false)
         .ok_or(format!("No matches found for \"{from}\" in the requested range."))?;
     doc.push_mark();
     doc.clear_mark();
     doc.set_cursor(at.end);
     let label = format!("Query replacing {from} with {to}: (y, n, !, ., q) ");
     let at = doc.buffer.span(at);
-    c.editor.mode = Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, done: 0 }));
+    c.editor.mode = Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, asked, done: 0 }));
     Ok(())
 }
 
 fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
     let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
     let mut doc = c.doc();
-    let mut from = session.at.range().end;
+    let from = session.at.range().end;
+    let next = QueryReplace::find(doc.text(), &session.pattern, &session.template, from, true);
+    let next = next.filter(|_| go_on);
+    // 置き換えで、次の一致の動く先
+    let mut moved = from;
     if yes && let Some(at) = session.current(doc.text()) {
-        let with = session.replacement(doc.text(), &at);
-        from = at.start + with.len();
+        moved = at.start + session.asked.with.len();
         doc.break_undo();
-        doc.replace_to(at, &with, EditKind::Paste, from);
+        doc.replace_to(at, &session.asked.with, EditKind::Paste, moved);
         session.done += 1;
     }
-    let next = QueryReplace::find(doc.text(), &session.pattern, from, true).filter(|_| go_on);
-    if let Some(at) = &next {
+    let is_over = next.is_none();
+    if let Some((at, asked)) = next {
+        let at = at.start - from + moved..at.end - from + moved;
         doc.set_cursor(at.end);
-        session.at = doc.buffer.span(at.clone());
+        session.at = doc.buffer.span(at);
+        session.asked = asked;
     }
     c.editor.mode = Mode::Replace(Box::new(session));
-    if next.is_none() {
+    if is_over {
         finish(c);
     }
     Ok(())

@@ -88,29 +88,42 @@ pub(crate) struct QueryReplace {
     pub template: Template,
     pub label: String,
     pub at: Span,
+    pub asked: Asked,
     pub done: usize,
+}
+
+/// 尋ねている一致の文字と、置き換える文字。
+///
+/// 前の一致を置き換えると、行の頭や語の境目が動くので、置き換える前の本文で決めておく。まとめて置き換えたときと同じになる。
+#[derive(Debug)]
+pub(crate) struct Asked {
+    was: String,
+    pub with: String,
 }
 
 impl QueryReplace {
     /// `from` 以後の最初の一致。`from` での空の一致は、直前に扱ったものなら飛ばす。
-    pub fn find(text: &Text, pattern: &Pattern, from: usize, skip_empty: bool) -> Option<Match> {
-        let found = pattern.find_forward(text, from)?;
-        if skip_empty && found.is_empty() && found.start == from {
-            return pattern.find_forward(text, text.next_grapheme(from)?);
+    pub fn find(
+        text: &Text,
+        pattern: &Pattern,
+        template: &Template,
+        from: usize,
+        skip_empty: bool,
+    ) -> Option<(Match, Asked)> {
+        let mut at = pattern.find_forward(text, from)?;
+        if skip_empty && at.is_empty() && at.start == from {
+            at = pattern.find_forward(text, text.next_grapheme(from)?)?;
         }
-        Some(found)
+        // 前後の行の頭と終わりを条件にする正規表現もあるので、行ごと渡して展開する
+        let start = text.line_start(text.line_of(at.start));
+        let end = text.line_range(text.line_of(at.end)).end;
+        let with = template.expand(pattern, &text.slice(start..end), at.start - start);
+        let was = text.slice(at.clone()).into_owned();
+        Some((at, Asked { was, with }))
     }
 
     /// 今の一致。尋ねている間に中身が変わっていれば `None`。
     pub fn current(&self, text: &Text) -> Option<Match> {
-        let at = self.at.range();
-        self.pattern.find_forward(text, at.start).filter(|m| *m == at)
-    }
-
-    /// 前後の行の頭と終わりを条件にする正規表現もあるので、行ごと渡して展開する。
-    pub fn replacement(&self, text: &Text, at: &Match) -> String {
-        let start = text.line_start(text.line_of(at.start));
-        let end = text.line_range(text.line_of(at.end)).end;
-        self.template.expand(&self.pattern, &text.slice(start..end), at.start - start)
+        Some(self.at.range()).filter(|at| text.slice(at.clone()) == self.asked.was)
     }
 }
