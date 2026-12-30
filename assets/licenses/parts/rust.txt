@@ -1,0 +1,17 @@
+The Rust Standard Library, linked into the program
+https://github.com/rust-lang/rust
+
+Copyright (c) The Rust Project Developers (see https://thanks.rust-lang.org)
+Copyright (c) 2014 Alex Crichton (library/backtrace)
+Copyright (c) 2019 The Crossbeam Project Developers (library/std/src/sync/mpmc)
+Used under the Apache License, Version 2.0, whose text is in this file.
+
+library/core/src/unicode: Copyright (c) 1991-2024 Unicode, Inc., under the Unicode License v3,
+whose text is in this file.
+
+Parts of the compiler support library: Copyright (c) 2003-2019 University of Illinois at
+Urbana-Champaign, under the Apache License, Version 2.0 with the LLVM exception, whose texts are in this file.
+
+The crates it is built from (hashbrown, cfg-if, rustc-demangle, windows-link and others) are used under
+the Apache License, Version 2.0 or the MIT License. Their notices are in COPYRIGHT-library.html,
+which comes with every Rust toolchain in share/doc/rust.

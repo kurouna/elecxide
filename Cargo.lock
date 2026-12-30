@@ -5396,6 +5396,7 @@ dependencies = [
  "git",
  "html",
  "markdown",
+ "serde_json",
  "settings",
  "text",
 ]

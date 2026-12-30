@@ -20,5 +20,8 @@ editor.workspace = true
 settings.workspace = true
 text.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

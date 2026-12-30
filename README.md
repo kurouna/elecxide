@@ -69,6 +69,17 @@ Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_
 学習データを汚さないよう、必ず一時フォルダを渡して起動する。
 翻訳を本物のエンジンで試すテストは、`GPUIXZY_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
 
-## 第三者の素材
+## ライセンス
 
-配色の元にしたパレットの権利の表記は [assets/themes/LICENSES.txt](assets/themes/LICENSES.txt)。
+[MIT License](LICENSE)。Copyright (c) 2026 elecxzy project
+
+組み込まれるライブラリと、配色の元にしたパレットの権利の表記は [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt) にまとめてある。
+**実行ファイルを配るときは、`LICENSE` と `LICENSES-THIRD-PARTY.txt` を必ず一緒に入れる。** gpui などの Apache License 2.0 や、BSD、MPL、Unicode のライセンスが求めている。
+
+This software is based in part on the work of the Independent JPEG Group.
+
+依存を変えると、表記とのずれを試験が見つける。次で作り直す。
+
+```powershell
+$env:UPDATE_LICENSES = 1; cargo test -p testkit licenses; Remove-Item Env:UPDATE_LICENSES
+```

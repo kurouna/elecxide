@@ -3,6 +3,7 @@
 use editor::{Effect, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
+use style::Face;
 use testkit::{Harness, WIDE_FONT};
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
@@ -75,6 +76,99 @@ fn colours_can_be_turned_off() {
     let mut h = Harness::new("|a");
     h.command("font-lock-mode");
     assert!(!h.editor.settings().font_lock);
+}
+
+/// 表にある切り替えのコマンドすべて。増えた項目も、ここで試される。
+#[test]
+fn every_toggle_changes_only_its_setting_and_goes_back() {
+    let mut count = 0;
+    for (s, &command) in Setting::all().flat_map(|s| s.toggles.iter().map(move |t| (s, t))) {
+        let mut h = Harness::new("|");
+        let first = h.editor.settings().clone();
+        let was = s.get(&first) == json!(true);
+        for on in [!was, was] {
+            h.effects.clear();
+            h.command(command);
+            let word = if on { "enabled" } else { "disabled" };
+            assert_eq!(h.message(), format!("{command} {word}"));
+            let mut expected = first.clone();
+            s.set(&mut expected, &json!(on)).expect(command);
+            assert_eq!(h.editor.settings(), &expected, "{command}");
+            assert_eq!(remembered(&h), [(s.key, json!(on))], "{command}");
+        }
+        count += 1;
+    }
+    assert!(count >= 20, "{count}");
+}
+
+/// コマンドで切り替えた前と後で、同じ操作の結果を比べる。
+fn around(command: &str, marked: &str, act: impl Fn(&mut Harness) -> String) -> [String; 2] {
+    [false, true].map(|toggled| {
+        let mut h = Harness::with_settings(Settings { wrap_column: 7, ..Settings::default() });
+        h.open("a.rs", marked);
+        if toggled {
+            h.command(command);
+        }
+        act(&mut h)
+    })
+}
+
+/// 設定が変わるだけでなく、開いているバッファの挙動がその場で変わる。
+#[test]
+fn toggles_take_effect_at_once_while_typing() {
+    let typed = |text: &'static str| move |h: &mut Harness| h.type_text(text).state();
+    let keys = |keys: &'static str| move |h: &mut Harness| h.keys(keys).state();
+    let copied = |h: &mut Harness| {
+        h.keys("M-w");
+        h.host.clipboard.clone().unwrap_or_default()
+    };
+    assert_eq!(around("auto-fill-mode", "aaa bbb|", typed(" c")), ["aaa bbb c|", "aaa bbb\nc|"]);
+    assert_eq!(around("electric-pair-mode", "|", typed("(")), ["(|", "(|)"]);
+    assert_eq!(around("electric-indent-mode", "    a|", keys("Enter")), ["    a\n|", "    a\n    |"]);
+    assert_eq!(around("kill-region-dwim", "one two|", keys("C-w")), ["one two|", "one |"]);
+    assert_eq!(around("kill-ring-deindent-mode", "x\n  |a\n    b\n¦", copied), ["a\n    b\n", "a\n  b\n"]);
+}
+
+#[test]
+fn toggles_take_effect_at_once_on_the_screen() {
+    let faces = |face: Face| {
+        move |h: &mut Harness| {
+            let rows = h.frame().windows.remove(0).rows;
+            let has = |r: &editor::Row| r.tint == Some(face) || r.spans.iter().any(|(_, f)| *f == face);
+            rows.iter().filter(|r| has(r)).count().to_string()
+        }
+    };
+    for command in ["hl-line-mode", "global-hl-line-mode"] {
+        assert_eq!(around(command, "a\n|b\nc", faces(Face::CurrentLine)), ["0", "1"], "{command}");
+    }
+    assert_eq!(around("show-paren-mode", "|(a)", faces(Face::Paren)), ["1", "0"]);
+    let suggested = |h: &mut Harness| faces(Face::Suggestion)(h.type_text("s"));
+    assert_eq!(around("completion-preview-mode", "resultAccumulator re|", suggested), ["0", "1"]);
+    let rows = |h: &mut Harness| h.frame().windows[0].rows.len().to_string();
+    assert_eq!(around("toggle-line-wrapping", &format!("|{}", "a".repeat(100)), rows), ["1", "2"]);
+    let number = |h: &mut Harness| h.frame().windows[0].rows[0].number.is_some().to_string();
+    assert_eq!(around("line-number-mode", "|a", number), ["false", "true"]);
+    let tabs = |h: &mut Harness| h.frame().tabs.is_some().to_string();
+    assert_eq!(around("toggle-file-tabs", "|a", tabs), ["false", "true"]);
+}
+
+#[test]
+fn toggles_decide_what_is_remembered() {
+    let place = |h: &mut Harness| {
+        h.effects.clear();
+        h.keys("C-x k Enter");
+        let is_place = |e: &Effect| matches!(e, Effect::Remember { key: "savedPlaces", .. });
+        h.effects.iter().any(is_place).to_string()
+    };
+    assert_eq!(around("save-place-mode", "one|", place), ["true", "false"]);
+    let session = |h: &mut Harness| {
+        h.editor.restore_session(&serde_json::Map::new());
+        h.effects.clear();
+        let _ = h.send(Input::Host(editor::HostEvent::Activated(false)));
+        let is_session = |e: &Effect| matches!(e, Effect::Remember { key: "session", .. });
+        h.effects.iter().any(is_session).to_string()
+    };
+    assert_eq!(around("desktop-save-mode", "one|", session), ["true", "false"]);
 }
 
 /// 選んだ配色と、書き残された配色。
