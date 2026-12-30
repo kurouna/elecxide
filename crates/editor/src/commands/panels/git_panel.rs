@@ -12,7 +12,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
 use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git_actions::{self, Asked, Running, TRUST_COMMAND};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
 use crate::event::{Reply, Task};
 use crate::input::keymap::Layer;
@@ -94,16 +94,18 @@ pub(in crate::commands) const GIT: PanelSpec = PanelSpec {
     name: "git",
     title: "Git",
     edge: Edge::Left,
-    layer: Some(LAYER),
-    stamp: |e| {
-        let git = &e.features.git;
-        let shown = u64::from(e.windows.target_view().buffer.0);
-        let known = [git.status.version, git.log.version, git.files.version, e.projects.version];
-        let doubts = [git.status.doubts, git.log.doubts, git.version, shown];
-        [known, doubts].concat()
-    },
-    build,
-    follow: |e, _| e.features.git.at,
+    body: Body::List(ListSpec {
+        layer: Some(LAYER),
+        stamp: |e| {
+            let git = &e.features.git;
+            let shown = u64::from(e.windows.target_view().buffer.0);
+            let known = [git.status.version, git.log.version, git.files.version, e.projects.version];
+            let doubts = [git.status.doubts, git.log.doubts, git.version, shown];
+            [known, doubts].concat()
+        },
+        build,
+        follow: |e, _| e.features.git.at,
+    }),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] =

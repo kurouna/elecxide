@@ -99,9 +99,10 @@ impl Editor {
         let buffer = &self.buffers[view.buffer];
         let text = buffer.text();
         // サイドバーでは、行がひとまとまりの項目になる
-        let line_face = match (buffer.kind == BufferKind::Panel, is_active) {
+        let line_face = match (buffer.is_panel_list(), is_active) {
             (true, true) => Some(Face::Selected),
             (true, false) => Some(Face::CurrentLine),
+            (false, _) if buffer.kind == BufferKind::Panel => None,
             (false, _) => (is_active && self.settings().highlight_line).then_some(Face::CurrentLine),
         };
         let mut marks = Marks {

@@ -395,6 +395,24 @@ pub mod process {
     pub const BATCH_BYTES: usize = 256 * 1024;
 }
 
+/// サイドバーで話すエージェント。
+pub mod agent {
+    /// 初めに使うエージェントの名前。
+    pub const DEFAULT: &str = "Claude";
+    /// 書き換えの、変わった所の前後に見せる行の数。
+    pub const DIFF_CONTEXT: usize = 2;
+    /// 畳んでいるときに見せる、書き換えの行の数。
+    pub const CLOSED_DIFF_LINES: usize = 12;
+    /// 開いても、これより長い出力と書き換えは、残りを省く。
+    pub const OPEN_LINES: usize = 500;
+    /// 1 行の長さの上限。画像の付いた知らせが、1 行で届くことがある。
+    pub const LINE_MAX_BYTES: usize = 64 * 1024 * 1024;
+    /// 起こせなかった理由として見せる、エラー出力の終わりの量。
+    pub const ERRORS_KEPT: usize = 2 * 1024;
+    /// 依頼を書く所の高さ。会話と合わせた高さに対する割合。
+    pub const COMPOSER_SHARE: f32 = 0.22;
+}
+
 /// シェルと AI の CLI。
 pub mod shell {
     use std::time::Duration;

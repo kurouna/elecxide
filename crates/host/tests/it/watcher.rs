@@ -1,7 +1,8 @@
 use std::fs;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use constants::files::WATCH_QUIET;
 use host::watcher::Watcher;
 
 /// 何も届かないことを確かめる長さ。まとめる時間より長い。
@@ -22,9 +23,16 @@ fn changes_in_a_folder_are_told_once() {
     while told.recv_timeout(Duration::from_millis(300)).is_err() {
         fs::write(&file, "x").expect("write");
     }
-    while told.recv_timeout(QUIET).is_ok() {}
-    for n in 0..5 {
-        fs::write(&file, n.to_string()).expect("write");
+    // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、続けて書けるまでやり直す
+    loop {
+        while told.recv_timeout(QUIET).is_ok() {}
+        let start = Instant::now();
+        for n in 0..5 {
+            fs::write(&file, n.to_string()).expect("write");
+        }
+        if start.elapsed() < WATCH_QUIET / 2 {
+            break;
+        }
     }
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "1 度にまとめる");

@@ -169,8 +169,11 @@ impl Editor {
                 (None, Accepts::Selected) => Err("[No match]".into()),
                 (None, Accepts::One) => {
                     let all = (picker.candidates)(&self.asking(mb), "");
-                    let all = all.iter().map(|c| &*c.value);
-                    completion::resolve(all, &typed).map(str::to_owned).map_err(str::to_owned)
+                    // 見えている名前で決める。値を打っても、それと分かる
+                    let label = completion::resolve(all.iter().map(Candidate::label), &typed);
+                    let is_meant = |c: &&Candidate| label.map_or(c.value == typed.trim(), |l| l == c.label());
+                    let meant = all.iter().find(is_meant).map(|c| c.value.clone());
+                    meant.ok_or_else(|| label.err().unwrap_or_default().to_owned())
                 }
             },
             Source::File => match selected {

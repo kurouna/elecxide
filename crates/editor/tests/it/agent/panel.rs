@@ -1,0 +1,112 @@
+//! 出し入れと、始まりと終わり。
+
+use agent::{Event, Order as Wish};
+use editor::{Effect, HostEvent, Input};
+use serde_json::json;
+use testkit::{Harness, root};
+
+use super::{TOGGLE, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
+
+#[test]
+fn it_opens_beside_the_text_with_the_message_below_the_talk() {
+    let h = ready();
+    let shown = panes(&h);
+    let [above, below] = &shown[..] else { panic!("{}", shown.len()) };
+    assert!(above.mode_line.name == "Claude" && below.mode_line.name == "Message" && below.is_active);
+    assert!(above.rect.x > 0. && above.rect.x == below.rect.x, "右に出る");
+    assert!(above.rect.height > below.rect.height * 2., "会話の方が高い");
+    assert_eq!((above.mode_line.pinned, below.mode_line.pinned), (Some(false), None));
+    assert!(h.editor.accepts_text());
+    assert_eq!(started(&h)[0].2, root());
+    assert!(talk(&h).starts_with("Ready."));
+}
+
+#[test]
+fn a_folder_is_asked_about_once() {
+    let mut h = Harness::default();
+    h.open("a.rs", "|");
+    h.command(TOGGLE);
+    let (label, _) = h.editor.prompt().expect("a question");
+    assert!(
+        label.starts_with("Let Claude read, change and run things in ") && label.contains("npx"),
+        "{label}"
+    );
+    h.keys("n");
+    assert!(started(&h).is_empty() && panes(&h).is_empty());
+    h.command(TOGGLE).keys("y");
+    assert_eq!((started(&h).len(), panes(&h).len()), (1, 2));
+    let is_kept = |e: &Effect| matches!(e, Effect::Remember { key: "agentTrustedFolders", value, .. } if *value == json!([root()]));
+    assert!(h.effects.iter().any(is_kept));
+    end(&mut h, Err("x".into()));
+    h.command("agent-new-conversation");
+    assert_eq!((h.editor.prompt(), started(&h).len()), (None, 2));
+}
+
+/// 隠しても、話も書きかけの依頼も残り、仕事は続く。
+#[test]
+fn hiding_it_ends_nothing() {
+    let mut h = ready();
+    h.type_text("draft");
+    hear(&mut h, vec![says("hello")]);
+    h.command(TOGGLE);
+    assert!(panes(&h).is_empty() && h.editor.buffer().name == "a.rs");
+    hear(&mut h, vec![says(" again"), finished()]);
+    assert_eq!(h.message(), "Claude has finished", "見えない間は、知らせる");
+    h.command(TOGGLE);
+    assert_eq!((talk(&h).as_str(), message(&h).as_str(), started(&h).len()), ("hello again", "draft", 1));
+    h.type_text("s");
+    assert_eq!(message(&h), "drafts", "カーソルも残る");
+    let names: Vec<_> = h.editor.buffers().map(|(_, b)| b.name.clone()).collect();
+    assert!(!names.iter().any(|n| n == "Message" || n == "Agent"), "バッファの一覧には出ない: {names:?}");
+}
+
+#[test]
+fn a_new_conversation_forgets_the_old_one() {
+    let mut h = ready();
+    h.type_text("a").keys("Enter");
+    hear(&mut h, vec![says("old")]);
+    h.command("agent-new-conversation");
+    assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("still working")));
+    h.keys("n");
+    assert_eq!(started(&h).len(), 1);
+    let old = started(&h)[0].0;
+    h.command("agent-new-conversation").keys("y");
+    assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == old)));
+    assert_eq!((started(&h).len(), talk(&h).as_str()), (2, "Starting…"));
+}
+
+/// 相手が終わっても、書いてあるものは無くならず、次に送れば起き直す。
+#[test]
+fn an_agent_that_ends_can_be_started_again() {
+    let mut h = ready();
+    h.type_text("a").keys("Enter").type_text("b").keys("Enter");
+    end(&mut h, Err("The agent ended (exit code 1):\noops".into()));
+    assert!(talk(&h).ends_with("oops"), "{}", talk(&h));
+    assert_eq!(message(&h), "b", "送っていないものは戻る");
+    h.keys("Enter");
+    assert_eq!(started(&h).len(), 2);
+    assert!(talk(&h).contains("does not remember"));
+    hear(&mut h, vec![Event::Ready]);
+    assert_eq!(told(&h).last(), Some(&Wish::Say("b".into())));
+}
+
+#[test]
+fn network_folders_and_unknown_agents_are_refused() {
+    let mut h = trusting();
+    h.execute("agent-select", &["Codex"]).command(TOGGLE);
+    assert!(started(&h)[0].1.contains("codex"));
+    let mut h = trusting();
+    h.execute("set-agent", &["Nobody"]).command(TOGGLE);
+    assert!(h.message().contains("No agent is called Nobody") && started(&h).is_empty());
+}
+
+/// 出したままにしておくと、次に起動したときも出る。エージェントは、頼むまで起こさない。
+#[test]
+fn a_pinned_panel_comes_back_without_starting_anything() {
+    let mut h = Harness::default();
+    let state = json!({ "pinnedPanels": ["agent"] });
+    h.editor.restore(state.as_object().expect("an object"));
+    let _ = h.send(Input::Host(HostEvent::Activated(true)));
+    assert_eq!((panes(&h).len(), started(&h).len()), (2, 0));
+    assert!(talk(&h).contains("Not running"), "{}", talk(&h));
+}

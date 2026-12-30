@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT, prompt};
 use crate::editor::Editor;
 use crate::event::{DirEntry, Reply, Task};
@@ -51,14 +51,16 @@ pub(in crate::commands) const FILES: PanelSpec = PanelSpec {
     name: "files",
     title: "Files",
     edge: Edge::Left,
-    layer: Some(LAYER),
-    stamp: |e| {
-        let tree = &e.features.tree;
-        let shown = u64::from(e.windows.target_view().buffer.0);
-        vec![tree.version, tree.listed.version, tree.listed.doubts, e.projects.version, shown]
-    },
-    build,
-    follow: |e, _| e.features.tree.at,
+    body: Body::List(ListSpec {
+        layer: Some(LAYER),
+        stamp: |e| {
+            let tree = &e.features.tree;
+            let shown = u64::from(e.windows.target_view().buffer.0);
+            vec![tree.version, tree.listed.version, tree.listed.doubts, e.projects.version, shown]
+        },
+        build,
+        follow: |e, _| e.features.tree.at,
+    }),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[

@@ -4,7 +4,7 @@ use text::{Direction, Pattern};
 use transform::insert_rectangle;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::text::rectangle;
 use crate::commands::{EDITS_FIELD, KILLS, NO_REGION, NONE};
 use crate::model::buffer::BufferId;
@@ -54,17 +54,19 @@ pub(in crate::commands) const RING: PanelSpec = PanelSpec {
     name: "kill-ring",
     title: "Kill Ring",
     edge: Edge::Right,
-    layer: None,
-    stamp: |e| vec![e.kill_ring.version()],
-    build: |e| {
-        let mut page = Page::default();
-        for (number, kill) in e.kill_ring.numbered() {
-            let line = summary(&kill.text);
-            page.line(&line, [], Some(Target::Run { name: "insert-kill", arg: number.to_string() }));
-        }
-        page.or_note("Kill ring is empty")
-    },
-    follow: panel::STAYS,
+    body: Body::List(ListSpec {
+        layer: None,
+        stamp: |e| vec![e.kill_ring.version()],
+        build: |e| {
+            let mut page = Page::default();
+            for (number, kill) in e.kill_ring.numbered() {
+                let line = summary(&kill.text);
+                page.line(&line, [], Some(Target::Run { name: "insert-kill", arg: number.to_string() }));
+            }
+            page.or_note("Kill ring is empty")
+        },
+        follow: panel::STAYS,
+    }),
 };
 
 /// 長い文字を 1 行で見せる。初めの空でない行と、残りの行数。

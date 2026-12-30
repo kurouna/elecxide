@@ -152,18 +152,22 @@ impl Editor {
         self.names(&self.modified())
     }
 
-    fn names(&self, ids: &[BufferId]) -> String {
+    pub(crate) fn names(&self, ids: &[BufferId]) -> String {
         ids.iter().map(|id| self.buffers[*id].name.as_str()).collect::<Vec<_>>().join(", ")
     }
 
     /// 未保存のバッファをすべて保存する。保存できないバッファがあれば、どれも保存しない。
     pub(crate) fn save_modified(&mut self) -> Result<usize, String> {
-        let modified = self.modified();
+        self.save_buffers(&self.modified())
+    }
+
+    /// すべて保存する。保存できないバッファがあれば、どれも保存しない。
+    pub(crate) fn save_buffers(&mut self, modified: &[BufferId]) -> Result<usize, String> {
         if let Some(b) = modified.iter().map(|id| &self.buffers[*id]).find(|b| b.path.is_none()) {
             return Err(format!("{} has no file; save it with C-x C-w first", b.name));
         }
         modified.iter().try_for_each(|id| self.check_savable(*id))?;
-        for id in &modified {
+        for id in modified {
             if let Some(path) = self.buffers[*id].path.clone() {
                 self.save(*id, path, Saves::Asked)?;
             }

@@ -1,10 +1,12 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod agent;
 mod calc;
 mod diff;
 mod files;
 mod find;
 mod font;
+mod history;
 mod lists;
 mod macros;
 mod minibuffer;
@@ -59,6 +61,7 @@ const TEXT: Traits = Traits::TEXT;
 const LAYOUT: Traits = WINDOWS.union(TEXT);
 
 const BUILT_IN: &[&[&[CommandSpec]]] = &[
+    agent::COMMANDS,
     text::COMMANDS,
     calc::COMMANDS,
     diff::COMMANDS,
@@ -74,6 +77,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
+    agent: Option<agent::Agent>,
     calc: calc::Calc,
     dabbrev: Option<completion::Dabbrev>,
     pub(crate) diff: diff::Diff,
@@ -112,6 +116,7 @@ impl Features {
         self.previews.release(id);
         self.results.take_if(|r| *r == id);
         self.shell.take_if(|shell| shell.is_of(id));
+        self.agent.take_if(|agent| agent.is_of(id));
     }
 }
 
@@ -122,6 +127,8 @@ pub const LAYERS: &[Layer] = &[
     Layer::SEARCH,
     Layer::REPLACE,
     Layer::JUMP,
+    agent::COMPOSER_LAYER,
+    agent::TALK_LAYER,
     apropos::LAYER,
     calc::LAYER,
     diff::LAYER,

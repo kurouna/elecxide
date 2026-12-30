@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use document::{Draw, Fault};
-use editor::{Format, GrepQuery, Ink, Reply, Task};
+use editor::{Format, GrepQuery, Ink, Manuscript, Reply, Task};
 use git::Operation;
 use host::process::control::Control;
 use host::worker::preview::engines::Engines;
@@ -36,6 +36,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         Task::Grep(query),
         Task::Git { root: root.clone(), is_trusted: true, operation },
         Task::Shell { dir: root.clone() },
+        Task::Agent { line: "exit 1".into(), dir: root.clone() },
         Task::ListFiles { dir: root.clone() },
         Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() },
         Task::CompareFolders { old: root.clone(), new: root.clone() },
@@ -48,7 +49,8 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
 
 fn typeset_task(source: &str) -> Task {
     let ink = ink();
-    Task::Typeset { text: source.into(), format: Format::Markdown, ink, dir: None, drawings: Arc::default() }
+    let manuscript = Manuscript::Text(source.into(), Format::Markdown);
+    Task::Typeset { manuscript, ink, dir: None, drawings: Arc::default() }
 }
 
 fn ink() -> Ink {

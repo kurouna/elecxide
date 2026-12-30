@@ -238,13 +238,14 @@ impl Windows {
         }
     }
 
-    /// サイドバーを出す。まだ選ばない。
-    pub(crate) fn dock(&mut self, edge: Edge, id: BufferId, buffer: &Buffer) -> WindowId {
+    /// サイドバーのペインを、いちばん下に出す。`share` は、ほかのペインと比べた高さ。まだ選ばない。
+    pub(crate) fn dock(&mut self, edge: Edge, id: BufferId, buffer: &Buffer, share: f32) -> WindowId {
         let new = self.open(View::new(id, buffer));
         let dock = &mut self.docks[edge as usize].layout;
+        let new_one = Layout { weight: share, ..Layout::window(new) };
         *dock = Some(match dock.take() {
-            Some(layout) => layout.append(Axis::Column, new),
-            None => Layout::window(new),
+            Some(layout) => layout.append(Axis::Column, new_one),
+            None => new_one,
         });
         new
     }

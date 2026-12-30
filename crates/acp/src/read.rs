@@ -1,0 +1,186 @@
+//! 届いた JSON を読む。欠けているものや、知らない種類のものは `None` にする。
+
+use agent::{
+    Answer, Change, Choice, Event, Knob, Place, Rest, Speaker, Step, StepState, ToolChange, ToolContent,
+    ToolKind, ToolState,
+};
+use serde_json::Value;
+
+pub fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key)?.as_str().map(str::to_owned)
+}
+
+fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    value.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+/// 誤りの、人に見せる理由。
+pub fn reason(error: &Value) -> String {
+    let message = text(error, "message").unwrap_or_else(|| "unknown error".into());
+    let data = error.get("data");
+    let more = data.and_then(|d| {
+        d.as_str().map(str::to_owned).or_else(|| text(d, "details")).or_else(|| text(d, "message"))
+    });
+    match more.filter(|more| !message.contains(more.as_str())) {
+        Some(more) => format!("{message}: {more}"),
+        None => message,
+    }
+}
+
+/// `session/update` の中身。
+pub fn update(value: &Value) -> Option<Event> {
+    let said = |who| {
+        let message = text(value, "messageId");
+        Some(Event::Said { who, message, text: block(value.get("content")?)? })
+    };
+    match value.get("sessionUpdate")?.as_str()? {
+        "agent_message_chunk" => said(Speaker::Agent),
+        "agent_thought_chunk" => said(Speaker::Thought),
+        "tool_call" | "tool_call_update" => tool(value).map(Event::Tool),
+        "plan" => Some(Event::Plan(list(value, "entries").filter_map(step).collect())),
+        "config_option_update" => Some(Event::Knobs(knobs(value))),
+        "usage_update" => {
+            Some(Event::Usage { used: value.get("used")?.as_u64()?, size: value.get("size")?.as_u64()? })
+        }
+        _ => None,
+    }
+}
+
+/// 話の 1 かたまり。文字でないものは、何が来たかだけを見せる。
+fn block(value: &Value) -> Option<String> {
+    match value.get("type")?.as_str()? {
+        "text" => text(value, "text"),
+        "resource_link" => Some(format!("[{}](<{}>)", text(value, "name")?, text(value, "uri")?)),
+        "resource" => text(value.get("resource")?, "text"),
+        other => Some(format!("({other})")),
+    }
+}
+
+pub fn tool(value: &Value) -> Option<ToolChange> {
+    let kind = |kind: &str| match kind {
+        "read" => ToolKind::Read,
+        "edit" => ToolKind::Edit,
+        "delete" => ToolKind::Delete,
+        "move" => ToolKind::Move,
+        "search" => ToolKind::Search,
+        "execute" => ToolKind::Run,
+        "think" => ToolKind::Think,
+        "fetch" => ToolKind::Fetch,
+        _ => ToolKind::Other,
+    };
+    let state = |state: &str| match state {
+        "pending" => Some(ToolState::Waiting),
+        "in_progress" => Some(ToolState::Running),
+        "completed" => Some(ToolState::Done),
+        "failed" => Some(ToolState::Failed),
+        _ => None,
+    };
+    let has = |key: &str| value.get(key).is_some_and(Value::is_array);
+    Some(ToolChange {
+        id: text(value, "toolCallId")?,
+        title: text(value, "title"),
+        kind: text(value, "kind").map(|k| kind(&k)),
+        state: text(value, "status").and_then(|s| state(&s)),
+        command: value.get("rawInput").and_then(command),
+        places: has("locations").then(|| list(value, "locations").filter_map(place).collect()),
+        content: has("content").then(|| list(value, "content").filter_map(content).collect()),
+    })
+}
+
+/// 動かすコマンドの全文。題は短く直してあることがあるので、許可を求めるときはこちらも見せる。
+fn command(input: &Value) -> Option<String> {
+    let command = input.get("command")?;
+    if let Some(words) = command.as_array() {
+        return Some(words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    }
+    command.as_str().map(str::to_owned)
+}
+
+fn place(value: &Value) -> Option<Place> {
+    // 行は 1 から数える
+    let line =
+        value.get("line").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()?.checked_sub(1));
+    Some(Place { path: text(value, "path")?.into(), line })
+}
+
+fn content(value: &Value) -> Option<ToolContent> {
+    match value.get("type")?.as_str()? {
+        "content" => block(value.get("content")?).map(ToolContent::Text),
+        "diff" => Some(ToolContent::Change(Change {
+            path: text(value, "path")?.into(),
+            old: text(value, "oldText"),
+            new: text(value, "newText")?,
+        })),
+        _ => None,
+    }
+}
+
+fn step(value: &Value) -> Option<Step> {
+    let state = match value.get("status").and_then(Value::as_str) {
+        Some("completed") => StepState::Done,
+        Some("in_progress") => StepState::Running,
+        _ => StepState::Waiting,
+    };
+    Some(Step { text: text(value, "content")?, state })
+}
+
+pub fn answer(value: &Value) -> Option<Answer> {
+    let kind = text(value, "kind").unwrap_or_default();
+    Some(Answer {
+        id: text(value, "optionId")?,
+        name: text(value, "name")?,
+        allows: kind.starts_with("allow"),
+        is_lasting: kind.ends_with("always"),
+    })
+}
+
+pub fn answers(value: &Value) -> Vec<Answer> {
+    list(value, "options").filter_map(answer).collect()
+}
+
+/// サインインの方法。端末の要るものは、こちらでは行えないので出さない。
+pub fn methods(value: &Value) -> Vec<Choice> {
+    let usable = list(value, "authMethods").filter(|m| m.get("type").is_none_or(|t| t == "agent"));
+    usable.filter_map(|m| choice(m, "id")).collect()
+}
+
+fn choice(value: &Value, id: &str) -> Option<Choice> {
+    let id = text(value, id)?;
+    let name = text(value, "name").unwrap_or_else(|| id.clone());
+    Some(Choice { id, name, about: text(value, "description").unwrap_or_default() })
+}
+
+/// `configOptions`。1 つを選ぶもののほかは、まだ無い。
+pub fn knobs(value: &Value) -> Vec<Knob> {
+    let knob = |value: &Value| {
+        if value.get("type")?.as_str()? != "select" {
+            return None;
+        }
+        let choices = list(value, "options").flat_map(|option| {
+            let group = option.get("group").is_some();
+            let inside = list(option, "options").filter(move |_| group);
+            inside.chain((!group).then_some(option)).filter_map(|o| choice(o, "value"))
+        });
+        let id = text(value, "id")?;
+        let name = text(value, "name").unwrap_or_else(|| id.clone());
+        Some(Knob { id, name, value: text(value, "currentValue")?, choices: choices.collect() })
+    };
+    list(value, "configOptions").filter_map(knob).collect()
+}
+
+/// 前からある `modes`。`configOptions` の無い相手だけが使う。
+pub fn modes(value: &Value, id: &str) -> Option<Knob> {
+    let modes = value.get("modes")?;
+    let choices = list(modes, "availableModes").filter_map(|m| choice(m, "id")).collect();
+    Some(Knob { id: id.into(), name: "Mode".into(), value: text(modes, "currentModeId")?, choices })
+}
+
+pub fn rest(value: &Value) -> Rest {
+    match value.get("stopReason").and_then(Value::as_str) {
+        Some("cancelled") => Rest::Stopped,
+        Some("max_tokens") => Rest::CutShort("Stopped: the answer reached the token limit".into()),
+        Some("max_turn_requests") => Rest::CutShort("Stopped: too many steps in one turn".into()),
+        Some("refusal") => Rest::CutShort("The agent refused to go on".into()),
+        _ => Rest::Finished,
+    }
+}

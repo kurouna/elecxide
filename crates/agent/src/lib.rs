@@ -1,0 +1,27 @@
+//! AI のエージェントとの会話。どの会社の LLM で、どうつながっているかは知らない。
+//!
+//! ```text
+//! 編集器 ──Order──▶ つなぎ役 (Driver) ──▶ エージェント
+//! 編集器 ◀─Event──  つなぎ役 (Driver) ◀──
+//! ```
+//!
+//! 編集器とつなぎ役は、`Event` と `Order` だけでやり取りする。新しいつなぎ方を足すときは、`Driver` を 1 つ書けばよく、
+//! 編集器は変わらない。会社やモデルごとの違いは、名前と選べる値 (`Knob`) としてだけ見える。
+
+mod changes;
+mod driver;
+mod event;
+mod page;
+mod preset;
+mod press;
+mod talk;
+
+pub use driver::{Act, Driver};
+pub use event::{
+    Answer, Change, Choice, Event, Knob, Order, Place, Question, Rest, Speaker, Step, StepState, ToolChange,
+    ToolContent, ToolKind, ToolState,
+};
+pub use page::document;
+pub use preset::{PRESETS, Preset};
+pub use press::Press;
+pub use talk::{Entry, State, Talk, Tool};

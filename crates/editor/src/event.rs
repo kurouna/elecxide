@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use agent::Talk;
 use compare::{Comparison, Options};
 use document::{Drawings, Format, Ink, Sheet};
 use git::Operation;
@@ -182,6 +183,8 @@ pub enum Order {
     Line(String),
     /// `Ctrl+C`。
     Interrupt,
+    /// エージェントへの頼み。
+    Agent(agent::Order),
 }
 
 /// シェルに 1 度だけ読ませる行。
@@ -252,16 +255,29 @@ pub enum Task {
         old: PathBuf,
         new: PathBuf,
     },
+    /// エージェントを起こし、`Effect::Tell` で頼みを伝える。
+    Agent {
+        /// 起動する行。
+        line: String,
+        dir: PathBuf,
+    },
     /// 書式を読み、見せる行に並べる。
     Typeset {
-        text: Text,
-        format: Format,
+        manuscript: Manuscript,
         ink: Ink,
         /// 本文の画像を探し始めるフォルダ。
         dir: Option<PathBuf>,
         /// 前に作った絵。
         drawings: Arc<Drawings>,
     },
+}
+
+/// 並べる前の中身。
+#[derive(Clone, Debug)]
+pub enum Manuscript {
+    Text(Text, Format),
+    /// エージェントとの会話。
+    Talk(Box<Talk>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -495,7 +511,9 @@ pub enum Reply {
     Ran(Result<Ran, String>),
     /// `Task::Shell` の、届いた分の出力。
     Said(String),
-    /// `Task::Shell` が終わった。始められなければ、その理由。
+    /// `Task::Agent` で、エージェントの側に起きたこと。
+    Agent(Vec<agent::Event>),
+    /// `Task::Shell` か `Task::Agent` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
     Ended(Result<(), String>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,

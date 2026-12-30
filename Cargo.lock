@@ -51,6 +51,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "acp"
+version = "0.1.0"
+dependencies = [
+ "agent",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -81,6 +90,18 @@ dependencies = [
  "cpubits",
  "cpufeatures",
  "zeroize",
+]
+
+[[package]]
+name = "agent"
+version = "0.1.0"
+dependencies = [
+ "compare",
+ "constants",
+ "document",
+ "proptest",
+ "serde_json",
+ "style",
 ]
 
 [[package]]
@@ -1081,6 +1102,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 name = "editor"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "bitflags",
  "calc",
  "compare",
@@ -2197,6 +2219,8 @@ dependencies = [
 name = "host"
 version = "0.1.0"
 dependencies = [
+ "acp",
+ "agent",
  "chardetng",
  "compare",
  "constants",
@@ -4998,6 +5022,7 @@ dependencies = [
 name = "testkit"
 version = "0.1.0"
 dependencies = [
+ "agent",
  "compare",
  "document",
  "editor",

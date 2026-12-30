@@ -11,6 +11,8 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+acp = { path = "crates/acp" }
+agent = { path = "crates/agent" }
 calc = { path = "crates/calc" }
 compare = { path = "crates/compare" }
 constants = { path = "crates/constants" }

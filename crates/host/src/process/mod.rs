@@ -1,9 +1,11 @@
 //! 子プロセスを動かし、出力・入力・終わり・中止を 1 本の列で待つ。待つ間は何もしない。
 
+pub mod agent;
 pub mod control;
 pub mod decoder;
 pub mod gather;
 pub mod live;
+mod pace;
 
 use std::io::{self, Read, Write};
 use std::path::Path;

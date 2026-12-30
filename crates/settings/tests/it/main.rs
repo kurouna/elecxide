@@ -181,3 +181,17 @@ fn values_step_up_and_down() {
         }
     }
 }
+
+/// 名前と起動する行の組。JSON で打ち、JSON で見せる。
+#[test]
+fn agents_are_written_as_names_and_lines() {
+    let setting = Setting::find("agentServers").expect("a setting");
+    let mut settings = Settings::default();
+    assert!(settings.agents.is_empty());
+    setting.set(&mut settings, &json!({ "Mine": "mine --acp" })).expect("a value");
+    assert_eq!(settings.agents["Mine"], "mine --acp");
+    for wrong in [json!("mine"), json!(["mine"]), json!({ "Mine": 1 })] {
+        assert!(setting.set(&mut settings, &wrong).is_none(), "{wrong}");
+    }
+    assert_eq!(settings.agents.len(), 1, "断った値は、入れない");
+}

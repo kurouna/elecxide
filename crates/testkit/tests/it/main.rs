@@ -123,6 +123,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("html", &["constants", "document", "style", "text"]),
     ("markdown", &["constants", "document", "html", "style", "text"]),
     ("mermaid", &["document", "style"]),
+    ("agent", &["compare", "constants", "document", "style"]),
+    ("acp", &["agent"]),
     ("transform", &["constants", "text"]),
     ("calc", &["constants"]),
     ("settings", &["constants", "effects", "style"]),
@@ -133,6 +135,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     (
         "editor",
         &[
+            "agent",
             "calc",
             "compare",
             "constants",
@@ -148,6 +151,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
     (
         "host",
         &[
+            "acp",
+            "agent",
             "compare",
             "constants",
             "document",
@@ -166,7 +171,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ),
     ("ui-gpui", &["constants", "editor", "effects", "host", "platform", "settings", "style"]),
     ("app", &["host", "platform", "ui-gpui"]),
-    ("testkit", &["compare", "document", "editor", "git", "html", "markdown", "settings", "text"]),
+    ("testkit", &["agent", "compare", "document", "editor", "git", "html", "markdown", "settings", "text"]),
 ];
 
 #[test]

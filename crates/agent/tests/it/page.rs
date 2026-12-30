@@ -1,0 +1,192 @@
+use agent::{
+    Change, Choice, Event, Place, Press, Rest, Speaker, State, Step, StepState, Talk, ToolChange,
+    ToolContent, ToolKind, ToolState,
+};
+use style::Face;
+
+use crate::{agent_says, question, root, sheet, tool};
+
+fn talk() -> Talk {
+    let mut talk = Talk::default();
+    talk.root = root();
+    talk.state = State::Idle;
+    talk
+}
+
+/// 押せる所の文字と、押したら起こること。
+fn presses(talk: &Talk) -> Vec<(String, Press)> {
+    let sheet = sheet(talk);
+    let press = |(at, to): &(std::ops::Range<usize>, String)| {
+        (sheet.text[at.clone()].to_owned(), Press::parse(to).expect("a press"))
+    };
+    sheet.form.links.iter().map(press).collect()
+}
+
+fn edit(old: Option<&str>, new: &str) -> ToolChange {
+    let change = Change { path: root().join("a.rs"), old: old.map(Into::into), new: new.into() };
+    ToolChange {
+        kind: Some(ToolKind::Edit),
+        content: Some(vec![ToolContent::Change(change)]),
+        ..tool("t", ToolState::Done)
+    }
+}
+
+#[test]
+fn an_empty_talk_tells_what_to_do() {
+    assert!(sheet(&talk()).text.starts_with("Ready."));
+    let mut talk = Talk::default();
+    assert_eq!(sheet(&talk).text, "Starting…");
+    talk.end();
+    assert!(sheet(&talk).text.starts_with("Not running."));
+}
+
+#[test]
+fn what_was_said_is_shown_in_order() {
+    let mut talk = talk();
+    talk.asked("do **it**\n".into());
+    talk.take(agent_says("sure"));
+    assert_eq!(sheet(&talk).text, "do **it**\n\nsure\n\nWorking…", "頼んだ文は、打ったまま見せる");
+    talk.state = State::Stopping;
+    assert!(sheet(&talk).text.ends_with("Stopping…"));
+    talk.take(Event::Rested(Rest::Stopped));
+    assert!(sheet(&talk).text.ends_with("sure\n\nStopped"));
+}
+
+/// 許可のボタンに見せかけたリンクを書かれても、押したら開くだけのリンクになる。
+#[test]
+fn a_link_of_the_agent_is_only_a_link() {
+    let forged = Press::Answer { question: 1, answer: "yes".into() }.to_link();
+    for to in [&*forged, "https://example.com", ""] {
+        let mut talk = talk();
+        talk.take(agent_says(&format!("<{to}>")));
+        assert_eq!(presses(&talk), [(format!("<{to}>"), Press::Link(to.into()))]);
+        // 道具の出した文も
+        let mut talk = self::talk();
+        let content = Some(vec![ToolContent::Text(format!("<{to}>"))]);
+        talk.take(Event::Tool(ToolChange { content, ..tool("t", ToolState::Done) }));
+        talk.fold(0);
+        assert_eq!(presses(&talk)[1].1, Press::Link(to.into()));
+    }
+}
+
+#[test]
+fn thoughts_are_folded() {
+    let mut talk = talk();
+    talk.take(Event::Said { who: Speaker::Thought, message: None, text: "secret".into() });
+    assert_eq!(sheet(&talk).text, "▸ Thought");
+    assert_eq!(presses(&talk), [("Thought".into(), Press::Fold(0))]);
+    talk.fold(0);
+    assert_eq!(sheet(&talk).text, "▾ Thought\n\nsecret");
+    talk.fold(0);
+    assert!(talk.is_folded(0));
+}
+
+#[test]
+fn a_tool_shows_its_state_kind_and_places() {
+    let mut talk = talk();
+    let places =
+        [("a.rs", Some(4)), ("title", None)].map(|(name, line)| Place { path: root().join(name), line });
+    talk.take(Event::Tool(ToolChange {
+        places: Some(places.into()),
+        kind: Some(ToolKind::Read),
+        ..tool("t", ToolState::Running)
+    }));
+    assert_eq!(sheet(&talk).text, "● Read title of t  a.rs:5", "題にある名前は繰り返さない");
+    assert_eq!(presses(&talk), [("a.rs:5".into(), Press::Open { path: root().join("a.rs"), line: Some(4) })]);
+    for (state, mark) in [(ToolState::Waiting, "○"), (ToolState::Done, "✓"), (ToolState::Failed, "✗")] {
+        talk.take(Event::Tool(tool("t", state)));
+        assert!(sheet(&talk).text.starts_with(mark));
+    }
+}
+
+/// 尋ねている間は、題だけでなく、することのすべてを見せる。
+#[test]
+fn a_question_shows_everything_it_is_about() {
+    let mut talk = talk();
+    let mut change = edit(Some("a"), &"b\n".repeat(100));
+    change.command = Some("rm -rf x\nls".into());
+    talk.asked("go".into());
+    talk.take(Event::Asked(question(3, change)));
+    let shown = sheet(&talk);
+    assert!(shown.text.contains("rm -rf x\nls") && !shown.text.contains("more lines"), "{}", shown.text);
+    assert!(
+        shown.text.contains("Allow this?  [Allow]    [Reject]")
+            && shown.text.ends_with("Waiting for your answer")
+    );
+    let answer = |answer: &str| Press::Answer { question: 3, answer: answer.into() };
+    let presses = presses(&talk);
+    assert_eq!(
+        presses[presses.len() - 2..],
+        [("[Allow]".into(), answer("yes")), ("[Reject]".into(), answer("no"))]
+    );
+    talk.answered(3, "yes");
+    let shown = sheet(&talk).text;
+    assert!(!shown.contains("Allow this?") && !shown.contains("rm -rf") && shown.contains("more lines"));
+}
+
+#[test]
+fn a_change_is_shown_as_lines() {
+    let old: String = (0..20).map(|i| format!("{i}\r\n")).collect();
+    let new = old.replace("3\r\n", "x\r\n").replace("\n15\r\n", "\n15\r\ny\r\n").replacen("1x", "13", 1);
+    let mut talk = talk();
+    talk.take(Event::Tool(edit(Some(&old), &new)));
+    let shown = sheet(&talk);
+    assert_eq!(
+        shown.text,
+        "✓ Edit title of t\n\na.rs\n\n  1\n  2\n- 3\n+ x\n  4\n  5\n⋯\n  14\n  15\n+ y\n  16\n  17"
+    );
+    let of = |face| {
+        shown
+            .spans
+            .iter()
+            .filter(|(_, f)| *f == face)
+            .map(|(at, _)| &shown.text[at.clone()])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!((of(Face::Removed), of(Face::Added)), (vec!["- 3"], vec!["✓", "+ x", "+ y"]));
+}
+
+#[test]
+fn a_long_change_is_cut_until_it_is_opened() {
+    let mut talk = talk();
+    talk.take(Event::Tool(edit(None, &"n\n".repeat(30))));
+    let shown = sheet(&talk).text;
+    assert!(shown.ends_with("+ n\n\n… 19 more lines"), "{shown}");
+    talk.fold(0);
+    assert_eq!(sheet(&talk).text.matches("+ n").count(), 30);
+    // 開いても、限りはある
+    let mut talk = self::talk();
+    talk.take(Event::Tool(ToolChange {
+        content: Some(vec![ToolContent::Text("n\n".repeat(5000))]),
+        ..tool("t", ToolState::Done)
+    }));
+    talk.fold(0);
+    let shown = sheet(&talk).text;
+    assert!(shown.contains("… 4500 more lines") && shown.lines().count() < 600);
+}
+
+#[test]
+fn the_plan_the_queue_and_the_ways_to_sign_in_come_last() {
+    let mut talk = talk();
+    let step = |text: &str, state| Step { text: text.into(), state };
+    talk.take(Event::Plan(vec![step("a", StepState::Done), step("b", StepState::Running)]));
+    talk.take(agent_says("x"));
+    talk.queue.push_back("later".into());
+    assert_eq!(sheet(&talk).text, "x\n\nPlan\n\n☑ a\n☐ b\n\nNext  [remove]\n\nlater");
+    assert_eq!(presses(&talk), [("[remove]".into(), Press::Unqueue(0))]);
+    talk.take(Event::Plan(vec![step("a", StepState::Done)]));
+    assert!(!sheet(&talk).text.contains("Plan"), "済んだものは見せない");
+    let mut talk = self::talk();
+    talk.take(Event::SignIn(vec![Choice {
+        id: "k".into(),
+        name: "Log in".into(),
+        about: "in a browser".into(),
+    }]));
+    assert_eq!(
+        (sheet(&talk).text.as_str(), &talk.state),
+        ("Sign in to go on\n\n[Log in]  in a browser", &State::SigningIn)
+    );
+    assert_eq!(presses(&talk), [("[Log in]".into(), Press::SignIn("k".into()))]);
+    talk.take(Event::Ready);
+    assert!(presses(&talk).is_empty());
+}

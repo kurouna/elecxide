@@ -42,6 +42,8 @@ crates/
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
   markdown/             Markdown を文書の木にする。pulldown-cmark を知るのはここだけ
   html/                 HTML を文書の木にする。外の部品は使わない
+  agent/                コーディングエージェントとの会話: 中立な言葉、状態、見せ方 (11 章)
+  acp/                  Agent Client Protocol。約束を知るのはここだけ
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
@@ -56,9 +58,10 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp }
 markdown → html → document    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document }            settings → { style, effects }
+editor → { transform, settings, git, compare, shell, calc, document, agent }            settings → { style, effects }
+acp → agent → { document, compare, style }
 syntax → { text, style }    effects → style    transform → text → constants
 calc → constants
 ```
@@ -69,7 +72,7 @@ calc → constants
 |:---|:---|
 | `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
 | `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`files/`。1 分野 1 ファイル |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`files/`。1 分野 1 ファイル |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
@@ -91,7 +94,7 @@ for e in editor.take_effects() { .. }          // ファイルを読む・書く
 let frame = editor.frame(&host);               // 表示する内容 (意味で表した色、カーソル、モードライン、候補)
 ```
 
-- `Host` は呼び出しごとに渡す借り物: クリップボードと、文字の幅の実測 (`TextMeasure`)。gpui ではどちらも `App` / `Window`
+- `Host` は呼び出しごとに渡す借り物: クリップボード (OS とのやり取りは専用のスレッドで行い、画面を待たせない) と、文字の幅の実測 (`TextMeasure`)。gpui ではどちらも `App` / `Window`
   のメソッドなので、`Editor` に持たせない。
 - `host::Session` が `Editor`・裏の仕事・変換エンジンをつなぐ。UI が持つのは `Session` だけ。UI を替えても進行の規則は変わらない。
 - 裏の仕事の完了は `wake: Arc<dyn Fn()>` で UI に知らせる。**ポーリングしない。**
@@ -242,8 +245,10 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
 - 本文のペインで働くコマンドは `Traits::TEXT` を付ける。dispatcher が引数を尋ねる前に `target()` へ移るので、コマンドは区別しない。
   バッファを出す所 (`show_buffer`、`visit`) も必ず `target()` を使う。サイドバーのペインの中身は入れ替わらない。
 - 分割・winner・`C-x o`・`C-x 1` は本文の木だけを見る。サイドバーは `Configuration` に入れない。
-- `BufferKind::Panel` は、バッファの一覧、最近の順、タブ、保存、プラグインから見えない。出すたびに作り、隠せば捨てる。
-- サイドバーは表の 1 行 `PanelSpec { name, title, edge, layer, stamp, build, follow }`。
+- `BufferKind::Panel` は、バッファの一覧、最近の順、タブ、保存、プラグインから見えない。
+- サイドバーは表の 1 行 `PanelSpec { name, title, edge, body }`。中身 `Body` は 2 種類。
+  - `Kept`: 使う人が書き込むなど、持ち続けるバッファ。縦に何枚でも並べられ、隠しても残る (エージェントの会話と依頼)。
+  - `List`: 元の状態から作り直す一覧 `ListSpec { layer, stamp, build, follow }`。出すたびに作り、隠せば捨てる。
   - `build(&mut Editor) -> Page`。行の行き先 `Target` が key を兼ね、作り直してもカーソルと上端が同じ行に残る。スクロールはしない。
   - `stamp` は元の状態の版を並べたもの。1 つでも違えば作り直す (足し合わせると、違う変わり方が同じ値になる)。
   - `follow` は、本文の側の今いる所 (見出し、ファイル、履歴の時点) が何番目かを答える。
@@ -457,7 +462,7 @@ elecxzy と意図して変えた挙動と、まだ採っていないテストは
    project-find-file、設定、最近のファイルと前の位置
 3. (済) 骨組みの作り直し: 状態の分割、設定の表、差し込み、サイドバー、タブ、押せる所、演出の層
 4. (済) 自動保存と外での変更の取り込み、セッション復元、サイドバーの中身 (ファイルツリー、アウトライン、Git、undo)、設定画面
-5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown は済)、AI コーディングエージェントのサイドバー (11 章)、翻訳、プラグイン
+5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown と HTML は済)、AI コーディングエージェントのサイドバー (済)、翻訳、プラグイン
 
 ## 11. 後の機能が載る所
 
@@ -496,38 +501,41 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
   外との通信が要るものは `host` の裏の仕事として足す。編集器が MCP サーバになること (elecxzy にはある) は、作らない。
 - プラグインの第一候補は WebAssembly。本体から隔離でき、JavaScript のエンジンを抱えずに済む。
 
-### AI コーディングエージェントのサイドバー (これから作る)
+### AI コーディングエージェントのサイドバー (済)
 
-VS Code や Zed のように、サイドバーで会話しながら編集を任せられるようにする。2026-12 に両方の公開文書と
-[Agent Client Protocol](https://agentclientprotocol.com/) (ACP) を調べ、今の骨組みに載ることを確かめた。
+VS Code や Zed のように、サイドバーで会話しながら編集を任せる (`C-c i`)。どの LLM かの違いは、下の層で消える。
 
-**つなぎ方は ACP。** エージェントを子プロセスとして起こし、標準入出力で 1 行 1 つの JSON をやり取りする
-([伝送](https://agentclientprotocol.com/protocol/v1/transports.md))。Claude、Codex、Gemini がこの形で使える
-([一覧](https://agentclientprotocol.com/get-started/agents.md))。編集器は、会社ごとの違いを知らないで済む。
-版は v1 から始める。[v2](https://agentclientprotocol.com/announcements/acp-v2-preview.md) は試験公開の段階。
-v2 では依頼への返事が番の終わりを意味しないので、「番が終わった」は初めから別の状態として持つ。
+```
+editor/commands/agent  サイドバー、依頼を書く所、許可の答え、選ぶ設定      … 相手の名前と、起動する行だけを知る
+        │  agent::Event (起きたこと) ／ agent::Order (頼むこと)
+agent                  中立な言葉、会話の状態 `Talk`、その見せ方 `document`   … 画面もプロセスも約束も知らない
+        │  trait Driver { begin, hear(行), tell(Order) } → Act { Write, Report, GiveUp }
+acp                    Agent Client Protocol v1 の `Client`                  … この約束を知るのはここだけ
+host/process/agent     子プロセスを動かし、行を Driver とやり取りする        … 中身は読まない
+```
 
-| 要るもの | 載る所 |
-|:---|:---|
-| 流れてくる文、道具の使用、計画 | `Task` の返事 (`done: false` で何度でも届く)。`grep` と同じく host で 50 ms ごとにまとめ、末尾だけを書き足す |
-| 依頼と中止を送る | `Effect::Tell`。シェルと同じもの |
-| 会話の表示 | 5.11 の `Document`。最初は `Rows` と `Face` で足りる |
-| 依頼を書く所 | 普通の編集できるバッファ。日本語入力も undo もそのまま効く |
-| 許可の問い | 会話の中の行 (`Thing` に会話と問いの番号)。ミニバッファも、選んでいるペインも取らない |
-| ファイルの書き換え | 外での変更の取り込み (6 章)。変更の前の写しと比べて見せる |
-| 変更ごとの採否 | 差分の一覧と `Block`。段階 5 の diff と同じ部品。戻すのは `HostEvent::Edits` |
+- **つなぎ役 (`Driver`) も sans-IO。** 届いた行を受けて、書く行と起きたことを返すだけなので、プロセス無しで試験できる。
+- **増やし方は 3 通り。** ACP を話すエージェントなら、設定 `agentServers` に名前と起動する行を書くだけ (よく使うものは
+  `agent::PRESETS`)。違う約束で話すプログラムなら、`Driver` を 1 つ書き、`host::worker::tasks` で選ぶ。LLM の API を直に呼ぶなら、
+  同じ `Event` と `Order` を話す仕事を `host` に足す。どれも、編集器と会話の見せ方は変わらない。
+- **モデルやモードも、名前では知らない。** 相手が選べると言ったものを `Knob` (名前、今の値、選択肢) として受け、モードラインと
+  `agent-set-option` にそのまま出す。
+- **エージェントの側が道具を持つ。** ファイルを読み書きし、コマンドを動かすのは相手のプロセス。編集器が見るのは「ディスクが変わった」で、
+  開いているバッファは外での変更の取り込み (6 章) が直す。ファイルと端末の口は使えないと名乗る
+  ([Claude のつなぎ役はその口を使わず](https://raw.githubusercontent.com/agentclientprotocol/claude-agent-acp/main/CHANGELOG.md)、v2 には無い)。
+  だから、送る前に、そのフォルダの未保存のファイルを保存するか尋ねる。
+- **会話と依頼は、別の `Body::Kept` のバッファ。** 依頼を書く所は普通の編集できるバッファなので、日本語入力も undo もキルもそのまま効く。
+  隠しても残り、仕事は続く。見えない間に問いが来るか終わると、エコー行で知らせる。
+- **会話は 1 つの `Talk` を、裏で並べ直す。** 項目は `Arc` で持つので、写しは安い。並べている間に届いた分は、終わってからまとめて並べる。
+  終わりを見ている間だけ、続きを追う。
+- **押せる所は、行き先で区別する。** 編集器の置いた許可のボタンや開閉は `Press` を書いた行き先で、エージェントの書いたリンクは必ず
+  `Press::Link` に包む。ボタンに見せかけたリンクを書かれても、許可したことにはならない。
+- **信頼はフォルダごと、git とは別に尋ねる** (`agentTrustedFolders`)。`gitTrustedRepositories` は「git が設定済みのプログラムを動かしてよい」という
+  答えなので、流用しない。ネットワークの上のフォルダでは動かさない。留めたサイドバーが次の起動で出ても、送るまで起こさない。
+- **「番が終わった」は、依頼への返事とは別の状態** (`Event::Rested`)。[v2](https://agentclientprotocol.com/announcements/acp-v2-preview.md) では返事が終わりを意味しない。
 
-先に決めておくこと:
-
-- **主な道は「ディスクが変わった」。** Claude のつなぎ役は編集器のファイルの口を使わず、自分で書く
-  ([記録](https://raw.githubusercontent.com/agentclientprotocol/claude-agent-acp/main/CHANGELOG.md))。v2 にはその口が無い。
-  だから v1 のファイルと端末の口は「使えない」と名乗り、依頼の前に未保存のバッファの保存を促す。
-- **動いている仕事へ送る口は 1 つ。** シェルと同じ `Effect::Tell` と `host/process` を使う。
-- **サイドバーの中身を 2 種類にする。** 今の 9 つは「作り直す一覧」で、隠すと捨てる。会話と下書きは「持ち続けるバッファ」にし、
-  隠しても残す。会話と下書きは、縦に積んだ別のバッファにする (1 つにすると、出力のたびに下書きの undo が消える)。
-  使うものが無いうちは作らない方針なので、この段階の最初に直す。種類を見ている所は 10 か所ほどで、後からでも大きな作り直しにならない。
-- **信頼は git と別に尋ねる。** `gitTrustedRepositories` は「git が設定済みのプログラムを動かしてよい」という答えなので、流用しない。
-  エージェントの送るパスとリンクは信用せず、使う人が押すまで開かない。UNC パスの規則もそのまま当てる。
+まだ無いもの: 前の会話の続きから始めること、`@` でのファイルの指定、`/` の補完、同時に 2 つ以上の会話、変更ごとの採否 (Git のサイドバーで戻せる)、
+端末でのサインイン、LLM の API を直に呼ぶこと。
 
 ### 候補として考えておくこと
 
@@ -640,3 +648,4 @@ v2 では依頼への返事が番の終わりを意味しないので、「番�
 | 問い合わせ置換の途中で、答えでないキーが捨てられる | 1 つの層だけ、下の層へ渡さない特別な決まりがあった | 決まりを無くし、「終わらせてから、いつもどおり」にそろえた |
 | 書きかけの mermaid の図で、理由の代わりに「道具が落ちた」と出る | 借り物の道具は誤りを必ず `Err` で返す、と見なしていた | 道具を呼ぶ 1 か所で受け止め、図の誤りとして返す (`mermaid::draw`) |
 | 後ろ向きの正規表現が、カーソルをまたぐ一致の中の短い一致を見落とす | 見つけてから長さで捨てており、「終わりはここまで」を式に伝えていなかった | 終わりの条件を式の側に持たせ、捨てる処理と上限を無くした (`Pattern::inside`) |
+| 候補の見えている名前を打っても、確定できない | 名前と値が同じ候補しか無かったので、値だけを比べていた | 確定は、見えている名前で決める (`Editor::accept`) |

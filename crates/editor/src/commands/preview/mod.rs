@@ -4,9 +4,10 @@
 //! `Task::Typeset` で、ここは並べ終わった `document::Sheet` を受け取るだけなので、読み方を替えても変わらない。
 
 mod link;
+pub(in crate::commands) mod looks;
 mod session;
 
-use document::{Format, LineKind};
+use document::{Form, Format, LineKind};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::{NONE, TEXT};
@@ -42,6 +43,7 @@ const fn actions(format: Format) -> &'static [(&'static str, &'static str)] {
 }
 
 const NOT_HERE: &str = "Not in a preview";
+const NO_LINK: &str = "No link at the cursor";
 
 pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
     CommandSpec::new(
@@ -160,10 +162,22 @@ impl Editor {
     /// 本文の `at` にあるリンクを開く。
     pub(crate) fn follow_link(&mut self, at: usize, host: &mut dyn Host) -> CommandResult {
         let buffer = self.buffer();
-        let form = buffer.form().cloned().ok_or(NOT_HERE)?;
-        let (_, link) =
-            form.links.iter().find(|(range, _)| range.contains(&at)).ok_or("No link at the cursor")?;
-        match link::resolve(link, buffer.dir()) {
+        let form = buffer.form().cloned().ok_or(NO_LINK)?;
+        let (_, link) = form.links.iter().find(|(range, _)| range.contains(&at)).ok_or(NO_LINK)?;
+        if self.is_agent_talk() {
+            return self.press_talk(link, host);
+        }
+        self.open_link(link, &form, host)
+    }
+
+    /// 書かれた行き先を開く。`form` は、今のバッファの見せ方。
+    pub(in crate::commands) fn open_link(
+        &mut self,
+        link: &str,
+        form: &Form,
+        host: &mut dyn Host,
+    ) -> CommandResult {
+        match link::resolve(link, self.buffer().dir()) {
             Some(Target::Anchor(name)) => {
                 let line = form.anchors.iter().find(|(anchor, _)| *anchor == name).map(|(_, line)| *line);
                 let line = line.ok_or_else(|| format!("No such anchor: #{name}"))?;

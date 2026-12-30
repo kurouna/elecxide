@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use style::Face;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::text::kill;
 use crate::commands::text::kill::summary;
 use crate::commands::text::rectangle;
@@ -40,32 +40,34 @@ pub(in crate::commands) const PANEL: PanelSpec = PanelSpec {
     name: "registers",
     title: "Registers",
     edge: Edge::Right,
-    layer: None,
-    stamp: |e| {
-        // 位置は本文の編集でずれる
-        let edited = e.features.registers.all.values().filter_map(|r| match r {
-            Register::Point { buffer, .. } => Some(e.buffers.get(*buffer)?.log().seq()),
-            _ => None,
-        });
-        std::iter::once(e.features.registers.version).chain(edited).collect()
-    },
-    build: |e| {
-        let mut page = Page::default();
-        for (name, register) in &e.features.registers.all {
-            let shown = match register {
-                Register::Text(kill) => summary(&kill.text),
-                Register::Point { buffer, at } => {
-                    let buffer = &e.buffers[*buffer];
-                    format!("{}:{}", buffer.name, buffer.text().line_of(at.at()) + 1)
-                }
-                Register::Windows(_) => "Window layout".into(),
-            };
-            let target = Target::Run { name: "use-register", arg: name.to_string() };
-            page.line(&format!("{name}  {shown}"), [(0..name.len_utf8(), Face::Keyword)], Some(target));
-        }
-        page.or_note("No registers yet (C-x r s to save one)")
-    },
-    follow: panel::STAYS,
+    body: Body::List(ListSpec {
+        layer: None,
+        stamp: |e| {
+            // 位置は本文の編集でずれる
+            let edited = e.features.registers.all.values().filter_map(|r| match r {
+                Register::Point { buffer, .. } => Some(e.buffers.get(*buffer)?.log().seq()),
+                _ => None,
+            });
+            std::iter::once(e.features.registers.version).chain(edited).collect()
+        },
+        build: |e| {
+            let mut page = Page::default();
+            for (name, register) in &e.features.registers.all {
+                let shown = match register {
+                    Register::Text(kill) => summary(&kill.text),
+                    Register::Point { buffer, at } => {
+                        let buffer = &e.buffers[*buffer];
+                        format!("{}:{}", buffer.name, buffer.text().line_of(at.at()) + 1)
+                    }
+                    Register::Windows(_) => "Window layout".into(),
+                };
+                let target = Target::Run { name: "use-register", arg: name.to_string() };
+                page.line(&format!("{name}  {shown}"), [(0..name.len_utf8(), Face::Keyword)], Some(target));
+            }
+            page.or_note("No registers yet (C-x r s to save one)")
+        },
+        follow: panel::STAYS,
+    }),
 };
 
 const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_| "Register: ".into())];

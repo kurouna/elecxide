@@ -379,7 +379,7 @@ impl Editor {
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
         // 比べている間も、左右の行がずれるので折り返さない
         let is_aligned = view.is_rectangle() || view.line_marks.is_some();
-        let wrap = if place == Place::Field || is_aligned || buffer.kind == BufferKind::Panel {
+        let wrap = if place == Place::Field || is_aligned || buffer.is_panel_list() {
             None
         } else if buffer.visual_line || form.is_some() {
             Some(Wrap::Word)

@@ -1,0 +1,130 @@
+//! どのエージェントと、どんな設定で話すか。
+
+use ::agent::{Knob, Order as Wish};
+use serde_json::json;
+use settings::Setting;
+
+use super::{NOT_RUNNING, PANEL, SET_OPTION, names};
+use crate::command::{
+    Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, NOTHING, Picker, Source,
+};
+use crate::commands::NONE;
+use crate::commands::prompt::matching;
+use crate::editor::Editor;
+
+pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new("agent-select", "Choose the coding agent of the sidebar", NONE, |c| {
+        let setting = Setting::find("agent").ok_or("No such setting")?;
+        c.editor.change_setting(setting, json!(c.arg(0)));
+        let is_kept = c.editor.is_agent_running();
+        c.echo(if is_kept {
+            format!("The next conversation will be with {} (M-x agent-new-conversation)", c.arg(0))
+        } else {
+            format!("The agent is {} now", c.arg(0))
+        });
+        Ok(())
+    })
+    .args(&[ArgSpec::new(
+        Source::Pick(&Picker {
+            history: "",
+            candidates: |ask, typed| matching(names(ask.editor.settings()), typed),
+            accepts: Accepts::One,
+            select: NOTHING,
+        }),
+        |ask| format!("Agent (now {}): ", ask.editor.settings().agent),
+    )
+    .about(|e, name| {
+        let known = ::agent::PRESETS.iter().find(|p| p.name == name).map(|p| p.line);
+        let line = e.settings().agents.get(name).map(String::as_str).or(known);
+        [line.unwrap_or_default().into(), String::new()]
+    })]),
+    CommandSpec::new(SET_OPTION, "Choose the model, mode or another option of the coding agent", NONE, set)
+        .args(&[
+            ArgSpec::new(
+                Source::Pick(&Picker {
+                    history: "",
+                    candidates: |ask, typed| {
+                        labelled(
+                            knobs(ask.editor).iter().map(|k| (&*k.id, format!("{}: {}", k.name, k.shown()))),
+                            typed,
+                        )
+                    },
+                    accepts: Accepts::One,
+                    select: NOTHING,
+                }),
+                |_| "Option of the agent: ".into(),
+            ),
+            ArgSpec::new(
+                Source::Pick(&Picker {
+                    history: "",
+                    candidates: |ask, typed| {
+                        let knob = chosen(ask);
+                        labelled(
+                            knob.iter().flat_map(|k| &k.choices).map(|c| (&*c.id, c.name.clone())),
+                            typed,
+                        )
+                    },
+                    accepts: Accepts::One,
+                    select: |ask, _, all| {
+                        all.iter().position(|c| Some(&c.value) == chosen(ask).map(|k| &k.value))
+                    },
+                }),
+                |ask| format!("{}: ", chosen(ask).map_or("Value", |k| &k.name)),
+            )
+            .about(|e, value| {
+                let choices = knobs(e).iter().flat_map(|k| &k.choices);
+                [
+                    choices.into_iter().find(|c| c.id == value).map(|c| c.about.clone()).unwrap_or_default(),
+                    String::new(),
+                ]
+            }),
+        ])
+        .requires(|e| {
+            if knobs(e).is_empty() { Err("The agent has no options to choose".into()) } else { Ok(()) }
+        }),
+];
+
+fn knobs(editor: &Editor) -> &[Knob] {
+    editor.features.agent.as_ref().map_or(&[], |a| &a.talk.knobs)
+}
+
+fn chosen<'a>(ask: &Ask<'a>) -> Option<&'a Knob> {
+    knobs(ask.editor).iter().find(|k| ask.args.first() == Some(&k.id))
+}
+
+/// 値と、見せる名前。名前で絞り込む。
+fn labelled<'a>(all: impl Iterator<Item = (&'a str, String)>, typed: &str) -> Vec<Candidate> {
+    let mut all: Vec<_> = all.collect();
+    let found = matching(all.iter().map(|(_, label)| label.as_str()), typed);
+    // 同じ名前のものが 2 つあっても、それぞれの値にする
+    let mut take = |label: &str| all.iter().position(|(_, l)| l == label).map(|i| all.remove(i));
+    let found = found.iter().filter_map(|c| take(c.label()));
+    found.map(|(value, label)| Candidate::labelled(value.to_owned(), label)).collect()
+}
+
+fn set(c: &mut Context<'_>) -> CommandResult {
+    if !c.editor.features.panels.is_shown(&PANEL) && !c.editor.is_agent_running() {
+        return Err(NOT_RUNNING.into());
+    }
+    let (knob, value) = (c.arg(0).to_owned(), c.arg(1).to_owned());
+    c.editor.tell_agent(Wish::Turn { knob, value })
+}
+
+impl Editor {
+    /// モードラインに出す、選べる設定の今の値。
+    pub(crate) fn agent_choices(
+        &self,
+        buffer: crate::model::buffer::BufferId,
+    ) -> Vec<(&'static str, String)> {
+        let agent = self.features.agent.as_ref().filter(|a| a.composer == buffer);
+        agent.iter().flat_map(|a| &a.talk.knobs).map(|k| (SET_OPTION, k.shown().to_owned())).collect()
+    }
+
+    /// モードラインに出す、会話の名前。
+    pub(crate) fn agent_title(&self, buffer: crate::model::buffer::BufferId) -> Option<String> {
+        let agent = self.features.agent.as_ref().filter(|a| a.shown == buffer)?;
+        let used = agent.talk.usage.filter(|(_, size)| *size > 0);
+        let used = used.map(|(used, size)| format!("  {}%", used.saturating_mul(100) / size));
+        Some(format!("{}{}", agent.name, used.unwrap_or_default()))
+    }
+}

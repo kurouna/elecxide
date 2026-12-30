@@ -92,8 +92,11 @@ pub struct Selected {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModeLine {
-    /// サイドバーなら、出したままにするか。
+    pub is_panel: bool,
+    /// 出したままにするか。サイドバーのいちばん上のペインだけが持つ。
     pub pinned: Option<bool>,
+    /// ここで選べる設定の、今の値と、選ぶコマンド。
+    pub choices: Vec<(&'static str, String)>,
     /// 作って見せる一覧。文字コードや言語は意味が無いので出さない。
     pub is_list: bool,
     /// ここで使うコマンドと、そのキーと名前。
@@ -132,17 +135,21 @@ const BAR: &str = " | ";
 impl ModeLine {
     /// 左に寄せるものと、右に寄せるもの。
     pub fn segments(&self) -> [Vec<Segment>; 2] {
+        if self.is_panel { self.panel() } else { [self.left(), self.right()] }
+    }
+
+    fn panel(&self) -> [Vec<Segment>; 2] {
+        let segment = |rank: u8, (command, text): &(&'static str, String)| {
+            Segment::new(rank, Tone::Quiet, text).after("  ").runs(command)
+        };
+        let mut right: Vec<_> = self.choices.iter().map(|c| segment(rank::MODE, c)).collect();
+        right.extend(self.actions.iter().map(|a| segment(rank::CONTEXT, a)));
         if let Some(is_pinned) = self.pinned {
             let (pin, tone) = if is_pinned { ("pinned", Tone::Plain) } else { ("pin", Tone::Quiet) };
-            return [
-                vec![Segment::new(rank::ALWAYS, Tone::Strong, &self.name)],
-                vec![
-                    Segment::new(rank::PLACE, tone, pin).runs("panel-toggle-pin"),
-                    Segment::new(rank::ALWAYS, Tone::Quiet, "×").after("  ").runs("delete-window"),
-                ],
-            ];
+            right.push(Segment::new(rank::PLACE, tone, pin).after("  ").runs("panel-toggle-pin"));
+            right.push(Segment::new(rank::ALWAYS, Tone::Quiet, "×").after("  ").runs("delete-window"));
         }
-        [self.left(), self.right()]
+        [vec![Segment::new(rank::ALWAYS, Tone::Strong, &self.name)], right]
     }
 
     /// 状態と、ファイルのパスか名前。
@@ -242,8 +249,14 @@ impl Editor {
         rows: &Rows<'_>,
     ) -> ModeLine {
         if buffer.kind == BufferKind::Panel {
-            let pinned = Some(self.features.panels.is_pinned(window));
-            return ModeLine { pinned, name: buffer.name.clone(), ..ModeLine::default() };
+            return ModeLine {
+                is_panel: true,
+                pinned: self.features.panels.pin(window),
+                choices: self.agent_choices(view.buffer),
+                actions: self.actions_of(buffer),
+                name: self.agent_title(view.buffer).unwrap_or_else(|| buffer.name.clone()),
+                ..ModeLine::default()
+            };
         }
         let is_active = window == self.windows.target();
         let text = buffer.text();
@@ -259,7 +272,9 @@ impl Editor {
                 .then(|| text.chunks(r).map(|chunk| chunk.chars().count()).sum()),
         });
         ModeLine {
+            is_panel: false,
             pinned: None,
+            choices: Vec::new(),
             is_list: buffer.is_driven_by_keys(),
             actions: self.actions_of(buffer),
             wrap: rows

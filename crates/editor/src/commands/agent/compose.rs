@@ -1,0 +1,153 @@
+//! 依頼を書く所。
+
+use super::{NOT_RUNNING, PANEL, SEND, TRUST, trusted};
+use crate::command::{CommandResult, CommandSpec, Context};
+use crate::commands::NONE;
+use crate::commands::prompt::yes_or_no;
+use crate::editor::Editor;
+use crate::model::buffer::BufferId;
+use crate::model::undo::EditKind;
+use crate::outside::paths;
+
+pub(super) const COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new(SEND, "Send what is written to the coding agent", NONE, send).args(&[
+        TRUST,
+        yes_or_no(|ask| {
+            let names = ask.editor.names(&ask.editor.modified_for_agent());
+            format!("Save {names} first, so that the agent sees the changes? (y or n) ")
+        })
+        .needed(|ask| {
+            let e = ask.editor;
+            let is_refused = ask.args.first().is_some_and(|a| a == "n");
+            !is_refused && !e.composed().trim().is_empty() && !e.modified_for_agent().is_empty()
+        }),
+    ]),
+    CommandSpec::new("agent-previous-message", "Bring back the message sent before", NONE, |c| recall(c, -1)),
+    CommandSpec::new("agent-next-message", "Bring back the message sent after", NONE, |c| recall(c, 1)),
+    CommandSpec::new(
+        "agent-add-context",
+        "Add the region or the file to the message for the coding agent",
+        NONE,
+        add_context,
+    ),
+];
+
+fn send(c: &mut Context<'_>) -> CommandResult {
+    let text = c.editor.composed();
+    if text.trim().is_empty() {
+        return Err("Type a message first".into());
+    }
+    if !c.editor.is_agent_running() {
+        trusted(c, false)?;
+        c.editor.start_agent()?;
+    }
+    if c.arg(1) == "y" {
+        let modified = c.editor.modified_for_agent();
+        c.editor.save_buffers(&modified)?;
+    }
+    let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
+    agent.sent.push(&text);
+    agent.talk.queue.push_back(text);
+    agent.version += 1;
+    c.editor.compose("");
+    // 読み返していても、送ったら続きを見せる
+    c.editor.show_end_of_talk();
+    Ok(())
+}
+
+fn recall(c: &mut Context<'_>, direction: isize) -> CommandResult {
+    let typed = c.editor.composed();
+    let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
+    let text = agent.sent.recall(typed, direction)?;
+    c.editor.compose(&text);
+    Ok(())
+}
+
+/// 選んでいる所か、ファイルの名前を書き足す。エージェントが読めないものは、中身を書く。
+fn add_context(c: &mut Context<'_>) -> CommandResult {
+    let e = &mut *c.editor;
+    let (view, dir) = (e.windows.target_view(), e.agent_dir(false));
+    let buffer = &e.buffers[view.buffer];
+    let text = buffer.text();
+    let region = view.region(text).filter(|r| !r.is_empty());
+    let name = buffer.path.as_ref().map(|path| {
+        let inside = paths::below(path, &dir, &e.env);
+        inside.unwrap_or_else(|| path.clone()).to_string_lossy().replace('\\', "/")
+    });
+    let added = match (name, region) {
+        (None, None) => return Err("Select some text first: this buffer has no file".into()),
+        (Some(name), None) => name,
+        (name, Some(region)) => {
+            let last = if text.line_start(text.line_of(region.end)) == region.end {
+                region.end - 1
+            } else {
+                region.end
+            };
+            let lines = [region.start, last.max(region.start)].map(|at| text.line_of(at) + 1);
+            let name = name.unwrap_or_else(|| buffer.name.clone());
+            let chosen = text.slice(region);
+            // 中身に同じ囲みがあっても、終わりと読まれない長さにする
+            let ticks = chosen.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1;
+            let fence = "`".repeat(ticks);
+            format!("{name}:{}-{}\n{fence}\n{}\n{fence}", lines[0], lines[1], chosen.trim_end_matches('\n'))
+        }
+    };
+    if !e.features.panels.is_shown(&PANEL) {
+        e.open_panel(&PANEL);
+    }
+    let before = e.composed();
+    let gap = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
+    e.compose(&format!("{before}{gap}{added}\n"));
+    let composer = e.features.agent.as_ref().and_then(|a| e.features.panels.pane_of(a.composer));
+    composer.into_iter().for_each(|window| e.windows.select(window));
+    Ok(())
+}
+
+impl Editor {
+    fn composer(&self) -> Option<BufferId> {
+        self.features.agent.as_ref().map(|a| a.composer)
+    }
+
+    /// 書いてある依頼。
+    pub(super) fn composed(&self) -> String {
+        self.composer().and_then(|id| self.buffers.get(id)).map(|b| b.text().to_string()).unwrap_or_default()
+    }
+
+    /// 依頼を書き替え、カーソルを終わりに置く。書く所を選んでいれば、undo で戻せる。
+    fn compose(&mut self, text: &str) {
+        let Some(id) = self.composer() else { return };
+        if self.view().buffer == id {
+            let mut doc = self.doc();
+            let all = 0..doc.len();
+            return doc.replace_to(all, text, EditKind::Paste, text.len());
+        }
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        buffer.write_as_owner(&[(0..buffer.text().len(), text)]);
+        buffer.last_point = text.len();
+        let shown = self.windows.place_cursors(id, &self.buffers[id], text.len());
+        self.display.reveals.extend(shown);
+    }
+
+    /// まだ送っていない依頼を、書く所に戻す。
+    pub(super) fn unqueue_all(&mut self) {
+        let Some(agent) = &mut self.features.agent else { return };
+        if agent.talk.queue.is_empty() {
+            return;
+        }
+        let queued: Vec<_> = agent.talk.queue.drain(..).collect();
+        agent.version += 1;
+        let typed = Some(self.composed()).filter(|typed| !typed.is_empty());
+        let all: Vec<_> = queued.into_iter().chain(typed).collect();
+        self.compose(&all.join("\n\n"));
+    }
+
+    /// エージェントの仕事をするフォルダにある、書き換えて保存していないファイル。
+    pub(super) fn modified_for_agent(&self) -> Vec<BufferId> {
+        let dir = self.agent_dir(false);
+        let is_seen = |id: &BufferId| {
+            let path = self.buffers.get(*id).and_then(|b| b.path.as_ref());
+            path.is_some_and(|path| paths::below(path, &dir, &self.env).is_some())
+        };
+        self.modified().into_iter().filter(is_seen).collect()
+    }
+}

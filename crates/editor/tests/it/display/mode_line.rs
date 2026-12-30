@@ -99,6 +99,7 @@ fn every_part_that_can_be_pressed_runs_a_command() {
     for outside in [Outside::Same, Outside::Changed, Outside::Gone] {
         for (pinned, wrap) in [(None, "Word"), (None, "Wrap"), (Some(true), ""), (Some(false), "")] {
             let m = ModeLine {
+                is_panel: pinned.is_some(),
                 pinned,
                 wrap: Some(wrap),
                 outside,

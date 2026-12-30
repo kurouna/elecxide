@@ -3,10 +3,11 @@
 //! 出力の範囲は書き換えられない。その終わりが、入力の始まり。
 
 use ::shell::{Added, Incoming};
-use constants::shell::{HISTORY_MAX, KEEP_BYTES};
+use constants::shell::KEEP_BYTES;
 
 use crate::command::{CommandResult, CommandSpec, Context, Traits};
 use crate::commands::LAYOUT;
+use crate::commands::history::Sent;
 use crate::editor::Editor;
 use crate::event::{Effect, Order, Reply, Request, Task};
 use crate::input::keymap::Layer;
@@ -33,10 +34,7 @@ pub(crate) struct Shell {
     /// 動いていなければ `None`。
     request: Option<Request>,
     incoming: Incoming,
-    /// 送った行。古い順。
-    history: Vec<String>,
-    /// 履歴の中の位置と、たどる前に打っていた文字。
-    recalled: Option<(usize, String)>,
+    sent: Sent,
     /// 止める合図を送ってから、まだ何も言ってこない。
     is_interrupted: bool,
 }
@@ -94,36 +92,17 @@ fn send(c: &mut Context<'_>) -> CommandResult {
     doc.set_cursor(end);
     let shell = here(c.editor)?;
     shell.incoming.start_line();
-    (shell.recalled, shell.is_interrupted) = (None, false);
-    if !line.trim().is_empty() && shell.history.last() != Some(&line) {
-        shell.history.push(line.clone());
-        if shell.history.len() > HISTORY_MAX {
-            shell.history.remove(0);
-        }
-    }
+    shell.is_interrupted = false;
+    shell.sent.push(&line);
     c.editor.effects.push(Effect::Tell(request, Order::Line(line)));
     Ok(())
 }
 
-fn recall(c: &mut Context<'_>, direction: i64) -> CommandResult {
+fn recall(c: &mut Context<'_>, direction: isize) -> CommandResult {
     let doc = c.doc();
     let input = doc.buffer.protected_end()..doc.len();
     let typed = doc.text().slice(input.clone()).into_owned();
-    let shell = here(c.editor)?;
-    let last = shell.history.len();
-    let (at, draft) = shell.recalled.take().unwrap_or((last, typed));
-    let to = at.checked_add_signed(direction as isize).filter(|to| *to <= last);
-    let line = match to {
-        None => {
-            shell.recalled = (at < last).then_some((at, draft));
-            return Err(if direction < 0 { "No earlier line" } else { "No later line" }.into());
-        }
-        Some(to) if to == last => draft,
-        Some(to) => {
-            shell.recalled = Some((to, draft));
-            shell.history[to].clone()
-        }
-    };
+    let line = here(c.editor)?.sent.recall(typed, direction)?;
     let end = input.start + line.len();
     c.doc().replace_to(input, &line, EditKind::Paste, end);
     Ok(())
@@ -160,8 +139,7 @@ impl Editor {
                     buffer: id,
                     request: None,
                     incoming: Incoming::default(),
-                    history: Vec::new(),
-                    recalled: None,
+                    sent: Sent::default(),
                     is_interrupted: false,
                 });
                 (id, false)

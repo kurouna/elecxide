@@ -224,7 +224,24 @@ impl Buffer {
 
     /// サイドバーの中身。
     pub(crate) fn panel(title: &str, line_ending: LineEnding) -> Self {
-        Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending) }
+        let (_, _, listing) = Page::default().finish();
+        Self { kind: BufferKind::Panel, listing: Some(listing), ..Self::listing(title, line_ending) }
+    }
+
+    /// サイドバーに出しておく、一覧ではない中身。読み取り専用でなければ、文字を打てる。
+    pub(crate) fn sidebar(title: &str, layer: Layer, read_only: bool, line_ending: LineEnding) -> Self {
+        Self {
+            kind: BufferKind::Panel,
+            layer: Some(layer),
+            read_only,
+            visual_line: true,
+            ..Self::new(title, String::new(), UTF8.into(), line_ending)
+        }
+    }
+
+    /// サイドバーの一覧。行が項目なので、折り返さず、共通のキーが効く。
+    pub(crate) fn is_panel_list(&self) -> bool {
+        self.kind == BufferKind::Panel && self.listing.is_some()
     }
 
     /// 一覧の中身を入れ替える。
@@ -237,7 +254,9 @@ impl Buffer {
 
     /// 一覧やプレビューのように、文字のキーで操作する。
     pub(crate) fn is_driven_by_keys(&self) -> bool {
-        self.listing.is_some() || self.kind == BufferKind::Listing && self.layer.is_some()
+        self.listing.is_some()
+            || self.kind == BufferKind::Listing && self.layer.is_some()
+            || self.kind == BufferKind::Panel && self.read_only
     }
 
     /// 書式のある文書にする。違う所だけを変えるので、見ている位置は残る。

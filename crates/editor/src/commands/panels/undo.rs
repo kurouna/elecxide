@@ -6,7 +6,7 @@ use constants::display::UNDO_SUMMARY_CHARS;
 use style::Face;
 
 use crate::command::{ArgSpec, CommandSpec, Source};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE, READ_ONLY};
 use crate::editor::Editor;
 use crate::model::listing::{More, Page, Target};
@@ -19,14 +19,21 @@ pub(in crate::commands) const HISTORY: PanelSpec = PanelSpec {
     name: "undo-history",
     title: "Undo History",
     edge: Edge::Right,
-    layer: None,
-    stamp: |e| {
-        let id = e.windows.target_view().buffer;
-        let buffer = &e.buffers[id];
-        vec![u64::from(id.0), buffer.log().seq(), buffer.undo_steps() as u64, u64::from(buffer.is_modified())]
-    },
-    build,
-    follow: |e, _| Some(e.buffers[e.windows.target_view().buffer].history.now_at()),
+    body: Body::List(ListSpec {
+        layer: None,
+        stamp: |e| {
+            let id = e.windows.target_view().buffer;
+            let buffer = &e.buffers[id];
+            vec![
+                u64::from(id.0),
+                buffer.log().seq(),
+                buffer.undo_steps() as u64,
+                u64::from(buffer.is_modified()),
+            ]
+        },
+        build,
+        follow: |e, _| Some(e.buffers[e.windows.target_view().buffer].history.now_at()),
+    }),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[

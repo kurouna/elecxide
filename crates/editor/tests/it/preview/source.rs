@@ -1,6 +1,6 @@
 //! 元の本文が閉じられたり、名前や場所を変えたりしたとき。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use constants::preview::MAX_BYTES;
 use editor::{Effect, Input, Request, Task};
@@ -117,6 +117,8 @@ proptest! {
         resize(&mut h, 80, 20);
         open(&mut h, "docs/a.md", "# a\n\ntext\n");
         h.hold = true;
+        // プレビューと、その元。元を閉じた後に、別のバッファが同じ名前になることがあるので、出たときの番号で覚える
+        let mut sources = BTreeMap::new();
         for step in &steps {
             match *step {
                 "reply" => h.reply_once(),
@@ -126,23 +128,27 @@ proptest! {
             let gone: BTreeSet<_> =
                 h.effects.iter().filter_map(|e| if let Effect::Cancel(r) = e { Some(*r) } else { None }).collect();
             let running = asked(&h).into_iter().filter(|request| !gone.contains(request)).count();
-            let names: Vec<_> = h.editor.buffers().map(|(_, b)| b.name.clone()).collect();
-            let source = |name: &String| Some(name.split_once("Preview: ")?.1.strip_suffix('*')?.to_owned());
-            let live = names.iter().filter_map(source).filter(|source| names.contains(source)).count();
-            prop_assert!(running <= live, "{running} {names:?}");
+            let buffers: BTreeMap<_, _> = h.editor.buffers().map(|(id, b)| (id, b.name.clone())).collect();
+            for (id, name) in &buffers {
+                let Some(source) = name.split_once("Preview: ").and_then(|(_, n)| n.strip_suffix('*')) else { continue };
+                let named = buffers.iter().find(|(_, name)| *name == source).map(|(id, _)| *id);
+                sources.entry(*id).or_insert(named);
+            }
+            let live = sources.iter().filter(|(id, _)| buffers.contains_key(id)).filter_map(|(_, source)| *source);
+            let live = live.filter(|source| buffers.contains_key(source)).count();
+            prop_assert!(running <= live, "{running} {buffers:?}");
         }
         h.reply();
         h.elapse();
-        let named = |name: &str| h.editor.buffers().find(|(_, b)| b.name == name).map(|(_, b)| b.text().to_string());
         for w in &h.frame().windows {
-            let Some((_, buffer)) = h.editor.buffers().find(|(id, _)| *id == w.buffer) else { continue };
-            let Some(source) = buffer.name.strip_prefix("*Markdown Preview: ").and_then(|n| n.strip_suffix('*')) else {
-                continue;
-            };
-            // 元が閉じられていれば、最後に見せたもののまま
-            if let Some(source) = named(source) {
-                let expected = read_markdown(&source);
-                prop_assert_eq!(buffer.text().to_string(), expected, "{:?}", &steps);
+            // 元が閉じられていれば、最後に見せたもののまま。名前を付けて保存したものは、もうプレビューではない
+            let source = sources.get(&w.buffer).copied().flatten().and_then(|id| h.editor.buffer_of(id));
+            let shown = h.editor.buffer_of(w.buffer).filter(|b| b.name.contains("Preview: "));
+            if let (Some(source), Some(shown)) = (source, shown) {
+                let source = source.text().to_string();
+                let is_markdown = shown.name.starts_with("*Markdown");
+                let expected = if is_markdown { read_markdown(&source) } else { source };
+                prop_assert_eq!(shown.text().to_string(), expected, "{:?}", &steps);
             }
         }
     }

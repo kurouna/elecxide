@@ -26,8 +26,8 @@ pub use display::mode_line::{ModeLine, Segment, Selected, Tone, drop_segments};
 pub use editor::{Block, Editor};
 pub use event::{
     Action, DirEntry, Effect, FileList, FileMatches, FileState, FolderComparison, GrepQuery, Handled,
-    HostEvent, Input, Likeness, LoadedFile, MatchedLine, OpenError, Order, Outcome, Preedit, Project,
-    Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
+    HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome, Preedit,
+    Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
     SearchSummary, Store, Symbol, Task,
 };
 pub use extension::{Edits, Invocation};

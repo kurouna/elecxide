@@ -1,8 +1,9 @@
 //! 値の種類ごとの、読み書きと検査。
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::values::Settings;
 
@@ -35,6 +36,8 @@ pub(crate) enum Kind {
     Path(Field<Option<PathBuf>>),
     /// フォルダの並び。打ち込むときと見せるときは `;` で区切る。
     Folders(Field<Vec<PathBuf>>),
+    /// 名前と、起動する行。打ち込むときと見せるときも、JSON のまま。行には、どんな区切りの文字も入りうる。
+    Lines(Field<BTreeMap<String, String>>),
 }
 
 /// 空の書体や置き場所を、打ち込むときと見せるときの言葉。
@@ -59,6 +62,15 @@ pub fn show_fonts(fonts: &[String]) -> String {
     if fonts.is_empty() { UNSET.into() } else { joined(fonts) }
 }
 
+/// 名前も行も、空ではいけない。
+fn lines(value: &Value) -> Option<BTreeMap<String, String>> {
+    let line = |(name, line): (&String, &Value)| {
+        let line = line.as_str().filter(|line| !line.trim().is_empty() && !name.trim().is_empty())?;
+        Some((name.clone(), line.to_owned()))
+    };
+    value.as_object()?.iter().map(line).collect()
+}
+
 impl Kind {
     pub fn get(&self, settings: &Settings) -> Value {
         match self {
@@ -69,6 +81,9 @@ impl Kind {
             Self::Fonts(f) => joined((f.get)(settings)).into(),
             Self::Folders(f) => {
                 (f.get)(settings).iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().into()
+            }
+            Self::Lines(f) => {
+                Value::Object((f.get)(settings).iter().map(|(k, v)| (k.clone(), v.as_str().into())).collect())
             }
             Self::Path(f) => {
                 (f.get)(settings).as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()).into()
@@ -106,6 +121,7 @@ impl Kind {
                 let names = value.as_array()?.iter().map(|v| v.as_str());
                 *(f.get_mut)(settings) = names.map(|n| n.map(PathBuf::from)).collect::<Option<_>>()?;
             }
+            Self::Lines(f) => *(f.get_mut)(settings) = lines(value)?,
         }
         Some(())
     }
@@ -137,6 +153,11 @@ impl Kind {
                 let names = word.split(FOLDER_MARK).map(str::trim).filter(|n| !n.is_empty());
                 Ok(names.collect::<Vec<_>>().into())
             }
+            Self::Lines(_) if word == UNSET => Ok(Value::Object(Map::new())),
+            Self::Lines(_) => {
+                let value = serde_json::from_str(word).ok().filter(|value| lines(value).is_some());
+                value.ok_or_else(|| r#"Write it as {"name": "command line"}"#.into())
+            }
         }
     }
 
@@ -145,6 +166,7 @@ impl Kind {
             Value::Bool(on) => if *on { "on" } else { "off" }.into(),
             Value::String(s) if s.is_empty() => UNSET.into(),
             Value::Array(all) if all.is_empty() => UNSET.into(),
+            Value::Object(all) if all.is_empty() => UNSET.into(),
             Value::Array(all) => {
                 let names: Vec<_> = all.iter().filter_map(Value::as_str).collect();
                 names.join(&format!("{FOLDER_MARK} "))

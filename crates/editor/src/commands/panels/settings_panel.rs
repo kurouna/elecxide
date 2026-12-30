@@ -5,7 +5,7 @@ use settings::{SECTIONS, Setting};
 use style::Face;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
@@ -27,10 +27,12 @@ pub(in crate::commands) const SETTINGS: PanelSpec = PanelSpec {
     name: "settings",
     title: "Settings",
     edge: Edge::Right,
-    layer: Some(LAYER),
-    stamp: |e| vec![e.features.settings_panel.version, e.settings_version],
-    build,
-    follow: |e, _| e.features.settings_panel.at,
+    body: Body::List(ListSpec {
+        layer: Some(LAYER),
+        stamp: |e| vec![e.features.settings_panel.version, e.settings_version],
+        build,
+        follow: |e, _| e.features.settings_panel.at,
+    }),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[

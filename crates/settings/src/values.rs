@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use constants::editing::{AUTO_SAVE_MINUTES, DATETIME_FORMAT};
@@ -112,6 +113,12 @@ pub struct Settings {
     pub agent_timeout: usize,
     /// これより長い文字は、送る前に確かめる。0 なら確かめない。
     pub agent_confirm_chars: usize,
+    /// サイドバーで話すエージェントの名前。
+    pub agent: String,
+    /// 使う人が足したエージェントの、名前と起動する行。初めからあるものと同じ名前なら、こちらを使う。
+    pub agents: BTreeMap<String, String>,
+    /// エージェントに触らせてよいフォルダ。
+    pub agent_folders: Vec<PathBuf>,
 
     // カーソルと演出
     pub cursor_shape: CursorShape,
@@ -167,6 +174,9 @@ impl Default for Settings {
             codex_command: "codex exec --skip-git-repo-check -".into(),
             agent_timeout: AGENT_TIMEOUT,
             agent_confirm_chars: CONFIRM_CHARS,
+            agent: constants::agent::DEFAULT.into(),
+            agents: BTreeMap::new(),
+            agent_folders: Vec::new(),
             cursor_shape: CursorShape::Bar,
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),

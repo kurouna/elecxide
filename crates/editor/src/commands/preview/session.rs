@@ -2,19 +2,16 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use constants::preview::{COPIED_SECONDS, MAX_BYTES};
-use document::{Drawings, Format, Ink};
-use serde_json::{Map, Value};
-use settings::Settings;
-use style::Part;
+use document::{Drawings, Format};
 
+use super::looks::{Looks, ink};
 use super::{LAYER, actions};
 use crate::display::{self, Rows};
 use crate::editor::Editor;
-use crate::event::{Reply, Request, Task};
+use crate::event::{Manuscript, Reply, Request, Task};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
@@ -48,53 +45,6 @@ struct Running {
     looks: Looks,
     /// 途中の返事を見せた。残りは図だけなので、本文が変わればやめて、頼み直す。
     is_shown: bool,
-}
-
-/// 本文のほかに、絵を変えるもの。
-#[derive(Clone, Debug, PartialEq)]
-struct Looks {
-    theme: String,
-    colors: Map<String, Value>,
-    font: String,
-    size: usize,
-    /// 画像を探し始めるフォルダ。
-    dir: Option<PathBuf>,
-}
-
-impl Looks {
-    fn is(&self, settings: &Settings, dir: Option<&Path>) -> bool {
-        self.dir.as_deref() == dir
-            && self.theme == settings.theme
-            && self.colors == settings.colors
-            && self.size == settings.font_size
-            && self.font == font(settings)
-    }
-
-    fn of(settings: &Settings, dir: Option<&Path>) -> Self {
-        Self {
-            theme: settings.theme.clone(),
-            colors: settings.colors.clone(),
-            font: font(settings).into(),
-            size: settings.font_size,
-            dir: dir.map(ToOwned::to_owned),
-        }
-    }
-}
-
-/// 空なら、OS の標準の書体。
-fn font(settings: &Settings) -> &str {
-    settings.fonts.first().map_or("", String::as_str)
-}
-
-fn ink(settings: &Settings) -> Ink {
-    let theme = settings.theme();
-    Ink {
-        background: theme.color(Part::Background),
-        foreground: theme.color(Part::Foreground),
-        is_dark: theme.is_dark(),
-        font: font(settings).into(),
-        size: settings.font_size as f32,
-    }
 }
 
 /// 元のどこを見せるか。
@@ -233,8 +183,7 @@ impl Editor {
         }
         let looks = Looks::of(settings, source.dir());
         let task = (source.text().len() <= MAX_BYTES).then(|| Task::Typeset {
-            text: source.text().clone(),
-            format: preview.format,
+            manuscript: Manuscript::Text(source.text().clone(), preview.format),
             ink: ink(settings),
             dir: looks.dir.clone(),
             drawings: preview.drawings.clone(),

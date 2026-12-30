@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+use agent::{Event, Question, Speaker, ToolChange};
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
-    OpenError, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
+    OpenError, Order, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -20,6 +21,9 @@ const KEYS: &[&str] = &[
     "M-g p",
     "C-'",
     "C-x p f",
+    "C-c i",
+    "C-c I",
+    "C-c C-c",
     "C-c c",
     "C-c b",
     "C-c w",
@@ -191,6 +195,21 @@ fn answer_tasks(h: &mut Harness) {
                 };
                 [false, true].map(|is_last| (Reply::Ran(Ok(ran.clone())), is_last))
             }
+            Task::Agent { .. } => {
+                let tool = ToolChange { id: "t".into(), ..ToolChange::default() };
+                let answer = |allows: bool| agent::Answer {
+                    id: allows.to_string(),
+                    name: "a".into(),
+                    allows,
+                    is_lasting: false,
+                };
+                let question = Question { id: 1, tool, answers: vec![answer(true), answer(false)] };
+                let text = "# a\n[b](c)".to_owned();
+                let said = Event::Said { who: Speaker::Agent, message: None, text };
+                let is_working = h.effects.iter().any(|e| matches!(e, Effect::Tell(_, Order::Agent(_))));
+                let events = vec![Event::Ready, said, Event::Asked(question)];
+                [(Reply::Agent(events), false), (Reply::Ended(Err("no".into())), is_working)]
+            }
             Task::Shell { .. } => [(Reply::Said("a\r\n$ ".into()), false), (Reply::Ended(Ok(())), true)],
             Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),
             Task::Project { .. } => {
@@ -257,7 +276,10 @@ proptest! {
         // どんな途中からでも抜けられる
         h.keys("C-g C-g C-g");
         prop_assert!(h.editor.prompt().is_none() && !h.editor.is_searching());
-        let is_list = matches!(h.editor.buffer().kind, BufferKind::Listing | BufferKind::Panel);
+        let is_list = match h.editor.buffer().kind {
+            BufferKind::Panel => h.editor.buffer().read_only,
+            kind => kind == BufferKind::Listing,
+        };
         prop_assert!(h.editor.accepts_text() != is_list);
     }
 }

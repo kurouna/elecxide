@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+agent.workspace = true
 compare.workspace = true
 document.workspace = true
 html.workspace = true

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use style::Face;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Context, Picker, Source};
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT};
 use crate::input::completion;
 use crate::input::keymap::Layer;
@@ -63,20 +63,24 @@ pub(in crate::commands) const BOOKMARKS: PanelSpec = PanelSpec {
     name: "bookmarks",
     title: "Bookmarks",
     edge: Edge::Left,
-    layer: Some(LAYER),
-    stamp: |e| vec![e.memory.version],
-    build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)", &e.env),
-    follow: panel::STAYS,
+    body: Body::List(ListSpec {
+        layer: Some(LAYER),
+        stamp: |e| vec![e.memory.version],
+        build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)", &e.env),
+        follow: panel::STAYS,
+    }),
 };
 
 pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
     name: "recent-files",
     title: "Recent Files",
     edge: Edge::Left,
-    layer: Some(LAYER),
-    stamp: |e| vec![e.memory.version],
-    build: |e| files(&e.memory.recent, "No recent files", &e.env),
-    follow: panel::STAYS,
+    body: Body::List(ListSpec {
+        layer: Some(LAYER),
+        stamp: |e| vec![e.memory.version],
+        build: |e| files(&e.memory.recent, "No recent files", &e.env),
+        follow: panel::STAYS,
+    }),
 };
 
 fn files(paths: &[String], none: &str, env: &Environment) -> Page {

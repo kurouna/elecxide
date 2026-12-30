@@ -10,7 +10,7 @@ use crate::event::{Handled, Input, Outcome, Preedit};
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
-use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::buffer::{Buffer, BufferId};
 use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::outside::files::OpenPlan;
@@ -242,6 +242,7 @@ impl Editor {
         self.read_shown();
         self.keep_diff();
         self.keep_previews();
+        self.keep_agent();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();
@@ -304,7 +305,7 @@ impl Editor {
     /// キーを引く層。後のものほど優先する。
     fn layers(&self) -> Vec<Layer> {
         let own = self.buffer().layer.filter(|_| self.mode.is_edit());
-        let shared = own.filter(|l| self.buffer().kind == BufferKind::Panel && *l != commands::PANEL_LAYER);
+        let shared = own.filter(|l| self.buffer().is_panel_list() && *l != commands::PANEL_LAYER);
         let own = shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own);
         self.mode
             .layers()

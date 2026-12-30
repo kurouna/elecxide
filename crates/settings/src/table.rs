@@ -7,7 +7,7 @@ use style::Theme;
 
 use crate::field::{Field, Kind};
 use crate::values::{Crt, CursorShape, InputMethod, Settings};
-use Kind::{Choice, Flag, Folders, Fonts, Number, Path, Text};
+use Kind::{Choice, Flag, Folders, Fonts, Lines, Number, Path, Text};
 
 /// 設定の 1 項目。
 #[derive(Debug)]
@@ -164,6 +164,12 @@ pub const SECTIONS: &[Section] = &[
             Number(field!(agent_timeout), 1, TIMEOUT_MAX), "how many seconds an AI CLI may take"),
         setting("aiCliConfirmChars", "ai-cli-confirm-chars", "AI CLI confirm above", &[],
             Number(field!(agent_confirm_chars), 0, CONFIRM_CHARS_MAX), "how long a selection may be before you are asked; 0 never asks"),
+        setting("agent", "agent", "Agent", &[],
+            Text(field!(agent)), "the coding agent of the sidebar"),
+        setting("agentServers", "agent-servers", "Agents of your own", &[],
+            Lines(field!(agents)), "your own ACP agents, as names and command lines"),
+        setting("agentTrustedFolders", "agent-trusted-folders", "Agent trusted folders", &[],
+            Folders(field!(agent_folders)), "the folders where the agent may work"),
     ]},
     Section { title: "Cursor & effects", settings: &[
         setting("cursorShape", "cursor-shape", "Cursor shape", &[],

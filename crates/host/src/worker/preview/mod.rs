@@ -6,36 +6,41 @@ pub mod figures;
 
 use std::sync::Arc;
 
-use document::{Block, Content, Document, Drawings, Format, Ink, Sheet, Tools, typeset_with_drawings};
-use editor::{Language, Reply};
-use text::Text;
+use document::{
+    Block, Content, Document, Drawings, Format, Ink, Sheet, Tools, typeset, typeset_with_drawings,
+};
+use editor::{Language, Manuscript, Reply};
 
 use crate::process::control::Control;
 
 /// 見せるもの。
 pub struct Source<'a> {
-    pub text: &'a Text,
-    pub format: Format,
+    pub manuscript: &'a Manuscript,
     pub ink: &'a Ink,
     /// 前に作った絵。
     pub drawings: &'a Arc<Drawings>,
 }
 
-pub fn typeset(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: impl Fn(Reply, bool)) {
-    let mut document = match source.format {
-        Format::Markdown => markdown::parse(source.text.to_string()),
-        Format::Html => html::parse(source.text.to_string()),
-        Format::Text => {
-            let sheet = Sheet::plain(source.text.to_string()).into();
-            return send(Reply::Typeset { sheet, drawings: source.drawings.clone() }, true);
-        }
+pub fn show(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: impl Fn(Reply, bool)) {
+    let as_is = |sheet: Sheet| {
+        send(Reply::Typeset { sheet: sheet.into(), drawings: source.drawings.clone() }, true);
+    };
+    let mut document = match source.manuscript {
+        Manuscript::Text(text, Format::Markdown) => markdown::parse(text.to_string()),
+        Manuscript::Text(text, Format::Html) => html::parse(text.to_string()),
+        Manuscript::Text(text, Format::Text) => return as_is(Sheet::plain(text.to_string())),
+        Manuscript::Talk(talk) => agent::document(talk, &|text| markdown::parse(text.to_owned())),
     };
     color(&mut document, control);
+    // 書きかけの図を、届くたびに描かない
+    if matches!(source.manuscript, Manuscript::Talk(talk) if talk.is_busy()) {
+        return as_is(typeset(&document));
+    }
     let is_stopped = || control.is_stopped();
-    let mut show = |sheet: Sheet, drawings, is_last| {
+    let mut answer = |sheet: Sheet, drawings, is_last| {
         send(Reply::Typeset { sheet: sheet.into(), drawings: Arc::new(drawings) }, is_last);
     };
-    typeset_with_drawings(document, source.drawings, source.ink, tools, &is_stopped, &mut show);
+    typeset_with_drawings(document, source.drawings, source.ink, tools, &is_stopped, &mut answer);
 }
 
 /// コードに色を付ける。文法の無い言葉は、そのまま出す。

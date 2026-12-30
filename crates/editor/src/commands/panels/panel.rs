@@ -1,7 +1,7 @@
-//! サイドバーを出す、選ぶ、隠す。何の一覧かは知らない。
+//! サイドバーを出す、選ぶ、隠す。何を見せるかは知らない。
 //!
-//! 中身は [`Page`] で、行ごとの行き先を持つ。元の状態の版が変わったときだけ作り直し、
-//! 選んでいた行は行き先で見つけ直す。
+//! 一覧なら、中身は [`Page`] で、行ごとの行き先を持つ。元の状態の版が変わったときだけ作り直し、
+//! 選んでいた行は行き先で見つけ直す。ほかに、使う人が書き込むような、中身を持ち続けるものもある。
 
 use std::collections::BTreeMap;
 
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
+use crate::commands::agent;
 use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
 use crate::commands::panels::{files, git_panel, outline, settings_panel, undo};
@@ -43,6 +44,7 @@ const PANELS: &[&PanelSpec] = &[
     &bookmark::RECENT,
     &kill::RING,
     &register::PANEL,
+    &agent::PANEL,
 ];
 
 #[derive(Debug)]
@@ -51,6 +53,18 @@ pub(crate) struct PanelSpec {
     pub name: &'static str,
     pub title: &'static str,
     pub edge: Edge,
+    pub body: Body,
+}
+
+#[derive(Debug)]
+pub(crate) enum Body {
+    List(ListSpec),
+    /// 上から並べるバッファと、その高さの比。隠しても残す。選ぶと、いちばん下のものに入る。
+    Kept(fn(&mut Editor) -> Vec<(BufferId, f32)>),
+}
+
+#[derive(Debug)]
+pub(crate) struct ListSpec {
     /// このサイドバーだけのキー。
     pub layer: Option<Layer>,
     /// 中身の元になる状態の版を並べたもの。1 つでも違っていれば作り直す。
@@ -67,9 +81,8 @@ pub(crate) const STAYS: fn(&Editor, &Listing) -> Option<usize> = |_, _| None;
 #[derive(Debug)]
 struct Panel {
     spec: &'static PanelSpec,
-    buffer: BufferId,
-    /// 出ているなら、そのペイン。
-    window: Option<WindowId>,
+    /// 上から並ぶペインと、そのバッファ。隠れていれば空。
+    panes: Vec<(WindowId, BufferId)>,
     /// 中身を作ったときの版。
     stamp: Option<Vec<u64>>,
     /// 最後に合わせた項目。
@@ -157,18 +170,25 @@ fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
 
 /// 隠れていれば出して選び、出ていれば選び、選んでいれば隠す。
 pub(in crate::commands) fn toggle(c: &mut Context<'_>, spec: &'static PanelSpec) -> CommandResult {
-    let window = c.editor.features.panels.all.get(spec.name).and_then(|p| p.window);
-    match window {
-        Some(window) if window == c.editor.windows.focus() => c.editor.close_panel(),
-        Some(window) => c.editor.windows.select(window),
-        None => c.editor.open_panel(spec),
+    let (panels, focus) = (&c.editor.features.panels, c.editor.windows.focus());
+    if panels.at(focus).is_some_and(|p| p.spec.name == spec.name) {
+        c.editor.close_panel();
+    } else {
+        c.editor.open_panel(spec);
     }
     Ok(())
 }
 
 impl Panels {
-    pub(crate) fn is_pinned(&self, window: WindowId) -> bool {
-        self.at(window).is_some_and(|p| p.is_pinned)
+    /// 出したままにするか。サイドバーのいちばん上のペインでなければ `None`。
+    pub(crate) fn pin(&self, window: WindowId) -> Option<bool> {
+        let panel = self.at(window)?;
+        panel.panes.first().is_some_and(|(w, _)| *w == window).then_some(panel.is_pinned)
+    }
+
+    /// バッファを見せているサイドバーのペイン。
+    pub(in crate::commands) fn pane_of(&self, buffer: BufferId) -> Option<WindowId> {
+        self.all.values().flat_map(|p| &p.panes).find(|(_, b)| *b == buffer).map(|(window, _)| *window)
     }
 
     /// 行を開けておくか。使う人が変えていなければ `standard`。
@@ -191,15 +211,15 @@ impl Panels {
     }
 
     pub(crate) fn is_shown(&self, spec: &PanelSpec) -> bool {
-        self.all.get(spec.name).is_some_and(|p| p.window.is_some())
+        self.all.get(spec.name).is_some_and(|p| !p.panes.is_empty())
     }
 
     fn at(&self, window: WindowId) -> Option<&Panel> {
-        self.all.values().find(|p| p.window == Some(window))
+        self.all.values().find(|p| p.panes.iter().any(|(w, _)| *w == window))
     }
 
     fn at_mut(&mut self, window: WindowId) -> Option<&mut Panel> {
-        self.all.values_mut().find(|p| p.window == Some(window))
+        self.all.values_mut().find(|p| p.panes.iter().any(|(w, _)| *w == window))
     }
 }
 
@@ -211,27 +231,41 @@ impl Editor {
         self.windows.select(window);
     }
 
-    /// 出して、中身を作る。前に隠したときの行は忘れ、いつも先頭から選ぶ。
+    /// 出して、選ぶときに入るペインを返す。一覧は、前に隠したときの行を忘れ、いつも先頭から選ぶ。
     fn show_panel(&mut self, spec: &'static PanelSpec) -> WindowId {
-        if let Some(window) = self.features.panels.all.get(spec.name).and_then(|p| p.window) {
-            return window;
+        let shown = self.features.panels.all.get(spec.name).and_then(|p| p.panes.last());
+        if let Some((window, _)) = shown {
+            return *window;
         }
-        let buffer = Buffer::panel(spec.title, self.env.line_ending);
-        let buffer = self.buffers.add_hidden(buffer);
-        let window = self.windows.dock(spec.edge, buffer, &self.buffers[buffer]);
-        let panel = self.features.panels.all.entry(spec.name);
-        let new = Panel { spec, buffer, window: None, stamp: None, followed: None, is_pinned: false };
-        let panel = panel.or_insert(new);
-        (panel.buffer, panel.window, panel.stamp, panel.followed) = (buffer, Some(window), None, None);
-        window
+        let buffers = match spec.body {
+            Body::List(_) => {
+                let buffer = Buffer::panel(spec.title, self.env.line_ending);
+                vec![(self.buffers.add_hidden(buffer), 1.)]
+            }
+            Body::Kept(open) => open(self),
+        };
+        let mut panes = Vec::new();
+        for (buffer, share) in buffers {
+            panes.push((self.windows.dock(spec.edge, buffer, &self.buffers[buffer], share), buffer));
+        }
+        let last = panes.last().map_or(self.windows.target(), |(window, _)| *window);
+        let new = Panel { spec, panes: Vec::new(), stamp: None, followed: None, is_pinned: false };
+        let panel = self.features.panels.all.entry(spec.name).or_insert(new);
+        (panel.panes, panel.stamp, panel.followed) = (panes, None, None);
+        last
     }
 
     fn hide_panel(&mut self, window: WindowId) {
-        self.windows.undock(window);
-        if let Some(panel) = self.features.panels.at_mut(window) {
-            panel.window = None;
-            let buffer = panel.buffer;
-            self.remove_buffer(buffer);
+        let Some(panel) = self.features.panels.at_mut(window) else { return };
+        let (panes, is_list) = (std::mem::take(&mut panel.panes), matches!(panel.spec.body, Body::List(_)));
+        for (window, id) in panes {
+            let cursor = self.windows.view(window).map(|view| view.cursor);
+            self.windows.undock(window);
+            if is_list {
+                self.remove_buffer(id);
+            } else if let (Some(buffer), Some(cursor)) = (self.buffers.get_mut(id), cursor) {
+                buffer.last_point = cursor;
+            }
         }
     }
 
@@ -293,15 +327,15 @@ impl Editor {
     }
 
     /// サイドバーの行を、本文で今いる所に合わせる。選んでいるサイドバーは、出したときにだけ合わせる。
-    fn follow_text(&mut self, spec: &'static PanelSpec) {
+    fn follow_text(&mut self, spec: &'static PanelSpec, list: &ListSpec) {
         let Some(panel) = self.features.panels.all.get(spec.name) else { return };
-        let Some(window) = panel.window.filter(|w| *w != self.windows.focus() || panel.followed.is_none())
-        else {
+        let Some(&(window, id)) = panel.panes.first() else { return };
+        if window == self.windows.focus() && panel.followed.is_some() {
             return;
-        };
-        let Some(buffer) = self.buffers.get(panel.buffer) else { return };
+        }
+        let Some(buffer) = self.buffers.get(id) else { return };
         let Some(listing) = &buffer.listing else { return };
-        let found = (spec.follow)(self, listing).and_then(|index| listing.get(index));
+        let found = (list.follow)(self, listing).and_then(|index| listing.get(index));
         let Some((line, target)) = found.filter(|(_, target)| panel.followed.as_ref() != Some(target)) else {
             return;
         };
@@ -323,22 +357,23 @@ impl Editor {
             self.features.panels.origin = None;
         }
         for spec in PANELS {
+            let Body::List(list) = &spec.body else { continue };
             let panel = self.features.panels.all.get(spec.name);
-            let Some((window, buffer, old)) =
-                panel.and_then(|p| Some((p.window?, p.buffer, p.stamp.clone())))
+            let Some((&(window, buffer), old)) =
+                panel.and_then(|p| Some((p.panes.first()?, p.stamp.clone())))
             else {
                 continue;
             };
-            let mut stamp = (spec.stamp)(self);
+            let mut stamp = (list.stamp)(self);
             stamp.push(self.features.panels.fold_version);
             if old.as_ref() != Some(&stamp) {
-                let page = (spec.build)(self);
-                self.refill(window, buffer, page, spec.layer.unwrap_or(LAYER));
+                let page = (list.build)(self);
+                self.refill(window, buffer, page, list.layer.unwrap_or(LAYER));
                 if let Some(panel) = self.features.panels.all.get_mut(spec.name) {
                     panel.stamp = Some(stamp);
                 }
             }
-            self.follow_text(spec);
+            self.follow_text(spec, list);
         }
     }
 

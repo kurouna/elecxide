@@ -1,0 +1,101 @@
+use agent::{Entry, Event, Rest, Speaker, State, Talk, ToolChange, ToolContent, ToolState};
+use proptest::prelude::*;
+
+use crate::{agent_says, question, tool};
+
+fn said(talk: &Talk) -> Vec<String> {
+    let text = |entry: &Entry| match entry {
+        Entry::Said { text, .. } | Entry::Note(text) => text.clone(),
+        Entry::Tool(tool) => format!("{}:{:?}", tool.id, tool.state),
+    };
+    talk.entries().map(text).collect()
+}
+
+#[test]
+fn pieces_of_one_message_are_joined() {
+    let mut talk = Talk::default();
+    let say = |who, message: Option<&str>, text: &str| Event::Said {
+        who,
+        message: message.map(Into::into),
+        text: text.into(),
+    };
+    for event in [
+        say(Speaker::Thought, None, "h"),
+        say(Speaker::Thought, None, "m"),
+        say(Speaker::Agent, Some("1"), "a"),
+        say(Speaker::Agent, Some("1"), "b"),
+        say(Speaker::Agent, Some("2"), "c"),
+        Event::Tool(tool("t", ToolState::Done)),
+        say(Speaker::Agent, Some("2"), "d"),
+    ] {
+        talk.take(event);
+    }
+    assert_eq!(said(&talk), ["hm", "ab", "c", "t:Done", "d"]);
+}
+
+#[test]
+fn a_tool_is_changed_in_place() {
+    let mut talk = Talk::default();
+    let first =
+        ToolChange { content: Some(vec![ToolContent::Text("a".into())]), ..tool("t", ToolState::Waiting) };
+    talk.take(Event::Tool(first));
+    talk.take(agent_says("x"));
+    let done = ToolChange { id: "t".into(), state: Some(ToolState::Done), ..ToolChange::default() };
+    talk.take(Event::Tool(done));
+    assert_eq!(said(&talk), ["t:Done", "x"]);
+    let Some(Entry::Tool(tool)) = talk.entries().next() else { panic!() };
+    assert_eq!((&*tool.title, tool.content.len()), ("title of t", 1), "書いていない所は前のまま");
+}
+
+#[test]
+fn a_question_waits_on_its_tool_until_it_is_answered() {
+    let mut talk = Talk::default();
+    talk.asked("go".into());
+    talk.take(Event::Asked(question(1, tool("t", ToolState::Waiting))));
+    talk.take(Event::Asked(question(2, tool("u", ToolState::Waiting))));
+    assert_eq!(talk.question().map(|q| q.id), Some(1), "古いものから");
+    assert!(!talk.answered(1, "other") && !talk.answered(9, "yes"), "無い問いや、無い答え");
+    assert!(talk.answered(1, "yes") && !talk.answered(1, "yes"));
+    assert_eq!(talk.question().map(|q| q.id), Some(2));
+    talk.take(Event::Withdrawn(2));
+    assert_eq!(talk.question(), None);
+}
+
+#[test]
+fn nothing_is_left_waiting_when_the_work_ends() {
+    for (end, state) in [(true, State::Over), (false, State::Idle)] {
+        let mut talk = Talk::default();
+        talk.asked("go".into());
+        talk.take(Event::Asked(question(1, tool("a", ToolState::Waiting))));
+        talk.take(Event::Tool(tool("b", ToolState::Running)));
+        talk.take(Event::Tool(tool("c", ToolState::Done)));
+        if end {
+            talk.end()
+        } else {
+            talk.take(Event::Rested(Rest::Finished))
+        }
+        assert_eq!((talk.question(), &talk.state), (None, &state));
+        assert_eq!(said(&talk), ["go", "a:Failed", "b:Failed", "c:Done"]);
+    }
+}
+
+/// 裏で描いている間に続きが届いても、描いている方は変わらない。
+#[test]
+fn a_copy_does_not_change() {
+    let mut talk = Talk::default();
+    talk.take(agent_says("a"));
+    let copy = talk.clone();
+    talk.take(agent_says("b"));
+    assert_eq!((said(&copy), said(&talk)), (vec!["a".to_owned()], vec!["ab".to_owned()]));
+}
+
+proptest! {
+    /// 分けて届いても、つないで届いたのと同じになる。
+    #[test]
+    fn how_it_is_cut_does_not_matter(parts in prop::collection::vec(".{0,5}", 1..8)) {
+        let (mut one, mut many) = (Talk::default(), Talk::default());
+        one.take(agent_says(&parts.concat()));
+        parts.iter().for_each(|part| many.take(agent_says(part)));
+        prop_assert_eq!(one, many);
+    }
+}

@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+agent.workspace = true
 calc.workspace = true
 compare.workspace = true
 git.workspace = true

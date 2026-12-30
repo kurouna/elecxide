@@ -111,6 +111,11 @@ pub(crate) struct Files {
 }
 
 impl Files {
+    /// 書き終わっていない保存がある。
+    pub(crate) fn is_saving(&self) -> bool {
+        !self.saving.is_empty()
+    }
+
     pub fn is_opening(&self) -> bool {
         self.opening.is_some()
     }

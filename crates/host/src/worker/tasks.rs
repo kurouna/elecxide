@@ -6,12 +6,15 @@ use compare::Comparison;
 use document::Tools;
 use editor::{FileList, Reply, Task};
 
-use crate::process::{control::Control, gather, live};
+use crate::process::{agent, control::Control, gather, live};
 use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
 use crate::{files, folders, search};
+
+/// エージェントに名乗る名前。
+const CLIENT_NAME: &str = "gpuixzy";
 
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
 ///
@@ -40,10 +43,14 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             send(Reply::Compared(found), true);
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
-        Task::Typeset { text, format, ink, dir, drawings } => {
-            let source = Source { text, format: *format, ink, drawings };
+        Task::Agent { line, dir } => {
+            let mut client = acp::Client::new(dir.to_string_lossy(), CLIENT_NAME, env!("CARGO_PKG_VERSION"));
+            agent::run(line, dir, &mut client, control, send);
+        }
+        Task::Typeset { manuscript, ink, dir, drawings } => {
+            let source = Source { manuscript, ink, drawings };
             let tools = Tools { draw: &Apart { program, control }, fetch: &Folder(dir.as_deref()) };
-            preview::typeset(&source, &tools, control, send);
+            preview::show(&source, &tools, control, send);
         }
         Task::ListFiles { dir } => {
             let root = repository::root(dir);

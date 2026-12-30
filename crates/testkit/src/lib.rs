@@ -12,8 +12,8 @@ use compare::Comparison;
 use document::{Draw, Fault, Fetch, Figure, Ink, Picture, Tools, Unseen, typeset_with_drawings};
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
-    Format, Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project,
-    Renamed, Reply, Request, SaveError, SaveGuard, SavedFile, Sheet, Task, TextMeasure, WindowId,
+    Format, Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, Manuscript, OpenError,
+    Project, Renamed, Reply, Request, SaveError, SaveGuard, SavedFile, Sheet, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
 use text::LineEnding;
@@ -448,15 +448,19 @@ impl Harness {
                 let states = paths.iter().map(state).collect();
                 HostEvent::Reply { request, reply: Reply::States(states), done: true }
             }
-            Effect::Start(request, Task::Typeset { text, format, ink, dir, drawings }) => {
-                let mut reply = Reply::Typeset {
-                    sheet: Sheet::plain(text.to_string()).into(),
-                    drawings: drawings.clone(),
-                };
-                let document = match format {
-                    Format::Markdown => Some(markdown::parse(text.to_string())),
-                    Format::Html => Some(html::parse(text.to_string())),
-                    Format::Text => None,
+            Effect::Start(request, Task::Typeset { manuscript, ink, dir, drawings }) => {
+                let mut reply = Reply::Typeset { sheet: Box::default(), drawings: drawings.clone() };
+                let document = match manuscript {
+                    Manuscript::Text(text, Format::Markdown) => Some(markdown::parse(text.to_string())),
+                    Manuscript::Text(text, Format::Html) => Some(html::parse(text.to_string())),
+                    Manuscript::Talk(talk) => {
+                        Some(agent::document(&talk, &|text| markdown::parse(text.to_owned())))
+                    }
+                    Manuscript::Text(text, Format::Text) => {
+                        let sheet = Sheet::plain(text.to_string()).into();
+                        reply = Reply::Typeset { sheet, drawings: drawings.clone() };
+                        None
+                    }
                 };
                 if let Some(document) = document {
                     let mut show = |sheet: Sheet, drawings, _| {

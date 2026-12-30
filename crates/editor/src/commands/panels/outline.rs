@@ -6,7 +6,7 @@ use style::Face;
 
 use crate::command::CommandSpec;
 use crate::commands::NONE;
-use crate::commands::panels::panel::{self, PanelSpec};
+use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
 use crate::event::Symbol;
 use crate::model::buffer::BufferId;
@@ -38,15 +38,17 @@ pub(in crate::commands) const OUTLINE: PanelSpec = PanelSpec {
     name: "outline",
     title: "Outline",
     edge: Edge::Right,
-    layer: None,
-    stamp: |e| vec![e.features.outline.version, u64::from(e.windows.target_view().buffer.0)],
-    build,
-    follow: |e, _| {
-        let view = e.windows.target_view();
-        let entries = &e.features.outline.entries;
-        let next = entries.partition_point(|entry| entry.at.at() <= view.cursor);
-        entries.get(next.checked_sub(1)?).map(|entry| entry.row)
-    },
+    body: Body::List(ListSpec {
+        layer: None,
+        stamp: |e| vec![e.features.outline.version, u64::from(e.windows.target_view().buffer.0)],
+        build,
+        follow: |e, _| {
+            let view = e.windows.target_view();
+            let entries = &e.features.outline.entries;
+            let next = entries.partition_point(|entry| entry.at.at() <= view.cursor);
+            entries.get(next.checked_sub(1)?).map(|entry| entry.row)
+        },
+    }),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] =

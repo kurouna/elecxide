@@ -92,15 +92,14 @@ impl Layout {
         Self { weight: self.weight, content }
     }
 
-    /// `axis` の向きの終わりに 1 つ足し、どれも同じ大きさにする。
-    pub(crate) fn append(self, axis: Axis, new: WindowId) -> Self {
+    /// 全体の、`axis` の向きの終わりに足す。前からあるものどうしの大きさの比は変えない。
+    pub(crate) fn append(self, axis: Axis, new: Self) -> Self {
         let mut children = match self.content {
             Content::Split(a, children) if a == axis => children,
-            content => vec![Self { weight: 1., content }],
+            content => vec![Self { content, ..self }],
         };
-        children.push(Self::window(new));
-        children.iter_mut().for_each(|c| c.weight = 1.);
-        Self { weight: self.weight, content: Content::Split(axis, children) }
+        children.push(new);
+        Self { weight: 1., content: Content::Split(axis, children) }
     }
 
     /// `id` を取り除く。1 つだけ残った分割は畳む。全部無くなれば `None`。
