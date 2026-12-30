@@ -33,6 +33,12 @@ impl Configuration {
         self.shown.iter().map(|(w, v)| (*w, v.buffer))
     }
 
+    /// 戻したときのカーソルを決める。
+    pub fn place_cursor(&mut self, buffer: BufferId, at: usize) {
+        let views = self.shown.iter_mut().map(|(_, view)| view);
+        views.filter(|v| v.buffer == buffer).for_each(|view| view.cursor = at);
+    }
+
     fn same_shape(&self, other: &Self) -> bool {
         self.layout.same_shape(&other.layout) && self.buffers().eq(other.buffers())
     }
@@ -270,6 +276,11 @@ impl Windows {
         window.views.get_mut(&window.shown)
     }
 
+    /// 前に見せたバッファのビュー。今は別のものを見せていてもよい。
+    pub(crate) fn view_of(&mut self, id: WindowId, buffer: BufferId) -> Option<&mut View> {
+        self.windows.get_mut(&id)?.views.get_mut(&buffer)
+    }
+
     #[expect(clippy::expect_used, reason = "活きたペインは必ず 1 つあり、必ず何かを表示している")]
     pub fn focused_view(&self) -> &View {
         self.view(self.focus()).expect("focused window")
@@ -317,6 +328,19 @@ impl Windows {
         for (window, w) in &mut self.windows {
             if let Some(view) = w.views.get_mut(&id) {
                 *view = View::new(id, buffer);
+                shown.extend((w.shown == id).then_some(*window));
+            }
+        }
+        shown
+    }
+
+    /// バッファを見ているカーソルを、すべて `at` に置く。見せているペインを返す。
+    pub(crate) fn place_cursors(&mut self, id: BufferId, buffer: &Buffer, at: usize) -> Vec<WindowId> {
+        let mut shown = Vec::new();
+        for (window, w) in &mut self.windows {
+            if let Some(view) = w.views.get_mut(&id) {
+                view.catch_up(buffer);
+                view.cursor = at;
                 shown.extend((w.shown == id).then_some(*window));
             }
         }
@@ -421,7 +445,7 @@ impl Windows {
     // --- 履歴 (winner) ---
 
     pub(crate) fn configuration(&self) -> Configuration {
-        let shown = self.ids().into_iter().filter_map(|id| Some((id, self.view(id)?.clone()))).collect();
+        let shown = self.ids().into_iter().filter_map(|id| Some((id, self.view(id)?.bare()))).collect();
         Configuration { layout: self.layout.clone(), target: self.target, shown }
     }
 

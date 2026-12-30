@@ -146,12 +146,17 @@ impl Painter {
                     let x = self.geometry.row_x(w, row);
                     self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
                 });
+                if let Some((sign, face)) = row.sign {
+                    let color = self.theme.style(face).color.unwrap_or(self.theme.color(Part::Foreground));
+                    let x = w.rect.x + w.gutter - digit * 2.;
+                    self.label(sign.encode_utf8(&mut [0; 4]), x, y, color, window, cx);
+                }
                 if let Some(number) = row.number {
                     let number = number.to_string();
                     let width = self.metrics.width(&number);
                     self.label(
                         &number,
-                        w.rect.x + w.gutter - digit - width,
+                        w.rect.x + w.gutter - digit - w.signs - width,
                         y,
                         if current == Some(row.line) { here } else { self.theme.color(Part::LineNumber) },
                         window,

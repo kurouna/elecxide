@@ -78,6 +78,29 @@ fn changes_are_seen_recorded_and_taken_back() {
     assert!(text.ends_with("+one\n+two\n"), "最初のコミットも見られる: {text}");
 }
 
+/// 記録してある中身は、ファイルを開くときと同じに読む。
+#[test]
+fn a_recorded_file_is_read_like_a_file() {
+    let dir = repository();
+    let root = dir.path();
+    // "日本\r\n" の Shift_JIS と、変換の指定
+    let bytes = b"\x93\xfa\x96\x7b\x8c\xea\x82\xcc\x95\xb6\r\n";
+    fs::write(root.join("sjis.txt"), bytes).expect("write");
+    fs::write(root.join(".gitattributes"), "*.txt diff=evil\n").expect("write");
+    git(root, &["config", "diff.evil.textconv", "echo evil"]);
+    run(root, true, Operation::Commit { message: "sjis".into() }).expect("commit");
+    let show = |revision: &str, path: &str| Operation::Show { revision: revision.into(), path: path.into() };
+    let opened = host::files::load(&root.join("sjis.txt")).expect("load").content;
+    assert_eq!(opened, "日本語の文\r\n");
+    for is_trusted in [false, true] {
+        assert_eq!(run(root, is_trusted, show("HEAD", "sjis.txt")).as_ref(), Ok(&opened));
+        assert_eq!(run(root, is_trusted, show("HEAD^", "a.txt")).as_deref(), Ok("one\ntwo\n"));
+        assert!(run(root, is_trusted, show("HEAD^", "sjis.txt")).is_err(), "まだ無かったファイル");
+        assert!(run(root, is_trusted, show("--output=made", "a.txt")).is_err());
+    }
+    assert!(!root.join("made:a.txt").exists());
+}
+
 /// コミットや名前が、git への指図として読まれない。
 #[test]
 fn names_are_never_taken_for_options() {

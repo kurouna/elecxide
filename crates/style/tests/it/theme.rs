@@ -90,6 +90,13 @@ fn built_in_themes_are_complete_and_readable() {
             assert!(contrast >= 4., "{name}: {} {contrast}", face.name());
             assert!(under.contrast(color(Part::Background)) >= 1.15, "{name}: {}", face.name());
         }
+        // 比べて色を付けた行の上でも、本文が読めて、ふつうの行と見分けられる
+        for face in [Face::AddedLine, Face::RemovedLine, Face::ModifiedLine, Face::ModifiedText] {
+            let under = theme.style(face).background.unwrap_or_else(|| panic!("{name}: {}", face.name()));
+            let contrast = color(Part::Foreground).contrast(under);
+            assert!(contrast >= 4., "{name}: {} {contrast}", face.name());
+            assert!(under.contrast(color(Part::Background)) >= 1.05, "{name}: {}", face.name());
+        }
         // `apply` が捨てる前の色を見る
         for (face, style) in spec["faces"].as_object().into_iter().flatten() {
             let own = style["color"].as_str().filter(|_| style["background"].is_null());

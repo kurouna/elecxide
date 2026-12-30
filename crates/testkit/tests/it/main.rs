@@ -116,6 +116,7 @@ fn no_folder_grows_crowded() {
 const MAY_USE: &[(&str, &[&str])] = &[
     ("constants", &[]),
     ("text", &["constants"]),
+    ("compare", &["constants", "text"]),
     ("style", &["constants"]),
     ("transform", &["constants", "text"]),
     ("settings", &["constants", "effects", "style"]),
@@ -123,11 +124,11 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("syntax", &["constants", "style", "text"]),
     ("platform", &[]),
     ("git", &["constants"]),
-    ("editor", &["constants", "git", "settings", "style", "text", "transform"]),
-    ("host", &["constants", "editor", "git", "platform", "settings", "syntax", "text"]),
+    ("editor", &["compare", "constants", "git", "settings", "style", "text", "transform"]),
+    ("host", &["compare", "constants", "editor", "git", "platform", "settings", "syntax", "text"]),
     ("ui-gpui", &["constants", "editor", "effects", "host", "platform", "settings", "style"]),
     ("app", &["host", "platform", "ui-gpui"]),
-    ("testkit", &["editor", "git", "settings", "text"]),
+    ("testkit", &["compare", "editor", "git", "settings", "text"]),
 ];
 
 #[test]

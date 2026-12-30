@@ -1,0 +1,50 @@
+use compare::{Comparison, Kind, Options, Side};
+use proptest::prelude::*;
+use text::Text;
+
+fn compared(old: &str, new: &str) -> Comparison {
+    Comparison::new(&old.into(), &new.into(), Options::default(), &|| false).expect("not stopped")
+}
+
+#[test]
+fn both_sides_say_what_to_draw() {
+    let found = compared("x\n// old\nint count() {\ny", "x\nint size() {\ny\nnew\nnew");
+    let [old, new] = &found.sides;
+    assert_eq!(old.rows, [(1..2, Kind::Removed), (2..3, Kind::Changed)]);
+    assert_eq!(old.gaps, [(4, 2)]);
+    assert_eq!(new.rows, [(1..2, Kind::Changed), (3..5, Kind::Added)], "続く行はまとめる");
+    assert_eq!(new.gaps, [(1, 1)]);
+    let text = Text::from("x\nint size() {\ny\nnew\nnew");
+    let words: Vec<_> = new.words.iter().map(|r| text.slice(r.clone()).into_owned()).collect();
+    assert_eq!(words.concat(), "size", "{words:?}");
+}
+
+#[test]
+fn a_new_file_is_all_added() {
+    let found = compared("", "a\nb");
+    assert_eq!(found.sides[0], Side { gaps: vec![(0, 2)], ..Side::default() });
+    assert_eq!(found.sides[1].rows, [(0..2, Kind::Added)]);
+}
+
+#[test]
+fn it_stops_when_told() {
+    assert_eq!(Comparison::new(&"a".into(), &"b".into(), Options::default(), &|| true), None);
+}
+
+proptest! {
+    /// 空けた分を足せば、どの行も相手と同じ高さに並ぶ。
+    #[test]
+    fn gaps_line_the_sides_up(a in "[ab\n]{0,40}", b in "[ab\n]{0,40}") {
+        let found = compared(&a, &b);
+        let height = |side: &Side, line: usize| {
+            line + side.gaps.iter().filter(|(at, _)| *at <= line).map(|(_, n)| n).sum::<usize>()
+        };
+        let (mut i, mut j) = (0, 0);
+        for h in &found.hunks {
+            for n in 0..h.old.start - i {
+                prop_assert_eq!(height(&found.sides[0], i + n), height(&found.sides[1], j + n));
+            }
+            (i, j) = (h.old.end, h.new.end);
+        }
+    }
+}

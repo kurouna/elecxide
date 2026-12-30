@@ -1,6 +1,7 @@
 mod background;
 mod codec;
 mod files;
+mod folders;
 mod input_method;
 mod repository;
 mod search;

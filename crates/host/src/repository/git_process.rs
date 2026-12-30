@@ -15,6 +15,7 @@ use git::{Operation, Step, reason, safety};
 use platform::{Tree, hide_console};
 
 use super::is_self_contained;
+use crate::codec;
 use crate::search::Stop;
 
 /// 呼んだ側の環境にあると、別の保管庫を触ってしまうもの。
@@ -34,14 +35,22 @@ pub fn run(root: &Path, is_trusted: bool, operation: &Operation, stop: &Stop) ->
     }
     // 書き込みを途中で止めると、保管庫が中途半端に残る。長すぎるかは、使う人が決める
     let limit = operation.is_read().then_some(READ_TIMEOUT);
-    let mut output = String::new();
+    let mut output = Vec::new();
     for step in operation.steps() {
         if !is_trusted && safety::needs_check(&step.args) {
             check(root, stop)?;
         }
         output = one(root, is_trusted, &step, limit, stop)?;
     }
-    Ok(output)
+    Ok(match operation {
+        // ファイルの中身は、開くときと同じ読み方にする。違うと、変わっていない行まで違いになる
+        Operation::Show { .. } => codec::decode(output).content,
+        _ => text(&output),
+    })
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// 保管庫の設定が、見るだけでも何かを実行しうるなら断る。
@@ -50,7 +59,7 @@ fn check(root: &Path, stop: &Stop) -> Result<(), String> {
     let step = Step { args, input: None, tells_differences: false };
     let config =
         one(root, false, &step, Some(READ_TIMEOUT), stop).map_err(|_| safety::UNREADABLE.to_owned())?;
-    let risky = safety::risky_keys(&config, |path| is_network(path));
+    let risky = safety::risky_keys(&text(&config), |path| is_network(path));
     if risky.is_empty() { Ok(()) } else { Err(safety::refusal(&risky)) }
 }
 
@@ -60,7 +69,7 @@ fn one(
     step: &Step,
     limit: Option<Duration>,
     stop: &Stop,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     let mut command = Command::new("git");
     command.args(safety::arguments(&step.args, is_trusted)).current_dir(root);
     // 送るものが無ければ、読みに来たものはすぐ終わりに着く
@@ -87,7 +96,7 @@ fn one(
     if status.success() || step.tells_differences && status.code() == Some(1) {
         Ok(output)
     } else {
-        Err(reason(&errors))
+        Err(reason(&text(&errors)))
     }
 }
 
@@ -127,7 +136,7 @@ fn collect(
     tree: &Tree,
     limit: Option<Duration>,
     stop: &Stop,
-) -> Result<(String, String), String> {
+) -> Result<(Vec<u8>, Vec<u8>), String> {
     let (sender, done) = channel();
     let output = read_on(child.stdout.take(), sender.clone());
     let errors = read_on(child.stderr.take(), sender);
@@ -135,10 +144,10 @@ fn collect(
     let mut left = 2;
     let problem = loop {
         if left == 0 || ended.is_some_and(|at: Instant| at.elapsed() > PIPE_GRACE) {
-            let text = |bytes: &Mutex<Vec<u8>>| {
-                String::from_utf8_lossy(&bytes.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+            let read = |bytes: &Mutex<Vec<u8>>| {
+                std::mem::take(&mut *bytes.lock().unwrap_or_else(PoisonError::into_inner))
             };
-            return Ok((text(&output), text(&errors)));
+            return Ok((read(&output), read(&errors)));
         }
         match done.recv_timeout(POLL) {
             Ok(Pipe::Ended) => left -= 1,

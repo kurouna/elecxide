@@ -1,0 +1,87 @@
+//! 元: elecxzy `src/utils/diff/dirDiff.test.ts`、`electron/main/DiffService.test.ts`
+
+use std::fs;
+use std::path::Path;
+
+use editor::{FileState, FolderComparison, Likeness};
+use host::search::Stop;
+use host::{files, folders};
+use tempfile::TempDir;
+
+fn tree(files: &[(&str, &[u8])]) -> TempDir {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, content) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        fs::write(path, content).expect("write");
+    }
+    dir
+}
+
+fn compare(old: &Path, new: &Path) -> FolderComparison {
+    folders::compare(old, new, &Stop::new(false)).expect("compare")
+}
+
+fn marks(found: &FolderComparison) -> Vec<(&str, Likeness)> {
+    found.files.iter().map(|(name, likeness)| (name.as_str(), *likeness)).collect()
+}
+
+#[test]
+fn files_are_paired_by_name_and_compared_by_content() {
+    let long = vec![b'x'; 100_000];
+    let mut last = long.clone();
+    *last.last_mut().expect("byte") = b'y';
+    let a = tree(&[
+        ("same.bin", &long),
+        ("last.bin", &long),
+        ("size.txt", b"1"),
+        ("sub/gone.txt", b""),
+        (".git/config", b"a"),
+        ("node_modules/x/index.js", b"a"),
+    ]);
+    let b = tree(&[("same.bin", &long), ("last.bin", &last), ("size.txt", b"12"), ("sub/日本.txt", b"")]);
+    let found = compare(a.path(), b.path());
+    let expected = [
+        ("last.bin", Likeness::Differs),
+        ("same.bin", Likeness::Same),
+        ("size.txt", Likeness::Differs),
+        ("sub/gone.txt", Likeness::OnlyOld),
+        ("sub/日本.txt", Likeness::OnlyNew),
+    ];
+    assert_eq!((marks(&found), found.is_cut), (expected.to_vec(), false));
+}
+
+/// フォルダと同じ名前のファイルや、輪になったリンクで迷わない。
+#[test]
+fn links_are_not_followed() {
+    let a = tree(&[("d/x.txt", b"1")]);
+    let b = tree(&[("d", b"1")]);
+    #[cfg(windows)]
+    {
+        let link = a.path().join("loop");
+        let mut make = std::process::Command::new("cmd");
+        make.args(["/c", "mklink", "/J"]).arg(&link).arg(a.path());
+        assert!(make.output().expect("mklink").status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(a.path(), a.path().join("loop")).expect("link");
+    let expected = [("d", Likeness::OnlyNew), ("d/x.txt", Likeness::OnlyOld)];
+    assert_eq!(marks(&compare(a.path(), b.path())), expected);
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_told() {
+    let a = tree(&[]);
+    let missing = a.path().join("none");
+    let told = folders::compare(a.path(), &missing, &Stop::new(false)).expect_err("missing");
+    assert!(told.starts_with(&format!("Cannot read {}", missing.display())), "{told}");
+    assert_eq!(folders::compare(a.path(), a.path(), &Stop::new(true)).map(|f| f.files.len()), Ok(0));
+}
+
+#[test]
+fn a_folder_is_told_from_a_file() {
+    let a = tree(&[("x.txt", b"")]);
+    assert_eq!(files::state(a.path()), FileState::Folder);
+    assert!(matches!(files::state(&a.path().join("x.txt")), FileState::Present(_)));
+    assert_eq!(files::state(&a.path().join("none")), FileState::Missing);
+}

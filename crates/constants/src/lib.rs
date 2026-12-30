@@ -68,6 +68,10 @@ pub mod editing {
 
 /// 画面。
 pub mod display {
+    /// 行の変わり方の印に使う幅 (桁)。
+    pub const SIGN_COLUMNS: f32 = 1.5;
+    /// 1 画面に収まらない範囲を見せるときに、始まりの前に残す段。
+    pub const REVEAL_CONTEXT: f64 = 2.;
     /// 一覧の 1 行に出す、切り取った文字の長さ。
     pub const SUMMARY_CHARS: usize = 200;
     /// 履歴の一覧で、入れた文字と消した文字をそれぞれ見せる長さ。
@@ -159,6 +163,26 @@ pub mod listing {
     pub const APROPOS_NAME_COLUMNS: usize = 40;
 }
 
+/// 2 つの本文の比較。
+pub mod compare {
+    /// これより長い行は、行の中の違いを求めない。
+    pub const MAX_LINE_CHARS: usize = 2000;
+    /// 行の中の違う所の間に、同じ文字がこれだけ続いていなければ、まとめて違う所とする。
+    pub const MIN_COMMON_CHARS: usize = 3;
+    /// 似た行の組を探す、行の数の積の上限。超えたら順番どおりに組む。
+    pub const MAX_PAIRING_CELLS: usize = 2500;
+    /// 組を探す手間 (比べる組ごとの、長さの和の 2 乗の合計) の上限。
+    pub const MAX_PAIRING_COST: usize = 20_000_000;
+    /// これより似ていれば、同じ行が書き換わったものと見なす。
+    pub const PAIRING_THRESHOLD: f32 = 0.45;
+    /// フォルダの比較で、片側から並べるファイルの上限。
+    pub const MAX_FOLDER_FILES: usize = 50_000;
+    /// フォルダの比較で見ないフォルダ。
+    pub const SKIPPED_FOLDERS: &[&str] = &[".git", ".hg", ".svn", "node_modules"];
+    /// これより大きい本文は比べない。
+    pub const MAX_BYTES: usize = 50 * 1024 * 1024;
+}
+
 /// 配色。
 pub mod style {
     /// 本文の文字と地の明るさの比の下限。これより埋もれる色は使わない。
@@ -167,6 +191,12 @@ pub mod style {
     pub const ADDED: [u32; 2] = [0x8CC2_65FF, 0x2F7A_33FF];
     pub const REMOVED: [u32; 2] = [0xE67E_80FF, 0xB935_3EFF];
     pub const MODIFIED: [u32; 2] = [0xD9A8_5BFF, 0x8A5A_00FF];
+    /// 変わった行の地に、上の色を重ねる濃さ。暗い地と明るい地のもの。
+    pub const CHANGED_LINE: [f32; 2] = [0.16, 0.13];
+    /// 変わった行の中の、違う文字の地。
+    pub const CHANGED_TEXT: [f32; 2] = [0.31, 0.3];
+    /// 相手にだけ行がある所の地に、行番号の色を重ねる濃さ。
+    pub const FILLER: f32 = 0.12;
     /// マクロを記録している間のモードラインの、地と文字。どの配色でも赤くする。
     pub const RECORDING: [u32; 2] = [0xD32F_2FFF, 0xFFFF_FFFF];
 }

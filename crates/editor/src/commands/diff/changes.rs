@@ -1,0 +1,150 @@
+//! Git の変更を、左右に並べて比べる。
+//!
+//! 記録してある側は git に尋ね、写しにして見せる。まだ記録していない側は、ファイルそのものなので書き換えられる。
+
+use std::path::PathBuf;
+
+use constants::git::SHORT_ID_CHARS;
+use git::{Change, Operation};
+
+use super::Origin;
+use crate::command::CommandResult;
+use crate::editor::Editor;
+use crate::event::{Reply, Request};
+use crate::outside::jobs::Answer;
+use crate::outside::paths;
+
+/// 変わったファイル。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::commands) struct ChangedFile {
+    pub root: PathBuf,
+    /// 無ければ、まだ記録していない変更。
+    pub commit: Option<String>,
+    /// `root` からの、`/` 区切りのもの。
+    pub path: String,
+    pub change: Change,
+    /// 名前を変える前のもの。
+    pub from: Option<String>,
+}
+
+/// 比べる片側。
+#[derive(Debug)]
+enum Half {
+    /// 作業ツリーのファイル。
+    Working,
+    Asked(Request, String),
+    Ready(String, String),
+}
+
+/// git の答えを待っている比較。
+#[derive(Debug)]
+pub(super) struct Waiting {
+    file: ChangedFile,
+    /// サイドバーで選んだもの。そこを離れたら、もう要らない。
+    is_from_panel: bool,
+    halves: [Half; 2],
+}
+
+impl Editor {
+    /// 変わったファイルの前と後を比べる。
+    pub(in crate::commands) fn compare_change(&mut self, file: ChangedFile) {
+        let is_new = file.change.is_new();
+        let (before, after) = match &file.commit {
+            Some(commit) => (format!("{commit}^"), Some(commit.clone())),
+            None => ("HEAD".to_owned(), None),
+        };
+        let old = (!is_new).then(|| (before, file.from.clone().unwrap_or_else(|| file.path.clone())));
+        let is_gone = file.change == Change::Deleted;
+        let halves = [
+            self.ask_half(&file, old),
+            match after {
+                None if !is_gone => Half::Working,
+                after => {
+                    let new = after.filter(|_| !is_gone).map(|commit| (commit, file.path.clone()));
+                    self.ask_half(&file, new)
+                }
+            },
+        ];
+        let is_from_panel = self.windows.focused_dock().is_some();
+        self.features.diff.waiting = Some(Waiting { file, is_from_panel, halves });
+        self.open_change();
+    }
+
+    /// 記録してある片側を尋ねる。無い側は、空の本文にする。
+    fn ask_half(&mut self, file: &ChangedFile, at: Option<(String, String)>) -> Half {
+        let label = |path: &str, of: &str| format!("{} <{of}>", paths::name_of(path.as_ref()));
+        let Some((revision, path)) = at else {
+            return Half::Ready(label(&file.path, "none"), String::new());
+        };
+        let (id, parent) = revision.split_at(revision.find('^').unwrap_or(revision.len()));
+        let name = label(&path, &format!("{}{parent}", id.get(..SHORT_ID_CHARS).unwrap_or(id)));
+        let operation = Operation::Show { revision, path };
+        let request = self.start_git(&file.root, operation, |e, answer, _| e.half_shown(answer));
+        Half::Asked(request, name)
+    }
+
+    fn half_shown(&mut self, answer: Answer) {
+        let Some(waiting) = &mut self.features.diff.waiting else { return };
+        let is_asked = |h: &&mut Half| matches!(h, Half::Asked(request, _) if *request == answer.request);
+        let Some(half) = waiting.halves.iter_mut().find(is_asked) else { return };
+        match (std::mem::replace(half, Half::Working), answer.reply) {
+            (Half::Asked(_, name), Reply::Git(Ok(text))) => {
+                *half = Half::Ready(name, text);
+                self.open_change();
+            }
+            (_, Reply::Git(Err(reason))) => {
+                let Some(waiting) = self.features.diff.waiting.take() else { return };
+                // 子の保管庫のように、本文の無いものもある
+                if waiting.is_from_panel {
+                    self.ask_unified(&waiting.file, false);
+                } else {
+                    self.echo(reason);
+                }
+            }
+            _ => self.features.diff.waiting = None,
+        }
+    }
+
+    /// 両側がそろっていれば見せる。
+    fn open_change(&mut self) {
+        let is_ready = |w: &mut Waiting| !w.halves.iter().any(|h| matches!(h, Half::Asked(..)));
+        let Some(Waiting { file, is_from_panel, halves }) = self.features.diff.waiting.take_if(is_ready)
+        else {
+            return;
+        };
+        let has_left = if is_from_panel {
+            self.windows.focused_dock().is_none()
+        } else {
+            self.features.diff.session.is_none()
+        };
+        if has_left || self.mode.prompt().is_some() {
+            return;
+        }
+        let path = paths::clean(&file.root.join(&file.path));
+        let mut guests = Vec::new();
+        let buffers = halves.map(|half| match half {
+            Half::Ready(name, text) => {
+                let id = self.add_copy(&name, &path, text);
+                guests.push(id);
+                id
+            }
+            Half::Working | Half::Asked(..) => self.side_of(&path, &mut guests),
+        });
+        self.leave_panel(true);
+        if let Err(reason) = self.compare_sides(buffers, guests, Some(Origin::Change(file))) {
+            self.echo(reason);
+        }
+    }
+
+    /// 同じ変更の、次か前のファイル。
+    pub(super) fn step_change(&mut self, file: &ChangedFile, direction: i64) -> CommandResult {
+        let files = self.changed_files(&file.root, file.commit.as_deref());
+        let here =
+            files.iter().position(|f| f.path == file.path).ok_or("The changes are no longer listed")?;
+        let next = here.checked_add_signed(direction as isize).and_then(|at| files.get(at));
+        let end = if direction > 0 { "No more changed files" } else { "No previous changed files" };
+        let next = next.ok_or(end)?.clone();
+        self.compare_change(next);
+        Ok(())
+    }
+}

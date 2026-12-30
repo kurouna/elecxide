@@ -65,6 +65,7 @@ fn history() {
     let files = file_changes("M\0a.rs\0R090\0old.rs\0new.rs\0A\0b.rs\0");
     let shown: Vec<_> = files.iter().map(|f| (f.change, f.path.as_str())).collect();
     assert_eq!(shown, [(Change::Modified, "a.rs"), (Change::Renamed, "new.rs"), (Change::Added, "b.rs")]);
+    assert_eq!(files.iter().map(|f| f.from.as_deref()).collect::<Vec<_>>(), [None, Some("old.rs"), None]);
 }
 
 #[test]

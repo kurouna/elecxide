@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, TEXT_MARGIN};
+use constants::display::{
+    BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN,
+};
 use settings::CursorShape;
 use style::Face;
 use text::{Pattern, Text};
@@ -16,6 +18,7 @@ use crate::editor::{Editor, Place};
 use crate::event::Preedit;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::line_marks::LineMarks;
 use crate::model::listing::Listing;
 use crate::model::view::View;
 use crate::outside::host::TextMeasure;
@@ -53,6 +56,8 @@ pub struct WindowFrame {
     pub right: f32,
     /// 本文の左の余白 (行番号を含む)。
     pub gutter: f32,
+    /// `gutter` のうち、`Row::sign` を出す幅。
+    pub signs: f32,
     /// 本文の全体の行数。
     pub line_count: usize,
     pub rows: Vec<Row>,
@@ -79,6 +84,8 @@ pub struct Row {
     pub wraps: bool,
     /// 行番号。出さないときと、折り返した 2 段目以後は `None`。
     pub number: Option<usize>,
+    /// 行番号の横に出す字と、その色。
+    pub sign: Option<(char, Face)>,
     /// 左へずらす幅。
     pub scroll_x: f32,
     /// 段の端から端までの色。
@@ -165,6 +172,7 @@ impl Popup {
 struct Marks<'a> {
     /// 色を付ける行。
     current_line: Option<(usize, Face)>,
+    lines: Option<&'a LineMarks>,
     region: Option<Range<usize>>,
     rectangle: Option<Rectangle>,
     /// 一致をすべて示す。
@@ -240,13 +248,18 @@ impl Editor {
     }
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
-    pub(crate) fn gutter(&self, buffer: &Buffer, measure: &dyn TextMeasure) -> f32 {
-        let margin = self.margin(measure);
+    pub(crate) fn gutter(&self, buffer: &Buffer, view: &View, measure: &dyn TextMeasure) -> f32 {
+        let margin = self.margin(measure) + self.signs(view, measure);
         if !self.settings().line_numbers || buffer.kind == BufferKind::Panel {
             return margin;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
-        measure.advance("0") * digits.max(3) as f32 + margin * 2.
+        measure.advance("0") * digits.max(3) as f32 + self.margin(measure) + margin
+    }
+
+    /// 行の印に使う幅。
+    fn signs(&self, view: &View, measure: &dyn TextMeasure) -> f32 {
+        if view.line_marks.is_some() { measure.advance("0") * SIGN_COLUMNS } else { 0. }
     }
 
     /// 問いの後の、入力欄の左端と幅。
@@ -278,6 +291,7 @@ impl Editor {
             edge: self.edge(),
             right: self.right_margin(measure),
             gutter: visual.screen.gutter,
+            signs: self.signs(view, measure),
             rows,
             hidden: view.top.hidden as f32,
             cursor,
@@ -360,6 +374,8 @@ impl Editor {
             return Row { line: at.line(), text, spans, tint, is_inserted: true, ..Row::default() };
         }
         let line = visual.line(at.line());
+        let mark = marks.lines.and_then(|lines| lines.at(line.start));
+        let current = marks.current_line.filter(|(line, _)| *line == at.line()).map(|(_, face)| face);
         let mut row = Row {
             line: at.line(),
             start: line.to_text(shown.start) - line.start,
@@ -367,7 +383,8 @@ impl Editor {
             wraps: at.wraps(),
             number: (self.settings().line_numbers && at.is_first() && buffer.kind != BufferKind::Panel)
                 .then_some(at.line() + 1),
-            tint: marks.current_line.filter(|(line, _)| *line == at.line()).map(|(_, face)| face),
+            sign: mark.filter(|_| at.is_first()).map(|mark| mark.sign),
+            tint: mark.map(|mark| mark.tint).or(current),
             region_continues: marks.region.as_ref().is_some_and(|r| r.contains(&line.to_text(shown.end))),
             ..Row::default()
         };
@@ -394,7 +411,7 @@ impl Editor {
     }
 
     /// ペインに出す印。段ごとに探し直さないよう、画面につき 1 度だけ求める。
-    fn marks(&self, view: &View, is_active: bool) -> Marks<'_> {
+    fn marks<'a>(&'a self, view: &'a View, is_active: bool) -> Marks<'a> {
         let buffer = &self.buffers[view.buffer];
         let text = buffer.text();
         // サイドバーでは、行がひとまとまりの項目になる
@@ -405,6 +422,7 @@ impl Editor {
         };
         let mut marks = Marks {
             current_line: line_face.map(|face| (text.line_of(view.cursor), face)),
+            lines: view.line_marks.as_ref(),
             region: view.region(text).filter(|_| !view.is_rectangle()),
             rectangle: view.rectangle(text, self.settings().tab_width),
             pattern: None,
@@ -455,6 +473,9 @@ impl Editor {
         if is_colored {
             let colors = buffer.highlights.within(range.clone());
             colors.for_each(|(at, face)| add(at.clone(), *face));
+        }
+        if let Some(lines) = marks.lines {
+            lines.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
         }
         if let Some(region) = &marks.region {
             add(region.clone(), Face::Region);

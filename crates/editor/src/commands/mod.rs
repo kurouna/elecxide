@@ -1,5 +1,6 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod diff;
 mod files;
 mod find;
 mod font;
@@ -53,6 +54,7 @@ const LAYOUT: Traits = WINDOWS.union(TEXT);
 
 const BUILT_IN: &[&[&[CommandSpec]]] = &[
     text::COMMANDS,
+    diff::COMMANDS,
     find::COMMANDS,
     lists::COMMANDS,
     panels::COMMANDS,
@@ -64,6 +66,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     dabbrev: Option<completion::Dabbrev>,
+    pub(crate) diff: diff::Diff,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
     pub(crate) git: git_panel::Git,
@@ -86,6 +89,7 @@ impl Features {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
+        self.diff.forget(id);
         self.results.take_if(|r| *r == id);
     }
 }
@@ -98,6 +102,9 @@ pub const LAYERS: &[Layer] = &[
     Layer::REPLACE,
     Layer::JUMP,
     apropos::LAYER,
+    diff::LAYER,
+    diff::EDIT_LAYER,
+    diff::FOLDERS_LAYER,
     git_actions::DIFF_LAYER,
     git_actions::MESSAGE_LAYER,
     git_panel::LAYER,

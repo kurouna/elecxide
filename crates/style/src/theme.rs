@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use constants::style::{ADDED, MIN_CONTRAST, MODIFIED, REMOVED};
+use constants::style::{ADDED, CHANGED_LINE, CHANGED_TEXT, FILLER, MIN_CONTRAST, MODIFIED, REMOVED};
 use serde_json::Value;
 
 use crate::{Color, Face, Part, Style};
@@ -102,18 +102,30 @@ impl Theme {
     }
 
     pub fn style(&self, face: Face) -> Style {
+        let nth = usize::from(!self.is_dark());
+        let change = |colors: [u32; 2]| Color(colors[nth]);
         // 1 色だけの配色には、色の違いを持ち込まない
-        let change = |[on_dark, on_light]: [u32; 2]| match self.is_crt {
+        let text = |colors| match self.is_crt {
             true => Style::default(),
-            false => {
-                let color = Color(if self.is_dark() { on_dark } else { on_light });
-                Style { color: Some(color), ..Style::default() }
-            }
+            false => Style { color: Some(change(colors)), ..Style::default() },
+        };
+        let ground = |colors, depth: f32| {
+            let over = if self.is_crt { self.color(Part::Foreground) } else { change(colors) };
+            let background = self.color(Part::Background).under(over.faded(depth));
+            Style { background: Some(background), ..Style::default() }
         };
         let absent = || match face {
-            Face::Added => change(ADDED),
-            Face::Removed => change(REMOVED),
-            Face::Modified => change(MODIFIED),
+            Face::Added => text(ADDED),
+            Face::Removed => text(REMOVED),
+            Face::Modified => text(MODIFIED),
+            Face::AddedLine => ground(ADDED, CHANGED_LINE[nth]),
+            Face::RemovedLine => ground(REMOVED, CHANGED_LINE[nth]),
+            Face::ModifiedLine => ground(MODIFIED, CHANGED_LINE[nth]),
+            Face::ModifiedText => ground(MODIFIED, CHANGED_TEXT[nth]),
+            Face::Filler => {
+                let line = self.color(Part::LineNumber).faded(FILLER);
+                Style { background: Some(self.color(Part::Background).under(line)), ..Style::default() }
+            }
             // 本文と見間違えないよう、行番号と同じ薄さにする
             Face::Suggestion => Style { color: Some(self.color(Part::LineNumber)), ..Style::default() },
             _ => Style::default(),

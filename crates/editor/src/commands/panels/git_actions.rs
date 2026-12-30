@@ -8,6 +8,7 @@ use settings::Setting;
 use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git_panel::{GIT, GitItem, GitRow};
 use crate::commands::{INTERNAL, NONE, prompt};
 use crate::editor::Editor;
@@ -323,23 +324,32 @@ pub(super) fn choose(c: &mut Context<'_>, row: &GitRow, stay: bool) -> CommandRe
             c.editor.toggle_fold();
             Ok(())
         }
-        GitItem::File { commit, path, change, .. } => {
-            let of = commit
-                .as_ref()
-                .map(|c| format!("  {}", c.get(..constants::git::SHORT_ID_CHARS).unwrap_or(c)));
-            let title = format!("{path}{}", of.unwrap_or_default());
-            let file = commit.is_none().then(|| row.full(path));
-            let operation =
-                Operation::Diff { commit: commit.clone(), path: path.clone(), is_new: change.is_new() };
-            let request = c.editor.start_git(&row.root, operation, |e, answer, _| e.show_diff(answer));
-            let asked = Asked { request, title, root: row.root.clone(), file, stay };
-            c.editor.features.git.diff = Some(asked);
+        GitItem::File { commit, path, change, from } => {
+            let (commit, path, from) = (commit.clone(), path.clone(), from.clone());
+            let file = ChangedFile { root: row.root.clone(), commit, path, change: *change, from };
+            if stay {
+                c.editor.ask_unified(&file, true);
+            } else {
+                c.editor.compare_change(file);
+            }
             Ok(())
         }
     }
 }
 
 impl Editor {
+    /// 変わった行だけを続けて書いた差分を見せる。
+    pub(in crate::commands) fn ask_unified(&mut self, file: &ChangedFile, stay: bool) {
+        let ChangedFile { root, commit, path, change, .. } = file.clone();
+        let of =
+            commit.as_ref().map(|c| format!("  {}", c.get(..constants::git::SHORT_ID_CHARS).unwrap_or(c)));
+        let title = format!("{path}{}", of.unwrap_or_default());
+        let file = commit.is_none().then(|| paths::clean(&root.join(&path)));
+        let operation = Operation::Diff { commit, path, is_new: change.is_new() };
+        let request = self.start_git(&root, operation, |e, answer, _| e.show_diff(answer));
+        self.features.git.diff = Some(Asked { request, title, root, file, stay });
+    }
+
     /// 届くまではサイドバーに残る。待つ間に打ったキーが、見ていたファイルに入らないようにする。
     fn show_diff(&mut self, answer: Answer) {
         // 待つ間に別の行を選んだのなら、もう要らない

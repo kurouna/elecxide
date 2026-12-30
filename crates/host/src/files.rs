@@ -20,6 +20,7 @@ fn stamp(meta: &Metadata) -> FileStamp {
 /// 今の様子。読む権利が無いなど、分からないこともある。
 pub fn state(path: &Path) -> FileState {
     match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => FileState::Folder,
         Ok(meta) => FileState::Present(stamp(&meta)),
         Err(e) if e.kind() == ErrorKind::NotFound => FileState::Missing,
         Err(_) => FileState::Unknown,

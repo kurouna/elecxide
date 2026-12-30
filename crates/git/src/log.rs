@@ -59,6 +59,8 @@ pub fn commits(output: &str) -> Vec<Commit> {
 pub struct FileChange {
     pub path: String,
     pub change: Change,
+    /// 名前を変えたのなら、元のパス。
+    pub from: Option<String>,
 }
 
 /// `--name-status -z` の結果。
@@ -67,12 +69,13 @@ pub fn file_changes(output: &str) -> Vec<FileChange> {
     let mut changes = Vec::new();
     while let (Some(letters), Some(mut path)) = (fields.next(), fields.next()) {
         let change = Change::of(letters.chars().next().unwrap_or('M'));
+        let mut from = None;
         if change == Change::Renamed {
             // 元の名前の後に、今の名前が続く
             let Some(new) = fields.next() else { break };
-            path = new;
+            from = Some(std::mem::replace(&mut path, new).to_owned());
         }
-        changes.push(FileChange { path: path.into(), change });
+        changes.push(FileChange { path: path.into(), change, from });
     }
     changes
 }

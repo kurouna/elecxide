@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use compare::{Comparison, Options};
 use git::Operation;
 use serde_json::Value;
 use style::Face;
@@ -153,7 +154,7 @@ pub enum Effect {
 }
 
 /// 裏で行う仕事。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub enum Task {
     /// フォルダの中身を 1 段だけ並べる。
     ListDir {
@@ -188,6 +189,17 @@ pub enum Task {
     Load {
         path: PathBuf,
     },
+    /// 2 つの本文を比べる。
+    Compare {
+        old: Text,
+        new: Text,
+        options: Options,
+    },
+    /// 2 つのフォルダの、すべてのファイルを比べる。
+    CompareFolders {
+        old: PathBuf,
+        new: PathBuf,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,6 +229,26 @@ pub struct FileList {
     pub files: Vec<String>,
     /// 上限で止めた。
     pub is_cut: bool,
+}
+
+/// 2 つのフォルダを比べた結果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FolderComparison {
+    /// `/` 区切りのパスの順。
+    pub files: Vec<(String, Likeness)>,
+    /// 上限で止めた。
+    pub is_cut: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Likeness {
+    Same,
+    Differs,
+    /// 片方だけにある。
+    OnlyOld,
+    OnlyNew,
+    /// 読めなかった。
+    Unknown,
 }
 
 /// 1 つのファイルの一致。
@@ -320,6 +352,7 @@ pub struct LoadedFile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileState {
     Present(FileStamp),
+    Folder,
     Missing,
     /// 見られなかった。
     Unknown,
@@ -390,6 +423,10 @@ pub enum Reply {
     Git(Result<String, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
+    /// `Task::Compare` の返事。途中でやめたなら `None`。
+    Compared(Option<Comparison>),
+    /// `Task::CompareFolders` の返事。
+    Folders(Result<FolderComparison, String>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }

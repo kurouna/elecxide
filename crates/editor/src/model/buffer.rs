@@ -198,6 +198,17 @@ impl Buffer {
         Self { kind: BufferKind::Note, layer: Some(layer), folder: Some(folder), actions, ..buffer }
     }
 
+    /// 比べるためだけの、書き換えられない写し。`path` は、元のファイル。
+    pub(crate) fn snapshot(name: String, path: &Path, content: String, line_ending: LineEnding) -> Self {
+        Self {
+            kind: BufferKind::Note,
+            read_only: true,
+            language: Language::of_path(path),
+            folder: path.parent().map(Path::to_owned),
+            ..Self::new(name, content, UTF8.into(), line_ending)
+        }
+    }
+
     /// サイドバーの中身。
     pub(crate) fn panel(title: &str, line_ending: LineEnding) -> Self {
         Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending) }

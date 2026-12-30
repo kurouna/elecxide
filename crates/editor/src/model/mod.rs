@@ -7,6 +7,7 @@ pub(crate) mod doc;
 pub(crate) mod highlight;
 pub(crate) mod kill_ring;
 pub(crate) mod language;
+pub(crate) mod line_marks;
 pub(crate) mod listing;
 pub(crate) mod marker;
 pub(crate) mod undo;

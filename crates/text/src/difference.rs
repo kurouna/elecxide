@@ -27,7 +27,7 @@ impl Text {
         let tail = self.len() - self.next_line_start(self.len() - tail);
         let old = self.slice(head..self.len() - tail);
         let input = InternedInput::new(lines(&old), lines(&new[head..new.len() - tail]));
-        let mut diff = Diff::compute(Algorithm::Histogram, &input);
+        let mut diff = Diff::compute(Algorithm::Myers, &input);
         diff.postprocess_lines(&input);
         let (old, new) = (starts(&old), starts(&new[head..new.len() - tail]));
         let range =

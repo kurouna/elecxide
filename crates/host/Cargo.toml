@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+compare.workspace = true
 chardetng.workspace = true
 constants.workspace = true
 editor.workspace = true

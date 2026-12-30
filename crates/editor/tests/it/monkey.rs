@@ -158,6 +158,10 @@ fn answer_tasks(h: &mut Harness) {
             Task::Load { .. } => {
                 [false, true].map(|is_last| (Reply::Loaded(Err(OpenError::NotFound)), is_last))
             }
+            Task::Compare { .. } => [false, true].map(|is_last| (Reply::Compared(None), is_last)),
+            Task::CompareFolders { .. } => {
+                [false, true].map(|is_last| (Reply::Folders(Err("no".into())), is_last))
+            }
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
             }

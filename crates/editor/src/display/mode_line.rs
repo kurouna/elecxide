@@ -111,6 +111,8 @@ pub struct ModeLine {
     pub line: usize,
     pub column: Option<usize>,
     pub selected: Option<Selected>,
+    /// 比べているなら、違いの数と何番目か。
+    pub comparison: Option<String>,
     pub branch: Option<String>,
     pub encoding: String,
     pub line_ending: &'static str,
@@ -170,6 +172,7 @@ impl ModeLine {
         }
         path.iter_mut().skip(1).for_each(|s| s.joint = "");
         all.extend(path);
+        all.extend(self.comparison.as_ref().map(|told| badge(told).runs("diff-next-difference")));
         all.extend(match self.outside {
             Outside::Same => None,
             Outside::Changed => Some(badge("[Disk]").runs("revert-buffer")),
@@ -271,6 +274,7 @@ impl Editor {
             line: at.line + 1,
             column,
             selected,
+            comparison: self.diff_label(window),
             branch: self.branch_of(buffer),
             encoding: buffer.encoding.clone(),
             line_ending: buffer.line_ending.label(),

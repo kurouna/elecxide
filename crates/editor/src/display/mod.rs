@@ -13,5 +13,5 @@ mod scroll;
 pub(crate) use line::{Inline, Piece};
 pub(crate) use rows::{Layout, Part, Rows, Screen, VisualRow};
 pub(crate) use scroll::{
-    clamp, is_cursor_visible, move_rows, pull_cursor, reveal_cursor, scroll_state, set_progress,
+    clamp, is_cursor_visible, move_rows, pull_cursor, reveal_cursor, reveal_lines, scroll_state, set_progress,
 };

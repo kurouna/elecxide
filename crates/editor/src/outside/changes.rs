@@ -72,7 +72,7 @@ impl Editor {
         };
         let outside = match state {
             FileState::Unknown => return,
-            FileState::Missing => Outside::Gone,
+            FileState::Missing | FileState::Folder => Outside::Gone,
             FileState::Present(now) if now == asked => Outside::Same,
             FileState::Present(_) => Outside::Changed,
         };

@@ -10,6 +10,7 @@ use style::Face;
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
+use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git_actions::{self, Asked, Running, TRUST_COMMAND};
 use crate::commands::panels::panel::{self, PanelSpec};
 use crate::editor::Editor;
@@ -234,7 +235,7 @@ impl Builder<'_> {
             Some(Err(reason)) => self.note(&reason),
             Some(Ok(files)) => {
                 for file in files.iter().take(CHANGES_MAX) {
-                    self.file(2, Some(commit.id.clone()), &file.path, file.change, None);
+                    self.file(2, Some(commit.id.clone()), &file.path, file.change, file.from.clone());
                 }
             }
         }
@@ -298,13 +299,35 @@ impl Editor {
         self.features.git.status.get(root)?.as_ref().ok()
     }
 
+    /// コミットか、まだ記録していない変更の、変わったファイル。調べてある分だけ。
+    pub(in crate::commands) fn changed_files(&self, root: &Path, commit: Option<&str>) -> Vec<ChangedFile> {
+        let file = |path: &String, change, from: &Option<String>| ChangedFile {
+            root: root.to_owned(),
+            commit: commit.map(str::to_owned),
+            path: path.clone(),
+            change,
+            from: from.clone(),
+        };
+        match commit {
+            None => {
+                let entries = self.status_of(root).into_iter().flat_map(|status| &status.entries);
+                entries.map(|e| file(&e.path, e.change, &e.from)).collect()
+            }
+            Some(commit) => {
+                let files = self.features.git.files.get(&(root.to_owned(), commit.to_owned()));
+                let files = files.into_iter().flatten().flatten();
+                files.map(|f| file(&f.path, f.change, &f.from)).collect()
+            }
+        }
+    }
+
     /// 使う人が信頼した保管庫か。
     pub(super) fn trusts(&self, root: &Path) -> bool {
         self.settings().trusted_repositories.iter().any(|t| paths::same_file(t, root, &self.env))
     }
 
     /// git を裏で動かす。
-    pub(super) fn start_git(
+    pub(in crate::commands) fn start_git(
         &mut self,
         root: &Path,
         operation: Operation,

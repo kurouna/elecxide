@@ -126,6 +126,17 @@ impl<'a> Rows<'a> {
         Self { text, measure, screen, inlines, blocks, wrap, segments, tail: OnceCell::new() }
     }
 
+    /// `at` のある行の番号を、足した段も数えて求める。
+    pub fn index_of(&self, at: usize) -> usize {
+        self.blocks.index(RowKey { line: self.text.line_of(at), part: Part::Text(0) })
+    }
+
+    /// `index_of` の逆。足した段なら、それを足した行の頭。
+    pub fn line_start_at(&self, index: usize) -> usize {
+        let line = self.blocks.key(index.min(self.len() as usize - 1)).line;
+        self.text.line_start(line)
+    }
+
     pub fn is_wrapping(&self) -> bool {
         self.wrap.is_some()
     }

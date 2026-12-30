@@ -347,6 +347,38 @@
     "C-c C-p": "git-commit-and-push",
     "C-c C-k": "git-commit-cancel"
   },
+  "diff": {
+    "n": "diff-next-difference",
+    "Space": "diff-next-difference",
+    "p": "diff-previous-difference",
+    "Backspace": "diff-previous-difference",
+    "Enter": "diff-goto-source",
+    "w": "diff-toggle-ignore-whitespace",
+    "i": "diff-toggle-ignore-case",
+    "g": "diff-recompute",
+    "!": "diff-recompute",
+    "a": "diff-copy-a-to-b",
+    "b": "diff-copy-b-to-a",
+    "u": "diff-undo-copy",
+    "s": "diff-save",
+    "N": "diff-next-file",
+    "P": "diff-previous-file",
+    "j": "next-line",
+    "k": "previous-line",
+    "q": "diff-quit"
+  },
+  "diff-edit": {
+    "C-c C-c": "diff-resume"
+  },
+  "dir-diff": {
+    "Enter": "dir-diff-open",
+    "f": "dir-diff-open",
+    "n": "dir-diff-next",
+    "p": "dir-diff-previous",
+    "=": "dir-diff-toggle-same",
+    "g": "dir-diff-recompute",
+    "q": "dir-diff-quit"
+  },
   "git-diff": {
     "Enter": "listing-visit",
     "f": "listing-visit",

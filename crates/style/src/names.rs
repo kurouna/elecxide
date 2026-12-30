@@ -43,6 +43,14 @@ named! {
         Added = "added",
         Removed = "removed",
         Modified = "modified",
+        /// 変わった行の地。
+        AddedLine = "added-line",
+        RemovedLine = "removed-line",
+        ModifiedLine = "modified-line",
+        /// 変わった行の中の、違う文字の地。
+        ModifiedText = "modified-text",
+        /// 相手にだけ行がある所の地。
+        Filler = "filler",
         // 編集の状態
         Region = "region",
         Match = "match",

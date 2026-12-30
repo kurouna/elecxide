@@ -26,6 +26,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         edge: 0.,
         right: 12.,
         gutter: 5.,
+        signs: 0.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
         hidden: 0.5,
         cursor: Some(Cursor { row: 1, byte: 3, shape: CursorShape::Bar }),

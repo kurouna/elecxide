@@ -23,6 +23,11 @@ pub enum Operation {
         path: String,
         is_new: bool,
     },
+    /// その時のファイルの中身。
+    Show {
+        revision: String,
+        path: String,
+    },
     /// すべての変更を記録する。
     Commit {
         message: String,
@@ -113,6 +118,9 @@ impl Operation {
             Self::Diff { commit: None, path, .. } => {
                 vec![step(["diff", "--no-color", &format!("-U{DIFF_CONTEXT}"), "HEAD", "--", &exact(path)])]
             }
+            Self::Show { revision, path } => {
+                vec![step(["show", "--end-of-options", &format!("{revision}:{path}")])]
+            }
             Self::Commit { message } => {
                 vec![
                     step(["add", "-A"]),
@@ -143,7 +151,10 @@ impl Operation {
 
     /// 保管庫を変えないか。変えるものは、信頼した保管庫でだけ行う。
     pub fn is_read(&self) -> bool {
-        matches!(self, Self::Status | Self::Log { .. } | Self::Files { .. } | Self::Diff { .. })
+        matches!(
+            self,
+            Self::Status | Self::Log { .. } | Self::Files { .. } | Self::Diff { .. } | Self::Show { .. }
+        )
     }
 }
 

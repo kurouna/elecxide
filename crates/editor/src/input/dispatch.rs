@@ -117,6 +117,7 @@ impl Editor {
             && !asks_for_a_key
             // 一覧のキーは文字なので、変換を通すと効かなくなる
             && !(self.mode.is_edit() && self.buffer().listing.is_some())
+            && !self.refuses_text()
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
@@ -211,6 +212,7 @@ impl Editor {
         // 候補を試しに見せると、見えているものが変わる。見えているものに合わせるのは、その後
         self.refresh_minibuffer();
         self.read_shown();
+        self.keep_diff();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();
@@ -222,6 +224,10 @@ impl Editor {
         for window in std::mem::take(&mut self.display.reveals) {
             self.with_rows(window, host, display::reveal_cursor);
         }
+        if let Some((window, lines)) = self.display.shown_lines.take() {
+            self.with_rows(window, host, |rows, view| display::reveal_lines(rows, view, lines));
+        }
+        self.align_sides(host);
         self.quit_when_ready();
     }
 
@@ -270,7 +276,14 @@ impl Editor {
         let own = self.buffer().layer.filter(|_| self.mode.is_edit());
         let shared = own.filter(|l| self.buffer().kind == BufferKind::Panel && *l != commands::PANEL_LAYER);
         let own = shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own);
-        self.mode.layers().iter().copied().chain(own).chain(self.suggestion_layer()).collect()
+        self.mode
+            .layers()
+            .iter()
+            .copied()
+            .chain(own)
+            .chain(self.diff_layer())
+            .chain(self.suggestion_layer())
+            .collect()
     }
 
     fn run_bound(&mut self, name: &str, layer: Layer, host: &mut dyn Host) {
@@ -384,6 +397,9 @@ impl Editor {
 
     fn type_text(&mut self, s: &str, host: &mut dyn Host) {
         self.notes.echo = None;
+        if self.refuses_text() {
+            return self.echo("Press RET to edit this pane");
+        }
         let prefix = self.keyboard.take_prefix();
         if self.mode.search().is_some() {
             return self.extend_search(s);

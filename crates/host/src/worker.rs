@@ -5,14 +5,17 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
+use compare::Comparison;
 use constants::files::EXIT_TIMEOUT;
 use editor::{FileList, HostEvent, Reply, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
+use crate::folders;
 use crate::repository;
 use crate::repository::git_process;
 use crate::search::{self, Stop};
@@ -106,6 +109,11 @@ fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEven
         }
         Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
         Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
+        Task::Compare { old, new, options } => {
+            let found = Comparison::new(old, new, *options, &|| stop.load(Relaxed));
+            send(Reply::Compared(found), true);
+        }
+        Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, stop)), true),
         Task::ListFiles { dir } => {
             let root = repository::root(dir);
             let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });

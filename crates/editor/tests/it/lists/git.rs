@@ -40,6 +40,11 @@ fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Resul
             r.logs += 1;
             Ok("aaaaaaaaaa\u{1f}aaaaaaa\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main\u{1f}feat: two\u{1e}\nbb\u{1f}b\u{1f}Me\u{1f}3 weeks ago\u{1f}\u{1f}one\u{1e}".into())
         }
+        Operation::Show { revision, path } if path == "src/one.rs" => Ok(match revision.as_str() {
+            "HEAD" => "1\n3\n4".into(),
+            _ => format!("{revision}\n3\n"),
+        }),
+        Operation::Show { path, .. } => Err(format!("fatal: no {path}")),
         Operation::Files { .. } => Ok("M\0src/one.rs\0".into()),
         _ => Ok("--- a/x\n+++ b/x\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n@@ -9 +9 @@\n-d\n+e\n".into()),
     }
@@ -142,14 +147,83 @@ fn a_commit_opens_to_its_files() {
 fn a_diff_leads_to_the_text() {
     let (mut h, _) = harness(false);
     go_to(&mut h, "one.rs");
-    h.keys("Enter");
-    assert_eq!((buffer_name(&h).as_str(), panel(&h).is_none()), ("*Git Diff*", true));
+    h.keys("Space C-x o");
+    assert_eq!(buffer_name(&h), "*Git Diff*");
     let actions: Vec<_> = shown(&h).mode_line.actions.into_iter().map(|(_, text)| text).collect();
     assert_eq!(actions, ["n Next", "p Previous", "f Visit", "q Quit"]);
     h.keys("n n");
     assert_eq!(h.state(), "src/one.rs\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n|@@ -9 +9 @@\n-d\n+e");
     h.keys("n p j j j Enter");
     assert_eq!((buffer_name(&h).as_str(), h.state().as_str()), ("one.rs", "1\n2\n|3\n4"));
+}
+
+/// 左右のペインの名前と本文。
+fn sides(h: &Harness) -> Vec<(String, String)> {
+    let windows = h.frame().windows.into_iter().filter(|w| !w.is_panel);
+    let text = |w: &WindowFrame| h.editor.buffer_of(w.buffer).expect("buffer").text().to_string();
+    windows.map(|w| (w.mode_line.name.clone(), text(&w))).collect()
+}
+
+fn side(name: &str, text: &str) -> (String, String) {
+    (name.into(), text.into())
+}
+
+#[test]
+fn a_change_is_compared_side_by_side() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "one.rs");
+    h.keys("Enter");
+    assert_eq!(sides(&h), [side("one.rs <HEAD>", "1\n3\n4"), side("one.rs", "1\n2\n3\n4")]);
+    assert!(panel(&h).is_none() && shown(&h).mode_line.name == "one.rs");
+    h.keys("a");
+    assert_eq!(sides(&h)[1].1, "1\n3\n4", "1 か所だけ元に戻せる");
+    // 一覧の順に、ほかの変更も見る。まだ記録していないものは、左が空
+    h.keys("N");
+    assert_eq!(sides(&h), [side("test.txt <none>", ""), side("test.txt", "test")]);
+    assert_eq!(h.keys("N").message(), "No more changed files");
+    h.keys("P q");
+    assert_eq!(sides(&h), [side("test.txt", "test")]);
+    assert!(!h.editor.buffers().any(|(_, b)| b.name.contains('<')), "写しは残らない");
+}
+
+#[test]
+fn a_commit_is_compared_with_the_one_before() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "feat");
+    h.keys("Enter j Enter");
+    let expected =
+        [side("one.rs <aaaaaaa^>", "aaaaaaaaaa^\n3\n"), side("one.rs <aaaaaaa>", "aaaaaaaaaa\n3\n")];
+    assert_eq!(sides(&h), expected);
+    assert_eq!(h.keys("N").message(), "No more changed files");
+}
+
+#[test]
+fn deleted_and_renamed_files_are_compared() {
+    let (mut h, repository) = harness(false);
+    let gone = "1 .D N... 1 1 1 a a src/one.rs\0";
+    let moved = "2 R. N... 1 1 1 a a R100 test.txt\0src/one.rs\0";
+    for (status, name, expected) in [
+        (gone, "one.rs", [side("one.rs <HEAD>", "1\n3\n4"), side("one.rs <none>", "")]),
+        (moved, "test.txt", [side("one.rs <HEAD>", "1\n3\n4"), side("test.txt", "test")]),
+    ] {
+        repository.borrow_mut().status = [CLEAN, status].concat();
+        touch(&mut h);
+        go_to(&mut h, name);
+        h.keys("Enter");
+        assert_eq!(sides(&h), expected);
+        h.keys("q C-c g");
+    }
+}
+
+/// 子の保管庫のように、中身を見せられないもの。
+#[test]
+fn a_change_without_a_text_falls_back_to_the_unified_diff() {
+    let (mut h, repository) = harness(false);
+    repository.borrow_mut().status = [CLEAN, "1 .M N... 1 1 1 a a sub\0"].concat();
+    touch(&mut h);
+    go_to(&mut h, "sub");
+    h.keys("Enter");
+    assert_eq!(buffer_name(&h), "*Git Diff*");
 }
 
 #[test]
@@ -368,7 +442,7 @@ fn keys_typed_before_a_diff_arrives_stay_out_of_the_text() {
     h.keys("Enter k z");
     assert!(panel(&h).expect("panel").is_active);
     h.reply();
-    assert_eq!(buffer_name(&h), "*Git Diff*");
+    assert_eq!(buffer_name(&h), "one.rs");
     assert!(h.editor.buffers().all(|(_, b)| !b.is_modified()));
 }
 
@@ -419,7 +493,7 @@ fn pulling_reads_the_repository_again() {
 fn moving_between_changes_stops_at_the_ends() {
     let (mut h, _) = harness(false);
     go_to(&mut h, "one.rs");
-    h.keys("Enter p");
+    h.keys("Space C-x o p");
     assert_eq!(h.message(), "No more changes");
     h.keys("n n n");
     assert_eq!(h.message(), "No more changes");

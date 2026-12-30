@@ -1,3 +1,4 @@
+mod diff;
 mod display;
 mod extension;
 mod find;

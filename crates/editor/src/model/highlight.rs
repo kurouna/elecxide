@@ -6,7 +6,7 @@ use text::{Bias, ChangeLog};
 
 use style::Face;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Highlights {
     seq: u64,
     /// 始まりの順。

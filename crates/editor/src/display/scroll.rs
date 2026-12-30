@@ -1,6 +1,8 @@
 //! 画面の上端とカーソルの動かし方。
 
-use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL};
+use std::ops::Range;
+
+use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL, REVEAL_CONTEXT};
 
 use super::rows::Rows;
 use crate::model::view::{Anchor, Goal, View};
@@ -64,6 +66,20 @@ pub(crate) fn pull_cursor(rows: &Rows<'_>, view: &mut View) {
         view.cursor = rows.start_of(&first);
     } else if rows.distance(&first, &cursor, room).is_none() {
         view.cursor = rows.start_of(&rows.walk(&first, room as i64).0);
+    }
+}
+
+/// 続いた行を、足した段も含めて見せる。収まるなら真ん中に、収まらなければ始まりを上に。
+pub(crate) fn reveal_lines(rows: &Rows<'_>, view: &mut View, lines: Range<usize>) {
+    let count = rows.text.line_count();
+    let row_of = |line: usize| rows.position(&rows.anchor(&rows.row_at(rows.text.line_start(line))));
+    // 前後の行から測ると、間に足した段も入る
+    let start = lines.start.checked_sub(1).map_or(0., |before| row_of(before) + 1.);
+    let end = if lines.end < count { row_of(lines.end) } else { rows.len() };
+    let (top, page) = (rows.position(&view.top), f64::from(rows.screen.rows));
+    if start < top || end > top + page {
+        let above = ((page - (end - start)) / 2.).max(REVEAL_CONTEXT.min(page / 2.)).floor();
+        view.top = clamp(rows, rows.at_position((start - above).max(0.)));
     }
 }
 

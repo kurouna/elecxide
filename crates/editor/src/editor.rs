@@ -54,6 +54,8 @@ pub(crate) struct Display {
     pub reveals: Vec<WindowId>,
     /// 飛んだ先。次のキーを打つまで目立たせる。
     pub locus: Option<(BufferId, Span)>,
+    /// この入力の後、続いた行を見せるペイン。
+    pub shown_lines: Option<(WindowId, std::ops::Range<usize>)>,
 }
 
 /// 使う人への知らせ。
@@ -113,7 +115,7 @@ impl Editor {
             mode: Mode::Edit,
             prompts: PromptHistory::default(),
             keyboard: Keyboard { keymaps, ..Keyboard::default() },
-            display: Display { viewport, reveal: true, reveals: Vec::new(), locus: None },
+            display: Display { viewport, reveal: true, reveals: Vec::new(), locus: None, shown_lines: None },
             notes: Notes::default(),
             files: Files::default(),
             jobs: Jobs::default(),
@@ -360,9 +362,11 @@ impl Editor {
         let buffer = &self.buffers[view.buffer];
         let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
         let measure = Measure::new(measure, fonts);
-        let gutter = self.gutter(buffer, &*measure);
+        let gutter = self.gutter(buffer, view, &*measure);
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
-        let wrap = if place == Place::Field || view.is_rectangle() || buffer.kind == BufferKind::Panel {
+        // 比べている間も、左右の行がずれるので折り返さない
+        let is_aligned = view.is_rectangle() || view.line_marks.is_some();
+        let wrap = if place == Place::Field || is_aligned || buffer.kind == BufferKind::Panel {
             None
         } else if buffer.visual_line {
             Some(Wrap::Word)

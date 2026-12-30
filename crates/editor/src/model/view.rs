@@ -7,6 +7,7 @@ use transform::Rectangle;
 use crate::display::Part;
 use crate::model::added::Added;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::line_marks::LineMarks;
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。
 #[derive(Clone, Copy, Debug)]
@@ -56,6 +57,8 @@ pub struct View {
     /// カーソルのある行を左へずらす幅。
     pub(crate) scroll_x: f32,
     pub(crate) added: Added,
+    /// 比べている間だけの、行の印。
+    pub(crate) line_marks: Option<LineMarks>,
     /// どの変更まで追い付いたか。
     seen: u64,
 }
@@ -72,13 +75,19 @@ impl View {
             top: Anchor::default(),
             scroll_x: 0.,
             added: Added::default(),
+            line_marks: None,
             seen: buffer.log().seq(),
         }
     }
 
     /// 選択を外した写し。ペインを分けたときの、新しい側。
     pub(crate) fn unselected(&self) -> Self {
-        Self { selecting: None, ..self.clone() }
+        Self { selecting: None, ..self.bare() }
+    }
+
+    /// 機能が足した段と印を除いた写し。足した機能は、写しがあることを知らない。
+    pub(crate) fn bare(&self) -> Self {
+        Self { added: Added::default(), line_marks: None, mark_ring: self.mark_ring.clone(), ..*self }
     }
 
     pub fn cursor(&self) -> usize {
@@ -103,6 +112,7 @@ impl View {
 
     /// ほかのビューや undo が変えた本文に追い付く。
     pub fn catch_up(&mut self, buffer: &Buffer) {
+        self.line_marks.iter_mut().for_each(|marks| marks.catch_up(buffer.log()));
         if self.seen == buffer.log().seq() {
             return;
         }

@@ -7,10 +7,11 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use compare::Comparison;
 use editor::{
-    Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, Frame, Handled,
-    Host, HostEvent, Input, Keymaps, LoadedFile, OpenError, Project, Renamed, Reply, SaveError, SaveGuard,
-    SavedFile, Task, TextMeasure, WindowId,
+    Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
+    Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project, Renamed,
+    Reply, SaveError, SaveGuard, SavedFile, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
 use text::LineEnding;
@@ -304,7 +305,12 @@ impl Harness {
                     | Effect::Rename { .. }
                     | Effect::Start(
                         _,
-                        Task::ListDir { .. } | Task::Stat(_) | Task::Load { .. } | Task::Git { .. },
+                        Task::ListDir { .. }
+                        | Task::Stat(_)
+                        | Task::Load { .. }
+                        | Task::Git { .. }
+                        | Task::Compare { .. }
+                        | Task::CompareFolders { .. },
                     ) if self.hold => self.held.push(effect),
                     Effect::Open { .. }
                     | Effect::Save(..)
@@ -317,7 +323,9 @@ impl Harness {
                         | Task::Create { .. }
                         | Task::Trash(_)
                         | Task::Stat(_)
-                        | Task::Load { .. },
+                        | Task::Load { .. }
+                        | Task::Compare { .. }
+                        | Task::CompareFolders { .. },
                     ) => self.answer(effect),
                     Effect::Cancel(gone) => {
                         let is_gone =
@@ -405,10 +413,22 @@ impl Harness {
                 HostEvent::Reply { request, reply: Reply::Done(Ok(path)), done: true }
             }
             Effect::Start(request, Task::Stat(paths)) => {
-                let state =
-                    |path| self.files.get(path).map_or(FileState::Missing, |f| FileState::Present(f.stamp));
+                let is_dir = |path: &PathBuf| self.files.keys().any(|p| p.starts_with(path));
+                let state = |path| match self.files.get(path) {
+                    Some(file) => FileState::Present(file.stamp),
+                    None if is_dir(path) => FileState::Folder,
+                    None => FileState::Missing,
+                };
                 let states = paths.iter().map(state).collect();
                 HostEvent::Reply { request, reply: Reply::States(states), done: true }
+            }
+            Effect::Start(request, Task::Compare { old, new, options }) => {
+                let found = Comparison::new(&old, &new, options, &|| false);
+                HostEvent::Reply { request, reply: Reply::Compared(found), done: true }
+            }
+            Effect::Start(request, Task::CompareFolders { old, new }) => {
+                let found = self.compare_folders(&old, &new);
+                HostEvent::Reply { request, reply: Reply::Folders(Ok(found)), done: true }
             }
             Effect::Start(request, Task::Load { path }) => {
                 let reply = Reply::Loaded(self.load(&path));
@@ -431,6 +451,23 @@ impl Harness {
             _ => return,
         };
         let _ = self.editor.handle(Input::Host(event), &mut self.host);
+    }
+
+    fn compare_folders(&self, old: &Path, new: &Path) -> FolderComparison {
+        let list = |dir: &Path| -> BTreeMap<String, &str> {
+            let below = self.files.iter().filter_map(|(p, f)| Some((p.strip_prefix(dir).ok()?, f)));
+            below.map(|(p, f)| (p.to_string_lossy().replace('\\', "/"), f.content.as_str())).collect()
+        };
+        let (a, b) = (list(old), list(new));
+        let names: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+        let likeness = |name: &String| match (a.get(name), b.get(name)) {
+            (Some(x), Some(y)) if x == y => Likeness::Same,
+            (Some(_), Some(_)) => Likeness::Differs,
+            (Some(_), None) => Likeness::OnlyOld,
+            (None, _) => Likeness::OnlyNew,
+        };
+        let files = names.into_iter().map(|name| (name.clone(), likeness(name))).collect();
+        FolderComparison { files, is_cut: false }
     }
 
     fn load(&self, path: &Path) -> Result<LoadedFile, OpenError> {
