@@ -1,18 +1,31 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
-use constants::ui::{MIN_THUMB_HEIGHT, SCROLLBAR_WIDTH};
-use editor::{Bottom, Cursor, Frame, Rect, TextMeasure, WindowFrame, WindowId};
+use constants::ui::{BORDER_GRIP, MIN_THUMB_HEIGHT, PADDING, SCROLLBAR_WIDTH, TAB_TITLE_WIDTH};
+use editor::{
+    Action, Axis, Border, Bottom, BufferId, Cursor, Frame, Rect, Segment, TabBar, TextMeasure, WindowFrame,
+    WindowId,
+};
 
 /// ウィンドウの中のペインの配置。
 #[derive(Clone, Copy, Debug)]
 pub struct Geometry {
     pub height: f32,
     pub line_height: f32,
+    /// タブの並びを左へずらす幅。
+    pub tab_scroll: f32,
 }
 
 /// ポインタの下にあるもの。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Hit {
+    Border(Border),
+    Tab(BufferId),
+    /// タブを閉じる印。
+    CloseTab(BufferId),
+    Press {
+        window: WindowId,
+        action: Action,
+    },
     Text(WindowId),
     /// つまみと、つかんだ所からつまみの上端までの距離。
     Thumb {
@@ -33,7 +46,88 @@ pub struct CaretRow<'a> {
     pub fonts: &'a [String],
 }
 
+/// タブ 1 つの置き場所。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TabPlace {
+    pub all: Rect,
+    /// 題を出せる範囲。
+    pub title: Rect,
+    /// 閉じる印。
+    pub close: Rect,
+}
+
+pub(crate) fn contains(r: Rect, x: f32, y: f32) -> bool {
+    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
 impl Geometry {
+    /// タブの置き場所。帯からはみ出すものも含む。
+    pub fn tabs(&self, bar: &TabBar, measure: &dyn TextMeasure) -> Vec<TabPlace> {
+        let mut x = bar.rect.x - self.tab_scroll;
+        let place = |tab: &editor::Tab| {
+            let (least, most) = TAB_TITLE_WIDTH;
+            let width = measure.x_at(&tab.title, tab.title.len()).clamp(least, most);
+            let title = Rect { x: x + PADDING * 2., width, ..bar.rect };
+            let close = Rect { x: title.x + width + PADDING, width: self.line_height, ..bar.rect };
+            let all = Rect { x, width: close.x + close.width + PADDING - x, ..bar.rect };
+            x += all.width;
+            TabPlace { all, title, close }
+        };
+        bar.tabs.iter().map(place).collect()
+    }
+
+    /// 並びをはみ出さない範囲に収めたずらし。`reveal` なら、見ているタブも入るようにする。
+    pub fn tab_scroll(&self, bar: &TabBar, measure: &dyn TextMeasure, reveal: bool) -> f32 {
+        let places = Self { tab_scroll: 0., ..*self }.tabs(bar, measure);
+        let left = |r: Rect| r.x - bar.rect.x;
+        let end = places.last().map_or(0., |p| left(p.all) + p.all.width);
+        let mut scroll = self.tab_scroll;
+        if let Some((_, p)) = bar.tabs.iter().zip(&places).find(|(t, _)| reveal && t.is_shown) {
+            scroll = scroll.max(left(p.all) + p.all.width - bar.rect.width).min(left(p.all));
+        }
+        scroll.min(end - bar.rect.width).max(0.)
+    }
+
+    /// つかんだタブを `x` で離したときの番号。ほかのタブの真ん中を越えたら入れ替わる。
+    pub fn tab_drop(&self, bar: &TabBar, measure: &dyn TextMeasure, buffer: BufferId, x: f32) -> usize {
+        let others = bar.tabs.iter().zip(self.tabs(bar, measure)).filter(|(t, _)| t.buffer != buffer);
+        others.filter(|(_, p)| p.all.x + p.all.width / 2. < x).count()
+    }
+
+    /// モードラインの文字と、その置き場所。右のものは、入りきらなければ出さない。
+    pub fn mode_line(&self, w: &WindowFrame, measure: &dyn TextMeasure) -> Vec<(Segment, Rect)> {
+        let gap = measure.x_at("  ", 2);
+        let line =
+            Rect { y: w.rect.y + w.rect.height - self.line_height, height: self.line_height, ..w.rect };
+        let [left, right] = w.mode_line.segments();
+        let widths =
+            |all: &[Segment]| all.iter().map(|s| measure.x_at(&s.text, s.text.len()) + gap).sum::<f32>();
+        let needed = widths(&left) + widths(&right) + PADDING * 2.;
+        let mut placed = Vec::new();
+        let mut put = |mut x: f32, all: Vec<Segment>| {
+            for segment in all {
+                let width = measure.x_at(&segment.text, segment.text.len());
+                placed.push((segment, Rect { x, width, ..line }));
+                x += width + gap;
+            }
+        };
+        let start = line.x + line.width - PADDING - (widths(&right) - gap);
+        put(line.x + PADDING, left);
+        if needed < line.width {
+            put(start, right);
+        }
+        placed
+    }
+
+    /// 境目をつかめる範囲。
+    pub fn grip(&self, border: &Border) -> Rect {
+        let r = border.rect;
+        match border.axis {
+            Axis::Row => Rect { x: r.x - BORDER_GRIP, width: BORDER_GRIP * 2., ..r },
+            Axis::Column => Rect { y: r.y - BORDER_GRIP, height: BORDER_GRIP * 2., ..r },
+        }
+    }
+
     /// モードラインを除いた、本文を出す高さ。
     pub fn body(&self, w: &WindowFrame) -> Rect {
         Rect { height: (w.rect.height - self.line_height).max(0.), ..w.rect }
@@ -67,9 +161,23 @@ impl Geometry {
         f64::from((y - grab - body.y) / room).clamp(0., 1.)
     }
 
-    pub fn hit(&self, frame: &Frame, x: f32, y: f32) -> Option<Hit> {
-        let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
-        let w = frame.windows.iter().find(|w| inside(self.body(w)))?;
+    pub fn hit(&self, frame: &Frame, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<Hit> {
+        let inside = |r: Rect| contains(r, x, y);
+        if let Some(border) = frame.borders.iter().find(|b| inside(self.grip(b))) {
+            return Some(Hit::Border(border.clone()));
+        }
+        if let Some(bar) = frame.tabs.as_ref().filter(|bar| inside(bar.rect)) {
+            let places = self.tabs(bar, measure);
+            let (tab, place) = bar.tabs.iter().zip(places).find(|(_, p)| inside(p.all))?;
+            let is_close = inside(place.close);
+            return Some(if is_close { Hit::CloseTab(tab.buffer) } else { Hit::Tab(tab.buffer) });
+        }
+        let w = frame.windows.iter().find(|w| inside(w.rect))?;
+        if !inside(self.body(w)) {
+            let pressed = self.mode_line(w, measure).into_iter().find(|(_, r)| inside(*r));
+            let action = pressed.and_then(|(segment, _)| segment.action)?;
+            return Some(Hit::Press { window: w.id, action });
+        }
         if let Some(thumb) = self.thumb(w).filter(|t| x >= t.x) {
             // つまみの外を押したら、つまみの真ん中をそこへ持ってくる
             let grab = if inside(thumb) { y - thumb.y } else { thumb.height / 2. };

@@ -68,26 +68,29 @@ settings → style    effects → style    transform → text → constants
 - CRT は `auto / on / off`。古い `true / false` も読む。
 - (D で) **フォントはバッファごと。** 代わりを順に並べた列。大きさは全体で 1 つなので、段の高さは揃ったまま。
 
-## C. 画面
+## C. 画面 (作った)
 
 - サイドバーは「左右の `Dock` に置いたペイン」。本文と同じ `WindowId`・`View`・バッファを使い、移動・検索・スクロール・マウスは同じ道を通る。
   縦に積めば同じ側に何枚でも出せる。左右も同時に出せる。
 - **選ぶ道は 2 つだけ**: `focus()` は打鍵を受けるペイン (サイドバーのこともある)、`target()` は最後に選んだ本文のペイン。
-  サイドバーのペインは専用で、`Windows::show` にほかのバッファを渡すと `target()` に出す。
-- winner・`C-x o`・`C-x 1` は本文の木だけを見る。サイドバーは `Configuration` に入れない。
-- `BufferKind::Panel` は、バッファの一覧、最近の順、保存、外 (MCP) から見えない。
-- サイドバーは表の 1 行 `PanelSpec { name, title, side, layer, stamp, build, select }`。
-  - `build(&Editor, &PanelState) -> Page`。`PanelState` は開いている枝などを持つ。
-  - `Page` の行は **key** を持つ。作り直したときは、key でカーソルと上端を戻す。
-  - `stamp` は元の状態の版。`target()` のバッファに追随するものは、その番号と版も入れる。
-  - `select(key, Preview | Commit)`。試し見は `target()` の見え方を控え、やめれば戻す (ミニバッファの試し見と同じ仕組み)。
-- 開け閉めは 1 つの規則: 隠れている → 出して選ぶ。出ている → 選ぶ。選んでいる → 隠す。`q` は隠す。`C-g` は本文へ戻るだけ。
-- **押せる所は `Frame` が持つ。** `Segment { text, face, hint, action }`。`Action` は `Command(名前)`、`Show`、`Close`、`Setting(名前)`。
-  本文の行にも `(範囲, Action)` を付けられる (設定画面のスイッチなど)。UI は `Input::Press { window, action, button }` を返すだけ。
-  変換中・キー列の途中・問いの途中にどうするかは dispatcher が 1 か所で決める。
-- タブは `Tab { buffer, title, face, hint, is_modified }`。並び順は `Editor` が持ち、`Input::MoveTab` で変わる。
-- 境目は `Frame.borders`、UI は `Input::DragBorder` を返す。右クリック、横のホイール、ファイルのドロップも `Input` に足す。
-- 最初に作るサイドバー: ブックマーク、最近のファイル、キルリング、レジスタ。タブの帯も作る。
+- 本文のペインで働くコマンドは `Traits::TEXT` を付ける。dispatcher が引数を尋ねる前に `target()` へ移るので、コマンドは区別しない。
+  バッファを出す所 (`show_buffer`、`visit`) も必ず `target()` を使う。サイドバーのペインの中身は入れ替わらない。
+- 分割・winner・`C-x o`・`C-x 1` は本文の木だけを見る。サイドバーは `Configuration` に入れない。
+- `BufferKind::Panel` は、バッファの一覧、最近の順、タブ、保存、外 (MCP) から見えない。出すたびに作り、隠せば捨てる。
+- サイドバーは表の 1 行 `PanelSpec { name, title, edge, layer, stamp, build }`。
+  - `build(&Editor) -> Page`。行の行き先 `Target` が key を兼ね、作り直してもカーソルが同じ行に残る。
+  - `stamp` は元の状態の版。違うときだけ作り直す。
+  - 試し見 (`Pane::Peek`) は `target()` の見え方を控え、やめれば戻す。確定すれば捨てる。
+- 開け閉めは 1 つの規則: 隠れている → 出して選ぶ。出ている → 選ぶ。選んでいる → 隠す。
+  `q` `C-g` `Esc` と確定は隠すが、`s` で留めたものは出したまま本文へ戻る。留めたものは次の起動でも出る。
+- **押せる所は `Frame` が持つ。** `Segment { text, action }`、`Tab`、`Border`。`Action` は `Command(名前)`、`Show`、`Close`。
+  UI は `Input::Press { window, action }` を返すだけ。右ボタンの貼り付けも Ctrl とホイールの拡大も、ここを通る。
+  打ちかけのキー・検索・問いの途中にどうするかは `Editor::interrupt` が 1 か所で決める。
+- タブの並びは `Buffers` が持つ。帯を左右に送る幅だけは UI が持つ。
+- 境目は `BorderId` で名指しし、`Input::DragBorder` で動かす。サイドバーの幅は全体に対する割合で持ち、次の起動にも残す。
+
+使うものが無いうちは作らないと決めたもの: 開いている枝を持つ `PanelState` (木のサイドバーと一緒に)、本文の行の中の `Action` と
+`Action::Setting` (設定画面と一緒に)、押せる所の説明 `hint`。横のホイールは、横に送るのがカーソルの行だけなので付けない。
 
 ## D. 差し込み (作った)
 

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use constants::display::{DOCK_SHARE, WINNER_RING_MAX};
+use constants::display::{DOCK_SHARE, DOCK_SHARE_RANGE, WINNER_RING_MAX};
 
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::buffers::Buffers;
@@ -46,9 +46,43 @@ pub enum Edge {
 }
 
 /// 片側に縦に並ぶサイドバー。
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Dock {
     layout: Option<Layout>,
+    /// 全体に対する幅の割合。
+    share: f32,
+}
+
+impl Default for Dock {
+    fn default() -> Self {
+        Self { layout: None, share: DOCK_SHARE }
+    }
+}
+
+/// 引いて動かせる境目の名前。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BorderId {
+    /// サイドバーと本文の間。
+    Dock(Edge),
+    /// ペインの間。道は、分割をたどる番号。
+    Split { edge: Option<Edge>, path: Vec<usize> },
+}
+
+/// 引いて動かせる境目。`rect` は幅の無い線。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Border {
+    pub id: BorderId,
+    /// 並んでいる向き。`Row` なら横に動く。
+    pub axis: Axis,
+    pub rect: Rect,
+}
+
+/// 画面の分け方。
+struct Regions {
+    docks: [Option<Rect>; 2],
+    /// 本文の上の帯。
+    header: Rect,
+    text: Rect,
 }
 
 #[derive(Debug)]
@@ -109,22 +143,90 @@ impl Windows {
         self.layout.windows()
     }
 
-    /// サイドバーも含めた配置。左、右、本文の順。
-    pub fn rects(&self, area: Rect) -> Vec<(WindowId, Rect)> {
-        let mut rest = area;
-        let mut rects = Vec::new();
-        for (dock, edge) in self.docks.iter().zip([Edge::Left, Edge::Right]) {
-            let Some(layout) = &dock.layout else { continue };
-            let width = area.width * DOCK_SHARE;
-            rest.width -= width;
-            let x = if edge == Edge::Left { area.x } else { area.x + area.width - width };
-            if edge == Edge::Left {
-                rest.x += width;
-            }
-            rects.extend(layout.rects(Rect { x, width, ..area }));
+    /// サイドバーは上から下まで、帯は本文の上だけにかかる。
+    fn regions(&self, area: Rect, header: f32) -> Regions {
+        let width = |dock: &Dock| if dock.layout.is_some() { area.width * dock.share } else { 0. };
+        let [left, right] = [width(&self.docks[0]), width(&self.docks[1])];
+        let dock = |x, width| (width > 0.).then_some(Rect { x, width, ..area });
+        let middle = Rect { x: area.x + left, width: area.width - left - right, ..area };
+        Regions {
+            docks: [dock(area.x, left), dock(area.x + area.width - right, right)],
+            header: Rect { height: header, ..middle },
+            text: Rect { y: middle.y + header, height: middle.height - header, ..middle },
         }
-        rects.extend(self.layout.rects(rest));
-        rects
+    }
+
+    /// 本文の上の帯。
+    pub(crate) fn header(&self, area: Rect, height: f32) -> Rect {
+        self.regions(area, height).header
+    }
+
+    /// サイドバーも含めた配置。左、右、本文の順。`header` は、本文の上に空ける高さ。
+    pub fn rects(&self, area: Rect, header: f32) -> Vec<(WindowId, Rect)> {
+        let regions = self.regions(area, header);
+        let docks = self.docks.iter().zip(regions.docks);
+        let docks = docks.filter_map(|(dock, area)| Some(dock.layout.as_ref()?.rects(area?)));
+        docks.flatten().chain(self.layout.rects(regions.text)).collect()
+    }
+
+    /// 引いて動かせる境目。
+    pub(crate) fn borders(&self, area: Rect, header: f32) -> Vec<Border> {
+        let regions = self.regions(area, header);
+        let mut all = Vec::new();
+        let mut inside = |edge, layout: &Layout, area| {
+            let lines = layout.borders(area).into_iter();
+            all.extend(lines.map(|(path, axis, rect)| Border {
+                id: BorderId::Split { edge, path },
+                axis,
+                rect,
+            }));
+        };
+        let mut sides = Vec::new();
+        for ((dock, edge), area) in self.docks.iter().zip([Edge::Left, Edge::Right]).zip(regions.docks) {
+            let (Some(layout), Some(area)) = (&dock.layout, area) else { continue };
+            let x = if edge == Edge::Left { area.x + area.width } else { area.x };
+            sides.push(Border {
+                id: BorderId::Dock(edge),
+                axis: Axis::Row,
+                rect: Rect { x, width: 0., ..area },
+            });
+            inside(Some(edge), layout, area);
+        }
+        inside(None, &self.layout, regions.text);
+        sides.extend(all);
+        sides
+    }
+
+    /// 境目を `at` へ動かす。`None` なら標準の大きさに戻す。
+    pub(crate) fn move_border(&mut self, id: &BorderId, area: Rect, header: f32, at: Option<f32>) {
+        let regions = self.regions(area, header);
+        match id {
+            BorderId::Dock(edge) => {
+                let share = at.map(|at| match edge {
+                    Edge::Left => (at - area.x) / area.width,
+                    Edge::Right => (area.x + area.width - at) / area.width,
+                });
+                self.set_dock_share(*edge, share.unwrap_or(DOCK_SHARE));
+            }
+            BorderId::Split { edge: Some(edge), path } => {
+                let dock = &mut self.docks[*edge as usize].layout;
+                if let (Some(layout), Some(area)) = (dock.as_mut(), regions.docks[*edge as usize]) {
+                    *layout = layout.with_border(path, area, at);
+                }
+            }
+            BorderId::Split { edge: None, path } => {
+                self.layout = self.layout.with_border(path, regions.text, at);
+            }
+        }
+    }
+
+    pub(crate) fn dock_shares(&self) -> [f32; 2] {
+        [self.docks[0].share, self.docks[1].share]
+    }
+
+    pub(crate) fn set_dock_share(&mut self, edge: Edge, share: f32) {
+        let (least, most) = DOCK_SHARE_RANGE;
+        self.docks[edge as usize].share = share.clamp(least, most);
     }
 
     /// サイドバーを出す。まだ選ばない。

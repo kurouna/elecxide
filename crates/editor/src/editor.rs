@@ -1,6 +1,6 @@
 //! 編集器の状態。入力の流れは `dispatch`、ファイルのやり取りは `files`、表示は `frame` にある。
 
-use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
+use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS, TAB_BAR_LINES};
 use serde_json::Value;
 use settings::{Setting, Settings};
 use style::Face;
@@ -281,9 +281,18 @@ impl Editor {
         Rect { x: 0., y: 0., width: v.width, height: (v.height - v.line_height).max(v.line_height) }
     }
 
+    /// タブの帯の高さ。出していなければ 0。
+    pub(crate) fn header_height(&self) -> f32 {
+        if self.settings().show_file_tabs { self.display.viewport.line_height * TAB_BAR_LINES } else { 0. }
+    }
+
+    pub(crate) fn rects(&self) -> Vec<(WindowId, Rect)> {
+        self.windows.rects(self.window_area(), self.header_height())
+    }
+
     /// ペインに見える本文の段の数 (端数あり)。モードラインの 1 行を除く。
     pub(crate) fn rows_of(&self, window: WindowId) -> f32 {
-        let rects = self.windows.rects(self.window_area());
+        let rects = self.rects();
         let height = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.height);
         (height / self.display.viewport.line_height - 1.).max(1.)
     }
@@ -299,7 +308,7 @@ impl Editor {
             Place::Window(window) => window,
             Place::Field => self.windows.focus(),
         };
-        let rects = self.windows.rects(self.window_area());
+        let rects = self.rects();
         let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
         let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];

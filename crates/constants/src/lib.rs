@@ -67,6 +67,10 @@ pub mod display {
     pub const SUMMARY_CHARS: usize = 200;
     /// 片側のサイドバーの幅。全体に対する割合。
     pub const DOCK_SHARE: f32 = 0.24;
+    /// 引いて変えられる幅。両側に出しても、本文が残る。
+    pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
+    /// タブの帯の高さ。行の高さに対する割合。
+    pub const TAB_BAR_LINES: f32 = 1.4;
     /// 画面分割の履歴 (winner) の件数。写しは木だけなので軽い。
     pub const WINNER_RING_MAX: usize = 50;
     /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。
@@ -152,6 +156,10 @@ pub mod ui {
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
     pub const PADDING: f32 = 6.;
     pub const BORDER: f32 = 1.;
+    /// 境目をつかめる幅の半分。
+    pub const BORDER_GRIP: f32 = 4.;
+    /// タブの題の幅の範囲。長い題は途中で切る。
+    pub const TAB_TITLE_WIDTH: (f32, f32) = (48., 220.);
     /// 候補の幅の下限。
     pub const MIN_POPUP_WIDTH: f32 = 120.;
 }

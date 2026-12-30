@@ -4,24 +4,28 @@ use std::ops::Range;
 
 use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
 use style::Face;
-use text::{Pattern, Text};
+use text::{Pattern, Text, Wrap};
 use transform::Rectangle;
 
 use crate::command::Candidate;
 use crate::display::blocks::BlockRow;
 use crate::display::{self, Piece, Rows, VisualRow};
 use crate::editor::{Editor, Place};
-use crate::event::Preedit;
+use crate::event::{Action, Preedit};
 use crate::host::TextMeasure;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::listing::Listing;
 use crate::model::view::View;
 use crate::window::layout::{Rect, WindowId};
+use crate::window::windows::Border;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
+    /// 開いているファイルのタブ。出さない設定なら `None`。
+    pub tabs: Option<TabBar>,
     pub windows: Vec<WindowFrame>,
+    pub borders: Vec<Border>,
     pub bottom: Bottom,
 }
 
@@ -85,8 +89,45 @@ pub struct Cursor {
     pub byte: usize,
 }
 
+/// 本文の上に並ぶタブ。
+#[derive(Clone, Debug, PartialEq)]
+pub struct TabBar {
+    pub rect: Rect,
+    pub tabs: Vec<Tab>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tab {
+    pub buffer: BufferId,
+    pub title: String,
+    pub is_modified: bool,
+    /// 最後に選んだ本文のペインに出ている。
+    pub is_shown: bool,
+}
+
+/// 並べて出す文字のひとまとまり。`action` があれば押せる。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub text: String,
+    pub action: Option<Action>,
+}
+
+impl Segment {
+    fn plain(text: impl Into<String>) -> Self {
+        Self { text: text.into(), action: None }
+    }
+
+    fn command(text: impl Into<String>, command: &'static str) -> Self {
+        Self { text: text.into(), action: Some(Action::Command(command)) }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ModeLine {
+    /// サイドバーなら、出したままにするか。
+    pub pinned: Option<bool>,
+    /// 折り返し方。折り返さなければ `None`。
+    pub wrap: Option<&'static str>,
     pub name: String,
     pub is_modified: bool,
     pub is_read_only: bool,
@@ -99,6 +140,41 @@ pub struct ModeLine {
     pub line_ending: &'static str,
     pub language: &'static str,
     pub is_overwrite: bool,
+}
+
+const WRAPS_WORDS: &str = "Word";
+
+impl ModeLine {
+    /// 左に寄せるものと、右に寄せるもの。
+    pub fn segments(&self) -> [Vec<Segment>; 2] {
+        if let Some(is_pinned) = self.pinned {
+            let pin = Segment::command(if is_pinned { "unpin" } else { "pin" }, "panel-toggle-pin");
+            return [vec![Segment::plain(&self.name)], vec![pin, Segment::command("×", "delete-window")]];
+        }
+        let state = match (self.is_read_only, self.is_modified) {
+            (true, _) => "%%",
+            (false, true) => "**",
+            (false, false) => "--",
+        };
+        let column = self.column.map_or("??".into(), |c| c.to_string());
+        let mut left = vec![
+            Segment::plain(state),
+            Segment::plain(&self.name),
+            Segment::plain(format!("L{}:C{column}", self.line)),
+            Segment::plain(&self.place),
+        ];
+        left.extend(self.is_overwrite.then(|| Segment::command("Ovwrt", "toggle-overwrite-mode")));
+        let wrap = self.wrap.map(|wrap| {
+            let is_word = wrap == WRAPS_WORDS;
+            Segment::command(wrap, if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
+        });
+        let right = [
+            Segment::command(self.language, "set-highlight-mode"),
+            Segment::command(&self.encoding, "set-encoding"),
+            Segment::command(self.line_ending, "set-line-terminator"),
+        ];
+        [left, wrap.into_iter().chain(right).collect()]
+    }
 }
 
 /// いちばん下の行。
@@ -151,9 +227,24 @@ struct Marks<'a> {
 impl Editor {
     /// いま表示する内容。見えている段だけを組むので、本文の大きさによらない。
     pub fn frame(&self, measure: &dyn TextMeasure) -> Frame {
-        let windows = self.windows.rects(self.window_area()).into_iter();
+        let windows = self.rects().into_iter();
         let windows = windows.filter_map(|(id, rect)| self.window_frame(id, rect, measure)).collect();
-        Frame { windows, bottom: self.bottom(measure) }
+        let borders = self.windows.borders(self.window_area(), self.header_height());
+        Frame { tabs: self.tab_bar(), windows, borders, bottom: self.bottom(measure) }
+    }
+
+    fn tab_bar(&self) -> Option<TabBar> {
+        let height = self.header_height();
+        let shown = self.windows.target_view().buffer;
+        let tab = |id: &BufferId| {
+            let buffer = &self.buffers[*id];
+            let is_modified = buffer.is_modified();
+            Tab { buffer: *id, title: buffer.name.clone(), is_modified, is_shown: *id == shown }
+        };
+        (height > 0.).then(|| TabBar {
+            rect: self.windows.header(self.window_area(), height),
+            tabs: self.buffers.tabs().iter().map(tab).collect(),
+        })
     }
 
     /// 見えている本文の範囲。色分けを頼む範囲になる。
@@ -210,7 +301,7 @@ impl Editor {
             hidden: view.top.hidden as f32,
             cursor,
             labels,
-            mode_line: self.mode_line(buffer, view, &visual),
+            mode_line: self.mode_line(id, buffer, view, &visual),
             scroll: display::scroll_state(&visual, view),
         })
     }
@@ -377,7 +468,7 @@ impl Editor {
         }
     }
 
-    fn mode_line(&self, buffer: &Buffer, view: &View, rows: &Rows<'_>) -> ModeLine {
+    fn mode_line(&self, window: WindowId, buffer: &Buffer, view: &View, rows: &Rows<'_>) -> ModeLine {
         let text = buffer.text();
         let at = text.line_col(view.cursor);
         let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
@@ -393,7 +484,10 @@ impl Editor {
             (false, true) => "Bot".into(),
             (false, false) => format!("{}%", (rows.position(&view.top) / rows.position(&end) * 100.) as u32),
         };
+        let is_panel = buffer.kind == BufferKind::Panel;
         ModeLine {
+            pinned: is_panel.then(|| self.features.panels.is_pinned(window)),
+            wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
             name: buffer.name.clone(),
             is_modified: buffer.is_modified(),
             is_read_only: buffer.read_only,

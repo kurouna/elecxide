@@ -1,27 +1,32 @@
 use std::rc::Rc;
 
-use constants::ui::WINDOW_TITLE;
-use editor::{Frame, Handled, Host, HostEvent, Input, WindowId};
+use constants::ui::{SCROLLBAR_WIDTH, WINDOW_TITLE};
+use editor::{
+    Action, Axis, Border, BufferId, Frame, Handled, Host, HostEvent, Input, Rect, TabBar, WindowId,
+};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use gpui::{
-    Context, FocusHandle, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Render, ScrollDelta, ScrollEvent, Size, Window, canvas, div, prelude::*, size,
+    Context, CursorStyle, ExternalPaths, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollDelta, ScrollEvent, Size, Window,
+    canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
 use settings::Settings;
 use style::{Part, Theme};
 
-use crate::geometry::{Geometry, Hit};
+use crate::geometry::{Geometry, Hit, contains};
 use crate::keys;
 use crate::measure::{Metrics, UiHost};
-use crate::paint::Painter;
+use crate::paint::{Painter, bounds};
 
 /// ボタンを押したまま動かしているもの。
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Drag {
     Select(WindowId),
     Thumb { window: WindowId, grab: f32 },
+    Border(Border),
+    Tab(BufferId),
 }
 
 pub(crate) struct EditorView {
@@ -37,6 +42,8 @@ pub(crate) struct EditorView {
     pub(crate) frame: Rc<Frame>,
     title: String,
     drag: Option<Drag>,
+    /// タブの並びを左へずらす幅。
+    tab_scroll: f32,
 }
 
 impl EditorView {
@@ -84,11 +91,13 @@ impl EditorView {
             size: size(gpui::px(0.), gpui::px(0.)),
             title: String::new(),
             drag: None,
+            tab_scroll: 0.,
         }
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
-        Geometry { height: self.size.height.into(), line_height: self.metrics.line_height }
+        let (height, line_height) = (self.size.height.into(), self.metrics.line_height);
+        Geometry { height, line_height, tab_scroll: self.tab_scroll }
     }
 
     /// 状態を変えるただ 1 つの道。変えた後の表示を作り、すぐに描かせる。
@@ -109,7 +118,7 @@ impl EditorView {
             }
         }
         self.follow_settings(window, cx);
-        self.frame = Rc::new(self.session.frame(&self.metrics));
+        self.show_frame();
         let title = self.title();
         if title != self.title {
             window.set_window_title(&title);
@@ -118,6 +127,18 @@ impl EditorView {
         cx.notify();
         platform::request_redraw(window);
         result
+    }
+
+    /// 今の状態の表示を作る。見ているタブが変わったら、そこまでタブの並びを送る。
+    fn show_frame(&mut self) {
+        let frame = Rc::new(self.session.frame(&self.metrics));
+        let old = std::mem::replace(&mut self.frame, frame);
+        if let Some(bar) = &self.frame.tabs {
+            let shown = |bar: &TabBar| bar.tabs.iter().find(|t| t.is_shown).map(|t| t.buffer);
+            let is_same = |old: &TabBar| shown(old) == shown(bar) && old.rect == bar.rect;
+            let reveal = !old.tabs.as_ref().is_some_and(is_same);
+            self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, reveal);
+        }
     }
 
     /// 変わった設定を見た目に移す。文字の寸法が変われば、画面に入る段の数も数え直させる。
@@ -173,44 +194,77 @@ impl EditorView {
     fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let (x, y) = (e.position.x.into(), e.position.y.into());
-        match self.geometry().hit(&self.frame, x, y) {
-            Some(Hit::Text(id)) => {
+        let Some(hit) = self.geometry().hit(&self.frame, &self.metrics, x, y) else { return };
+        let input = match (e.button, hit) {
+            (MouseButton::Left, Hit::Text(id)) => {
                 self.drag = Some(Drag::Select(id));
-                let extend = e.modifiers.shift;
-                let click = Input::Click { window: id, x, y, extend, clicks: e.click_count };
-                let _ = self.input(click, window, cx);
+                Input::Click { window: id, x, y, extend: e.modifiers.shift, clicks: e.click_count }
             }
-            Some(Hit::Thumb { window: id, grab }) => {
+            (MouseButton::Left, Hit::Thumb { window: id, grab }) => {
                 self.drag = Some(Drag::Thumb { window: id, grab });
-                self.drag_to(x, y, window, cx);
+                return self.drag_to(x, y, false, window, cx);
             }
-            None => {}
-        }
+            (MouseButton::Left, Hit::Border(border)) if e.click_count == 2 => {
+                Input::ResetBorder { border: border.id }
+            }
+            (MouseButton::Left, Hit::Border(border)) => return self.drag = Some(Drag::Border(border)),
+            (MouseButton::Left, Hit::Tab(buffer)) => {
+                self.drag = Some(Drag::Tab(buffer));
+                Input::Press { window: None, action: Action::Show(buffer) }
+            }
+            (MouseButton::Left, Hit::CloseTab(buffer))
+            | (MouseButton::Middle, Hit::Tab(buffer) | Hit::CloseTab(buffer)) => {
+                Input::Press { window: None, action: Action::Close(buffer) }
+            }
+            (MouseButton::Left, Hit::Press { window: id, action }) => {
+                Input::Press { window: Some(id), action }
+            }
+            (MouseButton::Right, Hit::Text(id)) => {
+                Input::Press { window: Some(id), action: Action::Command(PASTE) }
+            }
+            _ => return,
+        };
+        let _ = self.input(input, window, cx);
     }
 
     fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         if e.dragging() {
-            self.drag_to(e.position.x.into(), e.position.y.into(), window, cx);
+            self.drag_to(e.position.x.into(), e.position.y.into(), false, window, cx);
         } else {
             self.drag = None;
         }
     }
 
-    fn drag_to(&mut self, x: f32, y: f32, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(drag) = self.drag else { return };
-        let (Drag::Select(id) | Drag::Thumb { window: id, .. }) = drag;
+    /// 引いているものを、点まで動かす。`is_done` は、ボタンを離したとき。
+    fn drag_to(&mut self, x: f32, y: f32, is_done: bool, window: &mut Window, cx: &mut Context<Self>) {
         let frame = self.frame.clone();
-        let Some(pane) = frame.windows.iter().find(|w| w.id == id) else { return };
-        let input = match drag {
-            Drag::Thumb { grab, .. } => {
-                Input::ScrollTo { window: id, progress: self.geometry().progress(pane, y, grab) }
+        let input = match &self.drag {
+            Some(Drag::Border(border)) => {
+                let at = if border.axis == Axis::Row { x } else { y };
+                Input::DragBorder { border: border.id.clone(), at, is_done }
             }
-            Drag::Select(_) => Input::Drag { window: id, x, y },
+            // 残りは、動かしたときに済んでいる
+            _ if is_done => return,
+            Some(Drag::Select(id)) => Input::Drag { window: *id, x, y },
+            Some(Drag::Thumb { window: id, grab }) => {
+                let Some(pane) = frame.windows.iter().find(|w| w.id == *id) else { return };
+                Input::ScrollTo { window: *id, progress: self.geometry().progress(pane, y, *grab) }
+            }
+            Some(Drag::Tab(buffer)) => {
+                let Some(bar) = &frame.tabs else { return };
+                let to = self.geometry().tab_drop(bar, &self.metrics, *buffer, x);
+                if bar.tabs.get(to).is_none_or(|t| t.buffer == *buffer) {
+                    return;
+                }
+                Input::MoveTab { buffer: *buffer, to }
+            }
+            None => return,
         };
         let _ = self.input(input, window, cx);
     }
 
-    fn mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+    fn mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.drag_to(e.position.x.into(), e.position.y.into(), true, window, cx);
         self.drag = None;
     }
 
@@ -219,16 +273,53 @@ impl EditorView {
             ScrollDelta::Lines(lines) => -lines.y,
             ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / self.metrics.line_height,
         };
+        if rows == 0. {
+            return;
+        }
+        if e.modifiers.control {
+            let command = if rows < 0. { "text-scale-increase" } else { "text-scale-decrease" };
+            let press = Input::Press { window: None, action: Action::Command(command) };
+            let _ = self.input(press, window, cx);
+            return;
+        }
         let (x, y): (f32, f32) = (e.position.x.into(), e.position.y.into());
-        let under = self.frame.windows.iter().find(|w| {
-            let r = w.rect;
-            x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
-        });
-        if let Some(id) = under.map(|w| w.id).filter(|_| rows != 0.) {
+        let frame = self.frame.clone();
+        if let Some(bar) = frame.tabs.as_ref().filter(|bar| contains(bar.rect, x, y)) {
+            self.tab_scroll += rows * self.metrics.line_height;
+            self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, false);
+            cx.notify();
+        } else if let Some(id) = self.pane_at(x, y) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
     }
+
+    /// ポインタの形が変わる所。後のものほど手前。
+    fn pointers(&self) -> Vec<(Rect, CursorStyle)> {
+        let geometry = self.geometry();
+        let text = self.frame.windows.iter().filter(|w| !w.is_panel).map(|w| {
+            let body = geometry.body(w);
+            (Rect { width: (body.width - SCROLLBAR_WIDTH).max(0.), ..body }, CursorStyle::IBeam)
+        });
+        let borders = self.frame.borders.iter().map(|b| {
+            let is_row = b.axis == Axis::Row;
+            (geometry.grip(b), if is_row { CursorStyle::ResizeLeftRight } else { CursorStyle::ResizeUpDown })
+        });
+        text.chain(borders).collect()
+    }
+
+    fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {
+        self.frame.windows.iter().find(|w| contains(w.rect, x, y)).map(|w| w.id)
+    }
+
+    fn dropped(&mut self, files: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        let at = window.mouse_position();
+        let pane = self.pane_at(at.x.into(), at.y.into());
+        let _ = self.input(Input::Drop { window: pane, paths: files.paths().to_vec() }, window, cx);
+    }
 }
+
+/// 右のボタンで貼り付ける。
+const PASTE: &str = "yank";
 
 fn color_title_bar(theme: &Theme, window: &Window) {
     let color = |part| theme.color(part).rgb();
@@ -241,7 +332,7 @@ impl Render for EditorView {
         if window.viewport_size() != self.size {
             self.size = window.viewport_size();
             self.resize(cx);
-            self.frame = Rc::new(self.session.frame(&self.metrics));
+            self.show_frame();
         }
         let painter = Painter {
             frame: self.frame.clone(),
@@ -251,19 +342,30 @@ impl Render for EditorView {
             width: self.size.width.into(),
             preedit_popup: self.session.editor().preedit_popup(),
         };
+        let pointers = self.pointers();
         let (view, focus) = (cx.entity(), self.focus.clone());
         div()
             .size_full()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
+            .on_any_mouse_down(cx.listener(Self::mouse_down))
+            .on_drop(cx.listener(Self::dropped))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::wheel))
             .child(
                 canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, cx| {
+                    move |_, window, _| {
+                        let mut placed = Vec::with_capacity(pointers.len());
+                        for (rect, style) in pointers {
+                            placed.push((window.insert_hitbox(bounds(rect), HitboxBehavior::Normal), style));
+                        }
+                        placed
+                    },
+                    move |bounds, pointers, window, cx| {
+                        for (hitbox, style) in &pointers {
+                            window.set_cursor_style(*style, hitbox);
+                        }
                         window.handle_input(&focus, gpui::ElementInputHandler::new(bounds, view), cx);
                         painter.paint(window, cx);
                     },

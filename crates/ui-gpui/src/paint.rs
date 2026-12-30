@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use constants::ui::{BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING};
-use editor::{Bottom, Frame, ModeLine, Popup, Rect, Row, TextMeasure, WindowFrame};
+use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
@@ -24,7 +24,7 @@ fn hsla(color: Color) -> Hsla {
     gpui::rgba(color.0).into()
 }
 
-fn bounds(r: Rect) -> Bounds<Pixels> {
+pub(crate) fn bounds(r: Rect) -> Bounds<Pixels> {
     Bounds { origin: point(px(r.x), px(r.y)), size: size(px(r.width), px(r.height)) }
 }
 
@@ -40,6 +40,7 @@ impl Painter {
                 self.mode_line(w, body.y + body.height, window, cx);
             });
         }
+        self.frame.tabs.iter().for_each(|bar| self.tabs(bar, window, cx));
         self.bottom(window, cx);
         if let Some(popup) = &self.preedit_popup {
             self.preedit_popup(popup, window, cx);
@@ -186,13 +187,33 @@ impl Painter {
             (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
         };
         window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(background)));
-        let (left, right) = mode_line_text(&w.mode_line);
-        self.label(&left, w.rect.x + PADDING, y, foreground, window, cx);
-        let width = self.metrics.x_at(&right, right.len());
-        let needed = self.metrics.x_at(&left, left.len()) + width + PADDING * 4.;
-        if needed < w.rect.width {
-            self.label(&right, w.rect.x + w.rect.width - width - PADDING, y, foreground, window, cx);
+        for (segment, at) in self.geometry.mode_line(w, &self.metrics) {
+            self.label(&segment.text, at.x, y, foreground, window, cx);
         }
+    }
+
+    fn tabs(&self, bar: &TabBar, window: &mut Window, cx: &mut App) {
+        let t = &self.theme;
+        let quiet = t.color(Part::InactiveModeLineForeground);
+        window.with_content_mask(Some(ContentMask { bounds: bounds(bar.rect) }), |window| {
+            window.paint_quad(fill(bounds(bar.rect), hsla(t.color(Part::InactiveModeLineBackground))));
+            let text_y = bar.rect.y + (bar.rect.height - self.line_height()) / 2.;
+            for (tab, place) in bar.tabs.iter().zip(self.geometry.tabs(bar, &self.metrics)) {
+                if place.all.x > bar.rect.x + bar.rect.width || place.all.x + place.all.width < bar.rect.x {
+                    continue;
+                }
+                let color = if tab.is_shown { t.color(Part::Foreground) } else { quiet };
+                if tab.is_shown {
+                    window.paint_quad(fill(bounds(place.all), hsla(t.color(Part::Background))));
+                }
+                window.with_content_mask(Some(ContentMask { bounds: bounds(place.title) }), |window| {
+                    self.label(&tab.title, place.title.x, text_y, color, window, cx);
+                });
+                let mark = if tab.is_modified { "●" } else { "×" };
+                let inset = (place.close.width - self.metrics.x_at(mark, mark.len())) / 2.;
+                self.label(mark, place.close.x + inset, text_y, quiet, window, cx);
+            }
+        });
     }
 
     fn bottom(&self, window: &mut Window, cx: &mut App) {
@@ -253,17 +274,4 @@ impl Painter {
             }
         });
     }
-}
-
-/// モードラインの左と右。
-fn mode_line_text(m: &ModeLine) -> (String, String) {
-    let state = match (m.is_read_only, m.is_modified) {
-        (true, _) => "%%",
-        (false, true) => "**",
-        (false, false) => "--",
-    };
-    let overwrite = if m.is_overwrite { "  Ovwrt" } else { "" };
-    let column = m.column.map_or("??".into(), |c| c.to_string());
-    let left = format!("{state}  {}  L{}:C{column}  {}{overwrite}", m.name, m.line, m.place);
-    (left, format!("{}  {}  {}", m.language, m.encoding, m.line_ending))
 }

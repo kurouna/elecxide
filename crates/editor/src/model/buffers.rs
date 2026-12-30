@@ -10,6 +10,8 @@ pub(crate) struct Buffers {
     all: BTreeMap<BufferId, Buffer>,
     /// 最近使ったものが先。
     recent: Vec<BufferId>,
+    /// タブの並び。
+    tabs: Vec<BufferId>,
     next: u32,
 }
 
@@ -25,6 +27,7 @@ impl Buffers {
     pub fn add(&mut self, buffer: Buffer) -> BufferId {
         let id = self.add_hidden(buffer);
         self.recent.push(id);
+        self.tabs.push(id);
         id
     }
 
@@ -39,6 +42,20 @@ impl Buffers {
     pub fn remove(&mut self, id: BufferId) {
         self.all.remove(&id);
         self.recent.retain(|b| *b != id);
+        self.tabs.retain(|b| *b != id);
+    }
+
+    /// タブの並び。開いた順で、使う人が変えられる。
+    pub fn tabs(&self) -> &[BufferId] {
+        &self.tabs
+    }
+
+    /// タブを `to` 番目へ動かす。
+    pub fn move_tab(&mut self, id: BufferId, to: usize) {
+        if let Some(from) = self.tabs.iter().position(|b| *b == id) {
+            self.tabs.remove(from);
+            self.tabs.insert(to.min(self.tabs.len()), id);
+        }
     }
 
     pub fn get(&self, id: BufferId) -> Option<&Buffer> {

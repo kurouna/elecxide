@@ -115,7 +115,7 @@ fn a_killed_buffer_does_not_come_back() {
 fn rects_fill_the_area() {
     let h = after("C-x 3 C-x 2 C-x o C-x 3");
     let area = Rect { x: 0., y: 0., width: 100., height: 40. };
-    let rects = h.editor.windows().rects(area);
+    let rects = h.editor.windows().rects(area, 0.);
     let sum: f32 = rects.iter().map(|(_, r)| r.width * r.height).sum();
     assert_eq!(rects.len(), 4);
     assert!((sum - 4000.).abs() < 1.);

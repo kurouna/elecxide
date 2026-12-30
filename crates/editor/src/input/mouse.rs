@@ -1,14 +1,22 @@
 //! マウスの操作。点を本文の位置に直し、押した単位 (文字・単語・行) で選択を広げる。
 
 use std::ops::Range;
+use std::path::PathBuf;
 
+use serde_json::json;
 use text::Text;
+
+use crate::commands::PANEL_WIDTHS;
 
 use crate::display::Rows;
 use crate::editor::{Editor, Place};
+use crate::event::Action;
+use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::host::{Host, TextMeasure};
+use crate::input::dispatch::Step;
 use crate::model::marker::Span;
 use crate::window::layout::WindowId;
+use crate::window::windows::BorderId;
 
 #[derive(Clone, Copy, Debug)]
 enum Unit {
@@ -47,6 +55,60 @@ pub(crate) struct Grab {
 }
 
 impl Editor {
+    /// マウスで別のことを始める。打ちかけのキーと検索は、そこで終える。問いの途中なら何もさせない。
+    fn interrupt(&mut self) -> bool {
+        self.keyboard.cancel();
+        self.notes.echo = None;
+        if self.mode.prompt().is_some() {
+            return false;
+        }
+        self.finish_mode();
+        true
+    }
+
+    fn enter(&mut self, window: WindowId) {
+        if window != self.windows.focus() {
+            self.remember_point();
+            self.windows.select(window);
+        }
+    }
+
+    pub(crate) fn press(&mut self, window: Option<WindowId>, action: Action, host: &mut dyn Host) {
+        if !self.interrupt() {
+            return;
+        }
+        window.into_iter().for_each(|w| self.enter(w));
+        let (name, args) = match action {
+            Action::Show(id) => return self.show_buffer(id),
+            Action::Close(id) => {
+                let Some(buffer) = self.buffers.get(id) else { return };
+                ("kill-buffer", vec![buffer.name.clone()])
+            }
+            Action::Command(name) => (name, Vec::new()),
+        };
+        if let Some(spec) = self.catalog.get(name) {
+            self.run(spec, None, args, host);
+        }
+    }
+
+    /// 落としたファイルを順に開く。最後のものが残って見える。
+    pub(crate) fn dropped(&mut self, window: Option<WindowId>, paths: Vec<PathBuf>) {
+        if !self.interrupt() {
+            return;
+        }
+        window.into_iter().for_each(|w| self.enter(w));
+        let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
+        let plans = paths.into_iter().map(|path| Step::Open(OpenPlan { path, usage: usage.clone() }));
+        self.keyboard.steps.extend(plans);
+    }
+
+    pub(crate) fn move_border(&mut self, id: &BorderId, at: Option<f32>, is_done: bool) {
+        self.windows.move_border(id, self.window_area(), self.header_height(), at);
+        if is_done && matches!(id, BorderId::Dock(_)) {
+            self.remember_state(PANEL_WIDTHS, json!(self.windows.dock_shares()));
+        }
+    }
+
     pub(crate) fn click(
         &mut self,
         window: WindowId,
@@ -55,17 +117,11 @@ impl Editor {
         clicks: usize,
         host: &mut dyn Host,
     ) {
-        self.keyboard.cancel();
-        self.notes.echo = None;
-        if self.mode.prompt().is_some() {
+        if !self.interrupt() {
             return;
         }
-        self.finish_mode();
         let Some(at) = self.text_at(window, point, host) else { return };
-        if window != self.windows.focus() {
-            self.remember_point();
-            self.windows.select(window);
-        }
+        self.enter(window);
         self.keyboard.last_command = None;
         if self.windows.focused_dock().is_some() {
             if !self.is_on_row(window, point, host) {
@@ -123,7 +179,7 @@ impl Editor {
 
     /// 点の高さに段がある。最後の行より下なら、無い。
     fn is_on_row(&self, window: WindowId, (_, y): (f32, f32), measure: &dyn TextMeasure) -> bool {
-        let rects = self.windows.rects(self.window_area());
+        let rects = self.rects();
         let Some((_, rect)) = rects.iter().find(|(id, _)| *id == window) else { return false };
         let Some(view) = self.windows.view(window) else { return false };
         let text = self.buffers[view.buffer].text();
@@ -135,7 +191,7 @@ impl Editor {
 
     /// 点にある本文の位置。ペインの外なら、その向きにある段の位置。
     fn text_at(&self, window: WindowId, (x, y): (f32, f32), measure: &dyn TextMeasure) -> Option<usize> {
-        let rects = self.windows.rects(self.window_area());
+        let rects = self.rects();
         let (_, rect) = rects.iter().find(|(id, _)| *id == window)?;
         let view = self.windows.view(window)?;
         let buffer = &self.buffers[view.buffer];

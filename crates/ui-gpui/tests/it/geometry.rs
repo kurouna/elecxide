@@ -1,9 +1,15 @@
 //! 元: elecxzy `utils/{editorGeometry,scrollbar}.test.ts`
 
-use editor::{Bottom, Cells, Cursor, Frame, ModeLine, Rect, Row, WindowFrame, WindowId};
+use constants::ui::PADDING;
+use editor::{
+    Axis, Border, BorderId, Bottom, Cells, Cursor, Edge, Frame, ModeLine, Rect, Row, TabBar, WindowFrame,
+    WindowId,
+};
+use settings::Settings;
+use testkit::Harness;
 use ui_gpui::geometry::{CaretRow, Geometry, Hit};
 
-const G: Geometry = Geometry { height: 120., line_height: 10. };
+const G: Geometry = Geometry { height: 120., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
 
 fn frame(scroll: Option<(f64, f64)>) -> Frame {
@@ -19,29 +25,18 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         hidden: 0.5,
         cursor: Some(Cursor { row: 1, byte: 3 }),
         labels: Vec::new(),
-        mode_line: ModeLine {
-            name: String::new(),
-            is_modified: false,
-            is_read_only: false,
-            line: 1,
-            column: Some(1),
-            place: String::new(),
-            encoding: String::new(),
-            line_ending: "LF",
-            language: "Text",
-            is_overwrite: false,
-        },
+        mode_line: ModeLine { language: "Text", line_ending: "LF", ..ModeLine::default() },
         scroll,
     };
-    Frame { windows: vec![window], bottom: Bottom::Echo(String::new()) }
+    Frame { tabs: None, windows: vec![window], borders: Vec::new(), bottom: Bottom::Echo(String::new()) }
 }
 
 #[test]
 fn points_map_to_panes() {
     let f = frame(None);
-    assert_eq!(G.hit(&f, 6., 2.), Some(Hit::Text(WindowId(7))));
-    assert_eq!(G.hit(&f, 50., 90.), Some(Hit::Text(WindowId(7))), "本文より下");
-    assert_eq!(G.hit(&f, 50., 105.), None, "モードライン");
+    assert_eq!(G.hit(&f, &CELLS, 6., 2.), Some(Hit::Text(WindowId(7))));
+    assert_eq!(G.hit(&f, &CELLS, 50., 90.), Some(Hit::Text(WindowId(7))), "本文より下");
+    assert_eq!(G.hit(&f, &CELLS, 50., 105.), None, "モードラインの何も無い所");
 }
 
 #[test]
@@ -71,8 +66,81 @@ fn dragging_the_thumb_keeps_it_under_the_pointer() {
             let thumb = G.thumb(w).expect("thumb");
             assert!(thumb.y >= 0. && thumb.y + thumb.height <= 100.001 && thumb.height >= 24.);
             let y = thumb.y + 7.;
-            assert_eq!(G.hit(&f, 95., y), Some(Hit::Thumb { window: w.id, grab: y - thumb.y }));
+            assert_eq!(G.hit(&f, &CELLS, 95., y), Some(Hit::Thumb { window: w.id, grab: y - thumb.y }));
             assert!((G.progress(w, y, 7.) - progress).abs() < 1e-5);
         }
     }
+}
+
+#[test]
+fn parts_of_the_mode_line_can_be_pressed() {
+    let f = frame(None);
+    let w = &f.windows[0];
+    let placed = G.mode_line(w, &CELLS);
+    let (language, at) = placed.iter().find(|(s, _)| s.text == "Text").expect("language");
+    let action = language.action.clone().expect("action");
+    assert_eq!(G.hit(&f, &CELLS, at.x + 1., 105.), Some(Hit::Press { window: w.id, action }));
+    let last = placed.last().expect("last").1;
+    assert!((last.x + last.width - (100. - PADDING)).abs() < 1e-3, "右の端にそろう");
+    let mut narrow = w.clone();
+    narrow.rect.width = 30.;
+    assert!(G.mode_line(&narrow, &CELLS).iter().all(|(s, _)| s.text != "Text"));
+}
+
+#[test]
+fn a_border_is_easy_to_grab() {
+    let mut f = frame(Some((0.5, 0.)));
+    let rect = Rect { x: 98., y: 0., width: 0., height: 110. };
+    f.borders = vec![Border { id: BorderId::Dock(Edge::Left), axis: Axis::Row, rect }];
+    for x in [95., 98., 101.] {
+        assert_eq!(G.hit(&f, &CELLS, x, 50.), Some(Hit::Border(f.borders[0].clone())), "つまみより手前");
+    }
+    assert!(!matches!(G.hit(&f, &CELLS, 90., 50.), Some(Hit::Border(_))));
+}
+
+fn bar(h: &mut Harness, shown: usize) -> TabBar {
+    let names = ["a", "b", "c", "d", "e"].map(|n| n.repeat(60));
+    for name in &names {
+        h.open(name, "|");
+    }
+    let mut bar = h.frame().tabs.expect("tabs");
+    bar.rect = Rect { x: 10., y: 0., width: 200., height: 14. };
+    bar.tabs.iter_mut().enumerate().for_each(|(i, t)| t.is_shown = i == shown);
+    bar
+}
+
+#[test]
+fn the_shown_tab_is_scrolled_into_view() {
+    let settings = Settings { show_file_tabs: true, ..Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    for shown in 0..6 {
+        let bar = bar(&mut h, shown);
+        for start in [0., 70., 1e6] {
+            let g = Geometry { tab_scroll: start, ..G };
+            let scroll = g.tab_scroll(&bar, &CELLS, true);
+            let place = Geometry { tab_scroll: scroll, ..G }.tabs(&bar, &CELLS)[shown].all;
+            assert!(place.x >= 10. - 1e-3 && place.x + place.width <= 210. + 1e-3, "{shown} {place:?}");
+        }
+    }
+    let bar = bar(&mut h, 0);
+    let g = Geometry { tab_scroll: 100., ..G };
+    assert_eq!(g.tab_scroll(&bar, &CELLS, false), 100., "ホイールで送った位置は保つ");
+}
+
+#[test]
+fn tabs_are_hit_and_dropped() {
+    let settings = Settings { show_file_tabs: true, ..Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    let bar = bar(&mut h, 0);
+    let places = G.tabs(&bar, &CELLS);
+    let f = Frame { tabs: Some(bar.clone()), ..frame(None) };
+    let (second, id) = (places[1], bar.tabs[1].buffer);
+    assert_eq!(G.hit(&f, &CELLS, second.title.x, 5.), Some(Hit::Tab(id)));
+    assert_eq!(G.hit(&f, &CELLS, second.close.x + 1., 5.), Some(Hit::CloseTab(id)));
+    let middle = |n: usize| places[n].all.x + places[n].all.width / 2.;
+    let drop = |x| G.tab_drop(&bar, &CELLS, id, x);
+    assert_eq!(
+        [drop(0.), drop(middle(1)), drop(middle(2) - 1.), drop(middle(2) + 1.), drop(1e6)],
+        [0, 1, 1, 2, 5]
+    );
 }

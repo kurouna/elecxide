@@ -22,13 +22,15 @@ mod window;
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY};
 pub use display::blocks::{BlockRow, Side};
-pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
+pub use display::frame::{
+    Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, Segment, Tab, TabBar, WindowFrame,
+};
 pub use editor::{Block, Editor};
 pub use environment::Environment;
 pub use event::{
-    DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile, MatchedLine,
-    OpenError, Outcome, Preedit, Renamed, Reply, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
-    SearchEnd, SearchSummary, Store, Task,
+    Action, DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile,
+    MatchedLine, OpenError, Outcome, Preedit, Renamed, Reply, Request, SaveError, SaveGuard, SaveRequest,
+    SavedFile, SearchEnd, SearchSummary, Store, Task,
 };
 pub use extension::{Edits, Invocation};
 pub use host::{Cells, Host, TextMeasure};
@@ -42,7 +44,7 @@ pub use model::language::Language;
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
-pub use window::windows::{Edge, Windows};
+pub use window::windows::{Border, BorderId, Edge, Windows};
 
 pub use text::char_width;
 pub use transform::DateTime;

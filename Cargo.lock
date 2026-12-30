@@ -5117,6 +5117,7 @@ dependencies = [
  "proptest",
  "settings",
  "style",
+ "testkit",
 ]
 
 [[package]]

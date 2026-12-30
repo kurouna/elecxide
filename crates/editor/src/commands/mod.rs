@@ -40,7 +40,7 @@ use crate::input::key::{Chord, Key};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
-pub(crate) use panel::LAYER as PANEL_LAYER;
+pub(crate) use panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";

@@ -190,6 +190,11 @@ impl Editor {
             Input::Preedit(preedit) => self.keyboard.preedit = preedit,
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
+            Input::Press { window, action } => self.press(window, action, host),
+            Input::Drop { window, paths } => self.dropped(window, paths),
+            Input::MoveTab { buffer, to } => self.buffers.move_tab(buffer, to),
+            Input::DragBorder { border, at, is_done } => self.move_border(&border, Some(at), is_done),
+            Input::ResetBorder { border } => self.move_border(&border, None, true),
             // 残りは `handle` が受ける
             Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => {}
         }

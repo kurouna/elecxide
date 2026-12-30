@@ -23,6 +23,9 @@ pub(crate) const LAYER: Layer = Layer("panel");
 /// 出しておくものを覚える名前。
 const PINNED: &str = "pinnedPanels";
 
+/// 左右の幅を覚える名前。
+pub(crate) const WIDTHS: &str = "panelWidths";
+
 /// サイドバーの種類。並びは、起動したときに出す順。
 const PANELS: &[&PanelSpec] = &[&bookmark::BOOKMARKS, &bookmark::RECENT, &kill::RING, &register::PANEL];
 
@@ -99,6 +102,10 @@ pub(super) fn toggle(c: &mut Context<'_>, spec: &'static PanelSpec) -> CommandRe
 }
 
 impl Panels {
+    pub(crate) fn is_pinned(&self, window: WindowId) -> bool {
+        self.at(window).is_some_and(|p| p.is_pinned)
+    }
+
     fn at(&self, window: WindowId) -> Option<&Panel> {
         self.all.values().find(|p| p.window == Some(window))
     }
@@ -223,6 +230,10 @@ impl Editor {
 
     /// 前に留めたサイドバーを出す。
     pub(crate) fn restore_panels(&mut self, state: &serde_json::Map<String, Value>) {
+        let widths = state.get(WIDTHS).and_then(Value::as_array).into_iter().flatten();
+        for (edge, width) in [Edge::Left, Edge::Right].into_iter().zip(widths) {
+            width.as_f64().into_iter().for_each(|w| self.windows.set_dock_share(edge, w as f32));
+        }
         let names: Vec<_> = state.get(PINNED).and_then(Value::as_array).into_iter().flatten().collect();
         for spec in PANELS.iter().filter(|s| names.iter().any(|n| *n == s.name)) {
             self.show_panel(spec);

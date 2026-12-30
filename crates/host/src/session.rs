@@ -242,7 +242,10 @@ impl Session {
                 let routed = composer.key(*chord)?;
                 Ok((routed.inputs, routed.pass))
             }
-            Input::Click { .. } | Input::Host(HostEvent::CloseRequested) => Ok((composer.commit()?, true)),
+            Input::Click { .. }
+            | Input::Press { .. }
+            | Input::Drop { .. }
+            | Input::Host(HostEvent::CloseRequested) => Ok((composer.commit()?, true)),
             _ => Ok((Vec::new(), true)),
         }
     }

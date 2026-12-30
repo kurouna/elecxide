@@ -131,6 +131,66 @@ impl Layout {
         Some(self.with(Content::Split(*a, children)))
     }
 
+    /// 境目。道は、ここから分割をたどる番号で、最後が境目の手前の子。
+    pub(crate) fn borders(&self, area: Rect) -> Vec<(Vec<usize>, Axis, Rect)> {
+        let Content::Split(axis, children) = &self.content else { return Vec::new() };
+        let areas = Self::shares(*axis, children, area);
+        let mut all = Vec::new();
+        for (n, (child, area)) in children.iter().zip(&areas).enumerate() {
+            if let Some(next) = areas.get(n + 1) {
+                let line = match axis {
+                    Axis::Row => Rect { width: 0., ..*next },
+                    Axis::Column => Rect { height: 0., ..*next },
+                };
+                all.push((vec![n], *axis, line));
+            }
+            let inner = child.borders(*area).into_iter();
+            all.extend(inner.map(|(path, axis, line)| ([&[n], &path[..]].concat(), axis, line)));
+        }
+        all
+    }
+
+    /// 境目を `at` へ動かす。`None` なら、両側を同じ大きさにする。
+    pub(crate) fn with_border(&self, path: &[usize], area: Rect, at: Option<f32>) -> Self {
+        let (Content::Split(axis, children), Some((&n, inner))) = (&self.content, path.split_first()) else {
+            return self.clone();
+        };
+        let mut children = children.clone();
+        let areas = Self::shares(*axis, &children, area);
+        if n + 1 >= children.len() && inner.is_empty() || n >= children.len() {
+            return self.clone();
+        }
+        if !inner.is_empty() {
+            children[n] = children[n].with_border(inner, areas[n], at);
+            return self.with(Content::Split(*axis, children));
+        }
+        let both = children[n].weight + children[n + 1].weight;
+        let (start, extent) = match axis {
+            Axis::Row => (areas[n].x, areas[n].width + areas[n + 1].width),
+            Axis::Column => (areas[n].y, areas[n].height + areas[n + 1].height),
+        };
+        let least = MIN_WINDOW_WEIGHT.min(both / 2.);
+        let before = at.map_or(both / 2., |at| (at - start) / extent.max(1.) * both);
+        let before = before.clamp(least, both - least);
+        (children[n].weight, children[n + 1].weight) = (before, both - before);
+        self.with(Content::Split(*axis, children))
+    }
+
+    /// 子それぞれの範囲。
+    fn shares(axis: Axis, children: &[Self], area: Rect) -> Vec<Rect> {
+        let total: f32 = children.iter().map(|c| c.weight).sum();
+        let mut before = 0.;
+        let share = |child: &Self| {
+            let (from, size) = (before / total, child.weight / total);
+            before += child.weight;
+            match axis {
+                Axis::Row => Rect { x: area.x + area.width * from, width: area.width * size, ..area },
+                Axis::Column => Rect { y: area.y + area.height * from, height: area.height * size, ..area },
+            }
+        };
+        children.iter().map(share).collect()
+    }
+
     /// 重みをすべて 1 に戻す。
     pub fn balanced(&self) -> Self {
         let content = match &self.content {
@@ -155,22 +215,8 @@ impl Layout {
         match &self.content {
             Content::Window(id) => vec![(*id, area)],
             Content::Split(axis, children) => {
-                let total: f32 = children.iter().map(|c| c.weight).sum();
-                let mut before = 0.;
-                let mut out = Vec::new();
-                for child in children {
-                    let (from, share) = (before / total, child.weight / total);
-                    before += child.weight;
-                    out.extend(child.rects(match axis {
-                        Axis::Row => {
-                            Rect { x: area.x + area.width * from, width: area.width * share, ..area }
-                        }
-                        Axis::Column => {
-                            Rect { y: area.y + area.height * from, height: area.height * share, ..area }
-                        }
-                    }));
-                }
-                out
+                let areas = Self::shares(*axis, children, area);
+                children.iter().zip(areas).flat_map(|(child, area)| child.rects(area)).collect()
             }
         }
     }

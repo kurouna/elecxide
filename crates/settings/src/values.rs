@@ -30,6 +30,8 @@ pub struct Settings {
     pub line_wrapping: bool,
     pub highlight_line: bool,
     pub show_paren: bool,
+    /// 本文の上に、開いているファイルのタブを出す。
+    pub show_file_tabs: bool,
     /// 構文に色を付ける。
     pub font_lock: bool,
     pub tab_width: usize,
@@ -74,6 +76,7 @@ impl Default for Settings {
             line_wrapping: false,
             highlight_line: false,
             show_paren: true,
+            show_file_tabs: false,
             font_lock: true,
             tab_width: 4,
             wrap_column: 70,

@@ -168,6 +168,12 @@ impl Buffer {
         self.path = Some(path);
     }
 
+    /// 色は、新しい文法で付け直されるまで消える。
+    pub(crate) fn set_language(&mut self, language: &'static Language) {
+        self.language = language;
+        self.highlights = Highlights::default();
+    }
+
     pub fn dir(&self) -> Option<&Path> {
         self.path.as_deref()?.parent()
     }

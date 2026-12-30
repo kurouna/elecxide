@@ -21,6 +21,7 @@ mod minibuffer;
 mod monkey;
 mod motion;
 mod panels;
+mod press;
 mod protect;
 mod rectangle;
 mod replace;

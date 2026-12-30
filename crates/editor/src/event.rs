@@ -12,6 +12,7 @@ use crate::extension::{Edits, Invocation};
 use crate::input::key::Chord;
 use crate::model::buffer::{BufferId, FileStamp};
 use crate::window::layout::WindowId;
+use crate::window::windows::BorderId;
 
 #[derive(Clone, Debug)]
 pub enum Input {
@@ -50,7 +51,40 @@ pub enum Input {
         window: WindowId,
         progress: f64,
     },
+    /// 画面の押せる所。ペインの中のものなら、先にそのペインを選ぶ。
+    Press {
+        window: Option<WindowId>,
+        action: Action,
+    },
+    /// タブを `to` 番目へ動かす。
+    MoveTab {
+        buffer: BufferId,
+        to: usize,
+    },
+    /// 境目を `at` (ペインの並びと同じ座標) へ引く。`is_done` は、離したとき。
+    DragBorder {
+        border: BorderId,
+        at: f32,
+        is_done: bool,
+    },
+    /// 境目を標準の所に戻す。
+    ResetBorder {
+        border: BorderId,
+    },
+    /// 外からファイルを落とした。
+    Drop {
+        window: Option<WindowId>,
+        paths: Vec<PathBuf>,
+    },
     Host(HostEvent),
+}
+
+/// 押すと起きること。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Command(&'static str),
+    Show(BufferId),
+    Close(BufferId),
 }
 
 /// 変換中の表示。
