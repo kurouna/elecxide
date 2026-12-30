@@ -131,6 +131,8 @@ pub const SECTIONS: &[Section] = &[
             Number(field!(auto_save_interval), 1, AUTO_SAVE_MAX), "how many minutes pass between auto-saves"),
         setting("autoRevertClean", "auto-revert-clean", "Auto revert", &[],
             Flag(field!(auto_revert_clean)), "whether unedited files are read again when they change on disk"),
+        setting("desktopSaveMode", "desktop-save-mode", "Desktop save mode", &["desktop-save-mode"],
+            Flag(field!(desktop_save)), "whether the files and panes of the last run come back"),
         setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],
             Flag(field!(kill_region_dwim)), "whether cutting with no selection cuts the previous word"),
         setting("killRingDeindentMode", "kill-ring-deindent-mode", "Kill Ring Deindent Mode", &["kill-ring-deindent-mode"],

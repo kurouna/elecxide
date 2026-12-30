@@ -42,7 +42,10 @@ impl Editor {
     /// 自動で保存してよければ、その先。外でも変わっているものは、使う人が決めるまで触らない。
     fn auto_saved(&self, id: BufferId) -> Option<PathBuf> {
         let buffer = &self.buffers[id];
-        let is_free = buffer.is_modified() && !buffer.read_only && buffer.outside == Outside::Same && !self.is_saving(id);
+        let is_free = buffer.is_modified()
+            && !buffer.read_only
+            && buffer.outside == Outside::Same
+            && !self.is_saving(id);
         buffer.path.clone().filter(|_| is_free)
     }
 }

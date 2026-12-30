@@ -102,7 +102,11 @@ impl Session {
 
         let state_file = paths.config.join("state.json");
         let state = fs::read_to_string(&state_file).ok().and_then(|json| serde_json::from_str(&json).ok());
-        editor.restore(&state.unwrap_or_default());
+        let state = state.unwrap_or_default();
+        editor.restore(&state);
+        if files.is_empty() {
+            editor.restore_session(&state);
+        }
 
         let (conversion, said) = Conversion::start(choose_engine, &settings, paths, wake.clone());
         problems.extend(said.message);

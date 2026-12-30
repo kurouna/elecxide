@@ -31,6 +31,7 @@ use crate::outside::host::{Measure, TextMeasure};
 use crate::outside::jobs::Jobs;
 use crate::outside::memory::Memory;
 use crate::outside::projects::Projects;
+use crate::outside::session::SavedSession;
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::{Configuration, Windows};
 
@@ -87,6 +88,7 @@ pub struct Editor {
     pub(crate) clock: Clock,
     pub(crate) auto_save: AutoSave,
     pub(crate) changes: Changes,
+    pub(crate) session: SavedSession,
     pub(crate) features: Features,
     pub(crate) effects: Vec<Effect>,
 }
@@ -115,6 +117,7 @@ impl Editor {
             clock: Clock::default(),
             auto_save: AutoSave::default(),
             changes: Changes::default(),
+            session: SavedSession::default(),
             features: Features::default(),
             effects: Vec::new(),
         }

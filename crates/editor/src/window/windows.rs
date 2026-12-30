@@ -308,6 +308,28 @@ impl Windows {
         }
     }
 
+    /// バッファを見る位置を、すべて始めからにする。見せているペインを返す。
+    pub(crate) fn restart(&mut self, id: BufferId, buffer: &Buffer) -> Vec<WindowId> {
+        let mut shown = Vec::new();
+        for (window, w) in &mut self.windows {
+            if let Some(view) = w.views.get_mut(&id) {
+                *view = View::new(id, buffer);
+                shown.extend((w.shown == id).then_some(*window));
+            }
+        }
+        shown
+    }
+
+    /// 本文のペインを並べ直す。`layout` の番号は、`shown` の何番目かを表す。
+    pub(crate) fn arrange(&mut self, layout: &Layout, shown: Vec<(BufferId, &Buffer)>, focus: usize) {
+        let old = self.ids();
+        let new: Vec<_> = shown.into_iter().map(|(id, b)| self.open(View::new(id, b))).collect();
+        let Some(target) = new.get(focus).or(new.first()) else { return };
+        self.layout = layout.renamed(&|id| new[id.0 as usize]);
+        self.target = *target;
+        old.iter().for_each(|w| _ = self.windows.remove(w));
+    }
+
     pub(crate) fn catch_up(&mut self, buffers: &Buffers) {
         for (id, view) in self.windows.values_mut().flat_map(|w| &mut w.views) {
             view.catch_up(&buffers[*id]);

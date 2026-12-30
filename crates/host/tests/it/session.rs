@@ -483,3 +483,17 @@ fn a_file_changed_by_another_program_is_read_again() {
     fs::write(&file, "watched\n").expect("write");
     r.until("気付く", |s| s.editor().buffer().text().to_string() == "watched\n");
 }
+
+#[test]
+fn the_files_of_the_last_run_come_back() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "one\n").expect("write");
+    let layout = serde_json::json!({ "file": path });
+    let state = serde_json::json!({ "session": { "files": [path], "layout": layout, "focus": 0 } });
+    let mut r = start(&[("state.json", &state.to_string())], &[]);
+    // 読み終わる前に打った字も、そのファイルに入る
+    r.keys("X");
+    r.until("読む", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    assert_eq!(r.text(), "Xone\n");
+}

@@ -48,6 +48,8 @@ pub struct Settings {
     pub auto_save_interval: usize,
     /// 書き換えていないファイルが外で変わったら、読み直す。
     pub auto_revert_clean: bool,
+    /// 前に終えたときのファイルと画面の分け方で始める。
+    pub desktop_save: bool,
     /// モードラインに、ファイルのブランチを出す。
     pub show_git_branch: bool,
     /// モードラインに日時を出す。
@@ -106,6 +108,7 @@ impl Default for Settings {
             auto_save: true,
             auto_save_interval: AUTO_SAVE_MINUTES,
             auto_revert_clean: true,
+            desktop_save: true,
             show_git_branch: true,
             show_datetime: false,
             font_lock: true,

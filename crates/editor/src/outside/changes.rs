@@ -3,11 +3,11 @@
 //! 開いているファイルのあるフォルダを見張り、何かあれば裏でファイルの様子を見る。書き換えていないバッファは
 //! 読み直し、書き換えているものは印を付けるだけにする。どちらの版を残すかは、使う人が決める。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use crate::editor::Editor;
-use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Request, Task};
+use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Task};
 use crate::model::buffer::{BufferId, FileStamp, Outside};
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
@@ -20,8 +20,6 @@ pub(crate) struct Changes {
     checking: Option<Vec<(BufferId, FileStamp)>>,
     /// 調べている間に、また変わったかもしれない。
     again: bool,
-    /// 読み直している途中。
-    loading: BTreeMap<BufferId, Request>,
 }
 
 impl Editor {
@@ -75,20 +73,14 @@ impl Editor {
         };
         let Some(path) = buffer.path.clone() else { return };
         if outside == Outside::Changed && self.settings().auto_revert_clean && !buffer.is_modified() {
-            let request = self.start(Task::Load { path }, Some(id), |e, answer, _| e.loaded_again(answer));
-            self.changes.loading.insert(id, request);
+            self.load(id, path, |e, answer, _| e.loaded_again(answer));
         } else {
             self.mark_outside(id, outside);
         }
     }
 
-    fn is_loading(&self, id: BufferId) -> bool {
-        self.changes.loading.get(&id).is_some_and(|request| self.jobs.is_running(*request))
-    }
-
     fn loaded_again(&mut self, answer: Answer) {
         let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
-        self.changes.loading.remove(&id);
         let is_clean = self.buffers.get(id).is_some_and(|b| !b.is_modified()) && !self.is_saving(id);
         match result {
             Ok(loaded) if is_clean => self.take_in(id, loaded),

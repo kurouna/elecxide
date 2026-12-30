@@ -88,7 +88,7 @@ impl Editor {
         }
         match self.mode.prompt() {
             Some(mb) => Outcome::Asking(mb.label.clone()),
-            None if self.files.is_opening() => Outcome::Working,
+            None if self.is_opening() => Outcome::Working,
             None => Outcome::Done(self.notes.echo.clone()),
         }
     }
@@ -119,7 +119,7 @@ impl Editor {
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
-        while !self.files.is_opening()
+        while !self.is_opening()
             && let Some(step) = self.keyboard.steps.pop_front()
         {
             match step {
@@ -207,6 +207,7 @@ impl Editor {
         if !self.keyboard.is_running_macro() {
             self.buffers.trim_undo(self.settings().max_undo);
         }
+        self.read_shown();
         self.look_around();
         self.keep_watch();
         self.keep_auto_save();

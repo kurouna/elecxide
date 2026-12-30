@@ -3,6 +3,7 @@
 //! 頼んだ側が受け口を渡すので、ここも `Editor` も、何の仕事かを知らない。
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::editor::Editor;
@@ -30,6 +31,8 @@ struct Job {
 pub(crate) struct Jobs {
     last: u64,
     running: BTreeMap<Request, Job>,
+    /// バッファのために裏で読んでいるファイル。終わったものも残る。
+    loading: BTreeMap<BufferId, Request>,
 }
 
 impl Jobs {
@@ -52,6 +55,18 @@ impl Editor {
         request
     }
 
+    /// バッファのファイルを裏で読む。読んでいる途中なら、重ねては頼まない。
+    pub(crate) fn load(&mut self, id: BufferId, path: PathBuf, receiver: Receiver) {
+        if !self.is_loading(id) {
+            let request = self.start(Task::Load { path }, Some(id), receiver);
+            self.jobs.loading.insert(id, request);
+        }
+    }
+
+    pub(crate) fn is_loading(&self, id: BufferId) -> bool {
+        self.jobs.loading.get(&id).is_some_and(|request| self.jobs.is_running(*request))
+    }
+
     /// `after` だけ経ったら `receiver` を呼ぶ。
     pub(crate) fn wait(&mut self, after: Duration, receiver: Receiver) -> Request {
         let request = self.request();
@@ -72,6 +87,7 @@ impl Editor {
         for request in jobs.map(|(request, _)| *request).collect::<Vec<_>>() {
             self.cancel(request);
         }
+        self.jobs.loading.remove(&buffer);
     }
 
     pub(crate) fn answered(&mut self, request: Request, reply: Reply, done: bool, host: &mut dyn Host) {

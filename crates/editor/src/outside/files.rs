@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use constants::files::{QUESTION_PAUSE, UTF8};
+use constants::files::QUESTION_PAUSE;
 use text::LineEnding;
 
 use crate::editor::Editor;
@@ -12,7 +12,7 @@ use crate::event::{
     Effect, HostEvent, LoadedFile, OpenError, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
 };
 use crate::input::dispatch::Step;
-use crate::model::buffer::{Buffer, BufferId, Outside, SavePoint};
+use crate::model::buffer::{BufferId, Outside, SavePoint};
 use crate::model::highlight::Highlights;
 use crate::model::marker::Marker;
 use crate::model::undo::EditKind;
@@ -150,7 +150,7 @@ impl Editor {
             return self.keyboard.steps.push_back(Step::Open(plan));
         }
         if let &OpenUse::Visit { read_only, pane, ref spot } = &plan.usage
-            && let Some(id) = self.buffer_visiting(&plan.path)
+            && let Some(id) = self.buffer_visiting(&plan.path).filter(|id| !self.buffers[*id].is_unread)
         {
             if read_only && let Some(buffer) = self.buffers.get_mut(id) {
                 buffer.read_only = true;
@@ -165,12 +165,13 @@ impl Editor {
 
     /// ファイルを開いている途中か。
     pub fn is_opening(&self) -> bool {
-        self.files.is_opening()
+        self.files.is_opening() || self.is_reading()
     }
 
     /// 開くのをやめる。
     pub fn cancel_opening(&mut self) {
         self.files.opening = None;
+        self.stop_reading();
         self.keyboard.steps.clear();
         self.keyboard.cancel();
         self.echo("Quit");
@@ -285,6 +286,8 @@ impl Editor {
             HostEvent::Activated(is_active) => {
                 if is_active {
                     self.touched();
+                } else {
+                    self.note_session();
                 }
             }
             HostEvent::Touched => self.touched(),
@@ -333,34 +336,41 @@ impl Editor {
         }
     }
 
-    fn add_file(&mut self, path: &Path, mut loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
-        let is_new = loaded.is_none();
-        let content = loaded.as_mut().map(|l| std::mem::take(&mut l.content)).unwrap_or_default();
-        let is_mixed = LineEnding::is_mixed(&content);
-        let encoding = loaded.as_ref().map_or(UTF8.into(), |l| l.encoding.clone());
-        let mut buffer = Buffer::new("", content, encoding, self.env.line_ending);
-        buffer.set_path(path.to_owned());
-        buffer.name = self.buffers.unique_name(&buffer.name, None);
-        buffer.read_only = read_only;
+    /// 読んだファイルのバッファ。名前だけのバッファがあれば、それに入れる。
+    fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
+        let id = self.buffer_visiting(path).unwrap_or_else(|| self.add_unread(path));
+        if self.buffers[id].is_unread {
+            self.read_into(id, loaded, read_only);
+        }
+        id
+    }
+
+    /// 名前だけのバッファに、読んだ内容を入れる。`None` なら、まだ無いファイル。
+    pub(crate) fn read_into(&mut self, id: BufferId, loaded: Option<LoadedFile>, read_only: bool) {
+        let place = self.buffers.get(id).and_then(|b| self.place_in(b.path.as_deref()?));
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        (buffer.is_unread, buffer.read_only) = (false, read_only);
+        let mut message = None;
         if let Some(loaded) = loaded {
+            let is_mixed = LineEnding::is_mixed(&loaded.content);
+            buffer.reset(loaded.content, loaded.encoding);
             buffer.stamp = Some(loaded.stamp);
             buffer.read_only |= loaded.read_only || loaded.lossy;
             if loaded.lossy {
-                self.echo(format!("Some bytes are not valid {}; opened read-only", buffer.encoding));
+                message = Some(format!("Some bytes are not valid {}; opened read-only", buffer.encoding));
+            } else if is_mixed {
+                message = Some(mixed(buffer.line_ending));
             }
+        } else {
+            message = Some("(New file)".into());
         }
-        if let Some((line, column)) = self.place_in(path)
-            && line < buffer.text().line_count()
-        {
+        if let Some((line, column)) = place.filter(|(line, _)| *line < buffer.text().line_count()) {
             let line = buffer.text().line_range(line);
             buffer.last_point = buffer.text().floor((line.start + column).min(line.end));
         }
-        if is_new {
-            self.echo("(New file)");
-        } else if is_mixed && self.notes.echo.is_none() {
-            self.echo(mixed(buffer.line_ending));
-        }
-        self.buffers.add(buffer)
+        // 読む前から見えていたペインも、覚えていた位置から始める
+        self.display.reveals.extend(self.windows.restart(id, buffer));
+        message.into_iter().for_each(|m| self.echo(m));
     }
 
     fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
@@ -405,6 +415,7 @@ impl Editor {
         }
         let all: Vec<_> = self.buffers.ids().collect();
         self.note_places(&all);
+        self.note_session();
         self.effects.push(Effect::Quit);
     }
 

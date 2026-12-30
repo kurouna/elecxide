@@ -87,6 +87,8 @@ pub struct Buffer {
     pub read_only: bool,
     pub stamp: Option<FileStamp>,
     pub outside: Outside,
+    /// 名前だけで、まだ読んでいない。
+    pub is_unread: bool,
     /// このバッファだけの折り返しの指定。無ければ設定に従う。
     pub truncate_lines: Option<bool>,
     /// 単語単位で折り返し、`C-a` `C-e` `C-k` も段を単位にする。
@@ -132,6 +134,7 @@ impl Buffer {
             read_only: false,
             stamp: None,
             outside: Outside::Same,
+            is_unread: false,
             truncate_lines: None,
             visual_line: false,
             fonts: Vec::new(),
@@ -146,6 +149,13 @@ impl Buffer {
             markers: Markers::default(),
             history,
         }
+    }
+
+    /// まだ読んでいないファイル。
+    pub(crate) fn unread(path: PathBuf, line_ending: LineEnding) -> Self {
+        let mut buffer = Self { is_unread: true, ..Self::new("", String::new(), UTF8.into(), line_ending) };
+        buffer.set_path(path);
+        buffer
     }
 
     pub fn scratch(line_ending: LineEnding) -> Self {

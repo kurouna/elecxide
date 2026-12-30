@@ -10,3 +10,4 @@ pub(crate) mod jobs;
 pub(crate) mod memory;
 pub(crate) mod paths;
 pub(crate) mod projects;
+pub(crate) mod session;

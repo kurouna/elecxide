@@ -246,6 +246,11 @@ impl Harness {
         self.editor.windows().focus()
     }
 
+    /// `editor` を直に触った後の頼みごとを片付ける。
+    pub fn settle(&mut self) {
+        self.run_effects();
+    }
+
     // --- 頼みごと ---
 
     fn run_effects(&mut self) {
@@ -272,7 +277,8 @@ impl Harness {
                         Task::ListDir { .. } | Task::Project { .. } | Task::Stat(_) | Task::Load { .. },
                     ) => self.answer(effect),
                     Effect::Cancel(gone) => {
-                        let is_gone = |e: &Effect| matches!(e, Effect::Timer { request, .. } if *request == gone);
+                        let is_gone =
+                            |e: &Effect| matches!(e, Effect::Timer { request, .. } if *request == gone);
                         self.effects.retain(|e| !is_gone(e));
                         self.effects.push(effect);
                     }
