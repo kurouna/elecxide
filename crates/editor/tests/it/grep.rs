@@ -99,6 +99,9 @@ fn matches_are_listed_as_they_come() {
     let frame = h.frame();
     let list = frame.windows.iter().find(|w| w.is_active).expect("list");
     assert!(list.rows[5].spans.contains(&(8..11, Face::Match)), "{:?}", list.rows[5]);
+    let is_title = |row: &editor::Row| row.spans.iter().any(|(_, f)| *f == Face::Heading);
+    let titles: Vec<_> = list.rows.iter().map(is_title).collect();
+    assert_eq!(titles, [false, false, true, false, false, false], "見出しの色が後の行へ延びない");
     let summary = SearchSummary { matches: 3, files: 2, binary: 1, ..SearchSummary::default() };
     event(&mut h, HostEvent::Searched(request, summary));
     assert_eq!(h.message(), "Grep finished with 3 matches found");

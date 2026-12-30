@@ -1,13 +1,15 @@
 //! 編集器・裏の仕事・設定をつないだ動き。一時フォルダの実ファイルを使う。
 
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use editor::{Bottom, Chord, Face, Handled, Input};
-use host::{Paths, Request, Session};
+use host::input_method::{Engine, Reply, StartEngine};
+use host::{Paths, Request, Session, Settings};
 use tempfile::TempDir;
 use testkit::FakeHost;
 
@@ -21,6 +23,14 @@ struct Running {
 const LIMIT: Duration = Duration::from_secs(20);
 
 fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
+    start_with(files, open, Session::engine_of)
+}
+
+fn start_with(
+    files: &[(&str, &str)],
+    open: &[&str],
+    engine: impl FnOnce(&Settings, &Paths) -> Option<StartEngine>,
+) -> Running {
     let dir = tempfile::tempdir().expect("dir");
     for (name, content) in files {
         fs::write(dir.path().join(name), content).expect("write");
@@ -29,7 +39,7 @@ fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
     let paths = Paths { config: root.clone(), home: root.clone(), current: root };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
-    let session = Session::start(&paths, open.iter().map(PathBuf::from).collect(), wake);
+    let session = Session::with_engine(&paths, open.iter().map(PathBuf::from).collect(), wake, engine);
     Running { session, host: FakeHost::default(), woken, dir }
 }
 
@@ -155,10 +165,55 @@ fn without_an_engine_the_system_input_method_is_toggled() {
 fn a_missing_helper_falls_back() {
     let config = r#"{"japaneseInputMethod": "mozc", "mozcHelperPath": "no-such-helper.exe"}"#;
     let mut r = start(&[("config.json", config)], &[]);
-    r.keys("C-\\");
-    assert!(r.session.editor().message().is_some_and(|m| m.contains("using the system input method")));
-    r.keys("a");
+    let failed =
+        |s: &Session| s.editor().message().is_some_and(|m| m.contains("using the system input method"));
+    r.until("起動の失敗", failed);
+    r.keys("C-\\ a");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
     assert_eq!(r.text(), "a");
+}
+
+/// 打った文字を大文字にして確定するだけのエンジン。
+struct Shout;
+
+impl Engine for Shout {
+    fn send(&mut self, key: &str) -> io::Result<Reply> {
+        let c = key.parse().ok().and_then(char::from_u32);
+        let committed = c.map(|c| c.to_uppercase().to_string()).unwrap_or_default();
+        Ok(Reply { consumed: true, committed, ..Reply::default() })
+    }
+}
+
+/// 送ると、エンジンの起動が終わる。
+fn with_slow_engine() -> (Running, Sender<()>) {
+    let (go, gate) = channel::<()>();
+    let start: StartEngine = Box::new(move || {
+        gate.recv().map_err(io::Error::other)?;
+        Ok(Box::new(Shout))
+    });
+    (start_with(&[], &[], |_, _| Some(start)), go)
+}
+
+#[test]
+fn keys_wait_for_a_slow_engine() {
+    let (mut r, go) = with_slow_engine();
+    r.keys("x C-\\ a b C-a c");
+    assert_eq!(r.text(), "x", "エンジンが来るまで待たせる");
+    go.send(()).expect("go");
+    r.until("起動", |s| s.is_composer_on());
+    assert_eq!(r.text(), "CxAB");
+}
+
+#[test]
+fn waiting_for_the_engine_can_be_given_up() {
+    let (mut r, go) = with_slow_engine();
+    r.keys("C-\\ a C-g b");
+    assert_eq!(r.text(), "b");
+    r.keys("C-\\ c");
+    drop(go);
+    r.until("起動の失敗", |s| s.editor().buffer().text().len() == 2);
+    assert_eq!(r.text(), "bc", "起動に失敗しても、打った分は残る");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
 }
 
 /// 変換エンジンを使っている間も、終了の確認に答えられ、すぐに終われる。
@@ -171,7 +226,7 @@ fn quitting_with_the_real_helper_is_quick() {
     let mut r = start(&[("a.txt", ""), ("config.json", &config.to_string())], &["a.txt"]);
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
     r.keys("C-\\ n i h o n g o Space Enter");
-    assert!(r.session.is_composer_on());
+    r.until("変換", |s| s.is_composer_on());
     assert!(!r.text().is_empty(), "{:?}", r.session.editor().message());
     r.keys("C-x C-c n");
     assert_eq!(r.session.take_requests(), [Request::Quit]);

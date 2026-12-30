@@ -20,7 +20,7 @@ mod setting;
 mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
-pub use commands::Catalog;
+pub use commands::{Catalog, QUIT_KEY};
 pub use display::face::Face;
 pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;

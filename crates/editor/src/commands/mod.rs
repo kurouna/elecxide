@@ -44,7 +44,7 @@ pub(crate) const READ_ONLY: &str = "Buffer is read-only";
 pub(crate) const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 /// 途中の操作をやめるキー。開いている途中やキー列の途中など、割り当てを引けない所でも効く。
-pub(crate) const QUIT_KEY: Chord = Chord { ctrl: true, ..Chord::plain(Key::Char('g')) };
+pub const QUIT_KEY: Chord = Chord { ctrl: true, ..Chord::plain(Key::Char('g')) };
 
 const NONE: Traits = Traits::empty();
 const FIELD: Traits = Traits::FIELD;

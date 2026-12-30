@@ -18,8 +18,9 @@ impl Highlights {
         Self { seq, spans }
     }
 
-    /// 本文の `at` から後の色を足す。もうある色より後ろでなければならない。
-    pub fn extend(&mut self, at: usize, spans: Vec<(Range<usize>, Face)>) {
+    /// 本文の終わりに足した `at` から後の色を足し、版を `seq` にする。前の終わりまで続く色は延ばさない。
+    pub fn extend(&mut self, seq: u64, at: usize, spans: Vec<(Range<usize>, Face)>) {
+        self.seq = seq;
         self.spans.extend(spans.into_iter().map(|(r, face)| (at + r.start..at + r.end, face)));
     }
 

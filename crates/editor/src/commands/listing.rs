@@ -216,11 +216,10 @@ impl Editor {
     pub(super) fn extend_listing(&mut self, id: BufferId, mut page: Page) {
         let Some(buffer) = self.buffers.get_mut(&id).filter(|_| !page.is_empty()) else { return };
         let spans = std::mem::take(&mut page.spans);
+        let highlights = self.highlights.entry(id).or_default();
+        highlights.catch_up(buffer.log());
         let at = buffer.extend(page);
-        if let Some(highlights) = self.highlights.get_mut(&id) {
-            highlights.catch_up(buffer.log());
-            highlights.extend(at, spans);
-        }
+        highlights.extend(buffer.log().seq(), at, spans);
     }
 }
 

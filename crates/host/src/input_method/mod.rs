@@ -23,6 +23,15 @@ pub trait Engine {
     fn send(&mut self, key: &str) -> io::Result<Reply>;
 }
 
+impl<E: Engine + ?Sized> Engine for Box<E> {
+    fn send(&mut self, key: &str) -> io::Result<Reply> {
+        (**self).send(key)
+    }
+}
+
+/// エンジンを起動する。時間が掛かってよく、裏のスレッドで呼ばれる。
+pub type StartEngine = Box<dyn FnOnce() -> io::Result<Box<dyn Engine + Send>> + Send>;
+
 /// 打鍵をどう扱うか。
 #[derive(Debug, Default)]
 pub struct Routed {

@@ -5,17 +5,18 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::Duration;
 
 use editor::{
-    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, Store, TextMeasure,
+    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, QUIT_KEY, Store,
+    TextMeasure,
 };
 use text::LineEnding;
 
 use crate::highlighter::Highlighter;
-use crate::input_method::{Composer, Mozc};
+use crate::input_method::{Composer, Engine, Mozc, StartEngine};
 use crate::search::Stop;
 use crate::settings::{InputMethod, Settings};
 use crate::theme::Theme;
@@ -41,11 +42,18 @@ pub enum Request {
     Quit,
 }
 
-/// 変換エンジンの状態。起動は裏で行い、使い始めるときに受け取る。
-enum Engine {
+type AnyEngine = Box<dyn Engine + Send>;
+
+/// 日本語入力の状態。エンジンは裏で起動する。
+enum Conversion {
+    /// エンジンは無い。OS の IME を使う。
     Off,
-    Starting(Receiver<io::Result<Mozc>>),
-    Ready(Box<Composer<Mozc>>),
+    Starting {
+        started: Receiver<io::Result<AnyEngine>>,
+        /// 起動の前に使い始めたなら、それから後の入力。
+        held: Option<Vec<Input>>,
+    },
+    Ready(Composer<AnyEngine>),
 }
 
 pub struct Session {
@@ -54,7 +62,7 @@ pub struct Session {
     theme: Theme,
     config_file: PathBuf,
     state_file: PathBuf,
-    engine: Engine,
+    conversion: Conversion,
     jobs: Worker,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
@@ -67,6 +75,26 @@ pub struct Session {
 
 impl Session {
     pub fn start(paths: &Paths, files: Vec<PathBuf>, wake: Wake) -> Self {
+        Self::with_engine(paths, files, wake, Self::engine_of)
+    }
+
+    /// 設定で選んだエンジン。
+    pub fn engine_of(settings: &Settings, paths: &Paths) -> Option<StartEngine> {
+        if settings.input_method != InputMethod::Mozc {
+            return None;
+        }
+        let helper = settings.mozc_helper.clone()?;
+        let profile = settings.mozc_profile.clone().unwrap_or_else(|| paths.config.join("mozc"));
+        Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?))))
+    }
+
+    /// 変換エンジンの選び方を差し替えて始める。
+    pub fn with_engine(
+        paths: &Paths,
+        files: Vec<PathBuf>,
+        wake: Wake,
+        engine: impl FnOnce(&Settings, &Paths) -> Option<StartEngine>,
+    ) -> Self {
         let config_file = paths.config.join("config.json");
         let mut problems = Vec::new();
         let settings = match fs::read_to_string(&config_file) {
@@ -105,7 +133,7 @@ impl Session {
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));
         }
-        let engine = start_engine(&settings, paths);
+        let conversion = engine(&settings, paths).map_or(Conversion::Off, |start| begin(start, wake.clone()));
         let mut session = Self {
             jobs: worker::start(sender.clone(), wake.clone()),
             highlighter: Highlighter::start(sender.clone(), wake.clone()),
@@ -116,7 +144,7 @@ impl Session {
             theme,
             config_file,
             state_file,
-            engine,
+            conversion,
             events,
             requests: Vec::new(),
             tasks: Vec::new(),
@@ -146,7 +174,7 @@ impl Session {
 
     /// 自前の変換エンジンで日本語を打っているか。
     pub fn is_composer_on(&self) -> bool {
-        matches!(&self.engine, Engine::Ready(composer) if composer.is_on())
+        matches!(&self.conversion, Conversion::Ready(composer) if composer.is_on())
     }
 
     /// OS の IME を使ってよいか。
@@ -162,11 +190,29 @@ impl Session {
     pub fn shut_down(&mut self) {
         self.tasks.iter().for_each(|(_, stop)| stop.store(true, Relaxed));
         self.jobs.finish();
-        self.engine = Engine::Off;
+        self.conversion = Conversion::Off;
     }
 
     /// 入力を 1 つ処理する。`Handled::No` なら、UI は続けて `Input::Text` を渡す。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        if let Conversion::Starting { held: Some(held), .. } = &mut self.conversion {
+            match input {
+                Input::Key(chord) if chord == QUIT_KEY => {
+                    self.hold(false);
+                    self.tell("Quit", host);
+                    return Handled::Yes;
+                }
+                Input::Key(_)
+                | Input::Text(_)
+                | Input::Preedit(_)
+                | Input::Click { .. }
+                | Input::Drag { .. } => {
+                    held.push(input);
+                    return Handled::Yes;
+                }
+                _ => {}
+            }
+        }
         let mut handled = Handled::Yes;
         match self.compose(&input) {
             Ok((inputs, pass)) => {
@@ -178,7 +224,7 @@ impl Session {
                 }
             }
             Err(reason) => {
-                self.engine = Engine::Off;
+                self.conversion = Conversion::Off;
                 let _ = self.editor.handle(Input::Preedit(editor::Preedit::default()), host);
                 handled = self.editor.handle(input, host);
                 self.tell(format!("{reason}; using the system input method"), host);
@@ -196,6 +242,7 @@ impl Session {
 
     /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。
     pub fn poll(&mut self, host: &mut dyn Host) {
+        self.receive_engine(host);
         while let Ok(event) = self.events.try_recv() {
             let _ = self.editor.handle(Input::Host(event), host);
             self.run_effects();
@@ -205,7 +252,7 @@ impl Session {
 
     /// 変換エンジンに見せる。先に編集器へ渡す入力と、元の入力も渡すかを返す。
     fn compose(&mut self, input: &Input) -> io::Result<(Vec<Input>, bool)> {
-        let Engine::Ready(composer) = &mut self.engine else { return Ok((Vec::new(), true)) };
+        let Conversion::Ready(composer) = &mut self.conversion else { return Ok((Vec::new(), true)) };
         match input {
             Input::Key(chord) if self.editor.accepts_text() => {
                 let routed = composer.key(*chord)?;
@@ -284,45 +331,73 @@ impl Session {
     }
 
     fn toggle_input_method(&mut self, host: &mut dyn Host) {
-        if let Engine::Starting(started) = &self.engine {
-            let started = started.recv().unwrap_or_else(|_| Err(io::ErrorKind::BrokenPipe.into()));
-            self.engine = match started {
-                Ok(mozc) => Engine::Ready(Box::new(Composer::new(mozc))),
-                Err(e) => {
-                    self.tell(format!("Mozc: {e}; using the system input method"), host);
-                    Engine::Off
+        let toggled = match &mut self.conversion {
+            Conversion::Off => return self.requests.push(Request::ToggleOsInputMethod),
+            Conversion::Starting { .. } => {
+                self.hold(true);
+                return self.tell("Starting the input method… (C-g to cancel)", host);
+            }
+            Conversion::Ready(composer) => composer.toggle(),
+        };
+        match toggled {
+            Ok(inputs) => {
+                for input in inputs {
+                    let _ = self.editor.handle(input, host);
                 }
-            };
-        }
-        match &mut self.engine {
-            Engine::Ready(composer) => match composer.toggle() {
-                Ok(inputs) => {
-                    for input in inputs {
-                        let _ = self.editor.handle(input, host);
-                    }
-                }
-                Err(e) => {
-                    self.engine = Engine::Off;
-                    self.tell(format!("{e}; using the system input method"), host);
-                }
-            },
-            _ => self.requests.push(Request::ToggleOsInputMethod),
+            }
+            Err(e) => {
+                self.conversion = Conversion::Off;
+                self.tell(format!("{e}; using the system input method"), host);
+            }
         }
     }
 
-    fn tell(&mut self, message: String, host: &mut dyn Host) {
-        let _ = self.editor.handle(Input::Host(HostEvent::Message(message)), host);
+    /// エンジンの起動を待つ間、入力を溜めるか。やめれば、溜めた分も捨てる。
+    fn hold(&mut self, on: bool) {
+        if let Conversion::Starting { held, .. } = &mut self.conversion {
+            *held = on.then(Vec::new);
+        }
+    }
+
+    /// 起動を終えたエンジンを受け取り、待たせていた入力を流す。
+    fn receive_engine(&mut self, host: &mut dyn Host) {
+        let Conversion::Starting { started, held } = &mut self.conversion else { return };
+        let started = match started.try_recv() {
+            Ok(started) => started,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
+        };
+        let held = held.take();
+        self.conversion = match started {
+            Ok(engine) => Conversion::Ready(Composer::new(engine)),
+            Err(e) => {
+                self.tell(format!("Input method: {e}; using the system input method"), host);
+                Conversion::Off
+            }
+        };
+        let Some(held) = held else { return };
+        self.toggle_input_method(host);
+        for input in held {
+            let printable = if let Input::Key(chord) = &input { chord.printable() } else { None };
+            if self.handle(input, host) == Handled::No
+                && let Some(c) = printable
+            {
+                let _ = self.handle(Input::Text(c.into()), host);
+            }
+        }
+    }
+
+    fn tell(&mut self, message: impl Into<String>, host: &mut dyn Host) {
+        let _ = self.editor.handle(Input::Host(HostEvent::Message(message.into())), host);
     }
 }
 
-fn start_engine(settings: &Settings, paths: &Paths) -> Engine {
-    let (InputMethod::Mozc, Some(helper)) = (settings.input_method, settings.mozc_helper.clone()) else {
-        return Engine::Off;
-    };
-    let profile = settings.mozc_profile.clone().unwrap_or_else(|| paths.config.join("mozc"));
+fn begin(start: StartEngine, wake: Wake) -> Conversion {
     let (sender, started) = channel();
     thread::spawn(move || {
-        let _ = sender.send(Mozc::start(&helper, &profile));
+        if sender.send(start()).is_ok() {
+            wake();
+        }
     });
-    Engine::Starting(started)
+    Conversion::Starting { started, held: None }
 }
