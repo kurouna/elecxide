@@ -152,3 +152,16 @@ fn another_command_forgets_the_smaller_regions() {
     h.keys("C-= C-= C-w C-- C-=");
     assert_eq!(h.state(), "(|)");
 }
+
+/// 編集しない本文でも、探すたびに位置の控えが増え続けない。使っているものは、残る。
+#[test]
+fn positions_no_longer_used_are_forgotten_without_an_edit() {
+    let mut h = Harness::new("a |b a b a b");
+    h.keys("C-x r Space x");
+    for _ in 0..500 {
+        h.keys("C-s b C-s C-s Enter M-<");
+    }
+    assert!(h.editor.buffer().tracked_positions() < 100, "{}", h.editor.buffer().tracked_positions());
+    h.type_text("zz").keys("M-> C-x r j x");
+    assert_eq!(h.editor.view().cursor(), 4, "使っている位置は、編集に付いて動く");
+}

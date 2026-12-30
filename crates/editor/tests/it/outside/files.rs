@@ -86,6 +86,26 @@ fn writing_to_another_name() {
     assert_eq!(h.editor.buffer().language.name, "Rust");
 }
 
+/// 元のファイルが読み取り専用でも、書けた写しは編集できる。
+#[test]
+fn a_copy_of_a_read_only_file_can_be_edited() {
+    let mut h = Harness::default();
+    h.locked.insert(root().join("fixed.txt"));
+    h.open("fixed.txt", "a|");
+    h.type_text("x");
+    assert_eq!((h.text().as_str(), h.message()), ("a", "Buffer is read-only"));
+    h.keys("C-x C-w").type_text("copy.txt").keys("Enter").type_text("b");
+    assert_eq!(h.text(), "ab");
+    // 同じ名前への保存は、使う人が決めた読み取り専用を外さない
+    h.keys("C-x C-q C-x C-s").type_text("c");
+    assert_eq!((h.text().as_str(), h.disk("copy.txt")), ("ab", "ab"));
+    // 外で書き換えられて読み直しても、外さない
+    h.write("copy.txt", "new");
+    let _ = h.send(Input::Host(HostEvent::Activated(true)));
+    h.type_text("c");
+    assert_eq!(h.text(), "new");
+}
+
 #[test]
 fn quitting_asks_about_changes() {
     let mut h = Harness::new("a|");

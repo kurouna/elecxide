@@ -142,7 +142,7 @@ impl Editor {
             page.line(note, [(0..note.len(), Face::Comment)], None);
         }
         let kept = self.buffers.get(folders.list).and_then(|b| {
-            let line = b.text().line_of(self.windows.target_view().cursor);
+            let line = b.text().line_of(self.windows.cursor_in(folders.list, b));
             Some(b.listing.as_ref()?.get(b.listing.as_ref()?.at_line(line)?)?.1.clone())
         });
         let id = self.fill_listing(NAME, FOLDERS_LAYER, page);

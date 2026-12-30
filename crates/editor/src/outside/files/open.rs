@@ -57,7 +57,7 @@ impl Editor {
     pub fn cancel_opening(&mut self) {
         self.files.opening = None;
         self.stop_reading();
-        self.keyboard.steps.clear();
+        self.drop_steps();
         self.keyboard.cancel();
         self.echo("Quit");
     }

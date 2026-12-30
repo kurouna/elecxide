@@ -450,6 +450,8 @@ pub mod shell {
     pub const HISTORY_MAX: usize = 200;
     /// 対話するシェルの出力を残しておく量。倍を越えたら、古い方をここまで減らす。
     pub const KEEP_BYTES: usize = 8 * 1024 * 1024;
+    /// 書き直しに備えて覚えておく、終わっていない行の長さ。これより前は、もう書き直されないとみなす。
+    pub const LINE_MAX_BYTES: usize = 64 * 1024;
 }
 
 /// 書式のある文書。

@@ -1,5 +1,6 @@
 //! 届いた文字の取り込み。elecxzy は指示の列をそのまま見せるので、元の試験は無い。
 
+use constants::shell::LINE_MAX_BYTES;
 use proptest::prelude::*;
 use shell::{Added, Incoming};
 
@@ -96,6 +97,20 @@ fn piece() -> impl Strategy<Value = String> {
         "\u{1b}[?2K",
     ];
     prop_oneof![proptest::sample::select(orders.to_vec()).prop_map(str::to_owned), "[a-zあ-お漢😀 ]{1,6}"]
+}
+
+/// 改行の来ない行は、終わりの方だけを覚える。覚えている所は、まだ書き直せる。
+#[test]
+fn a_line_without_an_end_is_not_remembered_forever() {
+    let mut incoming = Incoming::default();
+    let mut most = 0;
+    for _ in 0..100 {
+        incoming.take(&"あ".repeat(LINE_MAX_BYTES / 9));
+        // 行をまるごと消させると、覚えている長さが分かる
+        most = most.max(incoming.clone().take("\u{1b}[2K").back);
+    }
+    assert!(most < LINE_MAX_BYTES * 3 / 2, "{most}");
+    assert_eq!(incoming.take("\u{8}\u{8}x"), Added { back: 6, text: "xあ".into() });
 }
 
 proptest! {

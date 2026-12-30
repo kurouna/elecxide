@@ -33,10 +33,9 @@ fn call(c: &mut Context<'_>) -> CommandResult {
     if c.editor.keyboard.macros.last().is_empty() {
         return Err("No keyboard macro has been defined".into());
     }
-    let buffer = c.editor.view().buffer;
-    let first = c.doc().buffer.history.next_id();
+    let start = c.editor.macro_start();
     // 先に積んである仕事より前に再生する
-    c.editor.keyboard.steps.push_front(Step::MacroEnd { buffer, first });
+    c.editor.keyboard.steps.push_front(Step::MacroEnd(start));
     let limit = c.editor.buffers.total_bytes() + MAX_REPEAT_BYTES;
     c.editor.keyboard.steps.push_front(Step::Macro { times: c.count(), limit });
     Ok(())

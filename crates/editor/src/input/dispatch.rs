@@ -1,5 +1,7 @@
 //! 入力の流れ。受けた入力を振り分け、待っている仕事を順に行い、後始末をする。
 
+use std::collections::BTreeMap;
+
 use constants::editing::MAX_REPEAT_BYTES;
 
 use crate::command::Prefix;
@@ -24,12 +26,13 @@ pub(crate) enum Step {
         times: i64,
         limit: usize,
     },
-    /// マクロの終わり。`first` 以後の編集を 1 回の undo にまとめる。
-    MacroEnd {
-        buffer: BufferId,
-        first: u64,
-    },
+    /// マクロの終わり。バッファごとに、始めた後の編集を 1 回の undo にまとめる。
+    MacroEnd(MacroStart),
 }
+
+/// マクロを始めたときの、バッファごとの次の群の番号。途中で出来たバッファは無い。
+#[derive(Debug)]
+pub(crate) struct MacroStart(BTreeMap<BufferId, u64>);
 
 impl Editor {
     /// 入力を 1 つ処理する。印字できるキーに割り当てが無ければ `Handled::No` を返すので、
@@ -110,14 +113,29 @@ impl Editor {
                 Step::Input(input) => self.replay(input, host),
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
-                Step::MacroEnd { buffer, first } => {
-                    if let Some(buffer) = self.buffers.get_mut(buffer) {
-                        buffer.history.merge_since(first);
-                    }
-                }
+                Step::MacroEnd(start) => self.end_macro(&start),
             }
             // 溜めずに追い付く。続けて多く編集しても、離れたペインが位置を失わない
             self.follow_edits();
+        }
+    }
+
+    pub(crate) fn macro_start(&mut self) -> MacroStart {
+        MacroStart(self.buffers.iter_mut().map(|(id, buffer)| (id, buffer.history.next_id())).collect())
+    }
+
+    fn end_macro(&mut self, start: &MacroStart) {
+        for (id, buffer) in self.buffers.iter_mut() {
+            buffer.history.merge_since(start.0.get(&id).copied().unwrap_or(0));
+        }
+    }
+
+    /// 待っている仕事をやめる。マクロの途中なら、そこまでの編集をまとめて終える。
+    pub(crate) fn drop_steps(&mut self) {
+        for step in std::mem::take(&mut self.keyboard.steps) {
+            if let Step::MacroEnd(start) = step {
+                self.end_macro(&start);
+            }
         }
     }
 
@@ -171,7 +189,8 @@ impl Editor {
 
     /// コマンドを通らない編集も、断ったらその場で知らせる。残すと、次のコマンドのせいになる。
     fn tell_refusals(&mut self) {
-        let is_refused = |refused: bool, buffer: &mut Buffer| buffer.take_refusal() | refused;
+        let is_refused =
+            |refused: bool, (_, buffer): (BufferId, &mut Buffer)| buffer.take_refusal() | refused;
         if self.buffers.iter_mut().fold(false, is_refused) {
             self.fail(commands::PROTECTED.into());
         }

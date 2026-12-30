@@ -445,6 +445,11 @@ impl Buffer {
         self.log.push(patch)
     }
 
+    /// 本文に付いて動かしている位置の数。捨てたものが溜まっていないことを、試験で確かめる。
+    pub fn tracked_positions(&self) -> usize {
+        self.markers.len()
+    }
+
     /// 本文に付いて動く位置。ちょうどそこに入った文字の前に残る。
     pub(crate) fn marker(&mut self, at: usize) -> Marker {
         self.markers.marker(at, Bias::Before)

@@ -77,8 +77,8 @@ impl Buffers {
         self.all.iter().filter(|(_, b)| b.kind != BufferKind::Panel).map(|(id, b)| (*id, b))
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Buffer> {
-        self.all.values_mut()
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (BufferId, &mut Buffer)> {
+        self.all.iter_mut().map(|(id, buffer)| (*id, buffer))
     }
 
     pub fn ids(&self) -> impl Iterator<Item = BufferId> {

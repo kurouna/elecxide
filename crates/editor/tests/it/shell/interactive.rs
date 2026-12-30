@@ -296,6 +296,20 @@ fn endless_output_loses_its_oldest_lines() {
     assert_eq!(h.text().len(), text.len(), "残りは守られたまま");
 }
 
+/// 改行の無い出力も、いつまでもは溜めない。
+#[test]
+fn endless_output_without_line_breaks_is_cut_too() {
+    let mut h = shell();
+    h.type_text("typed");
+    let chunk = "あいうえ".repeat(KEEP_BYTES / 48);
+    (0..12).for_each(|_| say(&mut h, &chunk));
+    let text = h.text();
+    assert!(text.len() <= KEEP_BYTES * 2 + chunk.len() && text.len() >= KEEP_BYTES, "{}", text.len());
+    assert!(text.ends_with("いうえtyped"));
+    say(&mut h, "\r\nnext\r\n");
+    assert!(h.text().ends_with("いうえ\nnext\ntyped"));
+}
+
 proptest! {
     /// 何が届き何を打っても、出力は書き換わらず、打ちかけの行は終わりに残る。
     #[test]

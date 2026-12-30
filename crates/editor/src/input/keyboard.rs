@@ -32,7 +32,7 @@ pub(crate) struct Keyboard {
 
 impl Keyboard {
     pub fn is_running_macro(&self) -> bool {
-        self.steps.iter().any(|s| matches!(s, Step::MacroEnd { .. }))
+        self.steps.iter().any(|s| matches!(s, Step::MacroEnd(_)))
     }
 
     /// コマンドに渡す前置引数。渡したら消える。

@@ -72,10 +72,14 @@ impl Editor {
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
-                if self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path)) {
+                let is_renamed = self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path));
+                if is_renamed {
                     self.set_path(id, path.clone());
                 }
                 if let Some(buffer) = self.buffers.get_mut(id) {
+                    // 書けたのだから、前のファイルの都合は残らない。今の中身は、書いたとおりに読める
+                    buffer.is_locked = false;
+                    buffer.read_only &= !is_renamed;
                     buffer.stamp = Some(file.stamp);
                     buffer.outside = Outside::Same;
                     buffer.mark_saved(point);
