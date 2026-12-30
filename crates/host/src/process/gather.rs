@@ -47,21 +47,15 @@ pub(crate) fn gather(
     limits: &Limits,
     control: &Control,
 ) -> io::Result<Gathered> {
-    if control.is_stopped() {
-        // 動かしてから止めると、その間にファイルを変えうる
-        return Ok(Gathered {
-            output: Vec::new(),
-            errors: Vec::new(),
-            finish: Finish::Stopped,
-            is_cut: false,
-        });
-    }
-    let Running { tree, signals, input: pipe } = Running::start(command, input.is_some(), is_tied, control)?;
+    let Some(running) = Running::start(command, input.is_some(), is_tied, control)? else {
+        let (output, errors) = (Vec::new(), Vec::new());
+        return Ok(Gathered { output, errors, finish: Finish::Stopped, is_cut: false });
+    };
     if let Some(input) = input {
-        let _ = pipe.send(input.into_bytes());
+        running.input.send(input.into_bytes());
     }
     // 送り終えたら、入力を閉じる
-    drop(pipe);
+    drop(running.input);
     let limit = limits.time.map(|time| Instant::now() + time);
     let (mut output, mut errors, mut is_cut) = (Vec::new(), Vec::new(), false);
     let (mut open, mut exited) = (2, None::<(Option<i32>, Tail)>);
@@ -69,7 +63,7 @@ pub(crate) fn gather(
         if let Some((code, _)) = exited.as_ref().filter(|(_, tail)| open == 0 || tail.is_full()) {
             break Finish::Exited(*code);
         }
-        match next(&signals, exited.as_ref().map(|(_, tail)| tail.due).or(limit)) {
+        match next(&running.signals, exited.as_ref().map(|(_, tail)| tail.due).or(limit)) {
             Some(Signal::Chunk(chunk)) => {
                 let room = limits.bytes.saturating_sub(output.len() + errors.len());
                 let bytes = chunk.bytes();
@@ -94,9 +88,9 @@ pub(crate) fn gather(
         }
     };
     if let Finish::Exited(_) = finish {
-        tree.release()
+        running.tree.release()
     } else {
-        tree.kill()
+        running.tree.kill()
     }
     Ok(Gathered { output, errors, finish, is_cut })
 }

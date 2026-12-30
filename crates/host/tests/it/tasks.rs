@@ -48,6 +48,28 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
     }
 }
 
+/// 仕事が途中で落ちても、頼んだ側は、来ない返事を待ち続けない。
+#[test]
+fn a_task_that_falls_over_still_answers() {
+    let last = |work: &dyn Fn(&dyn Fn(Reply, bool))| {
+        let said = RefCell::new(Vec::new());
+        tasks::to_the_end(|reply, done| said.borrow_mut().push((reply, done)), |send| work(send));
+        said.into_inner()
+    };
+    let entries = || Reply::Entries(Vec::new());
+    let fell = last(&|send| {
+        send(entries(), false);
+        panic!("on purpose");
+    });
+    assert!(matches!(&fell[..], [(Reply::Entries(_), false), (Reply::Ended(Err(_)), true)]), "{fell:?}");
+    let fell_late = last(&|send| {
+        send(entries(), true);
+        panic!("on purpose");
+    });
+    assert!(matches!(&fell_late[..], [(Reply::Entries(_), true)]), "返事は 1 度だけ: {fell_late:?}");
+    assert!(matches!(&last(&|send| send(entries(), true))[..], [(Reply::Entries(_), true)]));
+}
+
 fn typeset_task(source: &str) -> Task {
     typeset_as(Format::Markdown, source, None)
 }
