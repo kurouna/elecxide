@@ -21,8 +21,6 @@ use crate::window::layout::WindowId;
 pub(crate) enum Step {
     /// マクロの 1 打。
     Input(Input),
-    /// ファイルを待つ間に打たれた分。
-    Typed(Input),
     Open(OpenPlan),
     /// 残りの回数だけマクロを打つ。本文の合計が `limit` を超えたらやめる。
     Macro {
@@ -39,6 +37,8 @@ pub(crate) enum Step {
 impl Editor {
     /// 入力を 1 つ処理する。印字できるキーに割り当てが無ければ `Handled::No` を返すので、
     /// 呼び出し側は続けて `Input::Text` を渡す。
+    ///
+    /// ファイルを開いている間 (`is_opening`) は、打鍵を渡さない。前のファイルに入ってしまうので、呼び出し側が待たせる。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let mut handled = Handled::Yes;
         match input {
@@ -58,13 +58,6 @@ impl Editor {
             Input::ScrollTo { window, progress } => {
                 self.with_rows(window, host, |rows, view| display::set_progress(rows, view, progress));
             }
-            Input::Key(chord) if self.files.is_opening() && chord == commands::QUIT_KEY => {
-                self.cancel_opening()
-            }
-            Input::Key(chord) if self.files.is_opening() && chord.printable().is_some() => {
-                return Handled::No;
-            }
-            input if self.files.is_opening() => self.keyboard.steps.push_back(Step::Typed(input)),
             input => handled = self.typed(input, host),
         }
         self.drain(host);
@@ -131,7 +124,6 @@ impl Editor {
         {
             match step {
                 Step::Input(input) => _ = self.step(input, host),
-                Step::Typed(input) => self.typed_ahead(input, host),
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd { buffer, first } => {
@@ -163,17 +155,6 @@ impl Editor {
     fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         self.keyboard.macros.record(input.clone());
         self.step(input, host)
-    }
-
-    /// ファイルを待つ間に打たれた分。文字は、割り当てのあるキーだったかもしれない。
-    fn typed_ahead(&mut self, input: Input, host: &mut dyn Host) {
-        if let Input::Text(s) = &input
-            && let Ok(c) = s.parse::<char>()
-            && self.typed(Input::Key(Chord::plain(Key::Char(c))), host) == Handled::Yes
-        {
-            return;
-        }
-        _ = self.typed(input, host);
     }
 
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {

@@ -4,6 +4,7 @@
 
 mod clock;
 pub mod codec;
+mod conversion;
 pub mod files;
 mod highlighter;
 pub mod input_method;
@@ -13,4 +14,5 @@ mod store;
 mod worker;
 
 pub use clock::now;
-pub use session::{ChooseEngine, Paths, Request, Session, Wake};
+pub use conversion::{ChooseEngine, engine_of};
+pub use session::{Paths, Request, Session, Wake};

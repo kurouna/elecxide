@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use editor::{Action, Bottom, Chord, Handled, Input};
+use editor::{Action, Bottom, Chord, Handled, HostEvent, Input};
 use host::input_method::{Engine, Reply, StartEngine};
 use host::{ChooseEngine, Paths, Request, Session};
 use style::Face;
@@ -24,7 +24,7 @@ struct Running {
 const LIMIT: Duration = Duration::from_secs(20);
 
 fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
-    start_with(files, open, Box::new(Session::engine_of))
+    start_with(files, open, Box::new(host::engine_of))
 }
 
 fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Running {
@@ -394,4 +394,52 @@ fn turning_the_input_method_on_while_a_file_opens() {
     r.keys("C-\\");
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
     assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
+}
+
+#[test]
+fn typing_ahead_waits_for_the_file() {
+    let mut r = start(&[("a.txt", "a"), ("b.txt", "b")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("C-x C-f b . t x t Enter x C-e C-x h");
+    assert_eq!(r.text(), "a", "まだ開いていない間の打鍵は、前のファイルに入れない");
+    r.until("読み込み", |s| !s.editor().is_opening());
+    assert_eq!(r.text(), "xb");
+    assert!(r.session.editor().view().is_mark_active());
+}
+
+#[test]
+fn opening_can_be_cancelled() {
+    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
+    r.keys("x C-g y");
+    assert_eq!((r.session.editor().buffer().name.as_str(), r.text().as_str()), ("*scratch*", "y"));
+}
+
+/// 前のキーがまだ効いていない状態を見て、変換に回してはいけない。
+#[test]
+fn keys_typed_ahead_reach_the_engine_only_as_text() {
+    let mut r = start_with(&[("a.txt", "one")], &[], instant_engine());
+    r.keys("C-\\");
+    r.until("起動", Session::is_composer_on);
+    r.keys("C-x C-f a . t x t Enter C-x h z");
+    r.until("読み込み", |s| s.editor().buffer().name.eq_ignore_ascii_case("a.txt"));
+    assert_eq!(r.text(), "Z", "C-x h は全体の選択。h は文字ではなく、z が全体と入れ替わる");
+}
+
+#[test]
+fn closing_waits_for_the_typed_text_only() {
+    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    assert_eq!(r.session.take_requests(), [Request::Quit], "打った文字が無ければ、すぐに閉じる");
+
+    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
+    r.keys("x");
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    r.until("問い", |s| s.editor().prompt().is_some());
+    assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("xa", 0));
+}
+
+fn instant_engine() -> ChooseEngine {
+    let (engine, go) = slow_engine();
+    go.send(()).expect("go");
+    engine
 }

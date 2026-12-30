@@ -34,8 +34,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("toggle-input-method", "Toggle Japanese input", TRANSPARENT, |c| {
-        let typed = c.editor.keyboard.take_typed_ahead();
-        c.editor.effects.push(Effect::ToggleInputMethod { typed });
+        c.editor.effects.push(Effect::ToggleInputMethod);
         Ok(())
     }),
     CommandSpec::new("next-tab", "Show the next file in the order of the tabs", TEXT, |c| tab(c, 1)),

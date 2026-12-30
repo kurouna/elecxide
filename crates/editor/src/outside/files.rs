@@ -149,7 +149,13 @@ impl Editor {
         self.files.opening = Some(Opening { request, plan });
     }
 
-    pub(crate) fn cancel_opening(&mut self) {
+    /// ファイルを開いている途中か。
+    pub fn is_opening(&self) -> bool {
+        self.files.is_opening()
+    }
+
+    /// 開くのをやめる。
+    pub fn cancel_opening(&mut self) {
         self.files.opening = None;
         self.keyboard.steps.clear();
         self.keyboard.cancel();

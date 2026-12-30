@@ -43,30 +43,6 @@ fn saving_without_changes_does_nothing() {
 }
 
 #[test]
-fn typing_ahead_waits_for_the_file() {
-    let mut h = Harness::new("|first");
-    h.write("second.txt", "2");
-    h.hold = true;
-    find_file(&mut h, "second.txt");
-    h.type_text("ab").keys("Enter");
-    assert_eq!(h.text(), "first", "まだ開いていない間の打鍵は、前のファイルに入れない");
-    h.held.retain(|e| matches!(e, editor::Effect::Open { .. }));
-    h.reply();
-    assert_eq!(h.text(), "ab\n2");
-}
-
-#[test]
-fn opening_can_be_cancelled() {
-    let mut h = Harness::new("|first");
-    h.write("second.txt", "2");
-    h.hold = true;
-    find_file(&mut h, "second.txt");
-    h.type_text("x").keys("C-g").type_text("y");
-    h.reply();
-    assert_eq!(h.text(), "yfirst");
-}
-
-#[test]
 fn edits_made_while_saving_stay_unsaved() {
     let mut h = Harness::new("|");
     h.hold = true;

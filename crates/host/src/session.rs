@@ -1,11 +1,11 @@
 //! 編集器と、裏の仕事と、変換エンジンをつなぐ。UI の種類によらない進行の規則はここにだけある。
 
+use std::collections::VecDeque;
 use std::fs;
-use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
@@ -13,11 +13,10 @@ use editor::{
     Chord, Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Key, Keymaps, QUIT_KEY,
     Reply, Store, TextMeasure,
 };
-use settings::{InputMethod, Settings};
 use text::LineEnding;
 
+use crate::conversion::{self, ChooseEngine, Conversion, Said};
 use crate::highlighter::Highlighter;
-use crate::input_method::{Composer, Engine, Mozc, StartEngine};
 use crate::search::Stop;
 use crate::store;
 use crate::worker::{self, Job, Worker};
@@ -42,24 +41,7 @@ pub enum Request {
     Quit,
 }
 
-type AnyEngine = Box<dyn Engine + Send>;
-
-/// 設定で選んだエンジンの起動のしかた。使えなければ理由。OS の IME を使うなら `None`。
-pub type ChooseEngine = Box<dyn FnMut(&Settings, &Paths) -> Result<Option<StartEngine>, String>>;
-
-/// 日本語入力の状態。エンジンは裏で起動する。
-enum Conversion {
-    /// エンジンは無い。OS の IME を使う。
-    Off,
-    Starting {
-        started: Receiver<io::Result<AnyEngine>>,
-        /// 起動の前に使い始めたなら、それから後に頼まれたこと。
-        held: Option<Vec<Held>>,
-    },
-    Ready(Composer<AnyEngine>),
-}
-
-/// エンジンの起動を待たせているもの。
+/// 待たせているもの。
 enum Held {
     Input(Input),
     Command(String),
@@ -67,13 +49,11 @@ enum Held {
 
 pub struct Session {
     editor: Editor,
-    paths: Paths,
     config_file: PathBuf,
     state_file: PathBuf,
     conversion: Conversion,
-    choose_engine: ChooseEngine,
-    /// 今のエンジンを選んだときの設定。
-    chosen_by: Settings,
+    /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
+    held: VecDeque<Held>,
     jobs: Worker,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
@@ -86,17 +66,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(paths: &Paths, files: Vec<PathBuf>, wake: Wake) -> Self {
-        Self::with_engine(paths, files, wake, Box::new(Self::engine_of))
-    }
-
-    /// 設定で選んだエンジン。
-    pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngine>, String> {
-        if settings.input_method != InputMethod::Mozc {
-            return Ok(None);
-        }
-        let helper = settings.mozc_helper.clone().ok_or("Set mozc-helper-path to use Mozc")?;
-        let profile = settings.mozc_profile.clone().unwrap_or_else(|| paths.config.join("mozc"));
-        Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?)))))
+        Self::with_engine(paths, files, wake, Box::new(conversion::engine_of))
     }
 
     /// 変換エンジンの選び方を差し替えて始める。
@@ -126,6 +96,8 @@ impl Session {
         let state = fs::read_to_string(&state_file).ok().and_then(|json| serde_json::from_str(&json).ok());
         editor.restore(&state.unwrap_or_default());
 
+        let (conversion, said) = Conversion::start(choose_engine, &settings, paths, wake.clone());
+        problems.extend(said.message);
         let (sender, events) = channel();
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));
@@ -136,17 +108,14 @@ impl Session {
             sender,
             wake,
             editor,
-            paths: paths.clone(),
             config_file,
             state_file,
-            conversion: Conversion::Off,
-            choose_engine,
-            chosen_by: settings,
+            conversion,
+            held: VecDeque::new(),
             events,
             requests: Vec::new(),
             tasks: Vec::new(),
         };
-        session.start_engine();
         for file in files {
             session.editor.open(paths.current.join(file));
         }
@@ -166,7 +135,7 @@ impl Session {
 
     /// 自前の変換エンジンで日本語を打っているか。
     pub fn is_composer_on(&self) -> bool {
-        matches!(&self.conversion, Conversion::Ready(composer) if composer.is_on())
+        self.conversion.is_on()
     }
 
     /// OS の IME を使ってよいか。
@@ -182,44 +151,112 @@ impl Session {
     pub fn shut_down(&mut self) {
         self.tasks.iter().for_each(|(_, stop)| stop.store(true, Relaxed));
         self.jobs.finish();
-        self.conversion = Conversion::Off;
+        self.conversion.shut_down();
     }
 
     /// 入力を 1 つ処理する。`Handled::No` なら、UI は続けて `Input::Text` を渡す。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
-        if let Conversion::Starting { held: Some(held), .. } = &mut self.conversion {
-            match input {
-                Input::Key(chord) if chord == QUIT_KEY => {
-                    self.hold(false);
-                    self.tell("Quit", host);
-                    return Handled::Yes;
-                }
-                // 見え方だけを変えるものと、裏の仕事の返事は追い越してよい。残りは、足したときに漏れないよう、すべて待たせる
-                Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => {}
-                Input::Host(ref event) if !matches!(event, HostEvent::CloseRequested) => {}
-                input => {
-                    held.push(Held::Input(input));
-                    return Handled::Yes;
+        if !self.is_waiting() || self.may_overtake(&input) {
+            let handled = self.process(input, host);
+            self.release(host);
+            return handled;
+        }
+        match input {
+            Input::Key(QUIT_KEY) => self.give_up(host),
+            // OS の IME を通った文字が、後から届く
+            Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
+                return Handled::No;
+            }
+            input => self.held.push_back(Held::Input(input)),
+        }
+        Handled::Yes
+    }
+
+    /// 名前でコマンドを実行する。
+    pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
+        self.held.push_back(Held::Command(name.to_owned()));
+        self.release(host);
+    }
+
+    /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。
+    pub fn poll(&mut self, host: &mut dyn Host) {
+        let said = self.conversion.receive();
+        self.apply(said, host);
+        while let Ok(event) = self.events.try_recv() {
+            let _ = self.editor.handle(Input::Host(event), host);
+            self.run_effects(host);
+        }
+        self.finish(host);
+        self.release(host);
+    }
+
+    // --- 待たせる ---
+
+    /// 今の入力が、まだ起きていないことの後に来るはずのものか。
+    fn is_waiting(&self) -> bool {
+        self.editor.is_opening() || self.conversion.is_awaited()
+    }
+
+    /// 待たせずに処理してよいもの。残りは、入力の種類を足したときに漏れないよう、すべて待たせる。
+    fn may_overtake(&self, input: &Input) -> bool {
+        match input {
+            // 打った文字があれば、それを入れてから未保存かを確かめる
+            Input::Host(HostEvent::CloseRequested) => self.held.is_empty(),
+            Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// 待つのをやめ、待たせていた分を捨てる。
+    fn give_up(&mut self, host: &mut dyn Host) {
+        self.held.clear();
+        self.conversion.give_up();
+        self.editor.cancel_opening();
+        self.finish(host);
+    }
+
+    /// 待つ理由が無くなったら、待たせていた分を順に流す。
+    fn release(&mut self, host: &mut dyn Host) {
+        while !self.is_waiting()
+            && let Some(held) = self.held.pop_front()
+        {
+            match held {
+                Held::Input(input) => self.type_again(input, host),
+                Held::Command(name) => {
+                    self.editor.execute(&name, None, Vec::new(), host);
+                    self.finish(host);
                 }
             }
         }
-        let mut handled = Handled::Yes;
-        match self.compose(&input) {
-            Ok((inputs, pass)) => {
-                for input in inputs {
-                    let _ = self.editor.handle(input, host);
-                }
-                if pass {
-                    handled = self.editor.handle(input, host);
-                }
-            }
-            Err(reason) => {
-                self.conversion = Conversion::Off;
-                let _ = self.editor.handle(Input::Preedit(editor::Preedit::default()), host);
-                handled = self.editor.handle(input, host);
-                self.tell(format!("{reason}; using the system input method"), host);
-            }
+    }
+
+    /// 文字は、打った時と同じにキーとして扱う。待つ間に OS が文字にしていても、割り当てのあるキーかもしれない。
+    fn type_again(&mut self, input: Input, host: &mut dyn Host) {
+        let key = match &input {
+            Input::Key(chord) => Some(*chord),
+            Input::Text(s) => s.parse().ok().map(|c| Chord::plain(Key::Char(c))),
+            _ => None,
+        };
+        let Some(chord) = key else {
+            let _ = self.process(input, host);
+            return;
+        };
+        if self.process(Input::Key(chord), host) == Handled::No
+            && let Some(c) = chord.printable()
+        {
+            let _ = self.process(Input::Text(c.into()), host);
         }
+    }
+
+    // --- 処理する ---
+
+    fn process(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        let (mut said, pass) = self.conversion.compose(&input, self.editor.accepts_text());
+        // 知らせは、元の入力に消されないよう後で出す
+        let message = said.message.take();
+        self.apply(said, host);
+        let handled = if pass { self.editor.handle(input, host) } else { Handled::Yes };
+        self.apply(Said { message, ..Said::default() }, host);
         // 使わなかったキーの後には文字が続く。後始末は、その 1 度で済ませる
         if handled == Handled::Yes {
             self.finish(host);
@@ -227,88 +264,30 @@ impl Session {
         handled
     }
 
-    /// 名前でコマンドを実行する。
-    pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
-        if let Conversion::Starting { held: Some(held), .. } = &mut self.conversion {
-            return held.push(Held::Command(name.to_owned()));
+    fn apply(&mut self, said: Said, host: &mut dyn Host) {
+        let message = said.message.map(|m| Input::Host(HostEvent::Message(m)));
+        for input in said.inputs.into_iter().chain(message) {
+            let _ = self.editor.handle(input, host);
         }
-        self.editor.execute(name, None, Vec::new(), host);
-        self.finish(host);
-    }
-
-    /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。
-    pub fn poll(&mut self, host: &mut dyn Host) {
-        self.receive_engine(host);
-        while let Ok(event) = self.events.try_recv() {
-            let _ = self.editor.handle(Input::Host(event), host);
-            self.run_effects(host);
-        }
-        self.finish(host);
-    }
-
-    /// 変換エンジンに見せる。先に編集器へ渡す入力と、元の入力も渡すかを返す。
-    fn compose(&mut self, input: &Input) -> io::Result<(Vec<Input>, bool)> {
-        let Conversion::Ready(composer) = &mut self.conversion else { return Ok((Vec::new(), true)) };
-        match input {
-            Input::Key(chord) if self.editor.accepts_text() => {
-                let routed = composer.key(*chord)?;
-                Ok((routed.inputs, routed.pass))
-            }
-            Input::Click { .. }
-            | Input::Press { .. }
-            | Input::Drop { .. }
-            | Input::Host(HostEvent::CloseRequested) => Ok((composer.commit()?, true)),
-            _ => Ok((Vec::new(), true)),
+        if said.toggles_os {
+            self.requests.push(Request::ToggleOsInputMethod);
         }
     }
 
     fn finish(&mut self, host: &mut dyn Host) {
         self.run_effects(host);
-        self.follow_settings(host);
+        let said = self.conversion.follow(self.editor.configured());
+        self.apply(said, host);
         self.highlighter.refresh(&self.editor, host);
-    }
-
-    /// 変換エンジンの設定が変わっていれば、入れ替える。
-    fn follow_settings(&mut self, host: &mut dyn Host) {
-        let (old, new) = (&self.chosen_by, self.editor.configured());
-        if old == new {
-            return;
-        }
-        let engine = |s: &Settings| (s.input_method, s.mozc_helper.clone(), s.mozc_profile.clone());
-        let is_same = engine(old) == engine(new);
-        self.chosen_by = new.clone();
-        if is_same {
-            return;
-        }
-        if let Conversion::Ready(composer) = &mut self.conversion {
-            // 変換の途中なら、そこまでを残す
-            for input in composer.commit().unwrap_or_default() {
-                let _ = self.editor.handle(input, host);
-            }
-        }
-        self.start_engine();
-    }
-
-    /// 設定で選んだエンジンを起動する。前のものは、学習を書き終えてから入れ替わる。
-    fn start_engine(&mut self) {
-        let old = std::mem::replace(&mut self.conversion, Conversion::Off);
-        match (self.choose_engine)(&self.chosen_by, &self.paths) {
-            Ok(Some(start)) => self.conversion = begin(start, old, self.wake.clone()),
-            Ok(None) => _ = thread::spawn(move || drop(old)),
-            Err(reason) => {
-                let _ = self.sender.send(HostEvent::Message(reason));
-                (self.wake)();
-            }
-        }
     }
 
     /// 頼みごとを、頼まれた順に行う。
     fn run_effects(&mut self, host: &mut dyn Host) {
         for effect in self.editor.take_effects() {
             match effect {
-                Effect::ToggleInputMethod { typed } => {
-                    self.toggle_input_method(host);
-                    typed.into_iter().for_each(|input| self.feed(input, host));
+                Effect::ToggleInputMethod => {
+                    let said = self.conversion.toggle();
+                    self.apply(said, host);
                 }
                 effect => self.run_effect(effect),
             }
@@ -349,7 +328,7 @@ impl Session {
             // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
             Effect::Invoke(_) => return,
             // `run_effects` が受ける
-            Effect::ToggleInputMethod { .. } => return,
+            Effect::ToggleInputMethod => return,
         };
         self.jobs.send(job);
     }
@@ -363,92 +342,4 @@ impl Session {
             }
         });
     }
-
-    fn toggle_input_method(&mut self, host: &mut dyn Host) {
-        let toggled = match &mut self.conversion {
-            Conversion::Off => return self.requests.push(Request::ToggleOsInputMethod),
-            Conversion::Starting { .. } => {
-                self.hold(true);
-                return self.tell("Starting the input method… (C-g to cancel)", host);
-            }
-            Conversion::Ready(composer) => composer.toggle(),
-        };
-        match toggled {
-            Ok(inputs) => {
-                for input in inputs {
-                    let _ = self.editor.handle(input, host);
-                }
-            }
-            Err(e) => {
-                self.conversion = Conversion::Off;
-                self.tell(format!("{e}; using the system input method"), host);
-            }
-        }
-    }
-
-    /// エンジンの起動を待つ間、入力を溜めるか。やめれば、溜めた分も捨てる。
-    fn hold(&mut self, on: bool) {
-        if let Conversion::Starting { held, .. } = &mut self.conversion {
-            *held = on.then(Vec::new);
-        }
-    }
-
-    /// 起動を終えたエンジンを受け取り、待たせていた入力を流す。
-    fn receive_engine(&mut self, host: &mut dyn Host) {
-        let Conversion::Starting { started, held } = &mut self.conversion else { return };
-        let started = match started.try_recv() {
-            Ok(started) => started,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
-        };
-        let held = held.take();
-        self.conversion = match started {
-            Ok(engine) => Conversion::Ready(Composer::new(engine)),
-            Err(e) => {
-                self.tell(format!("Input method: {e}; using the system input method"), host);
-                Conversion::Off
-            }
-        };
-        let Some(held) = held else { return };
-        self.toggle_input_method(host);
-        for held in held {
-            match held {
-                Held::Input(input) => self.feed(input, host),
-                Held::Command(name) => self.handle_command(&name, host),
-            }
-        }
-    }
-
-    /// 待たせていた入力を流す。文字は、打った時と同じにキーとして変換エンジンに見せる。
-    fn feed(&mut self, input: Input, host: &mut dyn Host) {
-        let key = match &input {
-            Input::Key(chord) => Some(*chord),
-            Input::Text(s) => s.parse().ok().filter(char::is_ascii).map(|c| Chord::plain(Key::Char(c))),
-            _ => None,
-        };
-        let Some(chord) = key else {
-            let _ = self.handle(input, host);
-            return;
-        };
-        if self.handle(Input::Key(chord), host) == Handled::No
-            && let Some(c) = chord.printable()
-        {
-            let _ = self.handle(Input::Text(c.into()), host);
-        }
-    }
-
-    fn tell(&mut self, message: impl Into<String>, host: &mut dyn Host) {
-        let _ = self.editor.handle(Input::Host(HostEvent::Message(message.into())), host);
-    }
-}
-
-fn begin(start: StartEngine, old: Conversion, wake: Wake) -> Conversion {
-    let (sender, started) = channel();
-    thread::spawn(move || {
-        drop(old);
-        if sender.send(start()).is_ok() {
-            wake();
-        }
-    });
-    Conversion::Starting { started, held: None }
 }
