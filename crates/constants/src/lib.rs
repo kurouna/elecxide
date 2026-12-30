@@ -1,0 +1,69 @@
+//! 調整値と上限。数値はここに名前と理由を付けて置き、ほかのクレートには直書きしない。
+//! (利用者が変えられる設定の既定値は `settings` が持つ)
+
+/// 本文の木。
+pub mod text {
+    /// 1 つの piece の最大のバイト数。行の位置はこの範囲を数えて求めるので、大きいほど木が小さく、行の検索が遅い。
+    pub const MAX_PIECE_BYTES: usize = 16 * 1024;
+    /// 編集した所の前後の piece を、合わせてこのバイト数以下なら 1 つにまとめる。続けて打っても木が太らない。
+    pub const MERGE_PIECE_BYTES: usize = 1024;
+    /// 本文を流し読みするときの 1 回分。
+    pub const SCAN_WINDOW_BYTES: usize = 64 * 1024;
+    /// 単語の境界を探すときに、辞書へ一度に渡すバイト数。
+    pub const WORD_WINDOW_BYTES: usize = 4 * 1024;
+    /// 変更の記録の件数。超えると古い半分を捨てる。
+    pub const CHANGE_LOG_MAX_ENTRIES: usize = 2000;
+}
+
+/// 編集の履歴とリング。
+pub mod editing {
+    /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
+    pub const TYPING_GROUP_MAX_OPS: usize = 30;
+    pub const MARK_RING_MAX: usize = 16;
+    /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
+    pub const MAX_REPEAT: i64 = 10_000;
+    /// 貼り付けを繰り返す回数の上限。
+    pub const MAX_YANK_REPEAT: usize = 1000;
+    /// ミニバッファの履歴の件数 (種類ごと)。
+    pub const PROMPT_HISTORY_MAX: usize = 100;
+    /// 動的補完で候補を探す範囲 (前後それぞれ)。
+    pub const DABBREV_SCAN_BYTES: usize = 512 * 1024;
+}
+
+/// 画面。
+pub mod display {
+    /// 画面分割の履歴 (winner) の件数。写しは木だけなので軽い。
+    pub const WINNER_RING_MAX: usize = 50;
+    /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。
+    pub const MIN_WINDOW_WEIGHT: f32 = 0.1;
+    /// 画面送りで、前の画面から残す行数。
+    pub const PAGE_OVERLAP_ROWS: usize = 2;
+    /// 1 段に載せる本文のバイト数。これより長い行は、カーソルのある付近だけを出す。
+    pub const MAX_ROW_BYTES: usize = 4096;
+    /// カーソルが横にはみ出したとき、右側に残す幅 (ペインの幅に対する割合)。
+    pub const HORIZONTAL_SCROLL_MARGIN: f32 = 0.25;
+    /// 対応する括弧を探す範囲。
+    pub const BRACKET_SCAN_BYTES: usize = 256 * 1024;
+    /// 末尾より下へ送れる量 (画面の高さに対する割合)。最後の行を見やすい高さまで上げられる。
+    pub const OVERSCROLL: f64 = 0.5;
+    /// 画面の大きさがまだ分からないときの仮の値 (半角の升目)。
+    pub const FALLBACK_COLUMNS: f32 = 80.;
+    pub const FALLBACK_ROWS: f32 = 26.;
+    /// ミニバッファの候補を一度に見せる数。
+    pub const CANDIDATE_ROWS: usize = 12;
+}
+
+/// ファイル。
+pub mod files {
+    /// 保存に選べる文字コード。
+    pub const ENCODINGS: &[&str] = &[
+        "utf-8",
+        "utf-8-with-signature",
+        "utf-16le",
+        "utf-16be",
+        "shift_jis",
+        "euc-jp",
+        "iso-2022-jp",
+        "windows-1252",
+    ];
+}

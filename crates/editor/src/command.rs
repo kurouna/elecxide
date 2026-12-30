@@ -1,0 +1,210 @@
+//! コマンドの宣言と、実行するときに渡すもの。
+
+use std::ops::Range;
+
+use bitflags::bitflags;
+use constants::editing::MAX_REPEAT;
+
+use crate::doc::Doc;
+use crate::editor::Editor;
+use crate::host::Host;
+use crate::kill_ring::KillSide;
+
+/// 失敗の理由。エコー行に出すのは dispatcher だけ。
+pub type CommandResult = Result<(), String>;
+
+bitflags! {
+    /// dispatcher がまとめて行う処理の印。
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Traits: u8 {
+        /// 本文を変える。読み取り専用のバッファでは実行しない。
+        const EDITS = 1;
+        /// キルする。続けて実行したキルは 1 つにつながる。
+        const KILLS = 1 << 1;
+        /// 縦に動く。続けて動く間は横の位置を保つ。
+        const VERTICAL = 1 << 2;
+        /// ミニバッファの中でも使える。
+        const FIELD = 1 << 3;
+        /// 「直前のコマンド」に数えない (前置引数、`M-x`)。
+        const TRANSPARENT = 1 << 4;
+        /// 画面の構成を変える。変わっていれば winner の履歴に残す。
+        const WINDOWS = 1 << 5;
+    }
+}
+
+pub struct CommandSpec {
+    pub name: &'static str,
+    pub doc: &'static str,
+    pub traits: Traits,
+    /// 足りない引数は、ミニバッファで順に尋ねる。
+    pub args: &'static [ArgSpec],
+    pub(crate) run: fn(&mut Context<'_>) -> CommandResult,
+}
+
+impl CommandSpec {
+    pub(crate) const fn new(
+        name: &'static str,
+        doc: &'static str,
+        traits: Traits,
+        run: fn(&mut Context<'_>) -> CommandResult,
+    ) -> Self {
+        Self { name, doc, traits, args: &[], run }
+    }
+
+    pub(crate) const fn args(mut self, args: &'static [ArgSpec]) -> Self {
+        self.args = args;
+        self
+    }
+}
+
+impl std::fmt::Debug for CommandSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name)
+    }
+}
+
+/// 引数の種類。補完と確定のしかたが決まる。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Text,
+    /// 1 文字を打った時点で確定する。
+    Char,
+    /// このうちの 1 文字。
+    Choice(&'static str),
+    /// この中の 1 つ。
+    OneOf(&'static [&'static str]),
+    Command,
+    Buffer,
+    File,
+}
+
+pub struct ArgSpec {
+    pub source: Source,
+    pub(crate) label: fn(&Editor, &[String]) -> String,
+    /// 最初から入れておく文字。
+    pub(crate) initial: fn(&Editor) -> String,
+    /// 確定した文字を調べて直す。誤りなら閉じずに理由を出す。
+    pub(crate) check: fn(&Editor, &[String], String) -> Result<String, String>,
+    /// 尋ねる必要があるか。無ければ空文字で埋める。
+    pub(crate) needed: fn(&Editor, &[String]) -> bool,
+}
+
+impl ArgSpec {
+    pub(crate) const fn new(source: Source, label: fn(&Editor, &[String]) -> String) -> Self {
+        Self { source, label, initial: |_| String::new(), check: |_, _, s| Ok(s), needed: |_, _| true }
+    }
+
+    pub(crate) const fn initial(mut self, initial: fn(&Editor) -> String) -> Self {
+        self.initial = initial;
+        self
+    }
+
+    pub(crate) const fn check(
+        mut self,
+        check: fn(&Editor, &[String], String) -> Result<String, String>,
+    ) -> Self {
+        self.check = check;
+        self
+    }
+
+    pub(crate) const fn needed(mut self, needed: fn(&Editor, &[String]) -> bool) -> Self {
+        self.needed = needed;
+        self
+    }
+}
+
+/// 前置引数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Prefix {
+    /// `C-u` だけ (押した回数ぶん 4 倍)。
+    Universal(i64),
+    /// `C-u 12` のように打った数。
+    Number(i64),
+}
+
+impl Prefix {
+    pub fn value(self) -> i64 {
+        match self {
+            Self::Universal(n) | Self::Number(n) => n.clamp(-MAX_REPEAT, MAX_REPEAT),
+        }
+    }
+}
+
+/// コマンドに渡すもの一式。
+pub(crate) struct Context<'a> {
+    pub editor: &'a mut Editor,
+    pub host: &'a mut dyn Host,
+    pub prefix: Option<Prefix>,
+    pub args: &'a [String],
+    /// 実行しているコマンドの名前。
+    pub command: &'static str,
+    /// 直前のコマンド。
+    pub previous: Option<&'static CommandSpec>,
+}
+
+impl Context<'_> {
+    /// 今の入力先 (選んでいるペイン、開いていればミニバッファ)。
+    pub fn doc(&mut self) -> Doc<'_> {
+        self.editor.doc()
+    }
+
+    pub fn echo(&mut self, message: impl Into<String>) {
+        self.editor.echo(message);
+    }
+
+    /// 繰り返しの回数。前置引数が無ければ 1。
+    pub fn count(&self) -> i64 {
+        self.prefix.map_or(1, Prefix::value)
+    }
+
+    pub fn number(&self) -> Option<i64> {
+        self.prefix.map(Prefix::value)
+    }
+
+    pub fn arg(&self, n: usize) -> &str {
+        self.args.get(n).map_or("", String::as_str)
+    }
+
+    pub fn follows(&self, names: &[&str]) -> bool {
+        self.previous.is_some_and(|p| names.contains(&p.name))
+    }
+
+    /// `n` 回。2 回以上なら 1 回の undo にまとめる。
+    pub fn repeat(&mut self, n: i64, mut step: impl FnMut(&mut Doc<'_>)) {
+        let mut doc = self.doc();
+        if n == 1 {
+            step(&mut doc);
+        } else if n > 1 {
+            doc.transaction(|doc| (0..n).for_each(|_| step(doc)));
+        }
+    }
+
+    /// 本文を変えずに、範囲をキルリングへ入れる。直前もキルならつなぐ。
+    pub fn save_kill(&mut self, range: Range<usize>, side: KillSide) {
+        let text = self.doc().text().slice(range).into_owned();
+        if self.previous.is_some_and(|p| p.traits.contains(Traits::KILLS)) {
+            self.editor.kill_ring.append(&text, side);
+        } else {
+            self.editor.kill_ring.push(&text);
+        }
+        self.export_kill();
+    }
+
+    /// キルリングの先頭を OS のクリップボードへ送る。
+    pub fn export_kill(&mut self) {
+        if self.editor.options.clipboard_integration
+            && let Some(top) = self.editor.kill_ring.current()
+        {
+            self.host.set_clipboard(top);
+        }
+    }
+
+    pub fn kill(&mut self, range: Range<usize>, side: KillSide) {
+        if range.is_empty() {
+            return;
+        }
+        self.save_kill(range.clone(), side);
+        // キルは続けても 1 回ずつ戻せるようにする
+        self.doc().transaction(|doc| doc.delete(range));
+    }
+}

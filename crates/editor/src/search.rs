@@ -1,0 +1,116 @@
+//! 増分検索の状態。本文は変えず、一致した範囲を決めるだけ。
+
+use text::{Direction, Match, Pattern, Text};
+
+#[derive(Debug)]
+pub(crate) struct Search {
+    pub query: String,
+    pub direction: Direction,
+    pub regexp: bool,
+    /// 始めたときのカーソル。取りやめたらここへ戻る。
+    pub origin: usize,
+    pub at: Option<Match>,
+    pub pattern: Option<Pattern>,
+    pub error: Option<String>,
+    pub wrapped: bool,
+    case_sensitive: bool,
+}
+
+impl Search {
+    pub fn new(origin: usize, direction: Direction, regexp: bool, case_sensitive: bool) -> Self {
+        Self {
+            query: String::new(),
+            direction,
+            regexp,
+            origin,
+            at: None,
+            pattern: None,
+            error: None,
+            wrapped: false,
+            case_sensitive,
+        }
+    }
+
+    pub fn is_failing(&self) -> bool {
+        self.at.is_none() && !self.query.is_empty()
+    }
+
+    /// 検索する文字が変わった。今の一致の始まりから探し直すので、続けて打つ間は同じ所にとどまれる。
+    pub fn set_query(&mut self, text: &Text, query: String) {
+        let shrunk = !query.starts_with(&self.query) || self.at.is_none();
+        let from = self.at.as_ref().filter(|_| !shrunk).map_or(self.origin, |m| m.start);
+        self.query = query;
+        self.wrapped &= !shrunk;
+        self.at = None;
+        (self.pattern, self.error) = match self.regexp {
+            _ if self.query.is_empty() => (None, None),
+            true => match Pattern::regexp(&self.query, self.case_sensitive) {
+                Ok(p) => (Some(p), None),
+                Err(e) => (None, Some(e.to_string())),
+            },
+            false => (Some(Pattern::literal(&self.query, self.case_sensitive)), None),
+        };
+        let Some(pattern) = &self.pattern else { return };
+        self.at = match self.direction {
+            Direction::Forward => pattern.find_forward(text, from),
+            // カーソルの位置から始まる一致も、後方検索の最初の答えになる
+            Direction::Backward => pattern
+                .find_forward(text, from)
+                .filter(|m| m.start == from && !m.is_empty())
+                .or_else(|| pattern.find_backward(text, from)),
+        };
+    }
+
+    /// 次の一致へ。見つからなかった後にもう一度押すと、反対の端から探す。
+    pub fn next(&mut self, text: &Text, direction: Direction) {
+        let turned = direction != self.direction;
+        self.direction = direction;
+        let Some(pattern) = &self.pattern else { return };
+        let found = match (&self.at, direction) {
+            (Some(m), Direction::Forward) => {
+                let from = if m.is_empty() { text.next_grapheme(m.end) } else { Some(m.end) };
+                from.and_then(|from| pattern.find_forward(text, from))
+            }
+            (Some(m), Direction::Backward) if m.is_empty() => {
+                text.prev_grapheme(m.start).and_then(|before| pattern.find_backward(text, before))
+            }
+            (Some(m), Direction::Backward) => pattern.find_backward(text, m.start),
+            (None, _) if turned => match direction {
+                Direction::Forward => pattern.find_forward(text, self.origin),
+                Direction::Backward => pattern.find_backward(text, self.origin),
+            },
+            (None, _) => {
+                self.wrapped = true;
+                match direction {
+                    Direction::Forward => pattern.find_forward(text, 0),
+                    Direction::Backward => pattern.find_backward(text, text.len()),
+                }
+            }
+        };
+        self.at = found;
+    }
+
+    pub fn cursor(&self) -> Option<usize> {
+        self.at.as_ref().map(|m| if self.direction == Direction::Forward { m.end } else { m.start })
+    }
+
+    pub fn label(&self) -> String {
+        let mut words = Vec::new();
+        if self.is_failing() {
+            words.push("failing");
+        }
+        if self.wrapped {
+            words.push("wrapped");
+        }
+        if self.regexp {
+            words.push("regexp");
+        }
+        words.push("I-search");
+        if self.direction == Direction::Backward {
+            words.push("backward");
+        }
+        let mut label = words.join(" ");
+        label[..1].make_ascii_uppercase();
+        label + ": "
+    }
+}

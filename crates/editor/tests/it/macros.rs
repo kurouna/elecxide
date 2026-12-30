@@ -1,0 +1,57 @@
+//! elecxzy のマクロは undo の履歴から作るので、ここは新しく書いた。
+
+use testkit::Harness;
+
+#[test]
+fn recording_and_repeating() {
+    let mut h = Harness::new("|a\nb\nc\nd");
+    h.keys("C-x (").type_text("- ").keys("C-n C-a C-x )");
+    assert_eq!(h.message(), "Keyboard macro defined");
+    h.keys("C-u 3 C-x e");
+    assert_eq!(h.text(), "- a\n- b\n- c\n- d");
+    h.keys("C-/");
+    assert_eq!(h.text(), "- a\nb\nc\nd", "再生した分は 1 回で戻る");
+}
+
+#[test]
+fn searches_prompts_and_arguments_are_replayed() {
+    let mut h = Harness::new("|k=1\nk=2\nk=3");
+    h.keys("C-x ( C-s = Enter C-u 2 x M-x").type_text("beginning-of-line").keys("Enter C-n C-x ) C-x e");
+    assert_eq!(h.text(), "k=xx1\nk=xx2\nk=3");
+}
+
+#[test]
+fn ending_through_m_x_is_not_recorded() {
+    let mut h = Harness::new("|");
+    h.keys("C-x ( a M-x").type_text("end-kbd-macro").keys("Enter C-x e");
+    assert_eq!(h.text(), "aa");
+}
+
+#[test]
+fn an_error_stops_the_repetition() {
+    let mut h = Harness::new("|a a b");
+    h.keys("C-x ( M-z a C-x ) C-u 9 9 C-x e");
+    assert_eq!((h.text().as_str(), h.message()), (" b", "Search failed: \"a\""));
+}
+
+#[test]
+fn files_opened_in_a_macro_are_waited_for() {
+    let mut h = Harness::new("|");
+    h.write("log.txt", "");
+    h.keys("C-x ( C-x C-f").type_text("log.txt").keys("Enter x C-x )");
+    h.hold = true;
+    h.keys("C-x k Enter y C-x e");
+    h.held.retain(|e| matches!(e, editor::Effect::Open { .. }));
+    h.reply();
+    assert_eq!((h.editor.buffer().name.as_str(), h.text().as_str()), ("log.txt", "x"));
+}
+
+#[test]
+fn mistakes_are_reported() {
+    let mut h = Harness::new("|");
+    assert_eq!(h.keys("C-x e").message(), "No keyboard macro has been defined");
+    assert_eq!(h.keys("C-x )").message(), "Not defining a keyboard macro");
+    assert_eq!(h.keys("C-x ( C-x )").message(), "Ignoring an empty keyboard macro");
+    assert_eq!(h.keys("C-x ( a C-x e").message(), "Cannot run a macro while defining one");
+    assert_eq!(h.keys("C-g C-x )").message(), "Not defining a keyboard macro");
+}

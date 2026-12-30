@@ -1,0 +1,107 @@
+//! 元: elecxzy `core/KillRing.test.ts`、`keybinds/EmacsCommands.test.ts` (kill / yank)、`utils/zapUtils.test.ts`
+
+use editor::{KillRing, KillSide, Options};
+use testkit::{Harness, check};
+
+#[test]
+fn the_ring_drops_duplicates_and_the_oldest() {
+    let mut ring = KillRing::new(2);
+    ring.push("a");
+    ring.push("a");
+    ring.push("");
+    assert_eq!(ring.iter().collect::<Vec<_>>(), ["a"]);
+    ring.push("b\r\nc");
+    ring.push("d");
+    assert_eq!(ring.iter().collect::<Vec<_>>(), ["d", "b\nc"]);
+    assert_eq!(ring.rotate(), Some("b\nc"));
+    assert_eq!(ring.rotate(), Some("d"));
+    ring.append("e", KillSide::After);
+    ring.append("c", KillSide::Before);
+    assert_eq!(ring.current(), Some("cde"));
+}
+
+#[test]
+fn killing_lines() {
+    check("a|b\nc", "C-k", "a|\nc");
+    check("a|\nc", "C-k", "a|c");
+    check("|a\nb\nc", "C-u 2 C-k", "|c");
+    check("a\nb|c", "C-u 0 C-k", "a\n|c");
+    check("a\nb\nc|d", "C-u - 1 C-k", "a\n|d");
+    assert_eq!(Harness::new("a|").keys("C-k").message(), "End of buffer");
+}
+
+#[test]
+fn consecutive_kills_join() {
+    check("|a\nb\nc", "C-k C-k C-k C-y", "a\nb|\nc");
+    check("one two three|", "M-Backspace M-Backspace C-y", "one two three|");
+    // 間に別のコマンドが入れば、別のキルになる
+    check("|a b", "M-d C-f M-d C-y", " b|");
+}
+
+#[test]
+fn killing_the_region() {
+    check("a¦bc|d", "C-w", "a|d");
+    let mut h = Harness::new("ab|");
+    assert_eq!(h.keys("C-w").message(), "The mark is not set now, or the region is empty.");
+    let mut h = Harness::with_options(Options { kill_region_dwim: true, ..Options::default() });
+    h.open("t", "one two|");
+    assert_eq!(h.keys("C-w").state(), "one |");
+}
+
+#[test]
+fn copying() {
+    let mut h = Harness::new("¦ab|c");
+    h.keys("M-w");
+    assert_eq!(
+        (h.state().as_str(), h.message(), h.host.clipboard.as_deref()),
+        ("ab|c", "Copied to kill ring", Some("ab"))
+    );
+    let mut h = Harness::new("a|b\nc");
+    h.keys("M-w");
+    assert_eq!((h.message(), h.host.clipboard.as_deref()), ("Copied current line", Some("ab\n")));
+}
+
+#[test]
+fn yanking() {
+    let mut h = Harness::new("|");
+    h.host.clipboard = Some("x\r\ny".into());
+    h.keys("C-y");
+    assert_eq!(h.state(), "x\ny|");
+    h.keys("C-u C-y");
+    assert_eq!(h.state(), "x\ny|x\ny");
+    let mut h = Harness::new("|");
+    h.host.clipboard = Some("ab".into());
+    assert_eq!(h.keys("C-u 3 C-y").state(), "ababab|");
+    assert_eq!(h.keys("C-u 1 0 0 1 C-y").message(), "Yank limited to 1000 repeats (requested 1001)");
+}
+
+#[test]
+fn yank_pop_goes_back_through_the_ring() {
+    let mut h = Harness::new("|a b c");
+    h.keys("M-d C-d M-d C-d M-d");
+    assert_eq!(h.text(), "");
+    h.keys("C-y M-y");
+    assert_eq!((h.state().as_str(), h.message()), ("b|", "Yank Pop"));
+    assert_eq!(h.keys("M-y").state(), "a|");
+    assert_eq!(h.keys("M-y").state(), "c|");
+    assert_eq!(h.keys("C-a M-y").message(), "Previous command was not a yank");
+}
+
+#[test]
+fn zapping() {
+    check("|foo.bar.baz", "M-z .", "|bar.baz");
+    check("|foo.bar.baz", "M-Z .", "|.bar.baz");
+    check("|foo.bar.baz", "C-u 2 M-z .", "|baz");
+    check("foo.bar|", "C-u - 1 M-z .", "foo|");
+    check("foo.bar|", "C-u - 1 M-Z .", "foo.|");
+    check("|これ。それ", "M-z 。", "|それ");
+    assert_eq!(Harness::new("|a").keys("M-z x").message(), "Search failed: \"x\"");
+}
+
+#[test]
+fn killing_a_whole_line_and_a_sentence() {
+    let mut h = Harness::new("a\nb|c\nd");
+    h.command("kill-whole-line");
+    assert_eq!(h.state(), "a\n|d");
+    check("|一つ目。二つ目。", "M-k", "|二つ目。");
+}

@@ -1,0 +1,109 @@
+//! 元: elecxzy `utils/{searchUtils,isearchOrigin,isearchPrompt}.test.ts`
+
+use editor::Face;
+use testkit::Harness;
+
+#[test]
+fn narrowing_as_you_type() {
+    let mut h = Harness::new("|a ab abc");
+    h.keys("C-s a");
+    assert_eq!(h.state(), "a| ab abc");
+    h.type_text("b");
+    assert_eq!(h.state(), "a ab| abc");
+    h.type_text("c");
+    assert_eq!(h.state(), "a ab abc|");
+    h.keys("Backspace");
+    assert_eq!(h.state(), "a ab| abc");
+    h.keys("Backspace Backspace");
+    assert_eq!(h.state(), "|a ab abc");
+}
+
+#[test]
+fn repeating_wraps_around() {
+    let mut h = Harness::new("x |x x");
+    h.keys("C-s x C-s");
+    assert_eq!(h.state(), "x x x|");
+    h.keys("C-s");
+    assert!(echo(&h).starts_with("Failing I-search: "));
+    h.keys("C-s");
+    assert_eq!(h.state(), "x| x x");
+    assert!(echo(&h).starts_with("Wrapped I-search: "));
+}
+
+fn echo(h: &Harness) -> String {
+    match h.frame().bottom {
+        editor::Bottom::Echo(e) => e,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn searching_backward() {
+    let mut h = Harness::new("ab ab ab|");
+    h.keys("C-r a b");
+    assert_eq!(h.state(), "ab ab |ab");
+    h.keys("C-r");
+    assert_eq!(h.state(), "ab |ab ab");
+    h.keys("C-s");
+    assert_eq!(h.state(), "ab ab ab|", "向きを変えると、今の一致の次へ進む");
+}
+
+#[test]
+fn quitting_goes_back_and_moving_stays() {
+    let mut h = Harness::new("|a b");
+    h.keys("C-s b C-g");
+    assert_eq!((h.state().as_str(), h.message()), ("|a b", "Quit"));
+    h.keys("C-s b C-a");
+    assert_eq!(h.state(), "|a b");
+    assert!(!h.editor.is_searching());
+    h.keys("C-e C-u C-Space");
+    assert_eq!(h.state(), "|a b", "始めた所がマークに残る");
+}
+
+#[test]
+fn letter_case_matters_only_with_capitals() {
+    let mut h = Harness::new("|abc ABC");
+    h.keys("C-s").type_text("AB");
+    assert_eq!(h.state(), "abc AB|C");
+}
+
+#[test]
+fn the_last_string_is_reused() {
+    let mut h = Harness::new("|x x x");
+    h.keys("C-s x Enter C-s C-s");
+    assert_eq!(h.state(), "x x| x");
+}
+
+#[test]
+fn growing_with_the_next_word() {
+    let mut h = Harness::new("|foo bar foo bar");
+    h.keys("C-s f C-w C-s");
+    assert_eq!(h.state(), "foo bar foo| bar");
+}
+
+#[test]
+fn regexps() {
+    let mut h = Harness::new("|a1 b22");
+    h.keys("C-M-s").type_text(r"\d\d");
+    assert_eq!(h.state(), "a1 b22|");
+    let mut h = Harness::new("|a");
+    h.keys("C-M-s").type_text("(");
+    assert!(echo(&h).contains('['), "{}", echo(&h));
+}
+
+#[test]
+fn matches_are_coloured() {
+    let mut h = Harness::new("|x x");
+    h.keys("C-s x");
+    let spans = &h.frame().windows[0].rows[0].spans;
+    assert_eq!(spans.iter().filter(|(_, f)| *f == Face::Match).count(), 2);
+    assert_eq!(spans.iter().filter(|(_, f)| *f == Face::CurrentMatch).count(), 1);
+}
+
+#[test]
+fn japanese_comes_from_the_input_method() {
+    let mut h = Harness::new("|今日は日本語");
+    h.keys("C-s");
+    let _ = h.send(editor::Input::Text("日本".into()));
+    assert_eq!(h.state(), "今日は日本|語");
+}

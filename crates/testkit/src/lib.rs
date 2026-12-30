@@ -1,0 +1,283 @@
+//! `Editor` を、画面もディスクも無しで動かす。
+//!
+//! 本文は `あ|い` のように書く。`|` がカーソル、`¦` が選択のもう一方の端。
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use editor::{
+    Cells, Chord, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host, HostEvent, Input,
+    Keymaps, LoadedFile, OpenError, Options, SaveError, SaveGuard, SavedFile, TextMeasure, WindowId,
+};
+use text::LineEnding;
+
+pub const DEFAULT_KEYMAP: &str = include_str!("../../../assets/keymaps/default.json");
+
+pub struct FakeHost {
+    pub clipboard: Option<String>,
+    measure: Cells,
+}
+
+impl TextMeasure for FakeHost {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.measure.x_at(line, byte)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.measure.byte_at(line, x)
+    }
+}
+
+impl Host for FakeHost {
+    fn clipboard(&mut self) -> Option<String> {
+        self.clipboard.clone()
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.clipboard = Some(text.to_owned());
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FakeFile {
+    pub content: String,
+    pub stamp: FileStamp,
+}
+
+pub struct Harness {
+    pub editor: Editor,
+    pub host: FakeHost,
+    pub files: BTreeMap<PathBuf, FakeFile>,
+    /// 立てている間、頼みごとに返事をしない。返すのは `reply`。
+    pub hold: bool,
+    pub held: Vec<Effect>,
+    /// ファイル以外の頼みごと。
+    pub effects: Vec<Effect>,
+    clock: u64,
+}
+
+/// 試験のファイルを置くフォルダ。
+pub fn root() -> PathBuf {
+    if cfg!(windows) { r"C:\work".into() } else { "/work".into() }
+}
+
+impl Default for Harness {
+    fn default() -> Self {
+        Self::with_options(Options::default())
+    }
+}
+
+impl Harness {
+    pub fn with_options(options: Options) -> Self {
+        let env = Environment {
+            home: root().join("home"),
+            current_dir: root(),
+            line_ending: LineEnding::Lf,
+            ignore_path_case: cfg!(windows),
+        };
+        let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap");
+        let measure = Cells { tab_width: options.tab_width };
+        Self {
+            editor: Editor::new(options, env, keymaps),
+            host: FakeHost { clipboard: None, measure },
+            files: BTreeMap::new(),
+            hold: false,
+            held: Vec::new(),
+            effects: Vec::new(),
+            clock: 0,
+        }
+    }
+
+    /// `test.txt` を開いた状態から始める。
+    pub fn new(marked: &str) -> Self {
+        let mut h = Self::default();
+        h.open("test.txt", marked);
+        h
+    }
+
+    pub fn open(&mut self, name: &str, marked: &str) {
+        let cursor = marked.replace('¦', "").find('|');
+        let mark = marked.replace('|', "").find('¦');
+        self.write(name, &marked.replace(['|', '¦'], ""));
+        self.editor.open(root().join(name));
+        self.run_effects();
+        if let Some(mark) = mark {
+            self.click(mark, false);
+        }
+        self.click(cursor.unwrap_or(0), mark.is_some());
+    }
+
+    /// ディスク上のファイルを外から書き換える。
+    pub fn write(&mut self, name: &str, content: &str) {
+        let path = root().join(name);
+        self.put(path, content.to_owned());
+    }
+
+    fn put(&mut self, path: PathBuf, content: String) -> FileStamp {
+        self.clock += 1;
+        let modified = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(self.clock));
+        let stamp = FileStamp { modified, len: content.len() as u64 };
+        self.files.insert(path, FakeFile { content, stamp });
+        stamp
+    }
+
+    pub fn disk(&self, name: &str) -> &str {
+        self.files.get(&root().join(name)).map_or("(none)", |f| &f.content)
+    }
+
+    pub fn send(&mut self, input: Input) -> Handled {
+        let handled = self.editor.handle(input, &mut self.host);
+        self.run_effects();
+        handled
+    }
+
+    fn click(&mut self, at: usize, extend: bool) {
+        let at = self.editor.buffer().text().line_col(at);
+        let window = self.editor.windows().active();
+        let _ = self.send(Input::Click { window, line: at.line, byte: at.col, extend, clicks: 1 });
+    }
+
+    /// キー列を打つ。割り当ての無い文字は、続けて文字として届く。
+    pub fn keys(&mut self, keys: &str) -> &mut Self {
+        for chord in Chord::parse_sequence(keys).unwrap_or_else(|| panic!("bad keys {keys:?}")) {
+            self.press(chord);
+        }
+        self
+    }
+
+    fn press(&mut self, chord: Chord) {
+        if self.send(Input::Key(chord)) == Handled::No
+            && let Some(c) = chord.printable()
+        {
+            let _ = self.send(Input::Text(c.to_string()));
+        }
+    }
+
+    /// キーボードから 1 文字ずつ打つ。
+    pub fn type_text(&mut self, s: &str) -> &mut Self {
+        for c in s.chars() {
+            self.press(Chord::plain(editor::Key::Char(c)));
+        }
+        self
+    }
+
+    /// `M-x` で実行する。
+    pub fn command(&mut self, name: &str) -> &mut Self {
+        self.editor.execute(name, None, Vec::new(), &mut self.host);
+        self.run_effects();
+        self
+    }
+
+    pub fn message(&self) -> &str {
+        self.editor.message().unwrap_or_default()
+    }
+
+    pub fn text(&self) -> String {
+        self.editor.buffer().text().to_string()
+    }
+
+    /// 本文に、カーソルと選択の端の印を付けたもの。
+    pub fn state(&self) -> String {
+        let view = self.editor.view();
+        let mut s = self.text();
+        let mark = view.mark().filter(|_| view.is_mark_active());
+        let mut marks = vec![(view.cursor(), '|')];
+        marks.extend(mark.map(|m| (m, '¦')));
+        marks.sort_unstable();
+        marks.into_iter().rev().for_each(|(at, c)| s.insert(at, c));
+        s
+    }
+
+    pub fn frame(&self) -> Frame {
+        self.editor.frame(&self.host)
+    }
+
+    pub fn window(&self) -> WindowId {
+        self.editor.windows().active()
+    }
+
+    // --- 頼みごと ---
+
+    fn run_effects(&mut self) {
+        loop {
+            let effects = self.editor.take_effects();
+            if effects.is_empty() {
+                return;
+            }
+            for effect in effects {
+                match effect {
+                    Effect::Open { .. } | Effect::Save(..) | Effect::List { .. } if self.hold => {
+                        self.held.push(effect)
+                    }
+                    Effect::Open { .. } | Effect::Save(..) | Effect::List { .. } => self.answer(effect),
+                    other => self.effects.push(other),
+                }
+            }
+        }
+    }
+
+    /// 待たせていた頼みごとに、古い順に返事をする。
+    pub fn reply(&mut self) {
+        self.hold = false;
+        for effect in std::mem::take(&mut self.held) {
+            self.answer(effect);
+        }
+        self.run_effects();
+    }
+
+    fn answer(&mut self, effect: Effect) {
+        let event = match effect {
+            Effect::Open { request, path } => {
+                let result = self.files.get(&path).ok_or(OpenError::NotFound).map(|f| LoadedFile {
+                    content: f.content.clone(),
+                    encoding: "utf-8".into(),
+                    stamp: f.stamp,
+                    lossy: false,
+                    read_only: false,
+                });
+                HostEvent::Opened(request, result)
+            }
+            Effect::Save(request, save) => {
+                let now = self.files.get(&save.path).map(|f| f.stamp);
+                let clear = match save.guard {
+                    SaveGuard::Unchanged(stamp) => now.is_none_or(|n| n == stamp),
+                    SaveGuard::Absent => now.is_none(),
+                    SaveGuard::Overwrite => true,
+                };
+                let result = if clear {
+                    let stamp =
+                        self.put(save.path, save.text.to_string().replace('\n', save.line_ending.as_str()));
+                    Ok(SavedFile { stamp, encoding: save.encoding })
+                } else {
+                    Err(SaveError::Conflict)
+                };
+                HostEvent::Saved(request, result)
+            }
+            Effect::List { request, dir } => {
+                let names = self.files.keys().filter_map(|p| p.strip_prefix(&dir).ok());
+                let mut entries: Vec<_> = names
+                    .filter_map(|p| {
+                        let name = p.components().next()?.as_os_str().to_string_lossy().into_owned();
+                        Some(DirEntry { name, is_dir: p.components().count() > 1 })
+                    })
+                    .collect();
+                entries.dedup();
+                HostEvent::Listed(request, entries)
+            }
+            _ => return,
+        };
+        let _ = self.editor.handle(Input::Host(event), &mut self.host);
+    }
+
+    pub fn has_quit(&self) -> bool {
+        self.effects.iter().any(|e| matches!(e, Effect::Quit))
+    }
+}
+
+/// `前 => キー => 後` をまとめて確かめる。
+#[track_caller]
+pub fn check(before: &str, keys: &str, after: &str) {
+    let mut h = Harness::new(before);
+    h.keys(keys);
+    assert_eq!(h.state(), after, "{before:?} で {keys}");
+}

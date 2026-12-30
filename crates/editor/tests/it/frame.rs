@@ -1,0 +1,176 @@
+//! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
+
+use editor::{Cursor, Face, HostEvent, Input, Options, WindowFrame};
+use proptest::prelude::*;
+use testkit::Harness;
+
+fn window(h: &Harness) -> WindowFrame {
+    h.frame().windows.remove(0)
+}
+
+fn scroll(h: &mut Harness, rows: f64) {
+    let window = h.window();
+    let _ = h.send(Input::Scroll { window, rows });
+}
+
+fn top(h: &Harness) -> f64 {
+    let w = window(h);
+    w.rows[0].line as f64 + f64::from(w.hidden)
+}
+
+fn lines(n: usize) -> String {
+    (0..n).map(|i| format!("line {i}\n")).collect()
+}
+
+#[test]
+fn only_visible_rows_are_built() {
+    let h = Harness::new(&lines(100_000));
+    let w = window(&h);
+    assert_eq!((w.rows.len(), w.rows[0].text.as_str()), (24, "line 0"));
+}
+
+#[test]
+fn scrolling_moves_the_same_way_in_any_size() {
+    let mut moves = Vec::new();
+    for n in [100, 10_000, 1_000_000] {
+        let mut h = Harness::new(&lines(n));
+        let mut seen = Vec::new();
+        for rows in [0.25, 0.25, 3., 7.75, -2.5] {
+            scroll(&mut h, rows);
+            seen.push(top(&h));
+        }
+        moves.push(seen);
+    }
+    assert_eq!(moves[0], [0.25, 0.5, 3.5, 11.25, 8.75]);
+    assert!(moves.iter().all(|m| *m == moves[0]), "{moves:?}");
+}
+
+#[test]
+fn small_steps_add_up_far_down_the_file() {
+    let mut h = Harness::new(&lines(1_000_000));
+    let id = h.window();
+    let _ = h.send(Input::ScrollTo { window: id, progress: 0.75 });
+    let start = top(&h);
+    for _ in 0..1000 {
+        scroll(&mut h, 1. / 16.);
+    }
+    assert!((top(&h) - start - 62.5).abs() < 1e-3, "{} {}", start, top(&h));
+}
+
+#[test]
+fn the_scrollbar_reaches_both_ends() {
+    let mut h = Harness::new(&lines(1000));
+    let id = h.window();
+    for progress in [0., 0.3, 1.] {
+        let _ = h.send(Input::ScrollTo { window: id, progress });
+        let (size, now) = window(&h).scroll.expect("long file");
+        assert!((now - progress).abs() < 1e-6 && size > 0. && size < 1.);
+    }
+    assert_eq!(window(&h).rows.last().map(|r| r.line), Some(1000), "末尾まで見える");
+    assert_eq!(window(&Harness::new("short")).scroll, None);
+}
+
+#[test]
+fn scrolling_leaves_the_cursor_until_a_key() {
+    let mut h = Harness::new(&format!("|{}", lines(500)));
+    scroll(&mut h, 100.);
+    assert_eq!((h.editor.view().cursor(), window(&h).cursor), (0, None));
+    h.keys("C-f");
+    assert_eq!(window(&h).cursor, Some(Cursor { row: 0, byte: 1 }));
+}
+
+#[test]
+fn edits_above_do_not_move_what_you_see() {
+    let mut h = Harness::new(&format!("|{}", lines(500)));
+    h.keys("C-x 2 C-x o");
+    h.keys("M-g g 3 0 0 Enter C-l C-x o");
+    let seen = |h: &Harness| h.frame().windows[1].rows[0].text.clone();
+    let before = seen(&h);
+    h.keys("Enter Enter Enter C-k C-k");
+    assert_eq!(seen(&h), before);
+}
+
+#[test]
+fn a_very_long_line_is_cut() {
+    let mut h = Harness::new(&format!("|{}", "あいうえお".repeat(100_000)));
+    h.keys("C-e");
+    let w = window(&h);
+    let (row, cursor) = (&w.rows[0], w.cursor.expect("visible"));
+    assert!(row.text.len() <= constants::display::MAX_ROW_BYTES && row.start > 1_000_000);
+    assert_eq!(cursor.byte, row.text.len());
+    assert!(row.scroll_x > 0.);
+}
+
+#[test]
+fn the_mode_line() {
+    let mut h = Harness::new("あ|");
+    let m = window(&h).mode_line;
+    assert_eq!((m.line, m.column, m.place.as_str(), m.line_ending, m.language), (1, 3, "All", "LF", "Text"));
+    h.type_text("x");
+    assert!(window(&h).mode_line.is_modified);
+    let mut h = Harness::new(&format!("|{}", lines(1000)));
+    assert_eq!(window(&h).mode_line.place, "Top");
+    h.keys("M->");
+    assert_eq!(window(&h).mode_line.place, "Bot");
+    h.keys("M-g g 5 0 0 Enter C-l");
+    assert_eq!(window(&h).mode_line.place, "49%");
+}
+
+fn faces(h: &Harness, face: Face) -> Vec<(usize, std::ops::Range<usize>)> {
+    let rows = window(h).rows.into_iter();
+    rows.flat_map(|r| r.spans.into_iter().filter(|(_, f)| *f == face).map(move |(s, _)| (r.line, s)))
+        .collect()
+}
+
+#[test]
+fn matching_brackets() {
+    assert_eq!(faces(&Harness::new("|(a[b])"), Face::Paren), [(0, 0..1), (0, 5..6)]);
+    assert_eq!(faces(&Harness::new("(\n)|"), Face::Paren), [(0, 0..1), (1, 0..1)]);
+    assert_eq!(faces(&Harness::new("|「あ」"), Face::Paren), [(0, 0..3), (0, 6..9)]);
+    assert_eq!(faces(&Harness::new("|(a"), Face::ParenMismatch), [(0, 0..1)]);
+    assert_eq!(faces(&Harness::new("a|b"), Face::Paren), []);
+}
+
+#[test]
+fn the_region_spans_rows() {
+    assert_eq!(faces(&Harness::new("a¦b\ncd\ne|f"), Face::Region), [(0, 1..2), (1, 0..2), (2, 0..1)]);
+}
+
+#[test]
+fn colours_move_with_edits_until_new_ones_arrive() {
+    let mut h = Harness::new("|let x");
+    let (buffer, _) = h.editor.visible_ranges().remove(0);
+    let seq = h.editor.buffer().log().seq();
+    let spans = vec![(0..3, Face::Keyword)];
+    let _ = h.send(Input::Host(HostEvent::Highlighted { buffer, seq, range: 0..5, spans }));
+    h.type_text("  ");
+    assert_eq!(faces(&h, Face::Keyword), [(0, 2..5)]);
+}
+
+#[test]
+fn line_numbers_make_room() {
+    let h = Harness::with_options(Options { line_numbers: true, ..Options::default() });
+    let w = window(&h);
+    assert_eq!((w.rows[0].number, w.gutter), (Some(1), 5.));
+}
+
+proptest! {
+    /// どこへどう動かしても、上端は範囲の中で、カーソルは打鍵のあと必ず見える。
+    #[test]
+    fn the_view_stays_inside(n in 0..200usize, moves in prop::collection::vec((0..5usize, -300f64..300.), 0..30)) {
+        let mut h = Harness::new(&lines(n));
+        for (kind, amount) in moves {
+            match kind {
+                0 => { scroll(&mut h, amount); }
+                1 => { let window = h.window(); let _ = h.send(Input::ScrollTo { window, progress: amount / 100. }); }
+                2 => { h.keys("C-v"); }
+                3 => { h.keys("M-v"); }
+                _ => { h.keys(if amount > 0. { "M->" } else { "M-<" }); }
+            }
+            let w = window(&h);
+            prop_assert!((0. ..1.).contains(&w.hidden) && !w.rows.is_empty());
+        }
+        h.keys("C-f");
+        prop_assert!(window(&h).cursor.is_some());
+    }
+}

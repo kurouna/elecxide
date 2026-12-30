@@ -1,0 +1,110 @@
+//! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
+
+use proptest::prelude::*;
+use testkit::Harness;
+
+const KEYS: &[&str] = &[
+    "a",
+    "あ",
+    "(",
+    "Space",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Delete",
+    "C-d",
+    "C-k",
+    "C-w",
+    "C-y",
+    "M-y",
+    "M-d",
+    "C-f",
+    "C-b",
+    "C-n",
+    "C-p",
+    "C-a",
+    "C-e",
+    "M-f",
+    "M-b",
+    "M-<",
+    "M->",
+    "C-v",
+    "M-v",
+    "C-l",
+    "C-Space",
+    "C-u",
+    "3",
+    "-",
+    "C-x",
+    "2",
+    "o",
+    "0",
+    "1",
+    "C-t",
+    "M-t",
+    "M-u",
+    "M-;",
+    "M-^",
+    "C-j",
+    "C-o",
+    "C-/",
+    "M-_",
+    "C-s",
+    "C-r",
+    "C-g",
+    "M-x",
+    "M-z",
+    "C-x r s a",
+    "C-x r i a",
+    "C-x b",
+    "C-x k",
+    "C-x (",
+    "C-x )",
+    "C-x e",
+    "M-/",
+    "M-%",
+    "y",
+    "n",
+    "!",
+    "C-q",
+    "Insert",
+    "S-ArrowRight",
+    "C-x C-x",
+    "C-c ArrowLeft",
+    "C-c ArrowRight",
+    "C-x h",
+    "M-w",
+    "C-x C-t",
+    "C-x C-o",
+    "C-c l",
+    "Escape",
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 200, ..ProptestConfig::default() })]
+
+    #[test]
+    fn random_keys_keep_the_editor_sound(keys in prop::collection::vec(0..KEYS.len(), 0..120)) {
+        let mut h = Harness::new("fn main() {\n    let 日本 = \"語\"; // |x\n}\n\n(a [b] c)\r\n");
+        for k in keys {
+            h.keys(KEYS[k]);
+            let frame = h.frame();
+            let active: Vec<_> = frame.windows.iter().filter(|w| w.is_active).collect();
+            prop_assert_eq!(active.len(), 1);
+            for w in &frame.windows {
+                for row in &w.rows {
+                    prop_assert!(row.spans.iter().all(|(s, _)| row.text.get(s.clone()).is_some()));
+                }
+                if let Some(c) = w.cursor {
+                    prop_assert!(w.rows[c.row].text.is_char_boundary(c.byte));
+                }
+            }
+        }
+        for (_, buffer) in h.editor.buffers() {
+            prop_assert_eq!(buffer.text().structure_errors(), Vec::<String>::new());
+        }
+        // どんな途中からでも抜けられる
+        h.keys("C-g C-g C-g");
+        prop_assert!(h.editor.prompt().is_none() && !h.editor.is_searching() && h.editor.accepts_text());
+    }
+}

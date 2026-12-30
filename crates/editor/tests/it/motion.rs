@@ -1,0 +1,92 @@
+//! 元: elecxzy `keybinds/EmacsCommands.test.ts` (移動)、`core/Buffer.test.ts` (goal column)
+
+use testkit::{Harness, check};
+
+#[test]
+fn characters() {
+    check("a|b", "C-f", "ab|");
+    check("a|b", "C-b", "|ab");
+    check("|a👨‍👩‍👧b", "C-f C-f", "a👨‍👩‍👧|b");
+    check("|abcdef", "C-u 3 C-f", "abc|def");
+    check("abcdef|", "C-u - 2 C-f", "abcd|ef");
+    check("|abcdef", "C-u C-f", "abcd|ef");
+}
+
+#[test]
+fn the_edges_are_reported() {
+    let mut h = Harness::new("a|");
+    assert_eq!(h.keys("C-f").message(), "End of buffer");
+    assert_eq!(h.keys("C-b C-b").message(), "Beginning of buffer");
+    assert_eq!(h.keys("C-p").message(), "Beginning of buffer");
+}
+
+#[test]
+fn lines_keep_the_column() {
+    check("abcd|e\nab\nabcdef", "C-n C-n", "abcde\nab\nabcd|ef");
+    // 全角は 2 桁
+    check("あい|う\nabcdef", "C-n", "あいう\nabcd|ef");
+    // 途中で横に動いたら、そこからの桁になる
+    check("abcd|e\nab\nabcdef", "C-n C-e C-n", "abcde\nab\nab|cdef");
+    check("|a\nb\nc", "C-u 2 C-n", "a\nb\n|c");
+}
+
+#[test]
+fn line_edges() {
+    check("ab\nc|d", "C-a", "ab\n|cd");
+    check("ab\nc|d\n", "C-e", "ab\ncd|\n");
+    check("  a|b", "M-m", "  |ab");
+    check("　　a|b", "M-m", "　　|ab");
+}
+
+#[test]
+fn words_and_sentences() {
+    check("|foo bar", "M-f", "foo| bar");
+    check("foo bar|", "M-b", "foo |bar");
+    check("|これはペンです。", "M-f", "これ|はペンです。");
+    check("|一つ目。二つ目。", "M-e", "一つ目。|二つ目。");
+}
+
+#[test]
+fn buffer_edges_leave_a_mark() {
+    check("ab|c", "M-<", "|abc");
+    check("ab|c", "M-> C-u C-Space", "ab|c");
+    check("|1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "C-u 5 M-<", "1\n2\n3\n4\n5\n|6\n7\n8\n9\n10");
+}
+
+#[test]
+fn going_to_a_line_or_a_character() {
+    check("|a\nb\nc", "M-g g 3 Enter", "a\nb\n|c");
+    check("|a\nb", "M-g g 9 9 Enter", "a\n|b");
+    check("|あいう", "M-g c 3 Enter", "あい|う");
+    let mut h = Harness::new("|a");
+    h.keys("M-g g x Enter");
+    assert!(h.editor.prompt().is_some(), "数でなければ、閉じずに打ち直せる");
+}
+
+fn lines(n: usize) -> String {
+    (0..n).map(|i| format!("{i}\n")).collect()
+}
+
+fn first_line(h: &Harness) -> usize {
+    h.frame().windows[0].rows[0].line
+}
+
+#[test]
+fn pages_overlap_and_keep_the_cursor_height() {
+    let mut h = Harness::new(&format!("|{}", lines(200)));
+    h.keys("C-n C-n C-v");
+    assert_eq!((first_line(&h), h.editor.buffer().text().line_of(h.editor.view().cursor())), (22, 24));
+    h.keys("M-v");
+    assert_eq!((first_line(&h), h.editor.buffer().text().line_of(h.editor.view().cursor())), (0, 2));
+}
+
+#[test]
+fn recentering() {
+    let mut h = Harness::new(&format!("|{}", lines(200)));
+    h.keys("M-g g 1 0 0 Enter C-l");
+    assert_eq!(first_line(&h), 99 - 11);
+    h.keys("C-u 0 C-l");
+    assert_eq!(first_line(&h), 99);
+    h.keys("C-u - C-l");
+    assert_eq!(first_line(&h), 99 - 23);
+}

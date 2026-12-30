@@ -1,0 +1,189 @@
+//! 元: elecxzy `hooks/useBufferManager.*.test.ts`、`utils/bufferFileUtils.test.ts`、`keybinds/SaveSomeBuffersCommands.test.ts`
+
+use editor::{HostEvent, Input};
+use testkit::{Harness, root};
+
+fn find_file(h: &mut Harness, name: &str) {
+    h.keys("C-x C-f").type_text(name).keys("Enter");
+}
+
+#[test]
+fn opening_twice_shows_the_same_buffer() {
+    let mut h = Harness::new("a|bc");
+    h.type_text("X");
+    h.write("other.txt", "o");
+    find_file(&mut h, "other.txt");
+    find_file(&mut h, "test.txt");
+    assert_eq!(h.state(), "aX|bc", "カーソルも元の所");
+}
+
+#[test]
+fn a_missing_file_is_a_new_one() {
+    let mut h = Harness::default();
+    find_file(&mut h, "new.txt");
+    assert_eq!(h.message(), "(New file)");
+    h.type_text("a").keys("C-x C-s");
+    assert_eq!((h.disk("new.txt"), h.editor.buffer().is_modified()), ("a", false));
+    assert_eq!(h.message(), format!("Wrote {}", root().join("new.txt").display()));
+}
+
+#[test]
+fn line_endings_are_kept() {
+    let mut h = Harness::new("a\r\nb|");
+    assert_eq!(h.text(), "a\nb");
+    h.keys("Enter C-x C-s");
+    assert_eq!(h.disk("test.txt"), "a\r\nb\r\n");
+}
+
+#[test]
+fn saving_without_changes_does_nothing() {
+    let mut h = Harness::new("a|");
+    h.keys("C-x C-s");
+    assert_eq!(h.message(), "(No changes need to be saved)");
+}
+
+#[test]
+fn typing_ahead_waits_for_the_file() {
+    let mut h = Harness::new("|first");
+    h.write("second.txt", "2");
+    h.hold = true;
+    find_file(&mut h, "second.txt");
+    h.type_text("ab").keys("Enter");
+    assert_eq!(h.text(), "first", "まだ開いていない間の打鍵は、前のファイルに入れない");
+    h.held.retain(|e| matches!(e, editor::Effect::Open { .. }));
+    h.reply();
+    assert_eq!(h.text(), "ab\n2");
+}
+
+#[test]
+fn opening_can_be_cancelled() {
+    let mut h = Harness::new("|first");
+    h.write("second.txt", "2");
+    h.hold = true;
+    find_file(&mut h, "second.txt");
+    h.type_text("x").keys("C-g").type_text("y");
+    h.reply();
+    assert_eq!(h.text(), "yfirst");
+}
+
+#[test]
+fn edits_made_while_saving_stay_unsaved() {
+    let mut h = Harness::new("|");
+    h.hold = true;
+    h.type_text("a").keys("C-x C-s").type_text("b");
+    h.reply();
+    assert_eq!((h.disk("test.txt"), h.editor.buffer().is_modified()), ("a", true));
+    h.keys("C-x C-s");
+    assert_eq!((h.disk("test.txt"), h.editor.buffer().is_modified()), ("ab", false));
+}
+
+#[test]
+fn saving_again_while_saving_writes_the_latest() {
+    let mut h = Harness::new("|");
+    h.hold = true;
+    h.type_text("a").keys("C-x C-s").type_text("b").keys("C-x C-s");
+    assert_eq!(h.held.len(), 1);
+    h.reply();
+    assert_eq!((h.disk("test.txt"), h.editor.buffer().is_modified()), ("ab", false));
+}
+
+#[test]
+fn a_file_changed_on_disk_is_not_overwritten_silently() {
+    let mut h = Harness::new("a|");
+    h.write("test.txt", "outside");
+    h.type_text("b").keys("C-x C-s");
+    assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("changed on disk")));
+    h.keys("n");
+    assert_eq!((h.disk("test.txt"), h.editor.buffer().is_modified()), ("outside", true));
+    h.keys("C-x C-s y");
+    assert_eq!((h.disk("test.txt"), h.editor.buffer().is_modified()), ("ab", false));
+}
+
+#[test]
+fn writing_to_another_name() {
+    let mut h = Harness::new("a|");
+    h.write("taken.rs", "x");
+    h.keys("C-x C-w").type_text("taken.rs").keys("Enter n");
+    assert_eq!(h.disk("taken.rs"), "x");
+    h.keys("C-x C-w").type_text("taken.rs").keys("Enter y");
+    assert_eq!((h.disk("taken.rs"), h.editor.buffer().name.as_str()), ("a", "taken.rs"));
+    assert_eq!(h.editor.buffer().language.name, "Rust");
+}
+
+#[test]
+fn quitting_asks_about_changes() {
+    let mut h = Harness::new("a|");
+    h.keys("C-x C-c");
+    assert!(h.has_quit());
+
+    let mut h = Harness::new("a|");
+    h.type_text("b").keys("C-x C-c C-g");
+    assert!(!h.has_quit());
+    h.keys("C-x C-c n");
+    assert!(h.has_quit());
+    assert_eq!(h.disk("test.txt"), "a");
+}
+
+#[test]
+fn quitting_waits_for_the_save() {
+    let mut h = Harness::new("a|");
+    h.hold = true;
+    let _ = h.type_text("b").send(Input::Host(HostEvent::CloseRequested));
+    h.keys("y");
+    assert!(!h.has_quit());
+    h.reply();
+    assert!(h.has_quit());
+    assert_eq!(h.disk("test.txt"), "ab");
+}
+
+#[test]
+fn a_failed_save_stops_quitting() {
+    let mut h = Harness::new("a|");
+    h.write("test.txt", "outside");
+    h.type_text("b").keys("C-x C-c y");
+    assert!(!h.has_quit());
+    h.keys("n");
+    assert!(!h.has_quit());
+}
+
+#[test]
+fn killing_a_modified_buffer_asks() {
+    let mut h = Harness::new("a|");
+    h.type_text("b").keys("C-x k Enter n");
+    assert_eq!(h.text(), "ab");
+    h.keys("C-x k Enter y");
+    assert_eq!(h.editor.buffer().name, "*scratch*");
+    h.keys("C-x k Enter");
+    assert_eq!(h.editor.buffer().name, "*scratch*", "最後の 1 つを閉じたら、新しい *scratch* になる");
+}
+
+#[test]
+fn switching_offers_the_other_buffer() {
+    let mut h = Harness::new("1|");
+    h.open("two.txt", "2|");
+    h.keys("C-x b Enter");
+    assert_eq!(h.text(), "1");
+    h.keys("C-x b").type_text("two").keys("Enter");
+    assert_eq!(h.text(), "2");
+}
+
+#[test]
+fn the_same_name_in_another_folder_gets_a_number() {
+    let mut h = Harness::new("1|");
+    h.write("sub/test.txt", "2");
+    h.editor.open(root().join("sub").join("test.txt"));
+    h.command("recenter");
+    assert_eq!(h.editor.buffer().name, "test.txt<2>");
+}
+
+#[test]
+fn reverting_and_inserting() {
+    let mut h = Harness::new("ab|c");
+    h.type_text("X");
+    h.write("test.txt", "new text");
+    h.keys("C-x x g y");
+    assert_eq!((h.state().as_str(), h.editor.buffer().is_modified()), ("new| text", false));
+    h.write("part.txt", "P");
+    h.keys("C-x i").type_text("part.txt").keys("Enter");
+    assert_eq!(h.state(), "new|P text");
+}

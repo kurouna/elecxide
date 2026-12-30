@@ -1,0 +1,195 @@
+//! 元: elecxzy `keybinds/EmacsCommands.test.ts`、`utils/{electricPair,electricIndent,commentUtils,blankLineUtils}.test.ts`
+
+use editor::Options;
+use testkit::{Harness, check};
+
+#[test]
+fn typing_replaces_the_selection() {
+    check("a¦bc|d", "x", "ax|d");
+    check("a¦bc|d", "Backspace", "a|d");
+    check("a¦bc|d", "Enter", "a\n|d");
+    check("a¦bc|d", "Tab", "a    |d");
+}
+
+#[test]
+fn counts_repeat() {
+    check("|", "C-u 4 x", "xxxx|");
+    check("|", "C-u x", "xxxx|");
+    check("|", "C-u C-u x", "xxxxxxxxxxxxxxxx|");
+    check("|", "C-u 2 C-u 5", "55|");
+    check("a|", "C-u 3 Enter", "a\n\n\n|");
+}
+
+#[test]
+fn deleting_takes_whole_graphemes() {
+    check("a👨‍👩‍👧|", "Backspace", "a|");
+    check("|か\u{3099}き", "C-d", "|き");
+    check("a|\nb", "C-d", "a|b");
+    let mut h = Harness::new("|");
+    assert_eq!(h.keys("Backspace").message(), "Beginning of buffer");
+}
+
+#[test]
+fn newlines() {
+    check("  ab|c", "C-j", "  ab\n  |c");
+    check("　ab|", "C-j", "　ab\n　|");
+    check("a|b", "C-o", "a|\nb");
+    check(" | ab", "C-j", " \n | ab");
+}
+
+#[test]
+fn blank_lines() {
+    check("a\n\n|\n\nb", "C-x C-o", "a\n|\nb");
+    check("a\n|\nb", "C-x C-o", "a\n|b");
+    check("a|\n\n\nb", "C-x C-o", "a|\nb");
+    check("a|\nb", "C-x C-o", "a|\nb");
+}
+
+#[test]
+fn spaces() {
+    check("a  | \tb", "M-\\", "a|b");
+    check("a  |  b", "C-u M-\\", "a|  b");
+    check("a　 |　b", "C-c Space", "a |b");
+    check("a  | b", "C-u 0 C-c Space", "a|b");
+}
+
+#[test]
+fn transposing() {
+    check("ab|cd", "C-t", "acb|d");
+    check("abc|", "C-t", "acb|");
+    check("abc|\nd", "C-t", "acb|\nd");
+    check("|ab", "C-t", "|ab");
+    check("a😀|", "C-t", "😀a|");
+    check("foo| bar", "M-t", "bar foo|");
+    check("one. two.|", "M-t", "two. one|.");
+    check("|foo bar", "M-t", "bar foo|");
+    check("a\nb|\nc", "C-x C-t", "b\na\n|c");
+    check("a\nb|", "C-x C-t", "b\na|");
+    check("a|\nb", "C-x C-t", "a|\nb");
+}
+
+#[test]
+fn joining() {
+    check("a|b  \n  c", "M-^", "ab| c");
+    check("日本|\n  語", "M-^", "日本|語");
+    check("|\n  a", "M-^", "|a");
+    check("a|\n\nb", "M-^", "a|\nb");
+    check("a|\nb\nc", "C-u 2 M-^", "a b| c");
+}
+
+#[test]
+fn duplicating() {
+    check("a|b\nc", "C-c l", "ab\na|b\nc");
+    check("¦ab|c", "C-c l", "abab|c");
+    check("a|b", "C-u 2 C-c l", "ab\nab\na|b");
+}
+
+#[test]
+fn letter_case() {
+    check("|foo bar", "M-u", "FOO| bar");
+    check("|FOO", "M-l", "foo|");
+    check("|  fOO", "M-c", "  Foo|");
+    check("|straße", "M-u", "STRASSE|");
+}
+
+fn rust(before: &str, keys: &str) -> String {
+    let mut h = Harness::default();
+    h.open("a.rs", before);
+    h.keys(keys);
+    h.state()
+}
+
+#[test]
+fn comments() {
+    assert_eq!(rust("  a|b", "M-;"), "  // a|b");
+    assert_eq!(rust("  // a|b", "M-;"), "  a|b");
+    assert_eq!(rust("¦a\n\nb|", "M-;"), "// a\n\n// b|");
+    assert_eq!(rust("¦// a\n// b|", "M-;"), "a\nb|");
+    // 1 行でもコメントでなければ、全部をコメントにする
+    assert_eq!(rust("¦// a\nb|", "M-;"), "// // a\n// b|");
+    assert_eq!(rust("a|\nb\nc", "C-x C-; C-x C-;"), "// a\n// b\n|c");
+    let mut h = Harness::default();
+    h.open("a.html", "a|b");
+    assert_eq!(h.keys("M-;").text(), "<!-- ab -->");
+    let mut h = Harness::new("a|");
+    assert_eq!(h.keys("M-;").message(), "No comment syntax is defined for Text");
+}
+
+fn with(options: Options, before: &str) -> Harness {
+    let mut h = Harness::with_options(options);
+    h.open("t.txt", before);
+    h
+}
+
+#[test]
+fn electric_pairs() {
+    let pairs = |before: &str, typed: &str| {
+        let mut h = with(Options { electric_pair: true, ..Options::default() }, before);
+        h.type_text(typed);
+        h.state()
+    };
+    assert_eq!(pairs("|", "("), "(|)");
+    assert_eq!(pairs("は|", "「"), "は「|」");
+    assert_eq!(pairs("|a", "("), "(|a", "すぐ後ろに語があれば対にしない");
+    assert_eq!(pairs("\\|", "("), "\\(|");
+    assert_eq!(pairs("don|", "'"), "don'|");
+    assert_eq!(pairs("|", "()"), "()|", "閉じ括弧はすり抜ける");
+    assert_eq!(pairs("\\|)", ")"), "\\)|)");
+    assert_eq!(pairs("¦ab|", "("), "(¦ab|)");
+    assert_eq!(pairs("|ab¦", "'"), "'|ab¦'");
+}
+
+#[test]
+fn electric_indent_opens_a_block() {
+    let options = Options { electric_pair: true, electric_indent: true, ..Options::default() };
+    assert_eq!(with(options.clone(), "  f {|}").keys("Enter").state(), "  f {\n      |\n  }");
+    assert_eq!(with(options, "  ab|").keys("Enter").state(), "  ab\n  |");
+}
+
+#[test]
+fn overwriting() {
+    let mut h = Harness::new("|abc\nd");
+    h.keys("Insert").type_text("xyzw");
+    assert_eq!(h.state(), "xyzw|\nd", "行末を越えたら挿入になる");
+}
+
+#[test]
+fn quoting_inserts_the_key_itself() {
+    check("|", "C-q Tab", "\t|");
+    check("|", "C-q C-a", "\u{1}|");
+    check("|", "C-u 3 C-q Tab", "\t\t\t|");
+    check("|", "C-q a b", "ab|");
+}
+
+#[test]
+fn dynamic_completion_cycles() {
+    let mut h = Harness::new("format fold\nfo| former");
+    h.keys("M-/");
+    assert_eq!(h.state(), "format fold\nfold| former");
+    h.keys("M-/");
+    assert_eq!(h.state(), "format fold\nformat| former");
+    h.keys("M-/");
+    assert_eq!(h.state(), "format fold\nformer| former");
+    h.keys("M-/");
+    assert_eq!(h.message(), "No further dynamic expansion found");
+}
+
+#[test]
+fn sorting_and_trimming() {
+    let mut h = Harness::new("¦b\nc\na\n|z");
+    h.command("sort-lines");
+    assert_eq!(h.text(), "a\nb\nc\nz");
+    let mut h = Harness::new("a  \nb　|\nc");
+    h.command("delete-trailing-whitespace");
+    assert_eq!(h.state(), "a\nb|\nc");
+}
+
+#[test]
+fn a_read_only_buffer_refuses_edits() {
+    let mut h = Harness::new("ab|c");
+    h.keys("C-x C-q");
+    for keys in ["x", "Backspace", "C-k", "C-y", "Enter", "C-t", "C-/", "C-q x"] {
+        assert_eq!(h.keys(keys).message(), "Buffer is read-only", "{keys}");
+    }
+    assert_eq!(h.text(), "abc");
+}

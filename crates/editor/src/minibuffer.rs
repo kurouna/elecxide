@@ -1,0 +1,105 @@
+//! ミニバッファ。1 行の本文を持つ普通のバッファなので、編集のコマンドがそのまま効く。
+
+use std::path::PathBuf;
+
+use text::LineEnding;
+
+use crate::buffer::{Buffer, BufferId};
+use crate::command::{ArgSpec, CommandSpec, Prefix};
+use crate::completion;
+use crate::event::{DirEntry, Request};
+use crate::view::View;
+
+/// 一覧を取ったフォルダ。
+#[derive(Debug)]
+pub(crate) struct Listing {
+    pub dir: PathBuf,
+    pub request: Request,
+    /// 届くまでは空。
+    pub entries: Vec<DirEntry>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Minibuffer {
+    /// 確定したら実行するコマンドと、これまでに集まった引数。
+    pub command: &'static CommandSpec,
+    pub args: Vec<String>,
+    pub prefix: Option<Prefix>,
+    /// 尋ね始める前の「直前のコマンド」。
+    pub previous: Option<&'static CommandSpec>,
+    /// 尋ね始めたときの、マクロの記録の長さ。
+    pub recorded_at: usize,
+    pub label: String,
+    pub buffer: Buffer,
+    pub view: View,
+    pub candidates: Vec<String>,
+    pub selected: Option<usize>,
+    pub listing: Option<Listing>,
+    /// 受け付けなかった理由。次の打鍵で消える。
+    pub notice: Option<String>,
+    /// 履歴の何番目を見ているか。
+    pub history_at: Option<usize>,
+    /// 候補を作ったときの版。
+    pub completed_at: Option<u64>,
+}
+
+impl Minibuffer {
+    /// 本物のバッファとは重ならない番号。
+    pub const ID: BufferId = BufferId(u32::MAX);
+
+    pub fn new(command: &'static CommandSpec, args: Vec<String>, label: String, initial: String) -> Self {
+        let mut buffer = Buffer::new("*minibuffer*", initial, LineEnding::Lf, usize::MAX);
+        buffer.last_point = buffer.text().len();
+        Self {
+            view: View::new(Self::ID, &buffer),
+            buffer,
+            command,
+            args,
+            prefix: None,
+            previous: None,
+            recorded_at: 0,
+            label,
+            candidates: Vec::new(),
+            selected: None,
+            listing: None,
+            notice: None,
+            history_at: None,
+            completed_at: None,
+        }
+    }
+
+    pub fn spec(&self) -> &'static ArgSpec {
+        &self.command.args[self.args.len()]
+    }
+
+    pub fn input(&self) -> String {
+        self.buffer.text().to_string()
+    }
+
+    pub fn set_input(&mut self, input: &str) {
+        let len = self.buffer.text().len();
+        let mut doc = crate::doc::Doc { buffer: &mut self.buffer, view: &mut self.view };
+        doc.replace_to(0..len, input, crate::undo::EditKind::Paste, input.len());
+    }
+
+    pub fn select(&mut self, steps: i64) {
+        let len = self.candidates.len() as i64;
+        if len > 0 {
+            let from = self.selected.map_or(if steps > 0 { -1 } else { 0 }, |s| s as i64);
+            self.selected = Some((from + steps).rem_euclid(len) as usize);
+        }
+    }
+
+    pub fn selected(&self) -> Option<&str> {
+        self.candidates.get(self.selected?).map(String::as_str)
+    }
+
+    /// Tab。共通の部分まで補い、補えるものが無ければ候補を順に選ぶ。`typed` は候補と比べる部分。
+    pub fn complete(&mut self, keep: &str, typed: &str) {
+        let candidates: Vec<&str> = self.candidates.iter().map(String::as_str).collect();
+        match completion::common_prefix(&candidates, typed) {
+            Some(common) => self.set_input(&format!("{keep}{common}")),
+            None => self.select(1),
+        }
+    }
+}

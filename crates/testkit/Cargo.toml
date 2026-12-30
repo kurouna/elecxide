@@ -1,0 +1,17 @@
+[package]
+name = "testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+editor.workspace = true
+text.workspace = true
+
+[lints]
+workspace = true

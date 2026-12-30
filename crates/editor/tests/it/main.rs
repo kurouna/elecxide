@@ -1,0 +1,16 @@
+mod edit;
+mod extension;
+mod files;
+mod frame;
+mod keymap;
+mod keys;
+mod kill;
+mod macros;
+mod mark;
+mod minibuffer;
+mod monkey;
+mod motion;
+mod replace;
+mod search;
+mod undo;
+mod windows;
