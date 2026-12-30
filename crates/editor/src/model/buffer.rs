@@ -101,7 +101,9 @@ pub struct Buffer {
     pub last_point: usize,
     /// このバッファだけのキー。
     pub(crate) layer: Option<Layer>,
-    /// 書き終えるコマンドと、その名前。短い文を書く所だけが持つ。
+    /// ファイルを持たないバッファが属するフォルダ。ここからファイルを探し、ブランチを出す。
+    pub(crate) folder: Option<PathBuf>,
+    /// ここで使うコマンドと、その名前。モードラインに出す。
     pub(crate) actions: &'static [(&'static str, &'static str)],
     /// 一覧なら、行ごとの行き先。
     pub(crate) listing: Option<Listing>,
@@ -144,6 +146,7 @@ impl Buffer {
             fonts: Vec::new(),
             last_point: 0,
             layer: None,
+            folder: None,
             actions: &[],
             listing: None,
             highlights: Highlights::default(),
@@ -181,10 +184,11 @@ impl Buffer {
         name: String,
         layer: Layer,
         actions: &'static [(&'static str, &'static str)],
+        folder: PathBuf,
         line_ending: LineEnding,
     ) -> Self {
         let buffer = Self::new(name, String::new(), UTF8.into(), line_ending);
-        Self { kind: BufferKind::Note, layer: Some(layer), actions, ..buffer }
+        Self { kind: BufferKind::Note, layer: Some(layer), folder: Some(folder), actions, ..buffer }
     }
 
     /// サイドバーの中身。
@@ -226,7 +230,7 @@ impl Buffer {
         if self.layer.take().is_some() {
             // 一覧を書き出したら、ふつうに編集できるファイルになる
             (self.listing, self.read_only, self.truncate_lines) = (None, false, None);
-            self.actions = &[];
+            (self.actions, self.folder) = (&[], None);
         }
         self.kind = BufferKind::File;
         self.path = Some(path);
@@ -239,7 +243,7 @@ impl Buffer {
     }
 
     pub fn dir(&self) -> Option<&Path> {
-        self.path.as_deref()?.parent()
+        self.path.as_deref().map_or(self.folder.as_deref(), Path::parent)
     }
 
     pub fn text(&self) -> &Text {

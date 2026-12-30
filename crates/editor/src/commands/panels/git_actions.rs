@@ -8,6 +8,7 @@ use settings::Setting;
 use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::commands::panels::git_panel::GIT;
 use crate::commands::{INTERNAL, prompt};
 use crate::editor::Editor;
 use crate::event::{Reply, Request, Task};
@@ -16,6 +17,7 @@ use crate::model::buffer::{Buffer, BufferId};
 use crate::model::listing::{GitItem, Page, Target};
 use crate::outside::files::{Pane, Spot};
 use crate::outside::jobs::Answer;
+use crate::outside::paths;
 
 pub(in crate::commands) const MESSAGE_LAYER: Layer = Layer("git-commit");
 pub(in crate::commands) const DIFF_LAYER: Layer = Layer("git-diff");
@@ -29,6 +31,13 @@ const FINISH: &[(&str, &str)] = &[
     ("git-commit-cancel", "Cancel"),
 ];
 const DIFF: &str = "*Git Diff*";
+/// 差分の上で使うコマンドと、その名前。
+const READ: &[(&str, &str)] = &[
+    ("diff-next-hunk", "Next"),
+    ("diff-previous-hunk", "Previous"),
+    ("listing-visit", "Visit"),
+    ("quit-window", "Quit"),
+];
 
 /// 走っている、保管庫を変える操作。
 #[derive(Debug)]
@@ -58,15 +67,15 @@ pub(crate) struct Asked {
     request: Request,
     /// 見出しと、行の飛び先になるファイル。
     title: String,
+    root: PathBuf,
     file: Option<PathBuf>,
     pane: Pane,
 }
 
 /// 信頼するか。もう信頼しているか、信頼の要らない操作なら尋ねない。
 const TRUST: ArgSpec = prompt::yes_or_no(|ask| {
-    let root = ask.editor.repository().map(|(root, _)| root.to_owned()).unwrap_or_default();
-    let name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned();
-    format!("Trust {name}? Git will run its hooks and configured programs (y or n) ")
+    let root = ask.editor.repository().map(|(root, _)| paths::abbreviate(root, &ask.editor.env));
+    format!("Trust {}? Git will run its hooks and configured programs (y or n) ", root.unwrap_or_default())
 })
 .needed(needs_trust);
 
@@ -88,7 +97,15 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("git-commit", "Write a message and commit every change", INTERNAL, |c| {
         let root = trusted(c)?;
+        let (count, branch) = c
+            .editor
+            .repository()
+            .and_then(|(_, status)| status)
+            .map_or_else(|| (0, None), |status| (status.entries.len(), status.branch.clone()));
         c.editor.write_message(root);
+        let files = if count == 1 { "1 file".to_owned() } else { format!("{count} files") };
+        let place = branch.map(|b| format!(" on {b}")).unwrap_or_default();
+        c.echo(format!("Commit {files}{place}: type a message"));
         Ok(())
     })
     .requires(|e| {
@@ -296,7 +313,7 @@ pub(in crate::commands) fn choose(
             let operation = Operation::Diff { commit, path, is_new: change.is_new() };
             let request = c.editor.start_git(root, operation, |e, answer, _| e.show_diff(answer));
             let pane = if stay { Pane::Peek } else { Pane::Here };
-            c.editor.features.git.diff = Some(Asked { request, title, file, pane });
+            c.editor.features.git.diff = Some(Asked { request, title, root: root.to_owned(), file, pane });
             Ok(())
         }
     }
@@ -330,6 +347,9 @@ impl Editor {
             page.line(line.text, face.map(|face| (0..line.text.len(), face)), target);
         }
         let id = self.fill_listing(DIFF, DIFF_LAYER, page);
+        if let Some(buffer) = self.buffers.get_mut(id) {
+            (buffer.folder, buffer.actions) = (Some(asked.root), READ);
+        }
         self.visit(id, asked.pane, None);
     }
 
@@ -397,13 +417,13 @@ impl Editor {
         });
     }
 
-    /// 説明を書くバッファを出す。書きかけがあれば、その続き。
+    /// 説明を書くバッファを出す。書きかけがあれば、その続き。何を記録するか見えるよう、サイドバーは残す。
     fn write_message(&mut self, root: PathBuf) {
-        self.leave_panel(true);
+        self.rest_panel();
         let old = self.features.git.message.take().filter(|(_, r)| *r == root).map(|(id, _)| id);
         let id = old.unwrap_or_else(|| {
             let name = self.buffers.unique_name(MESSAGE, None);
-            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, self.env.line_ending))
+            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, root.clone(), self.env.line_ending))
         });
         self.features.git.message = Some((id, root));
         self.visit(id, Pane::Here, None);
@@ -411,7 +431,12 @@ impl Editor {
 
     fn close_message(&mut self) {
         if let Some((id, _)) = self.features.git.message.take() {
+            let was_writing = self.windows.focused_view().buffer == id;
             self.remove_buffer(id);
+            // 続けて送れるよう、書き始めた所へ戻る
+            if was_writing && self.features.panels.is_shown(&GIT) {
+                self.open_panel(&GIT);
+            }
         }
     }
 }

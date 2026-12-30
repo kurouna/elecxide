@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
-use constants::display::{BOTTOM_LINES, FALLBACK_COLUMNS, FALLBACK_ROWS, MODE_LINE_LINES, TAB_BAR_LINES};
+use constants::display::{
+    BOTTOM_LINES, FALLBACK_COLUMNS, FALLBACK_ROWS, MODE_LINE_LINES, TAB_BAR_LINES, TEXT_EDGE,
+};
 use serde_json::Value;
 use settings::{Setting, Settings};
 use style::Face;
@@ -336,6 +338,11 @@ impl Editor {
         Rect { y, height: (rect.height - line).max(0.), ..rect }
     }
 
+    /// 本文の上と下の余白。
+    pub(crate) fn edge(&self) -> f32 {
+        (self.display.viewport.line_height * TEXT_EDGE).round()
+    }
+
     /// 文字を打つ所。
     pub(crate) fn input_place(&self) -> Place {
         if self.mode.prompt().is_some() { Place::Field } else { Place::Window(self.windows.focus()) }
@@ -361,10 +368,16 @@ impl Editor {
         } else {
             (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
         };
+        let (edge, line_height) = (self.edge(), self.display.viewport.line_height);
         let screen = Screen {
-            rows: (body.height / self.display.viewport.line_height).max(1.),
+            rows: ((body.height - edge * 2.) / line_height).max(1.),
+            edge: edge / line_height,
             gutter,
-            width: if place == Place::Field { self.field(&*measure).1 } else { body.width - gutter },
+            width: if place == Place::Field {
+                self.field(&*measure).1
+            } else {
+                body.width - gutter - self.right_margin(&*measure)
+            },
             wrap,
             tab_width: self.settings().tab_width,
         };

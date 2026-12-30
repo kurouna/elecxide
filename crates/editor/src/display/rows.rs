@@ -15,7 +15,9 @@ use crate::outside::host::Measure;
 /// 本文を出す場所。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Screen {
-    /// 見える段の数 (端数あり)。
+    /// 上と下の余白の高さ。段の高さに対する割合。
+    pub edge: f32,
+    /// 余白を除いた所に見える段の数 (端数あり)。
     pub rows: f32,
     /// 本文の左の余白。
     pub gutter: f32,

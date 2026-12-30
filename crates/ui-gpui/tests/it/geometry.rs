@@ -23,6 +23,8 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
         body: Rect { x: 0., y: 0., width: 100., height: 100. },
         fonts: Vec::new(),
+        edge: 0.,
+        right: 12.,
         gutter: 5.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
         hidden: 0.5,
@@ -163,7 +165,7 @@ fn the_caret_stays_inside_its_pane() {
     assert_eq!((caret.clip, caret.pane), (f.windows[0].body, f.windows[0].body));
     // 横に送ったら、行番号の上には出さない
     f.windows[0].rows[1].scroll_x = 4.;
-    assert_eq!(G.caret(&f, &CELLS).expect("caret").clip.x, 5.);
+    assert_eq!(G.caret(&f, &CELLS).expect("caret").clip.x, 7., "切れた字は見せず、印を置く");
     // 上書きなら文字の幅、行の終わりでは数字の幅
     f.windows[0].mode_line.is_overwrite = true;
     assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 2.);
@@ -183,4 +185,30 @@ fn a_title_above_moves_everything_below_it() {
     assert_eq!(G.hit(&f, &CELLS, 50., 105.), Some(Hit::Text(w.id)));
     let (_, at) = G.mode_line(w, 2., &CELLS).into_iter().find(|(s, _)| s.action.is_some()).expect("segment");
     assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
+}
+
+/// 折り返さない段は、右の余白の手前で、文字の途中でない所で切り、続きがある印を置く。
+#[test]
+fn a_long_row_is_cut_between_letters() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    let clip = |w: &WindowFrame| G.row_clip(w, &w.rows[0], 2., &CELLS);
+    w.rows[0].text = "a".repeat(83);
+    assert_eq!(clip(w), (w.body, [false, false]), "余白の手前にちょうど収まる");
+    w.rows[0].text = "あ".repeat(50);
+    let (rect, cuts) = clip(w);
+    assert_eq!((rect.x + rect.width, cuts), (85., [false, true]));
+    w.rows[0].scroll_x = 3.;
+    let (rect, cuts) = clip(w);
+    assert_eq!((rect.x, rect.x + rect.width, cuts), (8., 86., [true, true]));
+    w.mode_line.wrap = Some("Wrap");
+    assert_eq!(clip(w).1, [true, false], "折り返した段の終わりの空白");
+}
+
+#[test]
+fn text_starts_below_the_upper_margin() {
+    let mut f = frame(None);
+    f.windows[0].edge = 6.;
+    assert_eq!(G.row_y(&f.windows[0], 1), 11.);
+    assert_eq!(G.hit(&f, &CELLS, 50., 2.), Some(Hit::Text(WindowId(7))));
 }

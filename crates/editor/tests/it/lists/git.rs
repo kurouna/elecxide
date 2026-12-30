@@ -96,6 +96,11 @@ fn touch(h: &mut Harness) {
     let _ = h.send(Input::Host(HostEvent::Touched));
 }
 
+/// 選んでいるペイン。
+fn shown(h: &Harness) -> WindowFrame {
+    h.frame().windows.into_iter().find(|w| w.is_active).expect("active")
+}
+
 fn buffer_name(h: &Harness) -> String {
     h.editor.buffer().name.clone()
 }
@@ -139,6 +144,8 @@ fn a_diff_leads_to_the_text() {
     go_to(&mut h, "one.rs");
     h.keys("Enter");
     assert_eq!((buffer_name(&h).as_str(), panel(&h).is_none()), ("*Git Diff*", true));
+    let actions: Vec<_> = shown(&h).mode_line.actions.into_iter().map(|(_, text)| text).collect();
+    assert_eq!(actions, ["n Next", "p Previous", "f Visit", "q Quit"]);
     h.keys("n n");
     assert_eq!(h.state(), "src/one.rs\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n|@@ -9 +9 @@\n-d\n+e");
     h.keys("n p j j j Enter");
@@ -151,11 +158,13 @@ fn a_message_is_written_in_a_buffer() {
     h.keys("c");
     assert_eq!(buffer_name(&h), "*Git Commit*");
     assert!(h.editor.accepts_text());
-    let actions = h.frame().windows[0].mode_line.actions.clone();
+    assert!(panel(&h).is_some(), "何を記録するか見えたまま書ける");
+    assert_eq!(bottom(&h), "Commit 3 files on main: type a message");
+    let actions = shown(&h).mode_line.actions;
     let expected = [
-        ("git-commit-finish", "Commit C-c C-c"),
-        ("git-commit-and-push", "Commit & push C-c C-p"),
-        ("git-commit-cancel", "Cancel C-c C-k"),
+        ("git-commit-finish", "C-c C-c Commit"),
+        ("git-commit-and-push", "C-c C-p Commit & push"),
+        ("git-commit-cancel", "C-c C-k Cancel"),
     ];
     assert_eq!(actions, expected.map(|(command, text)| (command, text.to_owned())));
     h.keys("C-c C-c");
@@ -164,7 +173,7 @@ fn a_message_is_written_in_a_buffer() {
     h.keys("C-c C-p");
     let expected = [Operation::Commit { message: "feat: 三".into() }, Operation::Push { publish: None }];
     assert_eq!(repository.borrow().written, expected);
-    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("test.txt", "Pushed"));
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("Git", "Pushed"));
 }
 
 #[test]
@@ -178,7 +187,7 @@ fn a_failed_commit_keeps_the_message() {
     h.keys("C-c g c");
     assert_eq!(h.state(), "x|", "続きから書ける");
     h.keys("C-c C-k");
-    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("test.txt", "Commit canceled"));
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("Git", "Commit canceled"));
     assert_eq!(repository.borrow().written.len(), 1);
 }
 
@@ -186,7 +195,7 @@ fn a_failed_commit_keeps_the_message() {
 fn writing_asks_for_trust_once() {
     let (mut h, repository) = harness(false);
     h.keys("s P");
-    assert!(bottom(&h).starts_with("Trust work?"), "{}", bottom(&h));
+    assert!(bottom(&h).starts_with("Trust "), "{}", bottom(&h));
     h.keys("n");
     assert_eq!(bottom(&h), "Not trusted: nothing was done");
     h.keys("P y");
@@ -214,19 +223,19 @@ fn a_repository_that_could_run_programs_is_not_read() {
 fn a_change_can_be_thrown_away() {
     let (mut h, repository) = harness(true);
     go_to(&mut h, "one.rs");
-    h.keys("R");
+    h.keys("x");
     assert_eq!(bottom(&h), "Discard the changes of src/one.rs? (y or n) ");
     h.keys("n");
     assert!(repository.borrow().written.is_empty());
-    h.keys("R y");
+    h.keys("x y");
     assert_eq!(repository.borrow().written, [Operation::Restore { path: "src/one.rs".into() }]);
     go_to(&mut h, "test.txt");
-    h.keys("R y");
+    h.keys("x y");
     assert_eq!(repository.borrow().written.len(), 1, "git は使わない");
     assert!(!h.files.contains_key(&root().join("test.txt")));
     go_to(&mut h, "new.rs");
     h.files.insert(root().join("new.rs"), h.files[&root().join("src/one.rs")].clone());
-    h.keys("R y");
+    h.keys("x y");
     let forget = Operation::Forget { path: "new.rs".into(), from: None };
     assert_eq!(repository.borrow().written.last(), Some(&forget));
     assert!(!h.files.contains_key(&root().join("new.rs")), "記録から外して、ごみ箱へ");
@@ -235,7 +244,7 @@ fn a_change_can_be_thrown_away() {
 #[test]
 fn throwing_away_a_new_file_needs_no_trust() {
     let (mut h, _) = harness(false);
-    h.keys("R");
+    h.keys("x");
     assert_eq!(bottom(&h), "Move test.txt to the trash? (y or n) ");
     h.keys("y");
     assert!(!h.files.contains_key(&root().join("test.txt")));
@@ -246,7 +255,7 @@ fn throwing_away_a_new_file_needs_no_trust() {
 fn what_cannot_be_done_says_so() {
     let (mut h, repository) = harness(true);
     h.keys("s M-<");
-    h.keys("R");
+    h.keys("x");
     assert_eq!(bottom(&h), "No changed file on this line");
     repository.borrow_mut().status = "# branch.oid 1\0# branch.head (detached)\0".into();
     h.keys("g c");

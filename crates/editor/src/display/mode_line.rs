@@ -59,7 +59,9 @@ pub struct Selected {
 pub struct ModeLine {
     /// サイドバーなら、出したままにするか。
     pub pinned: Option<bool>,
-    /// 短い文を書く所なら、書き終えるコマンドと、その名前とキー。
+    /// 作って見せる一覧。文字コードや言語は意味が無いので出さない。
+    pub is_list: bool,
+    /// ここで使うコマンドと、そのキーと名前。
     pub actions: Vec<(&'static str, String)>,
     /// 折り返し方。折り返さなければ `None`。
     pub wrap: Option<&'static str>,
@@ -94,11 +96,11 @@ impl ModeLine {
     /// 左に寄せるものと、右に寄せるもの。
     pub fn segments(&self) -> [Vec<Segment>; 2] {
         if let Some(is_pinned) = self.pinned {
-            let pin = if is_pinned { "unpin" } else { "pin" };
+            let (pin, tone) = if is_pinned { ("pinned", Tone::Plain) } else { ("pin", Tone::Quiet) };
             return [
                 vec![Segment::new(0, Tone::Strong, &self.name)],
                 vec![
-                    Segment::new(1, Tone::Quiet, pin).runs("panel-toggle-pin"),
+                    Segment::new(1, tone, pin).runs("panel-toggle-pin"),
                     Segment::new(0, Tone::Quiet, "×").runs("delete-window"),
                 ],
             ];
@@ -134,11 +136,11 @@ impl ModeLine {
     }
 
     fn right(&self) -> Vec<Segment> {
-        if !self.actions.is_empty() {
-            let segment = |(command, text): &(&'static str, String)| Segment::plain(1, text).runs(command);
-            return self.actions.iter().map(segment).collect();
-        }
         let branch = self.branch.as_ref().map(|b| Segment::plain(3, b).runs("toggle-git-sidebar"));
+        if self.is_list || !self.actions.is_empty() {
+            let segment = |(command, text): &(&'static str, String)| Segment::plain(1, text).runs(command);
+            return branch.into_iter().chain(self.actions.iter().map(segment)).collect();
+        }
         let wrap = self.wrap.map(|wrap| {
             let is_word = wrap == WRAPS_WORDS;
             Segment::plain(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
@@ -173,7 +175,7 @@ impl Editor {
         let keymap = self.keyboard.keymaps.layer(layer);
         let shown = |(command, label): &(&'static str, &str)| {
             let key = keymap.keys_of(command).into_iter().next().unwrap_or_default();
-            (*command, format!("{label} {key}"))
+            (*command, format!("{key} {label}"))
         };
         buffer.actions.iter().map(shown).collect()
     }
@@ -213,6 +215,7 @@ impl Editor {
         });
         ModeLine {
             pinned: None,
+            is_list: buffer.listing.is_some(),
             actions: self.actions_of(buffer),
             wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
             name: buffer.name.clone(),

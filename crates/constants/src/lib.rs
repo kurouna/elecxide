@@ -80,6 +80,10 @@ pub mod display {
     pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
     /// 端と文字の間の余白。数字の幅に対する割合。本文、モードライン、ミニバッファで同じものを使う。
     pub const TEXT_MARGIN: f32 = 1.;
+    /// 本文の右の余白。スクロールバーはこの中に出る。
+    pub const RIGHT_MARGIN: f32 = 2.;
+    /// 本文の上と下の余白。行の高さに対する割合。
+    pub const TEXT_EDGE: f32 = 0.3;
     /// タブの帯、モードライン、いちばん下の行の高さ。行の高さに対する割合。
     pub const TAB_BAR_LINES: f32 = 1.4;
     pub const MODE_LINE_LINES: f32 = 1.2;
@@ -177,7 +181,8 @@ pub mod ui {
     /// モードラインの、無くても困らない文字の濃さ。
     pub const QUIET: f32 = 0.7;
     pub const BADGE_RADIUS: f32 = 3.;
-    pub const SCROLLBAR_WIDTH: f32 = 12.;
+    /// スクロールバーのつまみの、両側の余白。
+    pub const THUMB_INSET: f32 = 3.;
     /// 巨大なファイルでもつかめる大きさ。
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
     pub const PADDING: f32 = 6.;

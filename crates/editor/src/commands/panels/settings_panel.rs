@@ -18,6 +18,8 @@ pub(in crate::commands) const LAYER: Layer = Layer("settings-panel");
 pub(crate) struct SettingsPanel {
     /// 絞り込む言葉。空なら、すべて見せる。
     filter: String,
+    /// 絞り込んで最初に見つかった項目の番号。
+    at: Option<usize>,
     version: u64,
 }
 
@@ -28,7 +30,7 @@ pub(in crate::commands) const SETTINGS: PanelSpec = PanelSpec {
     layer: Some(LAYER),
     stamp: |e| vec![e.features.settings_panel.version, e.settings_version],
     build,
-    follow: panel::STAYS,
+    follow: |e, _| e.features.settings_panel.at,
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
@@ -99,6 +101,7 @@ pub(in crate::commands) fn change(c: &mut Context<'_>, key: &str) -> CommandResu
 fn build(e: &mut Editor) -> Page {
     let filter = e.features.settings_panel.filter.to_lowercase();
     let words: Vec<_> = filter.split_whitespace().collect();
+    e.features.settings_panel.at = None;
     let mut page = Page::default();
     if !words.is_empty() {
         let note = format!("Filter: {filter}");
@@ -119,6 +122,10 @@ fn build(e: &mut Editor) -> Page {
         let more = More { is_open: Some(is_open), ..More::default() };
         page.node(section.title, [(0..section.title.len(), Face::Heading)], target, more);
         if is_open {
+            if !words.is_empty() {
+                let first = page.next_index();
+                e.features.settings_panel.at.get_or_insert(first);
+            }
             found.into_iter().for_each(|setting| item(e, &mut page, setting));
         }
     }
@@ -149,5 +156,6 @@ impl Editor {
     fn filter_settings(&mut self, words: &str) {
         self.features.settings_panel.filter = words.trim().to_owned();
         self.features.settings_panel.version += 1;
+        self.features.panels.follow_again(&SETTINGS);
     }
 }

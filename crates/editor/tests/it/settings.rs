@@ -172,6 +172,7 @@ fn installed_fonts_are_offered() {
 fn a_buffer_can_have_its_own_font() {
     let mut h = Harness::new(&format!("|{}\nnext", "a".repeat(100)));
     h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
+    let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1. });
     h.keys("C-x 2");
     h.command("get-font");
     assert_eq!(h.message(), "Buffer font: default (Default)");

@@ -264,6 +264,12 @@ impl Editor {
         }
     }
 
+    /// サイドバーを出したまま、本文に戻る。
+    pub(in crate::commands) fn rest_panel(&mut self) {
+        self.features.panels.origin = None;
+        self.windows.focus_target();
+    }
+
     /// 留めていても隠す。
     pub(in crate::commands) fn close_panel(&mut self) {
         if let Some(window) = self.windows.focused_dock() {

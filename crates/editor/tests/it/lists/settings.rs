@@ -98,6 +98,7 @@ fn sections_close_and_words_narrow() {
     h.type_text("git trust");
     let texts = |h: &Harness| panel(h).rows.into_iter().map(|r| r.text).collect::<Vec<_>>();
     assert_eq!(texts(&h), ["Filter: git trust", "▾ Files", "    Trusted Git repositories"]);
+    assert_eq!(panel(&h).cursor.map(|c| c.row), Some(2), "最初に見つかった項目を選ぶ");
     h.keys("Enter");
     assert_eq!(texts(&h).len(), 3);
     h.keys("/");

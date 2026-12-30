@@ -12,7 +12,7 @@ fn lines(h: &Harness) -> Vec<String> {
     panel(h)
         .rows
         .into_iter()
-        .map(|r| r.text.trim().to_owned() + r.tail.as_ref().map_or("", |_| " *"))
+        .map(|r| [r.text.trim(), r.tail.as_ref().map_or("", |(tail, _)| tail)].join(" ").trim().to_owned())
         .collect()
 }
 
@@ -32,7 +32,7 @@ fn edited() -> Harness {
 fn edits_are_listed_from_the_newest() {
     let mut h = edited();
     h.keys("C-c u");
-    assert_eq!(lines(&h), ["+xy", "−cd", "+cd", "+", "+ab", "Original text *"], "* は保存した時点");
+    assert_eq!(lines(&h), ["+xy ●", "−cd", "+cd", "+", "+ab", "Original text saved"], "● は今の本文");
     assert_eq!(line(&h), "+xy");
     h.keys("q C-/ C-/ C-c u");
     assert_eq!((line(&h).as_str(), lines(&h).len()), ("+cd", 6), "戻した先も残る");
@@ -59,10 +59,10 @@ fn saving_and_long_edits_are_shown() {
     h.type_text("a").keys("C-x C-s").type_text("b");
     h.execute("insert-kill", &["9"]);
     h.keys("C-c u");
-    assert_eq!(lines(&h), ["+b", "+a *", "Original text"]);
+    assert_eq!(lines(&h), ["+b ●", "+a saved", "Original text"]);
     let mut h = Harness::new(&format!("|{}\n{}", "x".repeat(5), "y".repeat(500)));
     h.keys("C-x h C-w C-c u");
-    assert_eq!(lines(&h)[0], format!("−xxxxx⏎{}…", "y".repeat(54)));
+    assert_eq!(lines(&h)[0], format!("−xxxxx⏎{}… ●", "y".repeat(54)));
 }
 
 proptest! {

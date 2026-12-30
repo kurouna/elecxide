@@ -7,12 +7,14 @@ use proptest::prelude::*;
 use settings::Settings;
 use testkit::Harness;
 
-/// 文字の幅で数えて、本文に使える桁 (左の余白とカーソルの 1 桁を除く)。
+/// 文字の幅で数えて、本文に使える桁と、余白 (左 1、右 2) とカーソルの 1 桁を足した幅。
 const COLUMNS: usize = 78;
+const WIDTH: f32 = COLUMNS as f32 + 4.;
 
 fn wrapped(marked: &str) -> Harness {
     let mut h = Harness::new(marked);
     h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
+    let _ = h.send(Input::Resize { width: WIDTH, height: 26., line_height: 1. });
     h
 }
 

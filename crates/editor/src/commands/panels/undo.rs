@@ -53,11 +53,16 @@ fn build(e: &mut Editor) -> Page {
     for moment in buffer.moments() {
         let (text, spans) = summary(&moment);
         let more = More {
-            tail: moment.is_saved.then(|| ("saved".to_owned(), Face::Comment)),
+            tail: match (moment.is_current, moment.is_saved) {
+                (true, true) => Some(("● saved".to_owned(), Face::Modified)),
+                (true, false) => Some(("●".to_owned(), Face::Modified)),
+                (false, true) => Some(("saved".to_owned(), Face::Comment)),
+                (false, false) => None,
+            },
             hint: match moment.edits {
                 0 => "The text before the first edit".into(),
-                1 => "1 edit".into(),
-                n => format!("{n} edits at once"),
+                1 => "Enter goes to the text just after this edit".into(),
+                n => format!("Enter goes to the text just after these {n} edits"),
             },
             ..More::default()
         };

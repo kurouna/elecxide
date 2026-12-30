@@ -2,13 +2,13 @@
 
 use std::rc::Rc;
 
-use constants::ui::{BADGE_RADIUS, BORDER, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
+use constants::ui::{BADGE_RADIUS, BORDER, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET, THUMB_INSET};
 use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, places};
-use crate::layout::geometry::Geometry;
+use crate::layout::geometry::{CUT, Geometry};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -117,6 +117,9 @@ impl Painter {
     fn window(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
         let body = w.body;
         window.with_content_mask(Some(ContentMask { bounds: bounds(body) }), |window| {
+            // 今いる行の番号は、明るくする
+            let current = w.cursor.filter(|_| w.is_active).map(|c| w.rows[c.row].line);
+            let here = self.theme.color(Part::Foreground).faded(QUIET);
             for (i, row) in w.rows.iter().enumerate() {
                 let y = self.geometry.row_y(w, i);
                 if let Some(tint) = row.tint
@@ -126,12 +129,17 @@ impl Painter {
                 }
                 let margin = self.frame.margin;
                 if let Some((tail, face)) = &row.tail
-                    && let Some(x) = self.geometry.tail(w, row, margin, &self.metrics)
+                    && let Some(x) = self.geometry.tail(w, row, &self.metrics)
                 {
                     let color = self.theme.style(*face).color.unwrap_or(self.theme.color(Part::Foreground));
                     self.label(tail, x, y, color, window, cx);
                 }
-                let text = self.geometry.row_clip(w, row, margin, &self.metrics);
+                let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
+                let places = [text.x - self.metrics.x_at(CUT, CUT.len()), text.x + text.width];
+                for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
+                    let quiet = self.theme.color(Part::Foreground).faded(QUIET);
+                    self.label(CUT, x, y, quiet, window, cx);
+                }
                 window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
                     let x = w.rect.x + w.gutter - row.scroll_x;
                     self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
@@ -144,7 +152,7 @@ impl Painter {
                         &number,
                         w.rect.x + w.gutter - digit - width,
                         y,
-                        self.theme.color(Part::LineNumber),
+                        if current == Some(row.line) { here } else { self.theme.color(Part::LineNumber) },
                         window,
                         cx,
                     );
@@ -171,7 +179,7 @@ impl Painter {
                 );
             }
             if let Some(thumb) = self.geometry.thumb(w) {
-                let inset = Rect { x: thumb.x + 2., width: thumb.width - 4., ..thumb };
+                let inset = Rect { x: thumb.x + THUMB_INSET, width: thumb.width - THUMB_INSET * 2., ..thumb };
                 window.paint_quad(
                     fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)))
                         .corner_radii(px(inset.width / 2.)),

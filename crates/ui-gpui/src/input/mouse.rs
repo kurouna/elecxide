@@ -1,6 +1,5 @@
 //! マウスを、編集器の入力に直す。
 
-use constants::ui::SCROLLBAR_WIDTH;
 use editor::{Action, Axis, Border, BufferId, Input, Rect, WindowId};
 use gpui::{
     Context, CursorStyle, ExternalPaths, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
@@ -130,7 +129,7 @@ impl EditorView {
         let geometry = self.geometry();
         let text = self.frame.windows.iter().filter(|w| !w.is_panel).map(|w| {
             let body = w.body;
-            (Rect { width: (body.width - SCROLLBAR_WIDTH).max(0.), ..body }, CursorStyle::IBeam)
+            (Rect { width: (body.width - w.right).max(0.), ..body }, CursorStyle::IBeam)
         });
         let borders = self.frame.borders.iter().map(|b| {
             let is_row = b.axis == Axis::Row;

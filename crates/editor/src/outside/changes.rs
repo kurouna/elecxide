@@ -25,7 +25,7 @@ pub(crate) struct Changes {
 impl Editor {
     /// 見張るフォルダを、今開いているものに合わせる。
     pub(crate) fn keep_watch(&mut self) {
-        let files = self.buffers.iter().filter_map(|(_, b)| b.dir());
+        let files = self.buffers.iter().filter(|(_, b)| b.path.is_some()).filter_map(|(_, b)| b.dir());
         let repositories = self.projects.answers().filter_map(|p| p.git_dir.as_deref());
         let dirs = files
             .chain(repositories)

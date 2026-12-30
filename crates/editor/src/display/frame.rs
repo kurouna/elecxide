@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, TEXT_MARGIN};
+use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, TEXT_MARGIN};
 use style::Face;
 use text::{Pattern, Text};
 use transform::Rectangle;
@@ -46,6 +46,10 @@ pub struct WindowFrame {
     pub body: Rect,
     /// 本文だけの書体。空なら設定に従う。
     pub fonts: Vec<String>,
+    /// 本文の上と下の余白。上の余白は `body` の中にあり、段はその下から始まる。
+    pub edge: f32,
+    /// 本文の右の余白。スクロールバーの幅でもある。
+    pub right: f32,
     /// 本文の左の余白 (行番号を含む)。
     pub gutter: f32,
     /// 本文の全体の行数。
@@ -203,7 +207,7 @@ impl Editor {
             let layout = self.layout(Place::Window(id), measure);
             let rows = Rows::new(self.buffers[view.buffer].text(), layout);
             let first = rows.top(&view.top);
-            let (last, _) = rows.walk(&first, rows.screen.rows.ceil() as i64);
+            let (last, _) = rows.walk(&first, (rows.screen.rows + rows.screen.edge).ceil() as i64);
             Some((
                 view.buffer,
                 rows.shown_text(&first, view.cursor).start..rows.shown_text(&last, view.cursor).end,
@@ -225,6 +229,11 @@ impl Editor {
     /// 端と文字の間に空ける幅。
     fn margin(&self, measure: &dyn TextMeasure) -> f32 {
         measure.x_at("0", 1) * TEXT_MARGIN
+    }
+
+    /// 本文の右の余白。スクロールバーが出たり消えたりしても折り返しが変わらないよう、いつも空ける。
+    pub(crate) fn right_margin(&self, measure: &dyn TextMeasure) -> f32 {
+        measure.x_at("0", 1) * RIGHT_MARGIN
     }
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
@@ -261,6 +270,8 @@ impl Editor {
             body: self.body(id),
             fonts: buffer.fonts.clone(),
             line_count: buffer.text().line_count(),
+            edge: self.edge(),
+            right: self.right_margin(measure),
             gutter: visual.screen.gutter,
             rows,
             hidden: view.top.hidden as f32,
@@ -288,7 +299,8 @@ impl Editor {
 
     /// 見えている段と、その中のカーソル。
     fn visible_rows(&self, visual: &Rows<'_>, view: &View, marks: &Marks<'_>) -> (Vec<Row>, Option<Cursor>) {
-        let count = (view.top.hidden + f64::from(visual.screen.rows)).ceil() as usize;
+        // 下の余白にも、続きの段がのぞく
+        let count = (view.top.hidden + f64::from(visual.screen.rows + visual.screen.edge)).ceil() as usize;
         let at_cursor = visual.row_at(view.cursor);
         let mut rows = Vec::with_capacity(count);
         let mut cursor = None;

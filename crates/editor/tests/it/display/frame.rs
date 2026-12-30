@@ -192,3 +192,22 @@ fn the_column_is_unknown_far_into_a_huge_line() {
     h.keys("C-e");
     assert_eq!(column(&h), None);
 }
+
+/// 上の余白を押しても 1 つ上の段には行かず、末尾まで動いても下に余白が残る。
+#[test]
+fn text_keeps_away_from_the_upper_and_lower_edges() {
+    let text: String = (0..100).map(|i| format!("{i}\n")).collect();
+    let mut h = Harness::new(&format!("|{text}"));
+    let _ = h.send(Input::Resize { width: 80., height: 400., line_height: 20. });
+    (0..60).for_each(|_| _ = h.keys("C-n"));
+    let w = h.frame().windows.remove(0);
+    let row = w.cursor.expect("cursor").row as f32;
+    assert_eq!(w.edge, 6.);
+    let end = w.edge + (row + 1. - w.hidden) * 20.;
+    assert_eq!(end, w.body.height - w.edge, "最後の段は、下の余白の手前で終わる");
+    let window = h.window();
+    let _ = h.send(Input::Scroll { window, rows: -40. });
+    let first = h.frame().windows[0].rows[0].line;
+    let _ = h.send(Input::Click { window, x: 2., y: 1., extend: false, clicks: 1 });
+    assert_eq!(h.editor.buffer().text().line_of(h.editor.view().cursor()), first);
+}

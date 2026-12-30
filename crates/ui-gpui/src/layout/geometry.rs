@@ -1,6 +1,6 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
-use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, SCROLLBAR_WIDTH, TAB_TITLE_WIDTH};
+use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH};
 use editor::{
     Action, Axis, Border, Bottom, BufferId, Cursor, Frame, Rect, Row, Segment, TabBar, TextMeasure,
     WindowFrame, WindowId,
@@ -75,6 +75,9 @@ pub struct TabPlace {
 pub(crate) fn contains(r: Rect, x: f32, y: f32) -> bool {
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
 }
+
+/// 段が続いているのに切れている印。
+pub const CUT: &str = "…";
 
 impl Geometry {
     /// タブの置き場所。帯からはみ出すものも含む。
@@ -158,7 +161,7 @@ impl Geometry {
     }
 
     pub fn row_y(&self, w: &WindowFrame, row: usize) -> f32 {
-        w.body.y + (row as f32 - w.hidden) * self.line_height
+        w.body.y + w.edge + (row as f32 - w.hidden) * self.line_height
     }
 
     /// スクロールバーのつまみ。1 画面に収まるなら無い。
@@ -167,9 +170,9 @@ impl Geometry {
         let body = w.body;
         let height = (body.height * size as f32).max(MIN_THUMB_HEIGHT).min(body.height);
         Some(Rect {
-            x: body.x + body.width - SCROLLBAR_WIDTH,
+            x: body.x + body.width - w.right,
             y: body.y + (body.height - height) * progress as f32,
-            width: SCROLLBAR_WIDTH,
+            width: w.right,
             height,
         })
     }
@@ -229,18 +232,49 @@ impl Geometry {
         Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
     }
 
-    /// 横に送った段が行番号の上に、長い段が右の端の文字の上に出ない範囲。
-    pub fn row_clip(&self, w: &WindowFrame, row: &Row, margin: f32, measure: &dyn TextMeasure) -> Rect {
-        let body = w.body;
-        let left = if row.scroll_x > 0. { w.rect.x + w.gutter } else { w.rect.x };
-        let right = self.tail(w, row, margin, measure).map_or(body.x + body.width, |x| x - margin);
-        Rect { x: left, width: (right - left).max(0.), ..body }
+    /// 段の文字を見せる範囲と、左と右で切れているか。横に送った段は、行番号の上に出ない。
+    ///
+    /// 切れる側は、印を置く分を空け、文字の途中では切らない。
+    pub fn row_clip(
+        &self,
+        w: &WindowFrame,
+        row: &Row,
+        margin: f32,
+        measure: &dyn TextMeasure,
+    ) -> (Rect, [bool; 2]) {
+        let end = w.body.x + w.body.width;
+        let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
+        let start = w.rect.x + w.gutter;
+        let origin = start - row.scroll_x;
+        // 折り返した段の終わりの空白は、はみ出していてよい
+        let is_cut = w.mode_line.wrap.is_none() && {
+            // どの文字も行の高さより広くないので、短い段は測らずに済む
+            origin + row.text.len() as f32 * self.line_height > limit
+                && origin + measure.x_at(&row.text, row.text.len()) > limit
+        };
+        let mark = measure.x_at(CUT, CUT.len());
+        let byte_at = |x: f32| measure.byte_at(&row.text, x - origin);
+        let x_at = |byte: usize| measure.x_at(&row.text, byte) + origin;
+        let is_scrolled = row.scroll_x > 0.;
+        let left = if is_scrolled {
+            let at = byte_at(start + mark);
+            let next = row.text[at..].chars().next().map_or(at, |c| at + c.len_utf8());
+            x_at(next)
+        } else {
+            w.rect.x
+        };
+        let right = match (is_cut, row.tail.is_some()) {
+            (true, _) => x_at(byte_at(limit - mark)),
+            (false, true) => limit,
+            (false, false) => end,
+        };
+        (Rect { x: left, width: (right - left).max(0.), ..w.body }, [is_scrolled, is_cut])
     }
 
     /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
-    pub fn tail(&self, w: &WindowFrame, row: &Row, margin: f32, measure: &dyn TextMeasure) -> Option<f32> {
+    pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
         let (tail, _) = row.tail.as_ref()?;
-        let right = w.body.x + w.body.width - margin;
+        let right = w.body.x + w.body.width - w.right;
         Some((right - measure.x_at(tail, tail.len())).max(w.body.x + w.body.width / 2.))
     }
 
@@ -258,7 +292,7 @@ impl Geometry {
             place: Place::Pane(w.id, w.buffer),
             rect: self.cursor(&row, is_block, measure),
             is_block,
-            clip: self.row_clip(w, &w.rows[w.cursor?.row], frame.margin, measure),
+            clip: self.row_clip(w, &w.rows[w.cursor?.row], frame.margin, measure).0,
             pane: w.body,
         })
     }
