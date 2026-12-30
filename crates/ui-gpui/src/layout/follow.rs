@@ -56,7 +56,7 @@ fn shift(old: (&WindowFrame, Geometry), new: (&WindowFrame, Geometry)) -> Point 
     let first = |w: &WindowFrame| w.rows.first().map_or((0, 0), |r| (r.line, r.start));
     let down = kept.unwrap_or_else(|| {
         let ((from, _), (to, _)) = (first(was), first(now));
-        let away = (from.abs_diff(to) as f32 * after.line_height).max(after.body(now).height);
+        let away = (from.abs_diff(to) as f32 * after.line_height).max(now.body.height);
         if first(now) > first(was) { -away } else { away }
     });
     Point::new(across, down)
@@ -75,7 +75,7 @@ pub fn seen(
         Some(caret) => (caret.place, caret.pane),
         None => {
             let w = active()?;
-            (Place::Pane(w.id, w.buffer), new.geometry.body(w))
+            (Place::Pane(w.id, w.buffer), w.body)
         }
     };
     let moved = old.and_then(|old| {

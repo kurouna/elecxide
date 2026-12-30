@@ -37,6 +37,8 @@ pub struct WindowFrame {
     /// サイドバーの中身。
     pub is_panel: bool,
     pub rect: Rect,
+    /// `rect` のうち、本文の段が並ぶ所。残りの 1 行がモードラインで、サイドバーでは題として上にある。
+    pub body: Rect,
     /// 本文だけの書体。空なら設定に従う。
     pub fonts: Vec<String>,
     /// 本文の左の余白 (行番号を含む)。
@@ -299,6 +301,7 @@ impl Editor {
             is_active,
             is_panel: buffer.kind == BufferKind::Panel,
             rect,
+            body: self.body(id),
             fonts: buffer.fonts.clone(),
             line_count: buffer.text().line_count(),
             gutter: visual.screen.gutter,

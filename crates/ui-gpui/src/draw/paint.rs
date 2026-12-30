@@ -45,8 +45,7 @@ impl Painter {
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
                 // 書体が違うのは本文だけで、モードラインはどのペインも同じにする
                 Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, window, cx);
-                let body = self.geometry.body(w);
-                self.mode_line(w, body.y + body.height, window, cx);
+                self.mode_line(w, window, cx);
             });
         }
         self.frame.tabs.iter().for_each(|bar| self.tabs(bar, window, cx));
@@ -96,7 +95,7 @@ impl Painter {
     }
 
     fn window(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
-        let body = self.geometry.body(w);
+        let body = w.body;
         window.with_content_mask(Some(ContentMask { bounds: bounds(body) }), |window| {
             for (i, row) in w.rows.iter().enumerate() {
                 let y = self.geometry.row_y(w, i);
@@ -182,16 +181,16 @@ impl Painter {
         self.text(&shaped, x, y, window, cx);
     }
 
-    fn mode_line(&self, w: &WindowFrame, y: f32, window: &mut Window, cx: &mut App) {
+    fn mode_line(&self, w: &WindowFrame, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
         let (background, foreground) = if w.is_active {
             (t.color(Part::ModeLineBackground), t.color(Part::ModeLineForeground))
         } else {
             (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
         };
-        window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(background)));
+        window.paint_quad(fill(bounds(self.geometry.mode_line_rect(w)), hsla(background)));
         for (segment, at) in self.geometry.mode_line(w, &self.metrics) {
-            self.label(&segment.text, at.x, y, foreground, window, cx);
+            self.label(&segment.text, at.x, at.y, foreground, window, cx);
         }
     }
 

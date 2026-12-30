@@ -160,8 +160,9 @@ fn a_click_chooses() {
     h.keys("C-x 3 C-c c s C-g");
     let w = frame_of(&h, "Recent Files");
     let press = |h: &mut Harness, window: WindowId, y: f32| {
-        let _ = h.send(Input::Click { window, x: w.rect.x + 1., y: w.rect.y + y, extend: false, clicks: 1 });
+        let _ = h.send(Input::Click { window, x: w.rect.x + 1., y: w.body.y + y, extend: false, clicks: 1 });
     };
+    assert_eq!(w.body.y, w.rect.y + 1., "題は上");
     press(&mut h, w.id, 1.5);
     assert_eq!(shown(&h), ["test.txt", "a.txt"], "最後に選んだ本文のペインに出る");
     assert_eq!(panels(&h), [("Recent Files".into(), false)]);

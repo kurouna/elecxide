@@ -295,11 +295,17 @@ impl Editor {
         self.windows.rects(self.window_area(), self.header_height())
     }
 
-    /// ペインに見える本文の段の数 (端数あり)。モードラインの 1 行を除く。
-    pub(crate) fn rows_of(&self, window: WindowId) -> f32 {
-        let rects = self.rects();
-        let height = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.height);
-        (height / self.display.viewport.line_height - 1.).max(1.)
+    /// ペインのうち、本文の段が並ぶ所。
+    ///
+    /// モードラインは下に置く。サイドバーは縦に積むので、下に置くと次のサイドバーの題に見える。だから上に置く。
+    pub(crate) fn body(&self, window: WindowId) -> Rect {
+        let line = self.display.viewport.line_height;
+        let rect =
+            self.rects().into_iter().find(|(id, _)| *id == window).map_or_else(Rect::default, |(_, r)| r);
+        let is_panel =
+            self.windows.view(window).is_some_and(|v| self.buffers[v.buffer].kind == BufferKind::Panel);
+        let y = if is_panel { rect.y + line } else { rect.y };
+        Rect { y, height: (rect.height - line).max(0.), ..rect }
     }
 
     /// 文字を打つ所。
@@ -313,8 +319,7 @@ impl Editor {
             Place::Window(window) => window,
             Place::Field => self.windows.focus(),
         };
-        let rects = self.rects();
-        let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
+        let body = self.body(window);
         let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];
         let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
@@ -329,9 +334,9 @@ impl Editor {
             (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
         };
         let screen = Screen {
-            rows: self.rows_of(window),
+            rows: (body.height / self.display.viewport.line_height).max(1.),
             gutter,
-            width: width - gutter,
+            width: body.width - gutter,
             wrap,
             tab_width: self.settings().tab_width,
         };

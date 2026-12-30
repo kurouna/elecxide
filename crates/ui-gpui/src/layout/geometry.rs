@@ -113,8 +113,7 @@ impl Geometry {
     /// モードラインの文字と、その置き場所。右のものは、入りきらなければ出さない。
     pub fn mode_line(&self, w: &WindowFrame, measure: &dyn TextMeasure) -> Vec<(Segment, Rect)> {
         let gap = measure.x_at("  ", 2);
-        let line =
-            Rect { y: w.rect.y + w.rect.height - self.line_height, height: self.line_height, ..w.rect };
+        let line = self.mode_line_rect(w);
         let [left, right] = w.mode_line.segments();
         let widths =
             |all: &[Segment]| all.iter().map(|s| measure.x_at(&s.text, s.text.len()) + gap).sum::<f32>();
@@ -135,6 +134,12 @@ impl Geometry {
         placed
     }
 
+    /// ペインのうち、本文でない 1 行。
+    pub fn mode_line_rect(&self, w: &WindowFrame) -> Rect {
+        let y = if w.body.y > w.rect.y { w.rect.y } else { w.body.y + w.body.height };
+        Rect { y, height: self.line_height, ..w.rect }
+    }
+
     /// 境目をつかめる範囲。
     pub fn grip(&self, border: &Border) -> Rect {
         let r = border.rect;
@@ -144,13 +149,8 @@ impl Geometry {
         }
     }
 
-    /// モードラインを除いた、本文を出す高さ。
-    pub fn body(&self, w: &WindowFrame) -> Rect {
-        Rect { height: (w.rect.height - self.line_height).max(0.), ..w.rect }
-    }
-
     pub fn row_y(&self, w: &WindowFrame, row: usize) -> f32 {
-        w.rect.y + (row as f32 - w.hidden) * self.line_height
+        w.body.y + (row as f32 - w.hidden) * self.line_height
     }
 
     pub fn bottom_y(&self) -> f32 {
@@ -160,7 +160,7 @@ impl Geometry {
     /// スクロールバーのつまみ。1 画面に収まるなら無い。
     pub fn thumb(&self, w: &WindowFrame) -> Option<Rect> {
         let (size, progress) = w.scroll?;
-        let body = self.body(w);
+        let body = w.body;
         let height = (body.height * size as f32).max(MIN_THUMB_HEIGHT).min(body.height);
         Some(Rect {
             x: body.x + body.width - SCROLLBAR_WIDTH,
@@ -172,7 +172,7 @@ impl Geometry {
 
     /// つまみを動かした先の進み具合。
     pub fn progress(&self, w: &WindowFrame, y: f32, grab: f32) -> f64 {
-        let (body, thumb) = (self.body(w), self.thumb(w).map_or(0., |t| t.height));
+        let (body, thumb) = (w.body, self.thumb(w).map_or(0., |t| t.height));
         let room = (body.height - thumb).max(1.);
         f64::from((y - grab - body.y) / room).clamp(0., 1.)
     }
@@ -189,7 +189,7 @@ impl Geometry {
             return Some(if is_close { Hit::CloseTab(tab.buffer) } else { Hit::Tab(tab.buffer) });
         }
         let w = frame.windows.iter().find(|w| inside(w.rect))?;
-        if !inside(self.body(w)) {
+        if !inside(w.body) {
             let pressed = self.mode_line(w, measure).into_iter().find(|(_, r)| inside(*r));
             let action = pressed.and_then(|(segment, _)| segment.action)?;
             return Some(Hit::Press { window: w.id, action });
@@ -226,7 +226,7 @@ impl Geometry {
 
     /// 横に送った段が、行番号の上に出ない範囲。
     pub fn row_clip(&self, w: &WindowFrame, row: &Row) -> Rect {
-        let body = self.body(w);
+        let body = w.body;
         let left = if row.scroll_x > 0. { w.rect.x + w.gutter } else { w.rect.x };
         Rect { x: left, width: (body.x + body.width - left).max(0.), ..body }
     }
@@ -246,7 +246,7 @@ impl Geometry {
             rect: self.cursor(&row, is_block, measure),
             is_block,
             clip: self.row_clip(w, &w.rows[w.cursor?.row]),
-            pane: self.body(w),
+            pane: w.body,
         })
     }
 

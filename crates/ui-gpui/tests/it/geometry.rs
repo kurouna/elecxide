@@ -21,6 +21,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         is_active: true,
         is_panel: false,
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
+        body: Rect { x: 0., y: 0., width: 100., height: 100. },
         fonts: Vec::new(),
         gutter: 5.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
@@ -152,7 +153,7 @@ fn the_caret_stays_inside_its_pane() {
     let mut f = frame(None);
     let caret = G.caret(&f, &CELLS).expect("caret");
     assert_eq!(caret.rect, Rect { x: 7., y: 5., width: CURSOR_WIDTH, height: 10. });
-    assert_eq!((caret.clip, caret.pane), (G.body(&f.windows[0]), G.body(&f.windows[0])));
+    assert_eq!((caret.clip, caret.pane), (f.windows[0].body, f.windows[0].body));
     // 横に送ったら、行番号の上には出さない
     f.windows[0].rows[1].scroll_x = 4.;
     assert_eq!(G.caret(&f, &CELLS).expect("caret").clip.x, 5.);
@@ -163,4 +164,16 @@ fn the_caret_stays_inside_its_pane() {
     assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 1.);
     f.windows[0].cursor = None;
     assert_eq!(G.caret(&f, &CELLS), None);
+}
+
+/// サイドバーの題は、中身の上にある。
+#[test]
+fn a_title_above_moves_everything_below_it() {
+    let mut f = frame(None);
+    f.windows[0].body.y = 10.;
+    let w = &f.windows[0];
+    assert_eq!((G.mode_line_rect(w).y, G.row_y(w, 1)), (0., 15.));
+    assert_eq!(G.hit(&f, &CELLS, 50., 105.), Some(Hit::Text(w.id)));
+    let (_, at) = G.mode_line(w, &CELLS).into_iter().find(|(s, _)| s.action.is_some()).expect("segment");
+    assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
 }

@@ -179,27 +179,24 @@ impl Editor {
 
     /// 点の高さに段がある。最後の行より下なら、無い。
     fn is_on_row(&self, window: WindowId, (_, y): (f32, f32), measure: &dyn TextMeasure) -> bool {
-        let rects = self.rects();
-        let Some((_, rect)) = rects.iter().find(|(id, _)| *id == window) else { return false };
         let Some(view) = self.windows.view(window) else { return false };
         let text = self.buffers[view.buffer].text();
         let rows = Rows::new(text, self.layout(Place::Window(window), measure));
-        let down = f64::from((y - rect.y) / self.display.viewport.line_height) + view.top.hidden;
+        let down = f64::from((y - self.body(window).y) / self.display.viewport.line_height) + view.top.hidden;
         let steps = down.floor() as i64;
         rows.walk(&rows.top(&view.top), steps).1 == steps
     }
 
     /// 点にある本文の位置。ペインの外なら、その向きにある段の位置。
     fn text_at(&self, window: WindowId, (x, y): (f32, f32), measure: &dyn TextMeasure) -> Option<usize> {
-        let rects = self.rects();
-        let (_, rect) = rects.iter().find(|(id, _)| *id == window)?;
         let view = self.windows.view(window)?;
+        let body = self.body(window);
         let buffer = &self.buffers[view.buffer];
         let rows = Rows::new(buffer.text(), self.layout(Place::Window(window), measure));
-        let down = f64::from((y - rect.y) / self.display.viewport.line_height) + view.top.hidden;
+        let down = f64::from((y - body.y) / self.display.viewport.line_height) + view.top.hidden;
         let (row, _) = rows.walk(&rows.top(&view.top), down.floor() as i64);
         let has_cursor = rows.row_at(view.cursor) == row;
-        let x = x - rect.x - rows.screen.gutter + if has_cursor { view.scroll_x } else { 0. };
+        let x = x - body.x - rows.screen.gutter + if has_cursor { view.scroll_x } else { 0. };
         Some(rows.byte_at(&row, view.cursor, x))
     }
 }
