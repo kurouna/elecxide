@@ -400,3 +400,28 @@ fn the_repository_is_found_without_a_file() {
     h.keys("C-c g");
     assert_eq!(lines(&h)[0], "  main|↑1");
 }
+
+#[test]
+fn pulling_reads_the_repository_again() {
+    let (mut h, repository) = harness(true);
+    let logs = repository.borrow().logs;
+    repository.borrow_mut().status = CLEAN.replace(".oid 1", ".oid 2");
+    h.keys("F");
+    assert_eq!(
+        (repository.borrow().written.as_slice(), bottom(&h).as_str()),
+        ([Operation::Pull].as_slice(), "Pulled")
+    );
+    assert!(repository.borrow().logs > logs);
+    assert_eq!(lines(&h).len(), 5, "{:?}", lines(&h));
+}
+
+#[test]
+fn moving_between_changes_stops_at_the_ends() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "one.rs");
+    h.keys("Enter p");
+    assert_eq!(h.message(), "No more changes");
+    h.keys("n n n");
+    assert_eq!(h.message(), "No more changes");
+    assert!(h.state().contains("\n|@@ -9"));
+}

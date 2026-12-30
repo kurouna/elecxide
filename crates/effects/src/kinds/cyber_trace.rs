@@ -11,7 +11,6 @@ use crate::{Effect, Scene};
 const BLUE: Color = Color(0x2288_ffff);
 const CYAN: Color = Color(0x00cc_ffff);
 const VIOLET: Color = Color(0x7755_ffff);
-const WHITE: Color = Color(0xffff_ffff);
 const COLORS: &[Color] = &[BLUE, CYAN, VIOLET];
 
 /// これより長く動けば、跳んだと見なす。
@@ -148,7 +147,7 @@ impl Effect for CyberTrace {
     fn shapes(&self, scene: &Scene, out: &mut Vec<Shape>) {
         for p in &self.particles {
             let left = p.life / p.full;
-            let (color, core) = (p.color.faded(left), WHITE.faded(left * 0.8));
+            let (color, core) = (p.color.faded(left), Color::WHITE.faded(left * 0.8));
             match &p.kind {
                 Kind::Ring { from, to, width } => {
                     let points = ring(p.at, from + (to - from) * (1. - left));

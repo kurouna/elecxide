@@ -138,6 +138,8 @@ pub mod search {
     pub const BATCH_TIME: Duration = Duration::from_millis(50);
     /// 同時に読むファイルの数の上限。編集を遅らせないため、すべての CPU は使わない。
     pub const MAX_WORKERS: usize = 6;
+    /// 調べるスレッド 1 つあたり、先に用意しておくファイルの数。
+    pub const QUEUE_PER_WORKER: usize = 4;
     /// 中を見ないフォルダ。
     pub const SKIPPED_DIRS: &[&str] = &[".git", ".svn", ".hg", ".bzr", ".jj", "node_modules"];
 }

@@ -13,8 +13,8 @@ use editor::{FileList, HostEvent, Reply, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
-use crate::git_process;
 use crate::repository;
+use crate::repository::git_process;
 use crate::search::{self, Stop};
 use crate::session::Wake;
 use crate::store;

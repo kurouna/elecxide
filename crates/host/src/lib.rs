@@ -7,7 +7,6 @@ mod clock;
 pub mod codec;
 mod conversion;
 pub mod files;
-pub mod git_process;
 pub mod input_method;
 pub mod repository;
 pub mod search;

@@ -117,3 +117,16 @@ proptest! {
         }
     }
 }
+
+/// 裏で調べている間に打てば、届いた見出しの位置はもうずれている。
+#[test]
+fn headings_of_an_older_text_are_dropped() {
+    let (mut h, id) = outlined();
+    let seq = h.editor.buffer_of(id).expect("buffer").log().seq();
+    h.keys("C-x o").type_text("x");
+    let symbols = Some(vec![symbol("old", 0, 0)]);
+    let _ = h.send(Input::Host(HostEvent::Outlined { buffer: id, seq, symbols }));
+    assert!(!lines(&h).iter().any(|l| l.contains("old")), "{:?}", lines(&h));
+    tell(&mut h, id, Some(vec![symbol("new", 0, 0)]));
+    assert_eq!(lines(&h), ["  new"]);
+}

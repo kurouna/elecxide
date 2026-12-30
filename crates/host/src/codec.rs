@@ -17,6 +17,8 @@ const BOMS: &[(&[u8], &str)] = &[
 const MAX_REPORTED: usize = 5;
 /// 判定に使う先頭の量。
 const DETECT_BYTES: usize = 256 * 1024;
+/// 片側のバイトの何割が NUL なら、UTF-16 とみなすか。日本語の混じったものも見分けられる割合。
+const NUL_SHARE: f32 = 0.3;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decoded {
@@ -84,7 +86,7 @@ fn utf16_by_nuls(bytes: &[u8]) -> Option<&'static str> {
     }
     let count = |odd: usize| bytes.iter().skip(odd).step_by(2).filter(|b| **b == 0).count();
     let (even, odd) = (count(0), count(1));
-    let enough = |n: usize| n * 10 >= bytes.len() / 2 * 3;
+    let enough = |n: usize| n as f32 >= (bytes.len() / 2) as f32 * NUL_SHARE;
     match () {
         () if enough(odd) && odd > even => Some("utf-16le"),
         () if enough(even) && even > odd => Some("utf-16be"),

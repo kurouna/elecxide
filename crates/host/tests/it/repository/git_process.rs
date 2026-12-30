@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use git::{Change, Operation, Status, commits, file_changes, safety};
-use host::git_process;
+use host::repository::git_process;
 use host::search::Stop;
 use tempfile::TempDir;
 

@@ -15,7 +15,7 @@ const ON_DARK: &[Color] = &[
     Color(0xfde6_8aff),
     Color(0x34d3_99ff),
     Color(0x60a5_faff),
-    Color(0xffff_ffff),
+    Color::WHITE,
 ];
 
 /// 白い地でも見える色。

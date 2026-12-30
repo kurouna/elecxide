@@ -3,6 +3,8 @@
 //! 今のブランチは `.git/HEAD` を直に読む。git を動かすと、開いただけの保管庫の設定に書かれたコマンドが走りうる。
 //! 途中のリンクとネットワークの上は読まない。Windows は触るだけで、相手に認証情報を送る。
 
+pub mod git_process;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

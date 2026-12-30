@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use constants::search::{
     BATCH_FILES, BATCH_TIME, BINARY_HEAD_BYTES, LINE_BYTES, MAX_FILE_BYTES, MAX_MATCHES, MAX_PROJECT_FILES,
-    MAX_WORKERS, SKIPPED_DIRS,
+    MAX_WORKERS, QUEUE_PER_WORKER, SKIPPED_DIRS,
 };
 use editor::{FileMatches, GrepQuery, MatchedLine, SearchEnd, SearchSummary};
 use ignore::{DirEntry, WalkBuilder};
@@ -177,10 +177,10 @@ pub fn grep(query: &GrepQuery, stop: &Stop, mut found: impl FnMut(Vec<FileMatche
     let done = Stop::new(false);
     let is_over = || stop.load(Relaxed) || done.load(Relaxed);
     let (links, unreadable) = (AtomicUsize::new(0), AtomicUsize::new(0));
-    let (paths, queue): (SyncSender<(usize, PathBuf)>, _) = sync_channel(workers * 4);
+    let (paths, queue): (SyncSender<(usize, PathBuf)>, _) = sync_channel(workers * QUEUE_PER_WORKER);
     let queue = Mutex::new(queue);
     thread::scope(|scope| {
-        let (looked, results): (_, Receiver<(usize, Looked)>) = sync_channel(workers * 4);
+        let (looked, results): (_, Receiver<(usize, Looked)>) = sync_channel(workers * QUEUE_PER_WORKER);
         let (names, pattern, queue, is_over) = (&names, &pattern, &queue, &is_over);
         let (links, unreadable) = (&links, &unreadable);
         scope.spawn(move || {

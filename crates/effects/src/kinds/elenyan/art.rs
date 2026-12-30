@@ -37,7 +37,6 @@ const LINE: Color = Color(0x5c38_26ff);
 const EYE: Color = Color(0x4a2f_22ff);
 const PINK: Color = Color(0xffb2_c1ff);
 const CHEEK: Color = Color(0xffb2_c199);
-const WHITE: Color = Color(0xffff_ffff);
 /// 輪郭の太さ。
 const OUTLINE: f32 = 1.6;
 
@@ -104,7 +103,7 @@ pub(crate) static PIECES: LazyLock<Vec<Piece>> = LazyLock::new(|| {
     }
     for x in [41.5, 50.5] {
         add(Part::Eyes, ellipse(p(x, 16.), 2.2, 2.2), None, EYE);
-        add(Part::Eyes, ellipse(p(x + 0.8, 15.2), 0.7, 0.7), None, WHITE);
+        add(Part::Eyes, ellipse(p(x + 0.8, 15.2), 0.7, 0.7), None, Color::WHITE);
     }
     add(Part::Body, vec![p(45.5, 17.5), p(46.5, 17.5), p(46., 18.1)], None, PINK);
     let mouth =

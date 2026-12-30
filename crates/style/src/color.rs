@@ -3,6 +3,8 @@
 pub struct Color(pub u32);
 
 impl Color {
+    pub const WHITE: Self = Self(0xffff_ffff);
+
     /// `#rgb`、`#rrggbb`、`#rrggbbaa`。
     pub fn parse(s: &str) -> Option<Self> {
         let hex = s.trim().strip_prefix('#').filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;

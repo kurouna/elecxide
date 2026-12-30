@@ -518,3 +518,48 @@ fn headings_arrive_and_follow_the_text() {
     r.keys("C-x C-f c . t x t Enter");
     r.until("見出しの無い種類", |s| shows(s, "No outline for this kind of text"));
 }
+
+/// サイドバーに見えている行。
+fn panel_rows(s: &Session) -> Vec<String> {
+    let frame = s.editor().frame(&FakeHost::default());
+    let panels = frame.windows.into_iter().filter(|w| w.is_panel);
+    panels.flat_map(|w| w.rows).map(|row| row.text.trim().to_owned()).collect()
+}
+
+/// 一覧、作る、プロジェクト、git を、本物のフォルダで通す。
+#[test]
+fn the_sidebars_work_on_a_real_folder() {
+    let mut r = start(&[("a.txt", "x")], &["a.txt"]);
+    let made =
+        std::process::Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(&r.dir).status();
+    assert!(made.expect("git").success());
+    r.until("開く", |s| s.editor().buffer().name == "a.txt");
+    r.keys("C-c w");
+    r.until("一覧", |s| panel_rows(s).iter().any(|row| row == "a.txt"));
+    r.keys("c b . t x t Enter");
+    r.until("作って開く", |s| s.editor().buffer().name == "b.txt");
+    assert!(r.dir.path().join("b.txt").is_file());
+    r.keys("C-c g");
+    r.until("変わったファイル", |s| {
+        let rows = panel_rows(s);
+        ["main", "▾ Changes", "a.txt", "b.txt"].iter().all(|name| rows.iter().any(|row| row == name))
+    });
+}
+
+/// ファイルを指定して起動したら、前の状態は開かず、書き換えもしない。
+#[test]
+fn a_file_on_the_command_line_leaves_the_last_run_alone() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("old.txt");
+    fs::write(&path, "old").expect("write");
+    let layout = serde_json::json!({ "file": path });
+    let state = serde_json::json!({ "session": { "files": [path], "layout": layout, "focus": 0 } });
+    let mut r = start(&[("state.json", &state.to_string()), ("a.txt", "x")], &["a.txt"]);
+    r.until("開く", |s| s.editor().buffer().name == "a.txt");
+    assert!(!r.session.editor().buffers().any(|(_, b)| b.name == "old.txt"));
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    r.session.poll(&mut r.host);
+    let kept = fs::read_to_string(r.dir.path().join("state.json")).expect("read");
+    let kept: serde_json::Value = serde_json::from_str(&kept).expect("json");
+    assert_eq!(kept["session"], state["session"]);
+}

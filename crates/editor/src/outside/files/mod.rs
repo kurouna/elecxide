@@ -1,0 +1,241 @@
+//! 開く・保存・終了の進行。実際の読み書きは `Effect` で頼み、返事を `HostEvent` で受け取る。
+
+mod open;
+mod save;
+
+use std::collections::VecDeque;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use crate::editor::Editor;
+use crate::event::{Effect, HostEvent, Renamed, Request};
+use crate::model::buffer::{Buffer, BufferId, SavePoint};
+use crate::model::highlight::Highlights;
+use crate::model::marker::Marker;
+use crate::outside::host::Host;
+use crate::outside::paths;
+
+/// 見せるペイン。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pane {
+    Here,
+    Other,
+    /// ここに見せるだけで、選んでいるサイドバーに残る。
+    Peek,
+    /// 一覧から見せる。もう見せているペインか、一覧ではないペイン。`stay` なら一覧に残る。
+    Beside {
+        stay: bool,
+    },
+}
+
+/// バッファの中の行き先。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Spot {
+    At(Marker),
+    /// 行と、行の中のバイト。どちらも 0 から。
+    Line(usize, Range<usize>),
+}
+
+/// 読んだ内容の使い道。
+#[derive(Clone, Debug)]
+pub(crate) enum OpenUse {
+    Visit {
+        read_only: bool,
+        pane: Pane,
+        spot: Option<Spot>,
+    },
+    /// カーソルの位置に入れる。
+    Insert,
+    Revert(BufferId),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct OpenPlan {
+    pub path: PathBuf,
+    pub usage: OpenUse,
+}
+
+#[derive(Debug)]
+pub(crate) struct Opening {
+    request: Request,
+    plan: OpenPlan,
+}
+
+#[derive(Debug)]
+pub(crate) struct Saving {
+    request: Request,
+    buffer: BufferId,
+    path: PathBuf,
+    /// 書き始めたときの版。書いている間の編集は、未保存のまま残る。
+    point: SavePoint,
+    /// 頼んだときの、入力の数。
+    typed: u64,
+    how: Saves,
+    /// 書いている間にもう一度保存した。書き終わったら続けて書く。
+    again: bool,
+}
+
+/// 保存のしかた。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Saves {
+    /// 使う人が頼んだ。ディスク側が変わっていれば、上書きしてよいか尋ねる。
+    Asked,
+    /// 上書きしてよいと答えた。
+    Overwriting,
+    /// 使う人の知らないうちに書く。困ったことがあれば、知らせるだけにする。
+    Unasked,
+}
+
+/// 終了を待っている間。
+#[derive(Debug)]
+struct Quitting {
+    /// 捨ててよいと答えた変更。答えた後に打った分は含まない。
+    discarded: Vec<(BufferId, u64)>,
+}
+
+/// 進行中の読み書き。
+#[derive(Debug, Default)]
+pub(crate) struct Files {
+    opening: Option<Opening>,
+    saving: Vec<Saving>,
+    /// 名前を変えている途中のファイルかフォルダ。
+    renaming: Vec<(Request, PathBuf)>,
+    /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
+    conflicts: VecDeque<(BufferId, PathBuf)>,
+    /// 入力の数がこのままなら、もう尋ねてよい。
+    quiet_at: Option<u64>,
+    /// 打つのが止まるのを待っている。そのときの入力の数と。
+    pause: Option<(u64, Request)>,
+    /// 書き終わるのを待って終了する。
+    quitting: Option<Quitting>,
+}
+
+impl Files {
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    pub fn conflict(&self) -> Option<&Path> {
+        self.conflicts.front().map(|(_, path)| path.as_path())
+    }
+
+    /// 無くなるバッファについて尋ねるのをやめる。書いている途中のものは、書き終える。
+    pub fn forget(&mut self, id: BufferId) {
+        self.conflicts.retain(|(owner, _)| *owner != id);
+    }
+
+    pub fn cancel_quit(&mut self) {
+        self.quitting = None;
+    }
+}
+
+impl Editor {
+    pub(crate) fn host_event(&mut self, event: HostEvent, host: &mut dyn Host) {
+        match event {
+            HostEvent::Opened(request, result) => {
+                if let Some(opening) = self.files.opening.take_if(|o| o.request == request) {
+                    self.display.reveal = true;
+                    self.opened(opening.plan, result);
+                }
+            }
+            HostEvent::Saved(request, result) => {
+                if let Some(at) = self.files.saving.iter().position(|s| s.request == request) {
+                    let saving = self.files.saving.remove(at);
+                    self.saved(saving, result);
+                }
+            }
+            HostEvent::Renamed(request, result) => {
+                if let Some(at) = self.files.renaming.iter().position(|(r, _)| *r == request) {
+                    let (_, from) = self.files.renaming.remove(at);
+                    self.renamed(&from, result);
+                }
+            }
+            HostEvent::Highlighted { buffer, seq, language, spans } => {
+                if let Some(buffer) = self.buffers.get_mut(buffer).filter(|b| b.language.name == language) {
+                    buffer.highlights = Highlights::new(seq, spans);
+                }
+            }
+            HostEvent::Outlined { buffer, seq, symbols } => {
+                // 古い版のものなら、新しいものがこの後に届く
+                if self.buffers.get(buffer).is_some_and(|b| b.log().seq() == seq) {
+                    self.outline_found(buffer, symbols);
+                }
+            }
+            HostEvent::Edits(edits) => {
+                let request = edits.request;
+                let result = self.apply_edits(edits);
+                self.effects.push(Effect::Edited(request, result));
+            }
+            HostEvent::Reply { request, reply, done } => self.answered(request, reply, done, host),
+            HostEvent::Message(message) => self.echo(message),
+            HostEvent::Fonts(fonts) => self.env.fonts = fonts,
+            HostEvent::InputMethod(label) => self.notes.input_method = label,
+            HostEvent::Activated(is_active) => {
+                if is_active {
+                    self.touched();
+                } else {
+                    self.note_session();
+                }
+            }
+            HostEvent::Touched => self.touched(),
+            HostEvent::CloseRequested => {
+                self.close_minibuffer();
+                self.finish_mode();
+                self.keyboard.cancel();
+                if let Some(quit) = self.catalog.get("quit") {
+                    self.run(quit, None, Vec::new(), host);
+                }
+            }
+        }
+    }
+
+    /// 外で何かが変わったかもしれない。
+    pub(crate) fn touched(&mut self) {
+        self.doubt_changes();
+        self.projects.doubt();
+        self.features.tree.listed.doubt();
+        self.check_files();
+    }
+
+    /// ファイルかフォルダの名前を変え、そこにあるファイルのバッファも付いて行かせる。
+    pub(crate) fn rename(&mut self, from: PathBuf, to: PathBuf) {
+        let request = self.request();
+        self.effects.push(Effect::Rename { request, from: from.clone(), to });
+        self.files.renaming.push((request, from));
+    }
+
+    fn renamed(&mut self, from: &Path, result: Result<Renamed, String>) {
+        match result {
+            Ok(Renamed { path, moved }) => {
+                let done = if moved { "Renamed to" } else { "Now visiting" };
+                self.echo(format!("{done} {}", path.display()));
+                let inside = |(id, b): (BufferId, &Buffer)| {
+                    let rest = paths::below(b.path.as_deref()?, from, &self.env)?;
+                    Some((id, if rest.as_os_str().is_empty() { path.clone() } else { path.join(rest) }))
+                };
+                for (id, path) in self.buffers.iter().filter_map(inside).collect::<Vec<_>>() {
+                    self.set_path(id, path);
+                }
+                self.features.tree.listed.doubt();
+            }
+            Err(reason) => self.fail(reason),
+        }
+    }
+
+    /// 別のファイルのバッファにする。
+    fn set_path(&mut self, id: BufferId, path: PathBuf) {
+        // 前のファイルを読んでも、もう使えない
+        self.stop_loading(id);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = self.buffers.unique_name(&name, Some(id));
+        if let Some(buffer) = self.buffers.get_mut(id) {
+            for (_, asked) in self.files.conflicts.iter_mut().filter(|(owner, _)| *owner == id) {
+                if buffer.path.as_ref() == Some(asked) {
+                    asked.clone_from(&path);
+                }
+            }
+            buffer.set_path(path);
+            buffer.name = name;
+        }
+    }
+}

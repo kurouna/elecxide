@@ -99,3 +99,15 @@ fn the_window_may_close_while_it_is_told() {
     assert_eq!(count.get(), 1);
     assert_eq!((Rc::strong_count(&window), Rc::strong_count(&count)), (1, 1));
 }
+
+/// 接合点もリンクとして扱う。作るのに特別な権利は要らない。
+#[test]
+fn a_junction_is_a_link_to_a_folder() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+    std::fs::create_dir(&real).expect("dir");
+    let made = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).args([&link, &real]).output();
+    assert!(made.expect("cmd").status.success());
+    let kind = |path| std::fs::symlink_metadata(path).expect("metadata").file_type();
+    assert!(platform::is_dir_link(kind(&link), &link) && !platform::is_dir_link(kind(&real), &real));
+}

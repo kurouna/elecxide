@@ -84,3 +84,13 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn a_moment_that_is_gone_is_refused() {
+    let mut h = edited();
+    for moment in ["99999", "-1", "x", ""] {
+        h.execute("undo-go-to", &[moment]);
+        assert_eq!(h.text(), "ab xy", "{moment:?}");
+        assert!(!h.message().is_empty(), "{moment:?}");
+    }
+}

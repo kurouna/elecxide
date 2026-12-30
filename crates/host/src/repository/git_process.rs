@@ -14,7 +14,7 @@ use editor::is_network;
 use git::{Operation, Step, reason, safety};
 use platform::{Tree, hide_console};
 
-use crate::repository;
+use super::is_self_contained;
 use crate::search::Stop;
 
 /// 呼んだ側の環境にあると、別の保管庫を触ってしまうもの。
@@ -29,7 +29,7 @@ pub fn run(root: &Path, is_trusted: bool, operation: &Operation, stop: &Stop) ->
     if !is_trusted && !operation.is_read() {
         return Err(safety::NOT_TRUSTED.into());
     }
-    if !is_trusted && !repository::is_self_contained(root) {
+    if !is_trusted && !is_self_contained(root) {
         return Err(safety::ELSEWHERE.into());
     }
     // 書き込みを途中で止めると、保管庫が中途半端に残る。長すぎるかは、使う人が決める

@@ -1,5 +1,7 @@
 //! 元: elecxzy `electron/main/gitHead.test.ts`
 
+mod git_process;
+
 use std::fs;
 use std::path::Path;
 

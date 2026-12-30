@@ -7,6 +7,8 @@ use text::Text;
 
 use super::{Symbol, nested, shown_name};
 
+/// やめるように言われていないかを、この行数ごとに確かめる。
+const LINES_BETWEEN_CHECKS: usize = 1024;
 const KINDS: [&str; 6] = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
 /// `cancelled` が真を返したら途中でやめて `None`。
@@ -16,7 +18,7 @@ pub(crate) fn outline(text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<S
     // すぐ上の、下線があれば見出しになる段落の行
     let mut above: Option<Range<usize>> = None;
     for line in front_matter(text)..text.line_count() {
-        if line % 1024 == 0 && cancelled() {
+        if line % LINES_BETWEEN_CHECKS == 0 && cancelled() {
             return None;
         }
         let at = text.line_range(line);
