@@ -1,5 +1,6 @@
 //! 文書に置く絵。OS にも UI にも依らず、大きさだけを読む。
 
+mod depth;
 mod embedded;
 mod markup;
 mod raster;

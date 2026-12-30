@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
+use constants::preview::{MAX_DRAWING_ELEMENTS, MAX_DRAWING_LEVELS, MAX_PICTURE_BYTES};
 use editor::{Picture, PictureFormat, PictureSource};
 use gpui::SvgRenderer;
+use proptest::prelude::*;
 use ui_gpui::draw::pictures::{make, of};
 use ui_gpui::layout::rasters::{Rasters, Wanted};
 
@@ -259,5 +261,106 @@ fn a_deep_drawing_does_not_overflow() {
         let picture = Arc::new(Picture::read(svg.as_bytes()).expect("a picture"));
         let image = make(&Wanted { picture, width: 8, height: 8 }, SvgRenderer::new(Arc::new(())));
         assert!(image.is_some(), "{} bytes", svg.len());
+    }
+}
+
+fn whole(inside: &str) -> String {
+    format!("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>{inside}</svg>")
+}
+
+/// 断られたものは `None`。
+fn is_drawn(svg: &str) -> Option<bool> {
+    let picture = Arc::new(Picture::read(svg.as_bytes())?);
+    Some(make(&Wanted { picture, width: 8, height: 8 }, SvgRenderer::new(Arc::new(()))).is_some())
+}
+
+/// 断られない、いちばん深い所。1 段が重い要素を重ねる。
+#[test]
+fn the_deepest_drawing_does_not_overflow() {
+    const NESTED: usize = 240;
+    let chain = |open: &str, close: &str, count: usize| {
+        let (open, close) = (open.repeat(NESTED), close.repeat(NESTED));
+        let one = |n: usize| {
+            let paint = format!("fill='url(#a{})'", n + 1);
+            format!(
+                "<pattern id='a{n}' width='1' height='1'>{open}<path d='M0 0h8v8' {paint}/>{close}</pattern>"
+            )
+        };
+        let patterns: String = (0..count).map(one).collect();
+        is_drawn(&whole(&format!("{patterns}<path d='M0 0h8v8' fill='url(#a0)'/>")))
+    };
+    let most = MAX_DRAWING_LEVELS / (NESTED + 2);
+    for (open, close) in [("<svg>", "</svg>"), ("<g opacity='.9'>", "</g>"), ("<switch>", "</switch>")] {
+        assert_eq!(chain(open, close, most - 1), Some(true), "{open}");
+        assert_eq!(chain(open, close, most + 1), None, "{open}");
+    }
+}
+
+/// 大きいだけで浅い図は、上限の近くまで描ける。
+#[test]
+fn a_large_flat_drawing_is_drawn() {
+    let step = "l1 1l-1 -1";
+    let steps = step.repeat((MAX_PICTURE_BYTES - 1000) / step.len());
+    assert_eq!(is_drawn(&whole(&format!("<path d='M0 0{steps}'/>"))), Some(true));
+    let shapes = "<g><path d='M0 0h8v8'/></g>".repeat(MAX_DRAWING_ELEMENTS / 10);
+    assert_eq!(is_drawn(&whole(&shapes)), Some(true));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1000))]
+
+    /// 断られなかったものは、参照がどうつながっていても描き終わる。見落とすと、試験ごと落ちるか、終わらない。
+    #[test]
+    fn what_is_read_is_drawn_to_the_end(
+        parts in prop::collection::vec(
+            (0usize..8, prop::collection::vec((0usize..5, 0usize..14, 0usize..12), 0..3), 0usize..14, 0usize..12),
+            1..7,
+        ),
+        rules in prop::collection::vec((0usize..6, 0usize..14, 0usize..12), 0..3),
+    ) {
+        let refers = |way: usize, to: usize| match way {
+            0 => format!("fill='url(#a{to})'"),
+            1 => format!("stroke='url(#a{to})'"),
+            2 => format!("mask='url(#a{to})'"),
+            3 => format!("clip-path='url( \"#a{to}\" )'"),
+            4 => format!("marker-end='url(#a{to})'"),
+            5 => format!("style='marker:url(#a{to})'"),
+            6 => format!("filter='url(#a{to})'"),
+            7 => format!("href='#a{to}'"),
+            8 => format!("style='fill:/*;*/url(#a{to})'"),
+            9 => "mask='inherit' clip-path='inherit'".to_owned(),
+            10 => format!("class='c{to}'"),
+            11 => format!("style='mask:url(#a{to});stroke:url(#a{to})'"),
+            _ => String::new(),
+        };
+        let css = |&(on, way, to): &(usize, usize, usize)| {
+            let on = ["path", ".c1", "g > path", "*", "#a1", "mask,pattern"][on];
+            let name = ["fill", "stroke", "mask", "clip-path", "marker", "marker-end", "filter"][way % 7];
+            format!("{on}{{{name}:url(#a{to})}}")
+        };
+        let shape = |&(kind, way, to): &(usize, usize, usize)| {
+            let refers = refers(way, to);
+            match kind {
+                0 => format!("<path d='M0 0h8v8' {refers}/>"),
+                1 => format!("<use {refers} href='#a{to}'/>").replacen("href", "x", usize::from(way == 7)),
+                2 => format!("<g {refers}><path d='M0 0h8v8'/><path d='M0 0h4v4'/></g>"),
+                3 => format!("<text {refers}>x<tspan>y</tspan></text>"),
+                _ => format!("<g {refers}><g><use href='#a{to}'/></g></g>"),
+            }
+        };
+        let mut body = format!("<style>{}</style>", rules.iter().map(css).collect::<String>());
+        let mut ends = String::new();
+        for (i, (kind, shapes, way, to)) in parts.iter().enumerate() {
+            let kind = ["g", "mask", "clipPath", "pattern", "marker", "symbol", "linearGradient", "g"][*kind];
+            let inside: String = shapes.iter().map(shape).collect();
+            let refers = refers(*way, *to);
+            body += &format!("<{kind} id='a{i}' width='4' height='4' markerWidth='4' markerHeight='4' {refers}>{inside}");
+            // ときどき、次のものを中に入れる
+            let is_open = to % 2 == 0;
+            let end = format!("</{kind}>");
+            if is_open { ends.insert_str(0, &end) } else { body += &end }
+        }
+        let svg = whole(&format!("<g stroke='red'>{body}{ends}{}</g>", shape(&(0, 0, 0))));
+        prop_assert!(is_drawn(&svg) != Some(false), "{}", svg);
     }
 }

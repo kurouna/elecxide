@@ -454,12 +454,15 @@ pub mod preview {
     pub const MAX_DRAWN_SIDE: u32 = 8192;
     /// 大きさを知るために読む、ファイルの頭。写真の頭には、縮小した写真や色の表が入っている。
     pub const PICTURE_HEAD_BYTES: usize = 1024 * 1024;
-    /// SVG を画素にする間に使えるスタック。ふつうの分と、中身 1 バイトごとの分。
+    /// SVG の、参照の先まで含めた入れ子の深さと、描かれる要素の数の上限。数の方は、描く側の上限と同じ。
+    pub const MAX_DRAWING_LEVELS: usize = 32 * 1024;
+    pub const MAX_DRAWING_ELEMENTS: usize = 1_000_000;
+    /// SVG の中の参照の上限。ふつうは要素の数より少ない。
+    pub const MAX_DRAWING_LINKS: usize = 4_000_000;
+    /// SVG を画素にする間に使えるスタック。ふつうの分と、いちばん深いものの分。
     ///
-    /// 描く側は入れ子と参照を再帰でたどる。1 段には決まった長さの文字が要るので、長さに比例して取れば足りる。
-    /// 使うまでメモリは減らない。
-    pub const DRAWING_STACK: usize = 4 * 1024 * 1024;
-    pub const DRAWING_STACK_PER_BYTE: usize = 512;
+    /// 描く側は再帰でたどり、いちばん重い要素は 1 つで 4.5 KB 使う (開発用のビルドの実測)。使うまでメモリは減らない。
+    pub const DRAWING_STACK: usize = 4 * 1024 * 1024 + MAX_DRAWING_LEVELS * 16 * 1024;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
     /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。
@@ -491,7 +494,7 @@ pub mod preview {
     pub const BAR_COLUMNS: f32 = 0.3;
     /// 引用や並びの入れ子の上限。これより深いものは、ここの深さに並べる。
     pub const MAX_DEPTH: usize = 32;
-    /// SVG の入れ子の上限。描く側は再帰でたどるので、これより深いものは `DRAWING_STACK` を使い切りうる。
+    /// SVG の、書かれたままの入れ子の上限。参照の先まで含めた深さは `MAX_DRAWING_LEVELS`。
     pub const MAX_DRAWING_DEPTH: usize = 256;
 }
 

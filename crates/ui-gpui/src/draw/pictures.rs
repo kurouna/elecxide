@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use constants::preview::{DRAWING_STACK, DRAWING_STACK_PER_BYTE, MAX_DRAWN_SIDE};
+use constants::preview::{DRAWING_STACK, MAX_DRAWN_SIDE};
 use editor::{Frame, Picture, PictureFormat};
 use gpui::{DevicePixels, Image, ImageFormat, RenderImage, Size, SvgRenderer, SvgSize, size};
 use host::worker::preview::figures::load;
@@ -30,16 +30,15 @@ pub fn of(picture: &Arc<Picture>, width: f32, height: f32, scale: f32) -> Wanted
     Wanted { picture: picture.clone(), width, height }
 }
 
-/// 深い SVG でもスタックが溢れない所で描く。溢れると、編集器ごと終わる。
+/// スタックが溢れない所で描く。溢れると、編集器ごと終わる。深すぎるものは、[`Picture::read`] が断っている。
 fn draw(svg: &[u8], to: Size<DevicePixels>, renderer: &SvgRenderer) -> Option<Arc<RenderImage>> {
-    let stack = DRAWING_STACK + svg.len() * DRAWING_STACK_PER_BYTE;
     thread::scope(|scope| {
         let work = || {
             let svg = renderer.parse_svg(svg).ok()?;
             renderer.render_parsed(&svg, SvgSize::ExactSize(to)).ok()
         };
         // 途中で止まっても、その絵が出ないだけにする
-        thread::Builder::new().stack_size(stack).spawn_scoped(scope, work).ok()?.join().ok()?
+        thread::Builder::new().stack_size(DRAWING_STACK).spawn_scoped(scope, work).ok()?.join().ok()?
     })
 }
 

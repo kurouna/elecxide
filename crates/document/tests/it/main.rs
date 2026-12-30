@@ -5,4 +5,5 @@ mod diagram;
 mod drawings;
 mod figure;
 mod picture;
+mod refers;
 mod typeset;

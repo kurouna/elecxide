@@ -2,8 +2,8 @@
 
 use constants::preview::MAX_DRAWING_DEPTH;
 
-use super::embedded;
 use super::markup::{Attribute, Tag, each_tag};
+use super::{depth, embedded};
 
 /// 描くだけで外のファイルに触らない SVG と、その大きさ。
 ///
@@ -24,7 +24,7 @@ pub(super) fn read(svg: &str) -> Option<(String, (f32, f32))> {
         root.get_or_insert_with(|| size(&tag));
     })?;
     kept.push_str(&svg[from..]);
-    let size = root.flatten().filter(|_| deepest <= MAX_DRAWING_DEPTH)?;
+    let size = root.flatten().filter(|_| deepest <= MAX_DRAWING_DEPTH && depth::is_bounded(svg))?;
     Some((kept, size))
 }
 
