@@ -22,6 +22,7 @@ settings = { path = "crates/settings" }
 style = { path = "crates/style" }
 syntax = { path = "crates/syntax" }
 testkit = { path = "crates/testkit" }
+shell = { path = "crates/shell" }
 text = { path = "crates/text" }
 transform = { path = "crates/transform" }
 ui-gpui = { path = "crates/ui-gpui" }

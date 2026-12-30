@@ -20,11 +20,16 @@ pub(crate) struct Answer {
 
 pub(crate) type Receiver = fn(&mut Editor, Answer, &mut dyn Host);
 
+/// 使う人が `C-g` でやめたときの後始末。
+pub(crate) type Quit = fn(&mut Editor, Request);
+
 #[derive(Debug)]
 struct Job {
     /// 消えたら仕事もやめるバッファ。
     owner: Option<BufferId>,
     receiver: Receiver,
+    /// 使う人が終わるのを待っている仕事だけが持つ。
+    quit: Option<Quit>,
 }
 
 #[derive(Debug, Default)]
@@ -50,9 +55,28 @@ impl Editor {
     /// 仕事を頼む。返事は、最後の 1 つまで `receiver` に届く。
     pub(crate) fn start(&mut self, task: Task, owner: Option<BufferId>, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner, receiver });
+        self.jobs.running.insert(request, Job { owner, receiver, quit: None });
         self.effects.push(Effect::Start(request, task));
         request
+    }
+
+    /// 使う人が終わるのを待つ仕事を頼む。`C-g` でやめられ、そのときは返事の代わりに `quit` が呼ばれる。
+    pub(crate) fn start_awaited(&mut self, task: Task, receiver: Receiver, quit: Quit) -> Request {
+        let request = self.request();
+        self.jobs.running.insert(request, Job { owner: None, receiver, quit: Some(quit) });
+        self.effects.push(Effect::Start(request, task));
+        request
+    }
+
+    /// 使う人が待っている仕事をすべてやめる。無ければ `false`。
+    pub(crate) fn quit_awaited(&mut self) -> bool {
+        let awaited = self.jobs.running.iter().filter_map(|(request, job)| Some((*request, job.quit?)));
+        let awaited: Vec<_> = awaited.collect();
+        for (request, quit) in &awaited {
+            self.cancel(*request);
+            quit(self, *request);
+        }
+        !awaited.is_empty()
     }
 
     /// バッファのファイルを裏で読む。読んでいる途中なら、重ねては頼まない。
@@ -77,7 +101,7 @@ impl Editor {
     /// `after` だけ経ったら `receiver` を呼ぶ。
     pub(crate) fn wait(&mut self, after: Duration, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, receiver });
+        self.jobs.running.insert(request, Job { owner: None, receiver, quit: None });
         self.effects.push(Effect::Timer { request, after });
         request
     }
@@ -98,7 +122,7 @@ impl Editor {
     }
 
     pub(crate) fn answered(&mut self, request: Request, reply: Reply, done: bool, host: &mut dyn Host) {
-        let Some(&Job { owner, receiver }) = self.jobs.running.get(&request) else { return };
+        let Some(&Job { owner, receiver, .. }) = self.jobs.running.get(&request) else { return };
         if done {
             self.jobs.running.remove(&request);
         }

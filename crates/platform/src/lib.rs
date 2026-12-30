@@ -18,10 +18,17 @@ mod os;
 #[path = "linux.rs"]
 mod os;
 
+mod process;
+
+pub use process::{
+    INTERRUPT, Tree, command_line, hide_console, ignore_current_dir, is_on_path, legacy_encoding,
+    send_interrupt, shell,
+};
+
 pub use os::{
-    FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, Tree, WATCH_BLOCKS_RENAME, color_title_bar,
-    hide_console, ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, reveal,
-    set_composition_area, toggle_ime,
+    FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar,
+    ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, reveal, set_composition_area,
+    toggle_ime,
 };
 
 /// 設定を置くフォルダの名前。

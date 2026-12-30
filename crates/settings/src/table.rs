@@ -1,6 +1,7 @@
 use constants::editing::{
     AUTO_SAVE_MAX, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
 };
+use constants::shell::{CONFIRM_CHARS_MAX, TIMEOUT_MAX};
 use serde_json::Value;
 use style::Theme;
 
@@ -149,6 +150,20 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(save_place)), "whether a reopened file starts where you left it"),
         setting("gitTrustedRepositories", "git-trusted-repositories", "Trusted Git repositories", &[],
             Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
+    ]},
+    Section { title: "Shell & AI CLI", settings: &[
+        setting("shellCommandTimeout", "shell-command-timeout", "Shell command timeout", &[],
+            Number(field!(shell_timeout), 1, TIMEOUT_MAX), "how many seconds a shell command may take"),
+        setting("claudeCliCommand", "claude-cli-command", "Claude CLI command", &[],
+            Text(field!(claude_command)), "the command line that starts Claude Code"),
+        setting("antigravityCliCommand", "antigravity-cli-command", "Antigravity CLI command", &[],
+            Text(field!(antigravity_command)), "the command line that starts Antigravity"),
+        setting("codexCliCommand", "codex-cli-command", "Codex CLI command", &[],
+            Text(field!(codex_command)), "the command line that starts Codex"),
+        setting("aiCliTimeout", "ai-cli-timeout", "AI CLI timeout", &[],
+            Number(field!(agent_timeout), 1, TIMEOUT_MAX), "how many seconds an AI CLI may take"),
+        setting("aiCliConfirmChars", "ai-cli-confirm-chars", "AI CLI confirm above", &[],
+            Number(field!(agent_confirm_chars), 0, CONFIRM_CHARS_MAX), "how long a selection may be before you are asked; 0 never asks"),
     ]},
     Section { title: "Cursor & effects", settings: &[
         setting("cursorShape", "cursor-shape", "Cursor shape", &[],

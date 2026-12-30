@@ -7,6 +7,7 @@ use std::time::Duration;
 use compare::{Comparison, Options};
 use git::Operation;
 use serde_json::Value;
+use shell::Ran;
 use style::Face;
 use text::{LineEnding, Pattern, Text};
 
@@ -129,6 +130,8 @@ pub enum Effect {
     Start(Request, Task),
     /// 始めた仕事をやめる。終わっていれば何も起こらない。
     Cancel(Request),
+    /// 動いている仕事に伝える。終わっていれば何も起こらない。
+    Tell(Request, Order),
     /// 拡張のコマンドを実行する。編集は `HostEvent::Edits` で返す。
     Invoke(Invocation),
     /// `HostEvent::Edits` を加えたか。断ったなら、その理由。
@@ -153,9 +156,37 @@ pub enum Effect {
     Quit,
 }
 
+/// 動いている仕事に伝えること。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// 打った行。改行は付けない。
+    Line(String),
+    /// `Ctrl+C`。
+    Interrupt,
+}
+
+/// シェルに 1 度だけ読ませる行。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRequest {
+    pub line: String,
+    pub dir: PathBuf,
+    /// 標準入力に送る文字。
+    pub input: Option<String>,
+    /// 待つ時間。
+    pub seconds: usize,
+    /// 名前だけで呼んだプログラムを、`dir` からは探さない。
+    pub is_from_path: bool,
+}
+
 /// 裏で行う仕事。
 #[derive(Clone, Debug)]
 pub enum Task {
+    /// 1 度だけ動かし、終わるのを待つ。
+    Run(RunRequest),
+    /// 対話するシェル。`Effect::Tell` で打った行を送る。
+    Shell {
+        dir: PathBuf,
+    },
     /// フォルダの中身を 1 段だけ並べる。
     ListDir {
         dir: PathBuf,
@@ -427,6 +458,12 @@ pub enum Reply {
     Compared(Option<Comparison>),
     /// `Task::CompareFolders` の返事。
     Folders(Result<FolderComparison, String>),
+    /// `Task::Run` の返事。動かせなければ、その理由。
+    Ran(Result<Ran, String>),
+    /// `Task::Shell` の、届いた分の出力。
+    Said(String),
+    /// `Task::Shell` が終わった。始められなければ、その理由。
+    Ended(Result<(), String>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }

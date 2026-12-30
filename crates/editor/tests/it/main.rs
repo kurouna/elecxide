@@ -7,4 +7,5 @@ mod lists;
 mod monkey;
 mod outside;
 mod settings;
+mod shell;
 mod text;

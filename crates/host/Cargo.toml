@@ -22,6 +22,7 @@ notify.workspace = true
 platform.workspace = true
 serde_json.workspace = true
 settings.workspace = true
+shell.workspace = true
 syntax.workspace = true
 text.workspace = true
 

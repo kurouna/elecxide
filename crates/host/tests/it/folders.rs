@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use editor::{FileState, FolderComparison, Likeness};
-use host::search::Stop;
+use host::process::control::Control;
 use host::{files, folders};
 use tempfile::TempDir;
 
@@ -19,7 +19,7 @@ fn tree(files: &[(&str, &[u8])]) -> TempDir {
 }
 
 fn compare(old: &Path, new: &Path) -> FolderComparison {
-    folders::compare(old, new, &Stop::new(false)).expect("compare")
+    folders::compare(old, new, &Control::default()).expect("compare")
 }
 
 fn marks(found: &FolderComparison) -> Vec<(&str, Likeness)> {
@@ -73,9 +73,9 @@ fn links_are_not_followed() {
 fn a_folder_that_cannot_be_read_is_told() {
     let a = tree(&[]);
     let missing = a.path().join("none");
-    let told = folders::compare(a.path(), &missing, &Stop::new(false)).expect_err("missing");
+    let told = folders::compare(a.path(), &missing, &Control::default()).expect_err("missing");
     assert!(told.starts_with(&format!("Cannot read {}", missing.display())), "{told}");
-    assert_eq!(folders::compare(a.path(), a.path(), &Stop::new(true)).map(|f| f.files.len()), Ok(0));
+    assert_eq!(folders::compare(a.path(), a.path(), &crate::stopped()).map(|f| f.files.len()), Ok(0));
 }
 
 #[test]

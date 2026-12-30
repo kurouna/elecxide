@@ -43,6 +43,8 @@ bitflags! {
         const INTERNAL = 1 << 7;
         /// 本文のペインで働く。サイドバーを選んでいれば、本文に移ってから引数を尋ねる。
         const TEXT = 1 << 8;
+        /// 前置引数を付けたときだけ、本文を変える。そのときは `EDITS` と同じに断る。
+        const PREFIX_EDITS = 1 << 9;
     }
 }
 

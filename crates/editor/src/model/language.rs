@@ -98,6 +98,11 @@ impl Language {
         LANGUAGES
     }
 
+    /// 名前から。無ければ、ただの文字。
+    pub(crate) fn named(name: &str) -> &'static Self {
+        LANGUAGES.iter().find(|l| l.name == name).unwrap_or(Self::plain())
+    }
+
     pub fn of_path(path: &Path) -> &'static Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();

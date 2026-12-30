@@ -462,7 +462,7 @@ impl Editor {
         if spec.traits.contains(Traits::TEXT) {
             self.windows.focus_target();
         }
-        if let Err(message) = self.ready(spec) {
+        if let Err(message) = self.ready(spec, prefix) {
             return self.fail(message);
         }
         match self.fill(subject.as_ref(), spec, prefix, args) {
@@ -493,9 +493,10 @@ impl Editor {
     }
 
     /// 実行できるか。答えさせてから断らないよう、引数を尋ねる前にも確かめる。
-    fn ready(&mut self, spec: &CommandSpec) -> CommandResult {
+    fn ready(&mut self, spec: &CommandSpec, prefix: Option<Prefix>) -> CommandResult {
         let doc = self.doc();
-        if spec.traits.contains(Traits::EDITS) && doc.buffer.read_only {
+        let edits = if prefix.is_some() { Traits::EDITS | Traits::PREFIX_EDITS } else { Traits::EDITS };
+        if spec.traits.intersects(edits) && doc.buffer.read_only {
             return Err(commands::READ_ONLY.into());
         }
         if spec.traits.contains(Traits::REGION) && doc.region().is_none_or(|r| r.is_empty()) {
@@ -512,7 +513,7 @@ impl Editor {
         args: &[String],
         host: &mut dyn Host,
     ) -> CommandResult {
-        self.ready(spec)?;
+        self.ready(spec, prefix)?;
         let doc = self.doc();
         if !spec.traits.intersects(Traits::VERTICAL | Traits::TRANSPARENT) {
             doc.view.goal = None;

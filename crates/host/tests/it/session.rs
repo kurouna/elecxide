@@ -33,7 +33,7 @@ fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Ru
         fs::write(dir.path().join(name), content).expect("write");
     }
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
     let session = Session::with_engine(&paths, open.iter().map(PathBuf::from).collect(), wake, engine);
@@ -333,7 +333,7 @@ fn what_was_learned_is_there_next_time() {
     r.session.shut_down();
 
     let root = r.dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
     let (sender, woken) = channel();
     r.woken = woken;
     r.session = Session::start(&paths, vec!["a.txt".into()], Arc::new(move || _ = sender.send(())));

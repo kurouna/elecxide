@@ -44,6 +44,8 @@ impl Doc<'_> {
     }
 
     pub fn set_cursor(&mut self, at: usize) {
+        // ビューが知らない編集が残っていると、後で `at` がもう一度ずれる
+        self.view.catch_up(self.buffer);
         self.view.cursor = self.text().floor(at);
     }
 

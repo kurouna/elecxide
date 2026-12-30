@@ -296,17 +296,11 @@ pub mod git {
 
     /// git から受け取る出力の上限。
     pub const OUTPUT_MAX: usize = 16 * 1024 * 1024;
-    /// 出力を 1 度に読む量。
-    pub const READ_CHUNK: usize = 64 * 1024;
-    /// git が終わってからも出力が閉じないとき、残りを待つ時間。
-    pub const PIPE_GRACE: Duration = Duration::from_millis(500);
     /// 差分で、変わった所の前後に見せる行の数。
     pub const DIFF_CONTEXT: usize = 3;
     /// サイドバーに並べる、変わったファイルとコミットの数。
     pub const CHANGES_MAX: usize = 1000;
     pub const LOG_COUNT: usize = 200;
-    /// 止められていないかを見る間隔。
-    pub const POLL: Duration = Duration::from_millis(100);
     /// 見るだけの操作を待つ時間。
     pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
     /// ブランチの名前が長ければ、ここで切って見せる。
@@ -318,6 +312,45 @@ pub mod git {
     pub const CONFIG_MAX_BYTES: u64 = 1024 * 1024;
     /// ほかの保管庫の中身を借りている保管庫を、たどる深さ。
     pub const BORROW_DEPTH: usize = 5;
+}
+
+/// 子プロセス。
+pub mod process {
+    use std::time::Duration;
+
+    /// 出力を 1 度に読む量。
+    pub const READ_CHUNK: usize = 64 * 1024;
+    /// 子が終わってからも出力が閉じないとき、残りを待つ時間。
+    pub const PIPE_GRACE: Duration = Duration::from_millis(500);
+    /// 流れてくる出力を編集器に渡す間隔と、1 度に渡す量の目安。
+    /// 掛けた値が速さの上限になる。これより速く書く子は待たせるので、溜まり続けることが無い。
+    pub const BATCH: Duration = Duration::from_millis(30);
+    pub const BATCH_BYTES: usize = 256 * 1024;
+}
+
+/// シェルと AI の CLI。
+pub mod shell {
+    use std::time::Duration;
+
+    /// 1 行で実行できるコマンドの長さ。`cmd.exe` の上限より少し短い。
+    pub const COMMAND_MAX_CHARS: usize = 8000;
+    /// 1 度だけ動かしたプログラムから受け取る出力の上限。残りは捨てる。
+    pub const OUTPUT_MAX: usize = 1024 * 1024;
+    /// エコー行に出す出力の長さ。長ければバッファに出す。
+    pub const ECHO_MAX_CHARS: usize = 200;
+    /// 待っている間、経った秒数を出し直す間隔。
+    pub const TICK: Duration = Duration::from_secs(1);
+    /// 待つ時間 (秒) の既定と上限。AI は答えるまでが長い。
+    pub const TIMEOUT: usize = 60;
+    pub const AGENT_TIMEOUT: usize = 300;
+    pub const TIMEOUT_MAX: usize = 3600;
+    /// これより長い文字を AI へ送る前に確かめる。設定で変えられる上限も。
+    pub const CONFIRM_CHARS: usize = 20_000;
+    pub const CONFIRM_CHARS_MAX: usize = 1_000_000;
+    /// 対話のシェルが覚えておく入力の数。
+    pub const HISTORY_MAX: usize = 200;
+    /// 対話するシェルの出力を残しておく量。倍を越えたら、古い方をここまで減らす。
+    pub const KEEP_BYTES: usize = 8 * 1024 * 1024;
 }
 
 /// 色分け。

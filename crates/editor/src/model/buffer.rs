@@ -115,6 +115,8 @@ pub struct Buffer {
     pub(crate) highlights: Highlights,
     /// 書き換えられない範囲。
     protected: Vec<Span>,
+    /// 書き足される出力の終わりにいるカーソルを、出力の後ろへ動かすか。
+    has_output: bool,
     /// 書き換えを断った。
     refused: bool,
     text: Text,
@@ -158,6 +160,7 @@ impl Buffer {
             listing: None,
             highlights: Highlights::default(),
             protected: Vec::new(),
+            has_output: false,
             refused: false,
             text: normalize_newlines(content).into(),
             log: ChangeLog::default(),
@@ -196,6 +199,11 @@ impl Buffer {
     ) -> Self {
         let buffer = Self::new(name, String::new(), UTF8.into(), line_ending);
         Self { kind: BufferKind::Note, layer: Some(layer), folder: Some(folder), actions, ..buffer }
+    }
+
+    /// 前の方に出力が書き足され、終わりに打つバッファにする。
+    pub(crate) fn with_output(self) -> Self {
+        Self { has_output: true, ..self }
     }
 
     /// 比べるためだけの、書き換えられない写し。`path` は、元のファイル。
@@ -248,6 +256,7 @@ impl Buffer {
             // 一覧を書き出したら、ふつうに編集できるファイルになる
             (self.listing, self.read_only, self.truncate_lines) = (None, false, None);
             (self.actions, self.folder) = (&[], None);
+            (self.has_output, self.protected) = (false, Vec::new());
         }
         self.kind = BufferKind::File;
         self.path = Some(path);
@@ -349,6 +358,23 @@ impl Buffer {
         self.apply(edits);
     }
 
+    /// 書き換えられない範囲の終わり。
+    pub(crate) fn protected_end(&self) -> usize {
+        self.protected.iter().map(|p| p.range().end).max().unwrap_or(0)
+    }
+
+    /// 持ち主として書き、頭からそこまでを書き換えられなくする。
+    pub(crate) fn write_protected(&mut self, range: Range<usize>, text: &str) {
+        let end = range.start + text.len();
+        self.write_as_owner(&[(range, text)]);
+        self.protected = vec![self.markers.span(0..end)];
+    }
+
+    /// ほかのビューの編集で、ちょうどそこに入った文字の、どちら側にカーソルが残るか。
+    pub(crate) fn cursor_bias(&self) -> Bias {
+        if self.has_output { Bias::After } else { Bias::Before }
+    }
+
     /// 使う人の編集を受け付けるか。
     pub(crate) fn permits<S>(&mut self, edits: &[(Range<usize>, S)]) -> bool {
         let covers = |p: Range<usize>, r: &Range<usize>| {
@@ -368,7 +394,7 @@ impl Buffer {
     /// 本文を変えるただ 1 つの入口。必ず記録を残し、印を動かす。
     pub(crate) fn apply<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) -> &Patch {
         let patch = self.text.edit(edits);
-        self.last_point = patch.shift(self.last_point, Bias::Before);
+        self.last_point = patch.shift(self.last_point, self.cursor_bias());
         self.markers.follow(|at, bias| patch.shift(at, bias));
         self.log.push(patch)
     }

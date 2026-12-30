@@ -26,7 +26,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("keyboard-quit", "Cancel the current operation", NONE, |c| {
         c.doc().clear_mark();
         c.editor.keyboard.macros.cancel();
-        Err("Quit".into())
+        Err(if c.editor.quit_awaited() { "Canceled" } else { "Quit" }.into())
     }),
     CommandSpec::new("universal-argument", "Give a number to the next command", TRANSPARENT, |c| {
         let argument = Argument::universal(c.prefix);

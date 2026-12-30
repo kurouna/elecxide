@@ -4,7 +4,6 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, channel};
 
 use editor::{
@@ -15,7 +14,7 @@ use text::LineEnding;
 
 use crate::analyst::Analyst;
 use crate::conversion::{self, ChooseEngine, Conversion, Said};
-use crate::search::Stop;
+use crate::process::control::Control;
 use crate::store;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
@@ -32,6 +31,8 @@ pub struct Paths {
     pub config: PathBuf,
     pub home: PathBuf,
     pub current: PathBuf,
+    /// `platform::INTERRUPT` の約束を守る、自分の実行ファイル。無ければ、`Ctrl+C` の代わりに終わらせる。
+    pub program: Option<PathBuf>,
 }
 
 /// UI にしかできないこと。
@@ -68,8 +69,8 @@ pub struct Session {
     os_input_method: Option<bool>,
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
-    /// 走っている仕事と、それを止める印。
-    tasks: Vec<(editor::Request, Arc<Stop>)>,
+    /// 走っている仕事と、それに伝える口。
+    tasks: Vec<(editor::Request, Arc<Control>)>,
 }
 
 impl Session {
@@ -130,7 +131,7 @@ impl Session {
         let mut session = Self {
             timers,
             watcher,
-            jobs: worker::start(sender.clone(), wake.clone()),
+            jobs: worker::start(sender.clone(), wake.clone(), paths.program.clone()),
             analyst: Analyst::start(sender.clone(), wake.clone()),
             editor,
             config_file,
@@ -193,7 +194,7 @@ impl Session {
 
     /// 終える前に呼ぶ。頼んだ書き込みと、変換エンジンの学習が終わるのを待つ。
     pub fn shut_down(&mut self) {
-        self.tasks.iter().for_each(|(_, stop)| stop.store(true, Relaxed));
+        self.tasks.iter().for_each(|(_, control)| control.stop());
         self.jobs.finish();
         self.conversion.shut_down();
     }
@@ -344,6 +345,10 @@ impl Session {
         }
     }
 
+    fn controls(&self, request: editor::Request) -> impl Iterator<Item = &Control> {
+        self.tasks.iter().filter(move |(r, _)| *r == request).map(|(_, control)| &**control)
+    }
+
     /// 裏の仕事と UI に渡す。
     fn run_effect(&mut self, effect: Effect) {
         let job = match effect {
@@ -358,16 +363,18 @@ impl Session {
                 Job::Remember { path: path.clone(), key, value }
             }
             Effect::Start(request, task) => {
-                let stop = Arc::new(Stop::new(false));
-                // 終わった仕事は、もう誰も止めるのを見ていない
-                self.tasks.retain(|(_, stop)| Arc::strong_count(stop) > 1);
-                self.tasks.push((request, stop.clone()));
-                Job::Start { request, task, stop }
+                let control = Arc::new(Control::default());
+                // 終わった仕事は、もう誰も聞いていない
+                self.tasks.retain(|(_, control)| Arc::strong_count(control) > 1);
+                self.tasks.push((request, control.clone()));
+                Job::Start { request, task, control }
             }
             Effect::Cancel(request) => {
                 self.timers.cancel(request);
-                let running = self.tasks.iter().filter(|(r, _)| *r == request);
-                return running.for_each(|(_, stop)| stop.store(true, Relaxed));
+                return self.controls(request).for_each(Control::stop);
+            }
+            Effect::Tell(request, order) => {
+                return self.controls(request).for_each(|control| control.tell(order.clone()));
             }
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);

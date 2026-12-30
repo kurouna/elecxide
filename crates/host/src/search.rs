@@ -19,10 +19,8 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{DirEntry, WalkBuilder};
 use text::{Pattern, normalize_newlines};
 
+use crate::process::control::Control;
 use crate::{codec, repository};
-
-/// 止めるよう頼まれたか。
-pub type Stop = AtomicBool;
 
 /// `.gitignore` に従い、名前の順にたどる。リンクはたどらない。
 fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
@@ -49,11 +47,11 @@ fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
 }
 
 /// `root` の下のファイルを、`/` 区切りの相対パスで知らせる。上限で止めたら `true`。
-pub fn list_files(root: &Path, stop: &Stop, mut found: impl FnMut(Vec<String>)) -> bool {
+pub fn list_files(root: &Path, control: &Control, mut found: impl FnMut(Vec<String>)) -> bool {
     let mut batch = Vec::new();
     let (mut total, mut last) = (0, Instant::now());
     for entry in walk(root).flatten() {
-        if stop.load(Relaxed) {
+        if control.is_stopped() {
             return false;
         }
         if entry.file_type().is_some_and(|t| t.is_file())
@@ -169,7 +167,7 @@ fn matched(line: usize, content: &str, pattern: &Pattern) -> Option<MatchedLine>
 }
 
 /// 検索する。`found` には、ファイルの名前の順に渡す。
-pub fn grep(query: &GrepQuery, stop: &Stop, mut found: impl FnMut(Vec<FileMatches>)) -> SearchSummary {
+pub fn grep(query: &GrepQuery, control: &Control, mut found: impl FnMut(Vec<FileMatches>)) -> SearchSummary {
     let mut summary = SearchSummary::default();
     let failed = |reason: String| SearchSummary { end: SearchEnd::Failed(reason), ..Default::default() };
     if !fs::metadata(&query.dir).is_ok_and(|m| m.is_dir()) {
@@ -185,8 +183,8 @@ pub fn grep(query: &GrepQuery, stop: &Stop, mut found: impl FnMut(Vec<FileMatche
     };
 
     let workers = thread::available_parallelism().map_or(1, usize::from).min(MAX_WORKERS);
-    let done = Stop::new(false);
-    let is_over = || stop.load(Relaxed) || done.load(Relaxed);
+    let done = AtomicBool::new(false);
+    let is_over = || control.is_stopped() || done.load(Relaxed);
     let (links, unreadable) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (paths, queue): (SyncSender<(usize, PathBuf)>, _) = sync_channel(workers * QUEUE_PER_WORKER);
     let queue = Mutex::new(queue);
@@ -264,11 +262,11 @@ pub fn grep(query: &GrepQuery, stop: &Stop, mut found: impl FnMut(Vec<FileMatche
                 last = Instant::now();
             }
         }
-        if !batch.is_empty() && !stop.load(Relaxed) {
+        if !batch.is_empty() && !control.is_stopped() {
             found(batch);
         }
     });
-    if stop.load(Relaxed) {
+    if control.is_stopped() {
         summary.end = SearchEnd::Killed;
     }
     summary.links = links.into_inner();

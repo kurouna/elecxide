@@ -11,7 +11,7 @@ use compare::Comparison;
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, FolderComparison,
     Frame, Handled, Host, HostEvent, Input, Keymaps, Likeness, LoadedFile, OpenError, Project, Renamed,
-    Reply, SaveError, SaveGuard, SavedFile, Task, TextMeasure, WindowId,
+    Reply, Request, SaveError, SaveGuard, SavedFile, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
 use text::LineEnding;
@@ -250,10 +250,14 @@ impl Harness {
         let is_timer = |e: &mut Effect| matches!(e, Effect::Timer { .. });
         for effect in self.effects.extract_if(.., is_timer).collect::<Vec<_>>() {
             if let Effect::Timer { request, .. } = effect {
-                let _ =
-                    self.send(Input::Host(HostEvent::Reply { request, reply: Reply::Elapsed, done: true }));
+                self.answer_to(request, Reply::Elapsed, true);
             }
         }
+    }
+
+    /// `request` に返事をする。続きがあるなら `done` は `false`。
+    pub fn answer_to(&mut self, request: Request, reply: Reply, done: bool) {
+        let _ = self.send(Input::Host(HostEvent::Reply { request, reply, done }));
     }
 
     pub fn message(&self) -> &str {

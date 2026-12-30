@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use constants::editing::{AUTO_SAVE_MINUTES, DATETIME_FORMAT};
+use constants::shell::{AGENT_TIMEOUT, CONFIRM_CHARS, TIMEOUT};
 use serde_json::{Map, Value};
 use style::Theme;
 
@@ -101,6 +102,17 @@ pub struct Settings {
     /// git に設定のコマンドを実行させてよい保管庫。
     pub trusted_repositories: Vec<PathBuf>,
 
+    // 外のプログラム
+    /// 1 度だけ動かすコマンドを待つ時間 (秒)。
+    pub shell_timeout: usize,
+    /// AI の CLI を起動する行。
+    pub claude_command: String,
+    pub antigravity_command: String,
+    pub codex_command: String,
+    pub agent_timeout: usize,
+    /// これより長い文字は、送る前に確かめる。0 なら確かめない。
+    pub agent_confirm_chars: usize,
+
     // カーソルと演出
     pub cursor_shape: CursorShape,
     pub smooth_cursor: bool,
@@ -149,6 +161,12 @@ impl Default for Settings {
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
             trusted_repositories: Vec::new(),
+            shell_timeout: TIMEOUT,
+            claude_command: "claude -p".into(),
+            antigravity_command: "agy".into(),
+            codex_command: "codex exec --skip-git-repo-check -".into(),
+            agent_timeout: AGENT_TIMEOUT,
+            agent_confirm_chars: CONFIRM_CHARS,
             cursor_shape: CursorShape::Bar,
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),

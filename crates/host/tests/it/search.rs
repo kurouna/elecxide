@@ -5,8 +5,9 @@ use std::path::Path;
 
 use constants::search::MAX_MATCHES;
 use editor::{FileMatches, GrepQuery, SearchEnd, SearchSummary};
+use host::process::control::Control;
 use host::repository::root;
-use host::search::{Stop, grep, list_files};
+use host::search::{grep, list_files};
 use proptest::prelude::*;
 use tempfile::TempDir;
 
@@ -27,7 +28,7 @@ fn query(dir: &Path, pattern: &str) -> GrepQuery {
 
 fn run(query: &GrepQuery) -> (Vec<FileMatches>, SearchSummary) {
     let mut all = Vec::new();
-    let summary = grep(query, &Stop::new(false), |found| all.extend(found));
+    let summary = grep(query, &Control::default(), |found| all.extend(found));
     (all, summary)
 }
 
@@ -39,7 +40,7 @@ fn rows(files: &[FileMatches]) -> Vec<String> {
 
 fn listed(dir: &Path) -> Vec<String> {
     let mut all = Vec::new();
-    assert!(!list_files(dir, &Stop::new(false), |found| all.extend(found)));
+    assert!(!list_files(dir, &Control::default(), |found| all.extend(found)));
     all
 }
 
@@ -139,7 +140,7 @@ fn too_many_matches_stop_the_search() {
 fn a_stopped_search_ends() {
     let dir = tree(&[("a", b"x")]);
     let mut count = 0;
-    let summary = grep(&query(dir.path(), "x"), &Stop::new(true), |_| count += 1);
+    let summary = grep(&query(dir.path(), "x"), &crate::stopped(), |_| count += 1);
     assert_eq!((summary.end, count), (SearchEnd::Killed, 0));
 }
 
@@ -182,7 +183,7 @@ fn what_the_store_excludes_is_read_only_nearby() {
         }
         fs::write(dir.path().join(".git"), format!("gitdir: {}\n", store.display())).expect("write");
         let mut all = Vec::new();
-        list_files(dir.path(), &Stop::new(false), |names| all.extend(names));
+        list_files(dir.path(), &Control::default(), |names| all.extend(names));
         all.retain(|name| name != ".git");
         all
     };

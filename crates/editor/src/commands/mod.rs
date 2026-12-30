@@ -11,6 +11,7 @@ mod misc;
 mod panels;
 mod prompt;
 mod settings;
+mod shell;
 mod text;
 mod window;
 
@@ -22,6 +23,7 @@ use files::project;
 use find::{grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
 use panels::{files as file_tree, git_actions, git_panel, outline, panel, settings_panel};
+use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
@@ -45,6 +47,7 @@ const EDITS_FIELD: Traits = EDITS.union(FIELD);
 const KILLS: Traits = EDITS_FIELD.union(Traits::KILLS);
 const VERTICAL: Traits = Traits::VERTICAL;
 const TRANSPARENT: Traits = Traits::TRANSPARENT;
+const PREFIX_EDITS: Traits = Traits::PREFIX_EDITS;
 const REGION: Traits = Traits::REGION;
 const EDITS_REGION: Traits = EDITS.union(REGION);
 const INTERNAL: Traits = TRANSPARENT.union(Traits::INTERNAL);
@@ -59,6 +62,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     lists::COMMANDS,
     panels::COMMANDS,
     files::COMMANDS,
+    shell::COMMANDS,
     &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
 ];
 
@@ -81,6 +85,8 @@ pub(crate) struct Features {
     registers: register::Registers,
     /// `next-error` がたどる一覧。
     results: Option<BufferId>,
+    runs: once::Runs,
+    shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
     yank: Option<kill::Yank>,
 }
@@ -91,6 +97,7 @@ impl Features {
         self.registers.forget(id);
         self.diff.forget(id);
         self.results.take_if(|r| *r == id);
+        self.shell.take_if(|shell| shell.is_of(id));
     }
 }
 
@@ -115,7 +122,9 @@ pub const LAYERS: &[Layer] = &[
     file_tree::LAYER,
     grep::LAYER,
     indent::LAYER,
+    interactive::LAYER,
     occur::LAYER,
+    once::LAYER,
     panel::LAYER,
 ];
 

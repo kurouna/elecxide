@@ -14,11 +14,17 @@ fn main() {
     let mut files = Vec::new();
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
-        if arg == CONFIG_DIR {
+        if arg == platform::INTERRUPT {
+            let id = args.next().and_then(|id| id.to_str()?.parse().ok());
+            std::process::exit(i32::from(!id.is_some_and(platform::send_interrupt)));
+        } else if arg == CONFIG_DIR {
             config = args.next().map_or(config, |dir| current.join(dir));
         } else {
             files.push(PathBuf::from(arg));
         }
     }
-    ui_gpui::run(Paths { config, home: platform::home_dir(), current }, files);
+    ui_gpui::run(
+        Paths { config, home: platform::home_dir(), current, program: std::env::current_exe().ok() },
+        files,
+    );
 }

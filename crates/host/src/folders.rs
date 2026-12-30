@@ -6,12 +6,11 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering::Relaxed;
 
 use constants::compare::{MAX_FOLDER_FILES, SKIPPED_FOLDERS};
 use editor::{FolderComparison, Likeness};
 
-use crate::search::Stop;
+use crate::process::control::Control;
 
 /// `/` 区切りのパスと大きさ。読めなかったフォルダやファイルは `None`。
 #[derive(Default)]
@@ -20,14 +19,14 @@ struct Files {
     is_cut: bool,
 }
 
-pub fn compare(old: &Path, new: &Path, stop: &Stop) -> Result<FolderComparison, String> {
+pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderComparison, String> {
     let [a, b] =
-        [old, new].map(|dir| list(dir, stop).map_err(|e| format!("Cannot read {}: {e}", dir.display())));
+        [old, new].map(|dir| list(dir, control).map_err(|e| format!("Cannot read {}: {e}", dir.display())));
     let (a, b) = (a?, b?);
     let mut found = FolderComparison { files: Vec::new(), is_cut: a.is_cut || b.is_cut };
     let names: std::collections::BTreeSet<_> = a.found.keys().chain(b.found.keys()).collect();
     for name in names {
-        if stop.load(Relaxed) {
+        if control.is_stopped() {
             break;
         }
         let likeness = match (a.found.get(name), b.found.get(name)) {
@@ -46,7 +45,7 @@ pub fn compare(old: &Path, new: &Path, stop: &Stop) -> Result<FolderComparison, 
     Ok(found)
 }
 
-fn list(root: &Path, stop: &Stop) -> io::Result<Files> {
+fn list(root: &Path, control: &Control) -> io::Result<Files> {
     let mut files = Files::default();
     let mut waiting: Vec<(PathBuf, String)> = vec![(root.to_owned(), String::new())];
     while let Some((dir, prefix)) = waiting.pop() {
@@ -59,7 +58,7 @@ fn list(root: &Path, stop: &Stop) -> io::Result<Files> {
             }
         };
         for entry in entries.flatten() {
-            if stop.load(Relaxed) {
+            if control.is_stopped() {
                 return Ok(files);
             }
             let name = entry.file_name().to_string_lossy().into_owned();

@@ -1,0 +1,116 @@
+//! 子プロセスを動かし、出力・入力・終わり・中止を 1 本の列で待つ。待つ間は何もしない。
+
+pub mod control;
+pub mod decoder;
+pub mod gather;
+pub mod live;
+
+use std::io::{self, Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread;
+use std::time::Instant;
+
+use constants::process::READ_CHUNK;
+use editor::Order;
+use platform::Tree;
+
+use control::Control;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stream {
+    Output,
+    Errors,
+}
+
+/// 届いた分。`done` で返すまで、その流れの続きは読まない。だから、溜まり続けることが無い。
+struct Chunk {
+    stream: Stream,
+    bytes: Vec<u8>,
+    len: usize,
+    back: Sender<Vec<u8>>,
+}
+
+impl Chunk {
+    fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.len]
+    }
+
+    fn done(self) {
+        // 読む側が先に終わっていれば、返す相手がいない
+        let _ = self.back.send(self.bytes);
+    }
+}
+
+enum Signal {
+    Chunk(Chunk),
+    /// 2 つの流れの 1 つを読み終えた。
+    Closed,
+    /// 子が終わった。その番号。
+    Exited(Option<i32>),
+    Order(Order),
+    Stop,
+}
+
+struct Running {
+    tree: Tree,
+    signals: Receiver<Signal>,
+    /// 子へ送る口。手放すと、子の入力が終わる。
+    input: Sender<Vec<u8>>,
+}
+
+impl Running {
+    /// `takes_input` でなければ、読みに来たものはすぐ終わりに着く。
+    fn start(command: &mut Command, takes_input: bool, is_tied: bool, control: &Control) -> io::Result<Self> {
+        command.stdin(if takes_input { Stdio::piped() } else { Stdio::null() });
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        platform::hide_console(command);
+        let (mut child, tree) = if is_tied { Tree::spawn_tied(command) } else { Tree::spawn(command) }?;
+        let (sender, signals) = channel();
+        read_on(Stream::Output, child.stdout.take(), sender.clone());
+        read_on(Stream::Errors, child.stderr.take(), sender.clone());
+        control.listen(sender.clone());
+        let (input, lines) = channel::<Vec<u8>>();
+        if let Some(mut pipe) = child.stdin.take() {
+            // 読まれるのをここで待つと、止められなくなる。読まずに終わった子は、終わり方で分かる
+            thread::spawn(move || {
+                lines.iter().try_for_each(|line| pipe.write_all(&line).and_then(|()| pipe.flush()))
+            });
+        }
+        thread::spawn(move || {
+            let code = child.wait().ok().and_then(|status| status.code());
+            let _ = sender.send(Signal::Exited(code));
+        });
+        Ok(Self { tree, signals, input })
+    }
+
+    fn next(&self, due: Option<Instant>) -> Option<Signal> {
+        next(&self.signals, due)
+    }
+}
+
+/// 次の知らせ。`due` までに無ければ `None`。
+fn next(signals: &Receiver<Signal>, due: Option<Instant>) -> Option<Signal> {
+    match due {
+        Some(due) => signals.recv_timeout(due.saturating_duration_since(Instant::now())).ok(),
+        None => signals.recv().ok(),
+    }
+}
+
+/// 1 つの流れを裏で読み続ける。
+fn read_on(stream: Stream, pipe: Option<impl Read + Send + 'static>, signals: Sender<Signal>) {
+    thread::spawn(move || {
+        let (back, returned) = channel();
+        let (mut pipe, mut bytes) = (pipe, vec![0; READ_CHUNK]);
+        // 途中で切れても、読めた所までを使う。失敗は終わり方で分かる
+        while let Some(Ok(len @ 1..)) = pipe.as_mut().map(|p| p.read(&mut bytes)) {
+            if signals.send(Signal::Chunk(Chunk { stream, bytes, len, back: back.clone() })).is_err() {
+                return;
+            }
+            let Ok(again) = returned.recv() else { return };
+            bytes = again;
+        }
+        // 待つのをやめた後なら、受け取る人がいない
+        let _ = signals.send(Signal::Closed);
+    });
+}

@@ -10,6 +10,7 @@ pub mod files;
 pub mod folders;
 pub mod input_method;
 pub mod local;
+pub mod process;
 pub mod repository;
 pub mod search;
 mod session;

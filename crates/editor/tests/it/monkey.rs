@@ -6,6 +6,7 @@ use editor::{
 };
 use proptest::prelude::*;
 use settings::Settings;
+use shell::{End, Ran};
 use testkit::{Harness, root};
 
 const KEYS: &[&str] = &[
@@ -127,6 +128,12 @@ const KEYS: &[&str] = &[
     "C-- C-=",
     "C-x x i",
     "C-x w o ArrowRight",
+    "M-x s h e l l Enter",
+    "C-c C-c",
+    "M-p",
+    "M-n",
+    "C-u M-! x Enter",
+    "C-u M-| x Enter",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。
@@ -165,6 +172,16 @@ fn answer_tasks(h: &mut Harness) {
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
             }
+            Task::Run(_) => {
+                let ran = Ran {
+                    output: "a\nb".into(),
+                    errors: String::new(),
+                    end: End::Exited(Some(0)),
+                    is_cut: false,
+                };
+                [false, true].map(|is_last| (Reply::Ran(Ok(ran.clone())), is_last))
+            }
+            Task::Shell { .. } => [(Reply::Said("a\r\n$ ".into()), false), (Reply::Ended(Ok(())), true)],
             Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),
             Task::Project { .. } => {
                 [false, true].map(|is_last| (Reply::Project(Project::default()), is_last))

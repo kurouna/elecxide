@@ -10,8 +10,8 @@ pub(crate) fn config_root() -> PathBuf {
 }
 
 pub use crate::unix::{
-    HOME_VARIABLE, LINE_ENDING, Tree, WATCH_BLOCKS_RENAME, color_title_bar, hide_console,
-    ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, set_composition_area, toggle_ime,
+    HOME_VARIABLE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar, ime_writes_japanese, is_dir_link,
+    on_ime_change, request_redraw, set_composition_area, toggle_ime,
 };
 
 /// OS のファイルの一覧で見せる。

@@ -120,7 +120,7 @@ impl View {
         match buffer.log().since(self.seen) {
             Some(patches) => {
                 for patch in patches {
-                    self.cursor = patch.shift(self.cursor, Bias::Before);
+                    self.cursor = patch.shift(self.cursor, buffer.cursor_bias());
                     self.shift_others(patch);
                 }
             }

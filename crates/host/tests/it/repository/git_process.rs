@@ -7,8 +7,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use git::{Change, Operation, Status, commits, file_changes, safety};
+use host::process::control::Control;
 use host::repository::git_process;
-use host::search::Stop;
 use tempfile::TempDir;
 
 fn git(dir: &Path, args: &[&str]) {
@@ -34,7 +34,7 @@ fn repository() -> TempDir {
 }
 
 fn run(dir: &Path, is_trusted: bool, operation: Operation) -> Result<String, String> {
-    git_process::run(dir, is_trusted, &operation, &Stop::new(false))
+    git_process::run(dir, is_trusted, &operation, &Control::default())
 }
 
 fn changes(dir: &Path) -> Vec<(String, Change)> {
@@ -224,7 +224,7 @@ fn too_much_output_ends_even_a_write() {
     let dir = repository();
     hook(dir.path(), "pre-commit", "head -c 20000000 /dev/zero; sleep 30");
     fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let stop = Stop::new(false);
+    let stop = Control::default();
     let commit = Operation::Commit { message: "x".into() };
     let (finished, watched) = std::sync::mpsc::channel::<()>();
     let result = thread::scope(|scope| {
@@ -232,7 +232,7 @@ fn too_much_output_ends_even_a_write() {
         scope.spawn(move || {
             // 終わらなければ、試験のほうから止める
             if watched.recv_timeout(Duration::from_secs(15)).is_err() {
-                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                stop.stop();
             }
         });
         let result = git_process::run(dir.path(), true, &commit, stop);
@@ -248,7 +248,7 @@ fn a_long_message_nobody_reads_does_not_block_stopping() {
     let dir = repository();
     hook(dir.path(), "pre-commit", "echo x > begun; sleep 30");
     fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let stop = Stop::new(false);
+    let stop = Control::default();
     let commit = Operation::Commit { message: "x".repeat(1_000_000) };
     let started = Instant::now();
     thread::scope(|scope| {
@@ -256,7 +256,7 @@ fn a_long_message_nobody_reads_does_not_block_stopping() {
         while !dir.path().join("begun").exists() && started.elapsed() < Duration::from_secs(10) {
             thread::sleep(Duration::from_millis(20));
         }
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        stop.stop();
         assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
     });
     assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
@@ -269,7 +269,7 @@ fn stopping_ends_everything_git_started() {
     let marker = dir.path().join("late");
     hook(dir.path(), "pre-commit", "echo x > begun; sleep 3; echo x > late");
     fs::write(dir.path().join("a.txt"), "x").expect("write");
-    let stop = Stop::new(false);
+    let stop = Control::default();
     let commit = Operation::Commit { message: "x".into() };
     thread::scope(|scope| {
         let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
@@ -278,7 +278,7 @@ fn stopping_ends_everything_git_started() {
             thread::sleep(Duration::from_millis(20));
         }
         assert!(dir.path().join("begun").exists(), "フックが始まらない");
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        stop.stop();
         assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
     });
     thread::sleep(Duration::from_secs(4));

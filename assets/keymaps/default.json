@@ -30,6 +30,8 @@
     "C-M-v": "scroll-other-window",
     "C-M-V": "scroll-other-window-down",
     "C-l": "recenter",
+    "M-!": "shell-command",
+    "M-|": "shell-command-on-region",
     "M-g g": "goto-line",
     "M-g M-g": "goto-line",
     "M-g c": "goto-char",
@@ -378,6 +380,21 @@
     "=": "dir-diff-toggle-same",
     "g": "dir-diff-recompute",
     "q": "dir-diff-quit"
+  },
+  "output": {
+    "Space": "scroll-up-command",
+    "Backspace": "scroll-down-command",
+    "j": "next-line",
+    "k": "previous-line",
+    "q": "quit-window"
+  },
+  "shell": {
+    "Enter": "shell-send-input",
+    "C-a": "shell-bol",
+    "Home": "shell-bol",
+    "M-p": "shell-previous-input",
+    "M-n": "shell-next-input",
+    "C-c C-c": "shell-interrupt"
   },
   "git-diff": {
     "Enter": "listing-visit",
