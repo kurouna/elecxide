@@ -162,6 +162,16 @@ fn buffers_are_listed_with_their_state() {
 }
 
 #[test]
+fn a_list_written_to_a_file_becomes_text() {
+    let mut h = occur("|one\ntwo\none more\n", "one");
+    h.command("write-file").keys("C-a C-k").type_text("found.txt").keys("Enter");
+    assert_eq!(h.editor.buffer().name, "found.txt");
+    assert!(h.editor.accepts_text());
+    h.keys("M-<").type_text("q");
+    assert!(h.text().starts_with('q'), "一覧のキーは効かない");
+}
+
+#[test]
 fn a_list_cannot_be_edited_or_block_quitting() {
     let mut h = occur(SOURCE, "foo");
     h.keys("x C-k");

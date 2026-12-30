@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 6305cd73c177c402a22fa9ea4c7333cb73d27b25633a30a0d94728e79e46efdc # shrinks to keys = [3, 11, 67, 58, 58, 58]
+cc ea136c491cc97de8c8f66aa3e21f1523c0b0b48054f6415beeb25b18804155db # shrinks to keys = [3, 48, 62, 67, 21], (line_wrapping, completion_preview, line_numbers) = (false, false, false), blocks = []

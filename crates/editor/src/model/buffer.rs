@@ -164,6 +164,10 @@ impl Buffer {
             path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         self.language = Language::of_path(&path);
         self.highlights = Highlights::default();
+        if self.layer.take().is_some() {
+            // 一覧を書き出したら、ふつうに編集できるファイルになる
+            (self.listing, self.read_only, self.truncate_lines) = (None, false, None);
+        }
         self.kind = BufferKind::File;
         self.path = Some(path);
     }
