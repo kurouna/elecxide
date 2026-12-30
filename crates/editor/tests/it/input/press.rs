@@ -1,6 +1,6 @@
 //! 画面の押せる所。元: elecxzy `utils/{tabOrder,sidebarWidth}.test.ts`、`components/{FileTabs,ModeLine}.dom.test.ts`
 
-use editor::{Action, Axis, BufferId, Effect, Input, Rect, Store, WindowId};
+use editor::{Action, Axis, BufferId, Effect, HostEvent, Input, Rect, Store, WindowId};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use settings::Settings;
@@ -246,4 +246,17 @@ fn a_border_ignores_a_place_that_is_not_a_number() {
         let _ = h.send(Input::DragBorder { border: id.clone(), at, is_done: true });
         assert_eq!(widths(&h), before, "{at}");
     }
+}
+
+/// 押している間に裏から問いが開いても、引いて選ぶのは押したペインの本文。
+#[test]
+fn dragging_goes_on_while_a_question_opens() {
+    let mut h = Harness::new("abcdef\nghi|");
+    h.type_text("x");
+    let window = h.window();
+    let _ = h.send(Input::Click { window, x: 0., y: 1000., extend: false, clicks: 1 });
+    let _ = h.send(Input::Host(HostEvent::CloseRequested));
+    assert!(h.editor.prompt().is_some());
+    let _ = h.send(Input::Drag { window, x: 0., y: 0. });
+    assert_eq!(h.keys("C-g").state(), "|abcdef\n¦ghix");
 }

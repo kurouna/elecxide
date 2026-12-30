@@ -143,3 +143,18 @@ fn nothing_reads_the_clipboard_when_it_is_off() {
     h.keys("C-s");
     assert!(h.editor.is_searching() && h.state().starts_with("kill| "), "{}", h.state());
 }
+
+/// 貼り付け直せないものに当たっても、前に貼り付けたものは消えない。
+#[test]
+fn yank_pop_keeps_the_text_when_the_next_kill_does_not_fit() {
+    let mut h = Harness::new("|ab\ncd");
+    h.keys("C-Space C-n C-f C-x r k M-d");
+    // 行頭から遠すぎて、矩形の桁を数えられない所
+    let long = "x".repeat(constants::display::COLUMN_SCAN_BYTES + 1);
+    h.open("b.txt", &format!("{long}|"));
+    let before = h.keys("C-y").text();
+    assert!(before.len() > long.len());
+    h.keys("M-y");
+    assert!(h.message().starts_with("Too long"), "{}", h.message());
+    assert!(h.text() == before);
+}

@@ -69,11 +69,26 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 | 色を選べない種類の図 (年表、四象限、要求図、C4、サンキー) | 暗いテーマでも明るい地に描く | テーマの色で描く | 描く道具がこれらの色を決め打ちしていて、暗い地では文字が読めない |
 | プレビューの画像 | 画像だけの段落なら見せる。文の途中や表の中では代わりの文字。GIF は止まった絵、動く WebP は見せない | どこでも見せ、動く | 段の高さが揃う。動く絵は、すべてのコマをメモリに開くことになる |
 | プレビューの見出しの大きさ | 1 段に収まる大きさまで | 段より大きい | 段の高さが揃い、どの大きさのファイルでも同じ速さで動く |
+| 一覧でのキーの名前 | どの一覧も `listing-next`、`listing-visit` など、同じ名前 | `occur-next`、`grep-next-match` など、一覧ごとの名前 | 新しい一覧にも、同じキーがそのまま効く。`keybinds.json` に書いていたら、直しが要る |
+| `C-x d` | ファイラを開く | サイドバーを切り替える | Emacs の `dired` と同じ |
 | MCP サーバ | 作らない | ある | 使う予定が無い |
 
 ## まだ無いもの
 
 `grep-query-replace`、PDF、翻訳、プラグイン、UTF-32、同時に起動した窓どうしでの `state.json` の統合、migemo、shunti、Mozc の設定画面、マクロの演出。
+
+elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
+
+- ファイル: OS の画面で選ぶ `find-file-dialog` (`C-x M-f`) と `write-file-dialog` (`C-x M-w`)、`print-buffer` (`C-c p`)、
+  `open-workspace`・`save-workspace`・`save-workspace-as`、`set-current-directory`・`get-current-directory`
+- 表示: `show-line-expansion` (`C-;`)、起動画面 (`about-elecxzy`、`set-show-startup-screen`)、`playback-history`、`navigate-url`、
+  `set-close-to-tray`、`split-window-prefer-longest`
+- 情報: `show-config`、`show-color-config`、`get-encoding`、`get-line-terminator`、`license`、`elecxzy-uptime`
+- Mozc: `mozc-undo-commit` (`C-Backspace`)、`mozc-reconvert`、`mozc-user-dict-*`、前の文字を渡す `japanese-input-context`
+
+色分けの文法が無い言語 (コメントの操作とモードの名前だけがある): AsciiDoc、Apache、バッチ、Clojure、CMake、CoffeeScript、conf、Crystal、diff、
+Elixir、Erlang、F#、GLSL、GraphQL、Groovy、Haskell、INI、Julia、LaTeX、Lisp、nginx、Nim、Nix、Objective-C、OCaml、Perl、properties、R、
+Sass、Scala、Verilog、VHDL、Vim。
 
 ## テスト
 

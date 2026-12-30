@@ -194,3 +194,20 @@ fn an_edit_from_outside_does_not_lose_the_match() {
     h.keys("Enter");
     assert_eq!(h.state(), "x\na\n|foo");
 }
+
+/// 名前に全角の文字があっても、後ろの列はそろう。
+#[test]
+fn the_columns_of_the_buffer_list_line_up() {
+    let mut h = Harness::new("|a");
+    h.open("日本語の名前.txt", "|b");
+    h.keys("C-x C-b");
+    let text = h.text();
+    let sizes = text.lines().filter(|l| l.contains(".txt")).map(|line| {
+        let name = line.find(".txt").expect("name") + 4;
+        let size = name + line[name..].find(|c: char| c != ' ').expect("size");
+        text::display_width(&line[..size], 1)
+    });
+    let sizes: Vec<_> = sizes.collect();
+    assert_eq!(sizes.len(), 2, "{text}");
+    assert_eq!(sizes[0], sizes[1], "{text}");
+}

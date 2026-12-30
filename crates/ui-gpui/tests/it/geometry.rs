@@ -242,6 +242,10 @@ fn a_long_row_is_cut_between_letters() {
     w.rows[0].text = "あ".repeat(50);
     let (rect, cuts) = clip(w);
     assert_eq!((rect.x + rect.width, cuts), (85., [false, true]));
+    // タブは、文字の数は少なくても幅がある
+    w.rows[0].text = "\tab".into();
+    assert_eq!(G.row_clip(w, &w.rows[0], 2., &Cells { tab_width: 200 }).1, [false, true]);
+    w.rows[0].text = "あ".repeat(50);
     w.rows[0].scroll_x = 3.;
     let (rect, cuts) = clip(w);
     assert_eq!((rect.x, rect.x + rect.width, cuts), (8., 86., [true, true]));

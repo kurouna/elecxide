@@ -252,3 +252,13 @@ fn the_cursor_of_a_long_line_is_always_shown() {
         }
     }
 }
+
+/// 遠すぎて探しきれない括弧は、相手が無いとは言わない。
+#[test]
+fn a_bracket_too_far_to_look_for_is_not_a_mismatch() {
+    let far = "a".repeat(constants::display::BRACKET_SCAN_BYTES + 10);
+    for marked in [format!("|({far})"), format!("({far})|")] {
+        let h = Harness::new(&marked);
+        assert_eq!((faces(&h, Face::Paren), faces(&h, Face::ParenMismatch)), (vec![], vec![]));
+    }
+}
