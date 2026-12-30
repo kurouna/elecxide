@@ -244,7 +244,11 @@ impl Talk {
         }
     }
 
+    /// 終わった後に届いたものは取り込まない。取り込むと、いない相手とまた話せるように見える。
     pub fn take(&mut self, event: Event) {
+        if self.state == State::Over {
+            return;
+        }
         match event {
             Event::Ready => {
                 self.sign_in.clear();
@@ -259,7 +263,10 @@ impl Talk {
             Event::Plan(plan) => self.plan = plan,
             Event::Asked(question) => {
                 let tool = self.tool(question.tool.clone());
-                if let Entry::Tool(tool) = Item::change(&mut self.entries[tool]) {
+                // 頼みと入れ違いに来た問いは、つなぎ役が、やめたと答える
+                if self.state != State::Stopping
+                    && let Entry::Tool(tool) = Item::change(&mut self.entries[tool])
+                {
                     tool.questions.push(question);
                 }
             }

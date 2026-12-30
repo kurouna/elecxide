@@ -5,6 +5,7 @@
 //! 知らない知らせや欄は、読み飛ばす。版が同じでも、相手によって欠けたり増えたりする。
 
 mod client;
+mod message;
 mod read;
 
 pub use client::Client;

@@ -13,12 +13,10 @@ use crate::codec;
 
 /// 終わるまで動かす。`program` は、`Ctrl+C` を送るのに使う自分の写し。
 pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
-    if control.is_stopped() {
-        return send(Reply::Ended(Ok(())), true);
-    }
     let mut command = platform::shell();
     let running = match enter(&mut command, dir).and_then(|()| Running::start_merged(command, control)) {
-        Ok(running) => running,
+        Ok(Some(running)) => running,
+        Ok(None) => return send(Reply::Ended(Ok(())), true),
         Err(e) => {
             let reason = format!("Cannot start a shell in {}: {e}", dir.display());
             return send(Reply::Ended(Err(reason)), true);
@@ -29,21 +27,12 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
     let (mut text, mut pace) = (String::new(), Pace::default());
     let (mut is_open, mut tail) = (true, None::<Tail>);
     loop {
-        let due = pace.due(!text.is_empty());
-        if due.is_some_and(|due| due <= Instant::now()) {
-            if !text.is_empty() {
-                send(Reply::Said(std::mem::take(&mut text)), false);
-            }
-            pace.sent();
-            // 渡すまで、続きを読ませていなかった
-            if let Some(tail) = &mut tail {
-                tail.took(0);
-            }
-        }
+        let due = pace.keep(!text.is_empty(), tail.as_mut(), || {
+            send(Reply::Said(std::mem::take(&mut text)), false);
+        });
         if tail.as_ref().is_some_and(|tail| !is_open || tail.is_full()) {
             break;
         }
-        let due = pace.due(!text.is_empty());
         match running.next([due, tail.as_ref().map(|tail| tail.due)].into_iter().flatten().min()) {
             Some(Signal::Chunk(chunk)) => {
                 let len = chunk.bytes().len();
@@ -55,8 +44,7 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
             }
             Some(Signal::Closed) => is_open = false,
             Some(Signal::Exited(_)) => tail = Some(Tail::new()),
-            // 終わったシェルに送っても、読む相手がいないだけ
-            Some(Signal::Order(Order::Line(line))) => _ = running.input.send(typed(&line)),
+            Some(Signal::Order(Order::Line(line))) => running.input.send(typed(&line)),
             Some(Signal::Order(Order::Interrupt)) => {
                 if program.is_none_or(|program| running.tree.interrupt(program).is_err()) {
                     running.tree.kill();

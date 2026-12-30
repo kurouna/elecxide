@@ -1,9 +1,12 @@
 //! 裏の仕事の中身。
 
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use ::agent::Connection;
 use compare::Comparison;
+use constants::APP_NAME;
 use document::Tools;
 use editor::{FileList, Reply, Task};
 
@@ -14,8 +17,18 @@ use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
 use crate::{files, folders, search};
 
-/// エージェントに名乗る名前。
-const CLIENT_NAME: &str = "gpuixzy";
+/// `work` が途中で落ちても、最後の返事を 1 つ返す。頼んだ側が、来ない返事を待ち続けない。
+pub fn to_the_end(send: impl Fn(Reply, bool), work: impl FnOnce(&dyn Fn(Reply, bool))) {
+    let is_answered = Cell::new(false);
+    let tell = |reply, done| {
+        is_answered.set(done);
+        send(reply, done);
+    };
+    // 落ちた仕事のものは、もう誰も使わない
+    if catch_unwind(AssertUnwindSafe(|| work(&tell))).is_err() && !is_answered.get() {
+        send(Reply::Ended(Err("Something went wrong inside the editor".into())), true);
+    }
+}
 
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
 ///
@@ -46,7 +59,7 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
         // 新しいつなぎ方は、ここで、つなぎ役と通り道を選ぶ
         Task::Agent { connection: Connection::Acp { line }, dir } => {
-            let mut client = acp::Client::new(dir.to_string_lossy(), CLIENT_NAME, env!("CARGO_PKG_VERSION"));
+            let mut client = acp::Client::new(dir.to_string_lossy(), APP_NAME, env!("CARGO_PKG_VERSION"));
             agent::run(line, dir, &mut client, control, send);
         }
         Task::Typeset { manuscript, ink, dir, drawings } => {

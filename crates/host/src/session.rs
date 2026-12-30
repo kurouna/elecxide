@@ -5,7 +5,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 
+use constants::files::EXIT_TIMEOUT;
 use editor::{
     Chord, Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Key, Keymaps, QUIT_KEY,
     Reply, Store, TextMeasure,
@@ -13,9 +15,9 @@ use editor::{
 use text::LineEnding;
 
 use crate::analyst::Analyst;
-use crate::conversion::{self, ChooseEngine, Conversion, Said};
+use crate::disk::store;
+use crate::input_method::conversion::{self, ChooseEngine, Conversion, Said};
 use crate::process::control::Control;
-use crate::store;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
 use crate::worker::{self, Job, Worker};
@@ -193,10 +195,13 @@ impl Session {
         std::mem::take(&mut self.requests)
     }
 
-    /// 終える前に呼ぶ。頼んだ書き込みと、変換エンジンの学習が終わるのを待つ。
+    /// 終える前に呼ぶ。頼んだ書き込み、動かしている子の後始末、変換エンジンの学習が終わるのを待つ。
     pub fn shut_down(&mut self) {
         self.tasks.iter().for_each(|(_, control)| control.stop());
         self.jobs.finish();
+        // 待たずに終わると、子の起こしたものが残る OS がある
+        let limit = Instant::now() + EXIT_TIMEOUT;
+        self.tasks.iter().for_each(|(_, control)| control.wait(limit));
         self.conversion.shut_down();
     }
 

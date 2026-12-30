@@ -34,8 +34,8 @@ pub use os::{
     ime_writes_japanese, is_dir_link, on_ime_change, request_redraw, set_composition_area, toggle_ime,
 };
 
-/// 設定を置くフォルダの名前。
-const APP_DIR: &str = "gpuixzy";
+/// 設定を置くフォルダなど、OS の中で自分のものを見分ける名前。
+const APP_NAME: &str = "gpuixzy";
 
 /// ウィンドウの中の長方形。物理ピクセル。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,7 +52,7 @@ pub fn home_dir() -> PathBuf {
 
 /// 設定と、変換エンジンの学習を置くフォルダ。
 pub fn config_dir() -> PathBuf {
-    os::config_root().join(APP_DIR)
+    os::config_root().join(APP_NAME)
 }
 
 /// OS のファイルの一覧やごみ箱が読める書き方。Windows では `/` と、頭の `\\?\` を読めない。

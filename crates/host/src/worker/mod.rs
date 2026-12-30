@@ -15,10 +15,9 @@ use constants::files::EXIT_TIMEOUT;
 use editor::{HostEvent, Request, SaveRequest, Task};
 use serde_json::Value;
 
-use crate::files;
+use crate::disk::{files, store};
 use crate::process::control::Control;
 use crate::session::Wake;
-use crate::store;
 
 pub(crate) enum Job {
     Open(Request, PathBuf),
@@ -67,11 +66,12 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                 Job::Start { request, task, control } => {
                     let (events, wake, program) = (events.clone(), wake.clone(), program.clone());
                     thread::spawn(move || {
-                        tasks::run(&task, program.as_deref(), &control, |reply, done| {
+                        let send = |reply, done| {
                             // 相手がもういなければ、読む人のいない結果になるだけ
                             let _ = events.send(HostEvent::Reply { request, reply, done });
                             wake();
-                        });
+                        };
+                        tasks::to_the_end(send, |send| tasks::run(&task, program.as_deref(), &control, send));
                     });
                     continue;
                 }

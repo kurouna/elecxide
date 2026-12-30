@@ -8,12 +8,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent::{Act, Driver, Event};
+use constants::agent::ERRORS_KEPT;
 use constants::process::BATCH_BYTES;
 use editor::{Order, Reply};
 use host::process::agent::run;
 use host::process::control::Control;
 
-/// 届いた行を、そのまま報告する。
+/// 届いた行を、そのまま報告する。`stop` で始まる行なら、続きをわけにして、話すのをやめる。
 struct Echo;
 
 impl Driver for Echo {
@@ -22,8 +23,8 @@ impl Driver for Echo {
     }
 
     fn hear(&mut self, line: &str) -> Vec<Act> {
-        if line == "stop it" {
-            vec![Act::GiveUp("enough".into())]
+        if let Some(reason) = line.strip_prefix("stop ") {
+            vec![Act::GiveUp(reason.into()), Act::Report(Event::Failed("too late".into()))]
         } else {
             vec![Act::Report(Event::Failed(line.into()))]
         }
@@ -32,6 +33,23 @@ impl Driver for Echo {
     fn tell(&mut self, order: agent::Order) -> Vec<Act> {
         let agent::Order::Say(text) = order else { return Vec::new() };
         vec![Act::Write(text)]
+    }
+}
+
+/// 1 行届くたびに、長い返事を書く。
+struct Chatter;
+
+impl Driver for Chatter {
+    fn begin(&mut self) -> Vec<Act> {
+        Vec::new()
+    }
+
+    fn hear(&mut self, _: &str) -> Vec<Act> {
+        vec![Act::Write("x".repeat(1024 * 1024))]
+    }
+
+    fn tell(&mut self, _: agent::Order) -> Vec<Act> {
+        Vec::new()
     }
 }
 
@@ -51,11 +69,15 @@ struct Talk {
 
 impl Talk {
     fn start(dir: &Path, line: String) -> Self {
+        Self::with(Echo, dir, line)
+    }
+
+    fn with(mut driver: impl Driver + Send + 'static, dir: &Path, line: String) -> Self {
         let control = Arc::new(Control::default());
         let (sender, replies) = channel();
         let (dir, heard) = (dir.to_owned(), control.clone());
         thread::spawn(move || {
-            run(&line, &dir, &mut Echo, &heard, |reply, done| _ = sender.send((reply, done)))
+            run(&line, &dir, &mut driver, &heard, |reply, done| _ = sender.send((reply, done)))
         });
         Self { control, replies, lines: Vec::new(), ended: None }
     }
@@ -135,7 +157,7 @@ fn it_is_ended_when_asked_or_when_the_driver_gives_up() {
     assert_eq!(talk.ended, Some(Ok(())));
 
     let wait = if cfg!(windows) { "ping -n 300 127.0.0.1 >nul" } else { "sleep 300" };
-    let mut talk = Talk::start(dir.path(), format!("echo stop it&&{wait}"));
+    let mut talk = Talk::start(dir.path(), format!("echo stop enough&&{wait}"));
     let started = Instant::now();
     talk.until(|t| t.ended.is_some());
     assert_eq!(talk.ended, Some(Err("enough".into())));
@@ -157,6 +179,54 @@ fn what_cannot_be_started_tells_why() {
         fs::write(dir.path().join("planted.cmd"), "@echo planted").expect("write");
         let mut talk = Talk::start(dir.path(), "planted".into());
         talk.until(|t| t.ended.is_some());
+        assert_eq!(talk.lines, Vec::<String>::new());
+    }
+}
+
+/// 一緒に届いた続きの行を、話すのをやめた後まで読まない。
+#[test]
+fn nothing_is_heard_after_giving_up() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("said.txt"), "a\nstop first\nb\nstop second\n").expect("write");
+    let show = if cfg!(windows) { "type said.txt" } else { "cat said.txt" };
+    let mut talk = Talk::start(dir.path(), show.into());
+    talk.until(|t| t.ended.is_some());
+    assert_eq!((talk.lines, talk.ended), (vec!["a".to_owned()], Some(Err("first".into()))));
+}
+
+/// 頼むだけ頼んで返事を読まない相手に、いつまでも付き合わない。
+#[test]
+fn an_agent_that_does_not_read_is_given_up() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("many.txt"), "ask\n".repeat(200)).expect("write");
+    let line =
+        if cfg!(windows) { "type many.txt&ping -n 300 127.0.0.1 >nul" } else { "cat many.txt; sleep 300" };
+    let mut talk = Talk::with(Chatter, dir.path(), line.into());
+    talk.until(|t| t.ended.is_some());
+    assert!(matches!(&talk.ended, Some(Err(reason)) if reason.contains("does not read")), "{:?}", talk.ended);
+}
+
+/// エラー出力がいくら多くても止まらず、終わりの方だけを見せる。
+#[test]
+fn only_the_last_errors_are_told() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let errors: String = (0..100_000).map(|i| format!("エラー {i}\n")).collect();
+    fs::write(dir.path().join("errors.txt"), errors).expect("write");
+    let line = if cfg!(windows) { "type errors.txt>&2&exit 3" } else { "cat errors.txt >&2; exit 3" };
+    let mut talk = Talk::start(dir.path(), line.into());
+    talk.until(|t| t.ended.is_some());
+    let Some(Err(reason)) = talk.ended else { panic!("{:?}", talk.ended) };
+    assert!(reason.starts_with("The agent ended (exit code 3):\nエラー 99"), "{reason}");
+    assert!(reason.ends_with("エラー 99999") && reason.len() < 2 * ERRORS_KEPT, "{reason}");
+}
+
+/// ネットワークの上には触らずに断る。`cmd.exe` は、そこに居られないと、黙って Windows のフォルダで動く。
+#[test]
+fn a_network_folder_is_refused() {
+    if cfg!(windows) {
+        let mut talk = Talk::start(Path::new(r"\\gpuixzy.invalid\share"), "echo here".into());
+        talk.until(|t| t.ended.is_some());
+        assert!(matches!(&talk.ended, Some(Err(reason)) if reason.contains("network folder")));
         assert_eq!(talk.lines, Vec::<String>::new());
     }
 }

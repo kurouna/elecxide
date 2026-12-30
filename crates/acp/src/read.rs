@@ -50,10 +50,31 @@ pub fn update(value: &Value) -> Option<Event> {
 fn block(value: &Value) -> Option<String> {
     match value.get("type")?.as_str()? {
         "text" => text(value, "text"),
-        "resource_link" => Some(format!("[{}](<{}>)", text(value, "name")?, text(value, "uri")?)),
+        "resource_link" => Some(link(&text(value, "name")?, &text(value, "uri")?)),
         "resource" => text(value.get("resource")?, "text"),
         other => Some(format!("({other})")),
     }
+}
+
+/// Markdown のリンク。名前と行き先に何が書いてあっても、1 つのリンクになる。
+fn link(name: &str, uri: &str) -> String {
+    let words: Vec<_> = name.split_whitespace().collect();
+    let name = if words.is_empty() { uri.to_owned() } else { words.join(" ") };
+    let mut link = "[".to_owned();
+    for c in name.chars() {
+        // Markdown では、どの記号も、`\` を前に置けばただの文字になる
+        link.extend(c.is_ascii_punctuation().then_some('\\').into_iter().chain([c]));
+    }
+    link.push_str("](<");
+    for c in uri.chars() {
+        match c {
+            '\\' | '<' | '>' | '&' => link.extend(['\\', c]),
+            // 改行は、リンクを終わらせる
+            c if c.is_ascii_control() => link.push_str(&format!("%{:02X}", c as u32)),
+            c => link.push(c),
+        }
+    }
+    link + ">)"
 }
 
 pub fn tool(value: &Value) -> Option<ToolChange> {

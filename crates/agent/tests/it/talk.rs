@@ -79,6 +79,40 @@ fn nothing_is_left_waiting_when_the_work_ends() {
     }
 }
 
+/// やめるよう頼んだのと入れ違いに来た問いは、つなぎ役がやめたと答える。使う人には尋ねない。
+#[test]
+fn nothing_is_asked_while_stopping() {
+    let mut talk = Talk::default();
+    talk.asked("go".into());
+    talk.stopping();
+    talk.take(Event::Asked(question(1, tool("a", ToolState::Waiting))));
+    assert_eq!((talk.is_asking(), &talk.state), (false, &State::Stopping));
+    assert_eq!(said(&talk), ["go", "a:Waiting"], "何をしようとしていたかは残す");
+    talk.take(Event::Rested(Rest::Stopped));
+    talk.asked("again".into());
+    talk.take(Event::Asked(question(2, tool("b", ToolState::Waiting))));
+    assert!(talk.is_asking(), "次の依頼では、また尋ねる");
+}
+
+/// 終わった相手から遅れて届いたことで、また話せるように見せない。
+#[test]
+fn nothing_happens_after_the_end() {
+    let mut talk = Talk::default();
+    talk.asked("go".into());
+    talk.end();
+    let before = talk.clone();
+    for event in [
+        Event::Ready,
+        Event::SignIn(Vec::new()),
+        Event::Asked(question(1, tool("a", ToolState::Waiting))),
+        Event::Tool(tool("b", ToolState::Running)),
+        Event::Rested(Rest::Finished),
+    ] {
+        talk.take(event);
+        assert_eq!(talk, before);
+    }
+}
+
 /// 裏で描いている間に続きが届いても、描いている方は変わらない。
 #[test]
 fn a_copy_does_not_change() {

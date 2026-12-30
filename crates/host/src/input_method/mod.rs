@@ -1,5 +1,6 @@
 //! 自前の変換エンジンで日本語を打つ。どの打鍵をエンジンに渡すかと、返事を編集器の入力に直すところ。
 
+pub(crate) mod conversion;
 mod mozc;
 mod sexp;
 

@@ -316,6 +316,20 @@ fn quitting_with_the_real_helper_is_quick() {
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
 }
 
+/// 終える前に、動かしている子を片付ける。待たずに終わると、子の起こしたものが残る OS がある。
+#[test]
+fn shutting_down_waits_for_the_children_to_end() {
+    let mut r = start(&[], &[]);
+    r.session.handle_command("shell", &mut r.host);
+    r.until("シェルの始まり", |s| s.editor().buffer().text().len() > 1);
+    let line = if cfg!(windows) { "ping -n 300 127.0.0.1" } else { "sleep 300" };
+    line.chars().for_each(|c| _ = r.session.handle(Input::Text(c.into()), &mut r.host));
+    r.keys("Enter");
+    r.session.shut_down();
+    r.session.poll(&mut r.host);
+    assert!(r.text().contains("Process finished"), "{}", r.text());
+}
+
 #[test]
 fn searching_files_and_going_to_a_match() {
     let mut r = start(&[("a.txt", "one\n"), ("b.txt", "x\nsome one\n")], &["a.txt"]);

@@ -4,12 +4,15 @@ pub mod agent;
 pub mod control;
 pub mod decoder;
 pub mod gather;
+pub mod lines;
 pub mod live;
 mod pace;
 
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
@@ -18,7 +21,7 @@ use constants::process::{PIPE_BYTES, PIPE_GRACE, PIPE_PATIENCE, READ_CHUNK};
 use editor::{Order, is_network};
 use platform::Tree;
 
-use control::Control;
+use control::{Control, Permit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stream {
@@ -55,11 +58,30 @@ enum Signal {
     Stop,
 }
 
-struct Running {
+/// 子へ送る口。手放すと、子の入力が終わる。
+struct Input {
+    lines: Sender<Vec<u8>>,
+    unread: Arc<AtomicUsize>,
+}
+
+impl Input {
+    /// 読まれるのを待たない。終わった相手に送っても、読む相手がいないだけ。
+    fn send(&self, bytes: Vec<u8>) {
+        self.unread.fetch_add(bytes.len(), Relaxed);
+        let _ = self.lines.send(bytes);
+    }
+
+    /// まだ読まれていないバイト数。
+    fn unread(&self) -> usize {
+        self.unread.load(Relaxed)
+    }
+}
+
+struct Running<'a> {
     tree: Tree,
     signals: Receiver<Signal>,
-    /// 子へ送る口。手放すと、子の入力が終わる。
-    input: Sender<Vec<u8>>,
+    input: Input,
+    _permit: Permit<'a>,
 }
 
 /// `dir` で動かす。
@@ -73,20 +95,27 @@ fn enter(command: &mut Command, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-impl Running {
-    /// 出力とエラー出力を分けて読む。`takes_input` でなければ、読みに来たものはすぐ終わりに着く。
-    fn start(mut command: Command, takes_input: bool, is_tied: bool, control: &Control) -> io::Result<Self> {
+impl<'a> Running<'a> {
+    /// 出力とエラー出力を分けて読む。`takes_input` でなければ、読みに来たものはすぐ終わりに着く。もう止められていれば `None`。
+    fn start(
+        mut command: Command,
+        takes_input: bool,
+        is_tied: bool,
+        control: &'a Control,
+    ) -> io::Result<Option<Self>> {
+        let Some(permit) = control.permit() else { return Ok(None) };
         command.stdin(if takes_input { Stdio::piped() } else { Stdio::null() });
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
         let (sender, signals) = channel();
         let (mut child, tree) = spawn(&mut command, is_tied)?;
         read_on(Stream::Output, child.stdout.take(), sender.clone());
         read_on(Stream::Errors, child.stderr.take(), sender.clone());
-        Ok(Self::watch(child, tree, sender, signals, control))
+        Ok(Some(Self::watch(child, tree, sender, signals, (control, permit))))
     }
 
-    /// 出力とエラー出力を、書かれた順のまま 1 つの流れ (`Stream::Output`) として読む。
-    fn start_merged(mut command: Command, control: &Control) -> io::Result<Self> {
+    /// 出力とエラー出力を、書かれた順のまま 1 つの流れ (`Stream::Output`) として読む。もう止められていれば `None`。
+    fn start_merged(mut command: Command, control: &'a Control) -> io::Result<Option<Self>> {
+        let Some(permit) = control.permit() else { return Ok(None) };
         let (reader, writer) = io::pipe()?;
         command.stdin(Stdio::piped()).stdout(writer.try_clone()?).stderr(writer);
         let (sender, signals) = channel();
@@ -94,7 +123,7 @@ impl Running {
         // こちらの書き口を閉じる。残っていると、流れが終わらない
         drop(command);
         read_on(Stream::Output, Some(reader), sender.clone());
-        Ok(Self::watch(child, tree, sender, signals, control))
+        Ok(Some(Self::watch(child, tree, sender, signals, (control, permit))))
     }
 
     fn watch(
@@ -102,21 +131,27 @@ impl Running {
         tree: Tree,
         sender: Sender<Signal>,
         signals: Receiver<Signal>,
-        control: &Control,
+        (control, permit): (&Control, Permit<'a>),
     ) -> Self {
         control.listen(sender.clone());
-        let (input, lines) = channel::<Vec<u8>>();
+        let (lines, sent) = channel::<Vec<u8>>();
+        let unread = Arc::<AtomicUsize>::default();
+        let input = Input { lines, unread: unread.clone() };
         if let Some(mut pipe) = child.stdin.take() {
             // 読まれるのをここで待つと、止められなくなる。読まずに終わった子は、終わり方で分かる
             thread::spawn(move || {
-                lines.iter().try_for_each(|line| pipe.write_all(&line).and_then(|()| pipe.flush()))
+                sent.iter().try_for_each(|line| {
+                    pipe.write_all(&line).and_then(|()| pipe.flush())?;
+                    unread.fetch_sub(line.len(), Relaxed);
+                    io::Result::Ok(())
+                })
             });
         }
         thread::spawn(move || {
             let code = child.wait().ok().and_then(|status| status.code());
             let _ = sender.send(Signal::Exited(code));
         });
-        Self { tree, signals, input }
+        Self { tree, signals, input, _permit: permit }
     }
 
     fn next(&self, due: Option<Instant>) -> Option<Signal> {
@@ -165,13 +200,25 @@ fn next(signals: &Receiver<Signal>, due: Option<Instant>) -> Option<Signal> {
     }
 }
 
+/// 届いている分だけを読む。もう来なければ `None`。
+///
+/// 読めなくなったときも、読めた所までを使う。何が起きたかは、子の終わり方で分かる。
+pub fn read_some(pipe: &mut impl Read, bytes: &mut [u8]) -> Option<usize> {
+    loop {
+        match pipe.read(bytes) {
+            // 合図に割り込まれただけで、流れは終わっていない
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            read => return read.ok().filter(|len| *len > 0),
+        }
+    }
+}
+
 /// 1 つの流れを裏で読み続ける。
 fn read_on(stream: Stream, pipe: Option<impl Read + Send + 'static>, signals: Sender<Signal>) {
     thread::spawn(move || {
         let (back, returned) = channel();
         let (mut pipe, mut bytes) = (pipe, vec![0; READ_CHUNK]);
-        // 途中で切れても、読めた所までを使う。失敗は終わり方で分かる
-        while let Some(Ok(len @ 1..)) = pipe.as_mut().map(|p| p.read(&mut bytes)) {
+        while let Some(len) = pipe.as_mut().and_then(|pipe| read_some(pipe, &mut bytes)) {
             if signals.send(Signal::Chunk(Chunk { stream, bytes, len, back: back.clone() })).is_err() {
                 return;
             }

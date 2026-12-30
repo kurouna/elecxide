@@ -1,8 +1,10 @@
 //! 会話の様子と、その見せ方。
 
+mod changes;
 mod page;
 mod press;
 mod talk;
+mod visible;
 
 use std::path::PathBuf;
 

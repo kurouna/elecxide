@@ -5,15 +5,19 @@ use std::collections::BTreeMap;
 use agent::{Act, Choice, Driver, Event, Knob, Order, Question, Rest};
 use serde_json::{Value, json};
 
+use crate::message::{
+    BAD_PARAMS, INTERNAL, INVALID_REQUEST, Id, Message, NO_SUCH_METHOD, refuse, reply, write,
+};
 use crate::read;
 
 const VERSION: u64 = 1;
 
 /// 使う前にサインインが要る、という誤り。
 const AUTH_REQUIRED: i64 = -32000;
-const NO_SUCH_METHOD: i64 = -32601;
-const BAD_PARAMS: i64 = -32602;
 const CANCELLED: i64 = -32800;
+
+/// 答えを待つ問いの数の上限。1 度に何十も道具を使う相手はいるが、これより多ければ、答えようがない。
+const QUESTIONS_MAX: usize = 100;
 
 /// `modes` を、ほかの設定と同じ形で見せるときの名前。`configOptions` のものとは重ならない。
 const MODES: &str = "\u{0}modes";
@@ -41,8 +45,8 @@ pub struct Client {
     session: Option<String>,
     methods: Vec<Choice>,
     knobs: Vec<Knob>,
-    /// 答えを待っている相手の頼みごとの番号。相手の付けた番号は、文字のこともある。
-    questions: BTreeMap<u64, Value>,
+    /// 答えを待っている相手の頼みごとの番号。同じ番号は 2 つ無い。
+    questions: BTreeMap<u64, Id>,
     is_stopping: bool,
 }
 
@@ -65,7 +69,7 @@ impl Client {
     fn call(&mut self, call: Call, method: &str, params: Value) -> Act {
         self.last += 1;
         self.calls.insert(self.last, call);
-        write(json!({ "jsonrpc": "2.0", "id": self.last, "method": method, "params": params }))
+        write(&json!({ "jsonrpc": "2.0", "id": self.last, "method": method, "params": params }))
     }
 
     fn open(&mut self) -> Act {
@@ -73,20 +77,37 @@ impl Client {
     }
 
     /// 相手からの頼みごと。必ず返事をする。しないと、相手は待ち続ける。
-    fn asked(&mut self, id: &Value, method: &str, params: &Value) -> Vec<Act> {
+    fn asked(&mut self, id: Id, method: &str, params: &Value) -> Vec<Act> {
+        // 相手は番号で返事を待つので、同じ番号なら、前の問いの答えはもう待っていない
+        let before = self.take_question(&id).map(|question| Act::Report(Event::Withdrawn(question)));
+        before.into_iter().chain([self.question(id, method, params)]).collect()
+    }
+
+    /// 使う人に尋ねるか、断る。
+    fn question(&mut self, id: Id, method: &str, params: &Value) -> Act {
         if method != "session/request_permission" {
-            return vec![refuse(id, NO_SUCH_METHOD, "Method not found")];
+            return refuse(Some(&id), NO_SUCH_METHOD, "Method not found");
         }
         let answers = read::answers(params);
         let Some(tool) = params.get("toolCall").and_then(read::tool).filter(|_| !answers.is_empty()) else {
-            return vec![refuse(id, BAD_PARAMS, "Invalid params")];
+            return refuse(Some(&id), BAD_PARAMS, "Invalid params");
         };
         if self.is_stopping || !self.is_mine(params) {
-            return vec![cancelled(id)];
+            return cancelled(&id);
+        }
+        if self.questions.len() >= QUESTIONS_MAX {
+            return refuse(Some(&id), INTERNAL, "Too many questions");
         }
         self.last += 1;
-        self.questions.insert(self.last, id.clone());
-        vec![Act::Report(Event::Asked(Question { id: self.last, tool, answers }))]
+        self.questions.insert(self.last, id);
+        Act::Report(Event::Asked(Question { id: self.last, tool, answers }))
+    }
+
+    /// その番号の問いを、もう待っていないことにする。
+    fn take_question(&mut self, id: &Id) -> Option<u64> {
+        let question =
+            self.questions.iter().find(|(_, asked)| *asked == id).map(|(question, _)| *question)?;
+        self.questions.remove(&question).map(|_| question)
     }
 
     fn is_mine(&self, params: &Value) -> bool {
@@ -95,13 +116,11 @@ impl Client {
 
     /// 相手が頼みごとを取り下げた。それにも返事が要る。
     fn withdrawn(&mut self, params: &Value) -> Vec<Act> {
-        let id = params.get("requestId");
-        let Some(question) = self.questions.iter().find(|(_, q)| Some(*q) == id).map(|(n, _)| *n) else {
-            return Vec::new();
-        };
-        let id = self.questions.remove(&question);
-        let reply = id.map(|id| refuse(&id, CANCELLED, "Request cancelled"));
-        reply.into_iter().chain([Act::Report(Event::Withdrawn(question))]).collect()
+        let id = params.get("requestId").cloned().and_then(Id::read);
+        let question = id.and_then(|id| Some((self.take_question(&id)?, id)));
+        question.map_or(Vec::new(), |(question, id)| {
+            vec![refuse(Some(&id), CANCELLED, "Request cancelled"), Act::Report(Event::Withdrawn(question))]
+        })
     }
 
     fn told(&mut self, method: &str, params: &Value) -> Vec<Act> {
@@ -211,62 +230,51 @@ impl Driver for Client {
     }
 
     fn hear(&mut self, line: &str) -> Vec<Act> {
-        // 起こすときのプログラムが、JSON でないものを書くことがある
-        let Ok(Value::Object(message)) = serde_json::from_str::<Value>(line) else { return Vec::new() };
-        let id = message.get("id").filter(|id| !id.is_null());
-        let params = message.get("params").unwrap_or(&Value::Null);
-        match (message.get("method").and_then(Value::as_str), id) {
-            (Some(method), Some(id)) => self.asked(id, method, params),
-            (Some(method), None) => self.told(method, params),
-            (None, id) => {
-                let call = id.and_then(Value::as_u64).and_then(|id| self.calls.remove(&id));
-                let result = match (message.get("error"), message.get("result")) {
-                    (Some(error), _) if !error.is_null() => Err(error),
-                    (_, result) => Ok(result.unwrap_or(&Value::Null)),
-                };
-                call.map(|call| self.answered(call, result)).unwrap_or_default()
+        match Message::read(line) {
+            Some(Message::Asked { id, method, params }) => self.asked(id, &method, &params),
+            Some(Message::Unanswerable) => vec![refuse(None, INVALID_REQUEST, "Invalid Request")],
+            Some(Message::Told { method, params }) => self.told(&method, &params),
+            Some(Message::Answered { id, result }) => {
+                let call = self.calls.remove(&id);
+                call.map(|call| self.answered(call, result.as_ref())).unwrap_or_default()
             }
+            None => Vec::new(),
         }
     }
 
     fn tell(&mut self, order: Order) -> Vec<Act> {
-        if let Order::SignIn(method) = order {
-            return vec![self.call(Call::SignIn, "authenticate", json!({ "methodId": method }))];
-        }
-        let Some(session) = self.session.clone() else {
-            return vec![Act::Report(Event::Failed("The agent is not ready yet".into()))];
-        };
-        match order {
-            Order::Say(text) => {
+        match (order, self.session.clone()) {
+            // 会話を始める前に要る
+            (Order::SignIn(method), _) => {
+                vec![self.call(Call::SignIn, "authenticate", json!({ "methodId": method }))]
+            }
+            (_, None) => vec![Act::Report(Event::Failed("The agent is not ready yet".into()))],
+            (Order::Say(text), Some(session)) => {
                 self.is_stopping = false;
                 let prompt = json!([{ "type": "text", "text": text }]);
-                vec![self.call(
-                    Call::Say,
-                    "session/prompt",
-                    json!({ "sessionId": session, "prompt": prompt }),
-                )]
+                let params = json!({ "sessionId": session, "prompt": prompt });
+                vec![self.call(Call::Say, "session/prompt", params)]
             }
-            Order::Stop => {
+            (Order::Stop, Some(session)) => {
                 self.is_stopping = self.calls.values().any(|call| *call == Call::Say);
                 let mut acts = self.drop_questions();
                 let params = json!({ "sessionId": session });
-                acts.push(write(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": params })));
+                acts.push(write(&json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": params })));
                 acts
             }
-            Order::Answer { question, answer } => {
+            (Order::Answer { question, answer }, Some(_)) => {
                 let Some(id) = self.questions.remove(&question) else { return Vec::new() };
                 let outcome = json!({ "outcome": "selected", "optionId": answer });
                 vec![reply(&id, json!({ "outcome": outcome }))]
             }
-            Order::Turn { knob, value } if knob == MODES => {
+            (Order::Turn { knob, value }, Some(session)) if knob == MODES => {
                 let params = json!({ "sessionId": session, "modeId": value });
                 vec![self.call(Call::Mode(value), "session/set_mode", params)]
             }
-            Order::Turn { knob, value } => {
+            (Order::Turn { knob, value }, Some(session)) => {
                 let params = json!({ "sessionId": session, "configId": knob, "value": value });
                 vec![self.call(Call::Turn, "session/set_config_option", params)]
             }
-            Order::SignIn(_) => Vec::new(),
         }
     }
 }
@@ -275,20 +283,8 @@ fn needs_sign_in(error: &Value) -> bool {
     error.get("code").and_then(Value::as_i64) == Some(AUTH_REQUIRED)
 }
 
-fn write(message: Value) -> Act {
-    Act::Write(message.to_string())
-}
-
-fn reply(id: &Value, result: Value) -> Act {
-    write(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
-}
-
-fn cancelled(id: &Value) -> Act {
+fn cancelled(id: &Id) -> Act {
     reply(id, json!({ "outcome": { "outcome": "cancelled" } }))
-}
-
-fn refuse(id: &Value, code: i64, message: &str) -> Act {
-    write(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }))
 }
 
 fn failed(error: &Value) -> Vec<Act> {

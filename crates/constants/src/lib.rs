@@ -1,6 +1,9 @@
 //! 調整値と上限。数値はここに名前と理由を付けて置き、ほかのクレートには直書きしない。
 //! (利用者が変えられる設定の既定値は `settings` が持つ)
 
+/// このエディタの名前。
+pub const APP_NAME: &str = "gpuixzy";
+
 /// 本文の木。
 pub mod text {
     /// 1 つの piece の最大のバイト数。行の位置はこの範囲を数えて求めるので、大きいほど木が小さく、行の検索が遅い。
@@ -257,7 +260,7 @@ pub mod style {
 pub mod ui {
     /// 幅を覚えておく文字の数。日本語の文書でよく使う字が収まる。
     pub const ADVANCE_CACHE_MAX: usize = 16 * 1024;
-    pub const WINDOW_TITLE: &str = "gpuixzy";
+    pub const WINDOW_TITLE: &str = super::APP_NAME;
     pub const WINDOW_SIZE: (f32, f32) = (1000., 750.);
     /// 文字の大きさに対する行の高さ。
     pub const LINE_HEIGHT: f32 = 1.5;
@@ -412,6 +415,8 @@ pub mod agent {
     pub const LINE_CHARS: usize = 500;
     /// 1 行の長さの上限。画像の付いた知らせが、1 行で届くことがある。
     pub const LINE_MAX_BYTES: usize = 64 * 1024 * 1024;
+    /// 送ったのにまだ読まれていない量の上限。これを越えたら、相手は読むのをやめたと見なす。
+    pub const UNREAD_MAX_BYTES: usize = 64 * 1024 * 1024;
     /// 起こせなかった理由として見せる、エラー出力の終わりの量。
     pub const ERRORS_KEPT: usize = 2 * 1024;
     /// 依頼を書く所の高さ。会話と合わせた高さに対する割合。

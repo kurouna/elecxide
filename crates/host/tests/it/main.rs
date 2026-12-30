@@ -1,17 +1,13 @@
 mod background;
 mod clipboard;
-mod codec;
+mod disk;
 mod figures;
-mod files;
-mod folders;
 mod input_method;
 mod preview;
 mod process;
 mod repository;
-mod search;
 mod session;
 mod tasks;
-mod watcher;
 
 use std::time::Duration;
 
