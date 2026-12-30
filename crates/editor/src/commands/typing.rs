@@ -1,7 +1,7 @@
 //! 文字と改行の入力。括弧の補完と自動の字下げもここで決める。
 
 use super::{EDITS_FIELD, motion::indentation_end};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, repeated};
 use crate::doc::Doc;
 use crate::undo::EditKind;
 
@@ -30,7 +30,7 @@ enum Pair {
 }
 
 fn self_insert(c: &mut Context<'_>) -> CommandResult {
-    let count = c.count().max(0) as usize;
+    let count = c.count();
     let s = c.arg(0).to_owned();
     let (pairs, overwrite) = (c.editor.options.electric_pair, c.editor.overwrite);
     let mut doc = c.doc();
@@ -42,7 +42,7 @@ fn self_insert(c: &mut Context<'_>) -> CommandResult {
         apply_pair(&mut doc, pair);
         return Ok(());
     }
-    let s = s.repeat(count);
+    let s = repeated(&s, count)?;
     let at = doc.cursor();
     let range = match doc.selection() {
         Some(selected) => selected,
@@ -125,7 +125,7 @@ fn indentation(doc: &Doc<'_>) -> String {
 
 /// 改行を入れる。`indent` なら前の行の字下げを引き継ぐ。
 pub(super) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
-    let count = c.count().max(0) as usize;
+    let count = c.count();
     let tab = " ".repeat(c.editor.options.tab_width);
     let electric = c.editor.options.electric_pair;
     let indent = indent || c.editor.options.electric_indent;
@@ -142,7 +142,7 @@ pub(super) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
         doc.replace_to(range, &format!("\n{inner}\n{indentation}"), EditKind::Paste, cursor);
         return Ok(());
     }
-    let inserted = "\n".repeat(count) + if count > 0 { &inner } else { "" };
+    let inserted = repeated("\n", count)? + if count > 0 { &inner } else { "" };
     let end = range.start + inserted.len();
     doc.replace_to(range, &inserted, EditKind::Paste, end);
     Ok(())

@@ -28,7 +28,7 @@ fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
     let root = dir.path().to_owned();
     let paths = Paths { config: root.clone(), home: root.clone(), current: root };
     let (sender, woken) = channel();
-    let wake = Arc::new(move || drop(sender.send(())));
+    let wake = Arc::new(move || _ = sender.send(()));
     let session = Session::start(&paths, open.iter().map(PathBuf::from).collect(), wake);
     Running { session, host: FakeHost::default(), woken, dir }
 }

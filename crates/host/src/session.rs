@@ -140,6 +140,11 @@ impl Session {
         std::mem::take(&mut self.requests)
     }
 
+    /// 終える前に呼ぶ。変換エンジンが学習を書き終えるのを待つ。
+    pub fn shut_down(&mut self) {
+        self.engine = Engine::Off;
+    }
+
     /// 入力を 1 つ処理する。`Handled::No` なら、UI は続けて `Input::Text` を渡す。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let mut handled = Handled::Yes;

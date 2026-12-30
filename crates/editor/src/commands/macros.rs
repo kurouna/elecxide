@@ -1,5 +1,7 @@
 //! キーボードマクロ。編集の結果でなく打鍵を記録するので、検索やバッファの切り替えも再生できる。
 
+use constants::editing::MAX_REPEAT_BYTES;
+
 use super::NONE;
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::dispatch::Step;
@@ -32,6 +34,9 @@ fn call(c: &mut Context<'_>) -> CommandResult {
     if c.editor.macros.recording.is_some() {
         return Err("Cannot run a macro while defining one".into());
     }
+    if c.editor.steps.iter().any(|s| matches!(s, Step::MacroEnd { .. })) {
+        return Err("A keyboard macro cannot run itself".into());
+    }
     if c.editor.macros.last.is_empty() {
         return Err("No keyboard macro has been defined".into());
     }
@@ -39,10 +44,7 @@ fn call(c: &mut Context<'_>) -> CommandResult {
     let first = c.doc().buffer.history.next_id();
     // 先に積んである仕事より前に再生する
     c.editor.steps.push_front(Step::MacroEnd { buffer, first });
-    for _ in 0..c.count().max(0) {
-        for input in c.editor.macros.last.iter().rev() {
-            c.editor.steps.push_front(Step::Input(input.clone()));
-        }
-    }
+    let limit = c.editor.text_bytes() + MAX_REPEAT_BYTES;
+    c.editor.steps.push_front(Step::Macro { times: c.count(), limit });
     Ok(())
 }

@@ -38,6 +38,17 @@ fn text_in_the_middle_of_a_sequence_is_a_key() {
     assert_eq!(h.frame().windows.len(), 2);
 }
 
+/// 変換を通すと困る所では、IME を外させる。
+#[test]
+fn text_input_is_refused_where_single_keys_are_expected() {
+    let accepts = |keys: &str| Harness::new("|a").keys(keys).editor.accepts_text();
+    assert!(accepts("C-f") && accepts("M-x") && accepts("C-s"));
+    assert!(accepts("M-z"), "「。」まで消す、のように日本語も打つ");
+    for keys in ["C-x", "C-u", "C-q", "C-x r s", "x C-x k Enter"] {
+        assert!(!accepts(keys), "{keys}");
+    }
+}
+
 #[test]
 fn a_sequence_can_be_cancelled() {
     let mut h = Harness::new("|");

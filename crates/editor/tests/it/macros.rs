@@ -55,3 +55,20 @@ fn mistakes_are_reported() {
     assert_eq!(h.keys("C-x ( a C-x e").message(), "Cannot run a macro while defining one");
     assert_eq!(h.keys("C-g C-x )").message(), "Not defining a keyboard macro");
 }
+
+#[test]
+fn a_macro_that_doubles_the_text_stops() {
+    let mut h = Harness::new("|x");
+    h.keys("C-x ( C-x h M-w M-> C-y C-x ) C-u 9 9 9 9 C-x e");
+    assert_eq!(h.message(), "Macro stopped: it added over 67108864 bytes");
+    h.keys("C-/");
+    assert_eq!(h.text(), "xx", "途中までの分は 1 回で戻る");
+}
+
+/// 記録中の `C-x e` は断るが、打鍵としては残る。
+#[test]
+fn a_macro_does_not_call_itself() {
+    let mut h = Harness::new("|");
+    h.keys("C-x ( a C-x e C-x ) C-u 3 C-x e");
+    assert_eq!((h.text().as_str(), h.message()), ("aa", "A keyboard macro cannot run itself"));
+}

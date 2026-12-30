@@ -1,0 +1,113 @@
+use std::rc::Rc;
+
+use editor::{Host, TextMeasure};
+use gpui::{
+    App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
+    UnderlineStyle, WindowTextSystem, black, font, px,
+};
+use host::Style;
+
+use crate::glyphs::Glyphs;
+
+/// 文字の組み方と、その実測。
+#[derive(Clone)]
+pub(crate) struct Metrics {
+    text_system: Rc<WindowTextSystem>,
+    font: Font,
+    font_size: Pixels,
+    pub line_height: f32,
+    tab_width: usize,
+}
+
+impl Metrics {
+    /// `families` の先頭を使い、残りは足りない文字の代わりに使う。
+    pub fn new(
+        text_system: Rc<WindowTextSystem>,
+        families: &[String],
+        font_size: f32,
+        line_height: f32,
+        tab_width: usize,
+    ) -> Self {
+        let mut font = font(families.first().cloned().unwrap_or_default());
+        font.fallbacks = Some(FontFallbacks::from_fonts(families.iter().skip(1).cloned().collect()));
+        Self { text_system, font, font_size: px(font_size), line_height, tab_width }
+    }
+
+    pub fn set_tab_width(&mut self, width: usize) {
+        self.tab_width = width;
+    }
+
+    pub fn glyphs<'a>(&self, line: &'a str) -> Glyphs<'a> {
+        Glyphs::new(line, self.tab_width)
+    }
+
+    /// 見た目ごとの長さ (描く文字列のバイト数) を付けて組む。
+    pub fn shape(&self, text: &str, runs: &[(usize, Style)], color: Hsla) -> ShapedLine {
+        let runs: Vec<_> = runs
+            .iter()
+            .filter(|(len, _)| *len > 0)
+            .map(|(len, style)| {
+                let mut font = self.font.clone();
+                if style.bold {
+                    font.weight = FontWeight::BOLD;
+                }
+                if style.italic {
+                    font.style = FontStyle::Italic;
+                }
+                let color = style.color.map_or(color, |c| gpui::rgba(c.0).into());
+                let underline = style.underline.then(|| UnderlineStyle {
+                    thickness: px(1.),
+                    color: Some(color),
+                    wavy: false,
+                });
+                TextRun { len: *len, font, color, background_color: None, underline, strikethrough: None }
+            })
+            .collect();
+        self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)
+    }
+
+    fn plain(&self, glyphs: &Glyphs<'_>) -> ShapedLine {
+        self.shape(&glyphs.text, &[(glyphs.text.len(), Style::default())], black())
+    }
+}
+
+impl TextMeasure for Metrics {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        let glyphs = self.glyphs(line);
+        self.plain(&glyphs).x_for_index(glyphs.to_shown(byte)).into()
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        let glyphs = self.glyphs(line);
+        match self.plain(&glyphs).index_for_x(px(x.max(0.))) {
+            Some(shown) => glyphs.to_source(shown),
+            None => line.len(),
+        }
+    }
+}
+
+/// 編集器に貸す外の世界。
+pub(crate) struct UiHost<'a> {
+    pub metrics: &'a Metrics,
+    pub cx: &'a mut App,
+}
+
+impl TextMeasure for UiHost<'_> {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.metrics.x_at(line, byte)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.metrics.byte_at(line, x)
+    }
+}
+
+impl Host for UiHost<'_> {
+    fn clipboard(&mut self) -> Option<String> {
+        self.cx.read_from_clipboard()?.text()
+    }
+
+    fn set_clipboard(&mut self, text: &str) {
+        self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    }
+}

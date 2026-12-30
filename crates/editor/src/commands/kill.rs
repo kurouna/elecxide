@@ -2,7 +2,7 @@ use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, normalize_newlines};
 
 use super::{EDITS_FIELD, KILLS};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::kill_ring::KillSide;
 use crate::undo::EditKind;
 
@@ -159,7 +159,7 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
         c.editor.kill_ring.push(&outside);
     }
     let times = match c.prefix {
-        Some(Prefix::Number(n)) => n.max(0) as usize,
+        Some(Prefix::Number(n)) => n.max(0),
         _ => 1,
     };
     if times > MAX_YANK_REPEAT {
@@ -167,7 +167,7 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
     }
     let stay = matches!(c.prefix, Some(Prefix::Universal(_)));
     let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.to_owned();
-    insert_kill(c, &kill.repeat(times), stay);
+    insert_kill(c, &repeated(&kill, times)?, stay);
     Ok(())
 }
 

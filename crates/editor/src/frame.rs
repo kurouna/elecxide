@@ -50,6 +50,8 @@ pub struct Row {
     /// 左へずらす幅。
     pub scroll_x: f32,
     pub is_current: bool,
+    /// 選択が次の行へ続く。空の行でも選ばれていることが見えるようにする。
+    pub region_continues: bool,
 }
 
 /// 段の番号と、段の中のバイト位置。
@@ -173,6 +175,7 @@ impl Editor {
                 number: self.options.line_numbers.then_some(line + 1),
                 scroll_x: if is_current { view.scroll_x } else { 0. },
                 is_current: is_current && is_active && self.options.highlight_line,
+                region_continues: view.region(text).is_some_and(|r| r.contains(&range.end)),
             };
             self.paint(&mut row, view, &range, is_active);
             if is_current {

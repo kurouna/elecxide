@@ -1,9 +1,9 @@
 //! 入力の流れ。キー列を引き、コマンドを選び、足りない引数を尋ねて実行する。
 
-use constants::editing::PROMPT_HISTORY_MAX;
+use constants::editing::{MAX_REPEAT_BYTES, PROMPT_HISTORY_MAX};
 
 use crate::buffer::BufferId;
-use crate::command::{CommandResult, CommandSpec, Context, Prefix, Source, Traits};
+use crate::command::{CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
 use crate::completion;
 use crate::display;
@@ -22,6 +22,11 @@ use crate::paths;
 pub(crate) enum Step {
     Input(Input),
     Open(OpenPlan),
+    /// 残りの回数だけマクロを打つ。本文の合計が `limit` を超えたらやめる。
+    Macro {
+        times: i64,
+        limit: usize,
+    },
     /// マクロの終わり。`first` 以後の編集を 1 回の undo にまとめる。
     MacroEnd {
         buffer: BufferId,
@@ -118,7 +123,15 @@ impl Editor {
 
     /// 文字の入力を受け付けるか。受け付けないとき、UI は IME を外す。
     pub fn accepts_text(&self) -> bool {
-        self.pending.is_empty() && self.replacing.is_none() && self.argument.is_none()
+        let asks_for_a_key = self
+            .minibuffer
+            .as_ref()
+            .is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
+        self.pending.is_empty()
+            && self.replacing.is_none()
+            && self.argument.is_none()
+            && self.quoting.is_none()
+            && !asks_for_a_key
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
@@ -128,12 +141,32 @@ impl Editor {
             match step {
                 Step::Input(input) => _ = self.step(input, host),
                 Step::Open(plan) => self.start_opening(plan),
+                Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd { buffer, first } => {
                     if let Some(buffer) = self.buffers.get_mut(&buffer) {
                         buffer.history.merge_since(first);
                     }
                 }
             }
+        }
+    }
+
+    /// 開いている本文の合計。
+    pub(crate) fn text_bytes(&self) -> usize {
+        self.buffers.values().map(|b| b.text().len()).sum()
+    }
+
+    /// 1 回分を積む。残りは打ち終えてから積むので、回数が多くても溜まらない。
+    fn replay_macro(&mut self, times: i64, limit: usize) {
+        if times < 1 {
+            return;
+        }
+        if self.text_bytes() > limit {
+            return self.echo(format!("Macro stopped: it added over {MAX_REPEAT_BYTES} bytes"));
+        }
+        self.steps.push_front(Step::Macro { times: times - 1, limit });
+        for input in self.macros.last.iter().rev() {
+            self.steps.push_front(Step::Input(input.clone()));
         }
     }
 
@@ -302,12 +335,15 @@ impl Editor {
     }
 
     fn insert_quoted(&mut self, s: &str) {
-        let count = self.quoting.take().unwrap_or(1).max(0) as usize;
+        let count = self.quoting.take().unwrap_or(1);
         let mut doc = self.doc();
         if doc.buffer.read_only {
             return self.echo(commands::READ_ONLY);
         }
-        doc.insert(doc.cursor(), &s.repeat(count));
+        match repeated(s, count) {
+            Ok(s) => _ = doc.insert(doc.cursor(), &s),
+            Err(message) => self.echo(message),
+        }
     }
 
     // --- 文字 ---
@@ -339,7 +375,7 @@ impl Editor {
         }
         if let Some(mb) = &mut self.minibuffer {
             mb.notice = None;
-            let single = matches!(mb.spec().source, Source::Char | Source::Choice(_));
+            let single = mb.spec().source.is_single();
             let mut doc = self.doc();
             let selected = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
             doc.replace(selected, s, crate::undo::EditKind::Insert);
@@ -486,8 +522,8 @@ impl Editor {
         let (typed, selected) = (mb.input(), mb.selected().map(str::to_owned));
         let value = match mb.spec().source {
             Source::Text => Ok(typed),
-            Source::Char if typed.is_empty() => Err("Type a character".into()),
-            Source::Char => Ok(typed),
+            Source::Char | Source::Key if typed.is_empty() => Err("Type a character".into()),
+            Source::Char | Source::Key => Ok(typed),
             Source::Choice(choices) => {
                 let answer = typed.to_lowercase();
                 if answer.chars().count() == 1 && choices.contains(&answer) {
@@ -571,7 +607,7 @@ impl Editor {
         let typed = mb.input();
         let owned = |found: Vec<&str>| found.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let candidates = match mb.spec().source {
-            Source::Text | Source::Char | Source::Choice(_) => Vec::new(),
+            Source::Text | Source::Char | Source::Key | Source::Choice(_) => Vec::new(),
             Source::OneOf(all) => owned(completion::filter(all.iter().copied(), &typed)),
             Source::Command => owned(completion::filter(self.catalog.names(), &typed)),
             Source::Buffer => {
@@ -625,6 +661,6 @@ fn history_kind(source: Source) -> Option<&'static str> {
         Source::Command => Some("command"),
         Source::Buffer => Some("buffer"),
         Source::File => Some("file"),
-        Source::Char | Source::Choice(_) | Source::OneOf(_) => None,
+        Source::Char | Source::Key | Source::Choice(_) | Source::OneOf(_) => None,
     }
 }

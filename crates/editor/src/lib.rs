@@ -54,3 +54,5 @@ pub use options::{Environment, Options};
 pub use undo::{EditKind, SavePoint};
 pub use view::View;
 pub use windows::Windows;
+
+pub use text::char_width;

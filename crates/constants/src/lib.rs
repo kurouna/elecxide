@@ -22,8 +22,10 @@ pub mod editing {
     pub const MARK_RING_MAX: usize = 16;
     /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
     pub const MAX_REPEAT: i64 = 10_000;
+    /// 1 度の繰り返し (マクロを含む) で増える量の上限。確保できずに落ちるのを防ぐ。
+    pub const MAX_REPEAT_BYTES: usize = 64 * 1024 * 1024;
     /// 貼り付けを繰り返す回数の上限。
-    pub const MAX_YANK_REPEAT: usize = 1000;
+    pub const MAX_YANK_REPEAT: i64 = 1000;
     /// ミニバッファの履歴の件数 (種類ごと)。
     pub const PROMPT_HISTORY_MAX: usize = 100;
     /// 動的補完で候補を探す範囲 (前後それぞれ)。
@@ -51,6 +53,24 @@ pub mod display {
     pub const FALLBACK_ROWS: f32 = 26.;
     /// ミニバッファの候補を一度に見せる数。
     pub const CANDIDATE_ROWS: usize = 12;
+}
+
+/// 描画。長さはピクセル。
+pub mod ui {
+    pub const WINDOW_TITLE: &str = "gpuixzy";
+    pub const WINDOW_SIZE: (f32, f32) = (1000., 750.);
+    /// 文字の大きさに対する行の高さ。
+    pub const LINE_HEIGHT: f32 = 1.5;
+    pub const CURSOR_WIDTH: f32 = 2.;
+    /// 選んでいないペインのカーソルと、上書きのときの枠の濃さ。
+    pub const FAINT: f32 = 0.35;
+    pub const SCROLLBAR_WIDTH: f32 = 12.;
+    /// 巨大なファイルでもつかめる大きさ。
+    pub const MIN_THUMB_HEIGHT: f32 = 24.;
+    pub const PADDING: f32 = 6.;
+    pub const BORDER: f32 = 1.;
+    /// 候補の幅の下限。
+    pub const MIN_POPUP_WIDTH: f32 = 120.;
 }
 
 /// ファイル。

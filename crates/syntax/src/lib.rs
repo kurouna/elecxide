@@ -2,6 +2,7 @@
 
 mod grammar;
 
+use std::cmp::Reverse;
 use std::ops::{ControlFlow, Range};
 
 use constants::syntax::MATCH_LIMIT;
@@ -11,8 +12,8 @@ use tree_sitter::{
     InputEdit, Node, ParseOptions, Parser, Point, QueryCursor, StreamingIterator, TextProvider, Tree,
 };
 
-use grammar::Grammar;
 pub use grammar::NAMES as LANGUAGES;
+use grammar::{Grammar, Precedence};
 
 /// 1 つの本文の構文木。編集に合わせて差分だけを解析し直す。
 pub struct Document {
@@ -65,10 +66,13 @@ impl Document {
         while let Some((m, index)) = captures.next() {
             let capture = m.captures()[*index];
             if let Some(face) = self.grammar.faces[capture.index as usize] {
-                faces.push((capture.node.byte_range(), face));
+                faces.push((capture.node.byte_range(), m.pattern_index, face));
             }
         }
-        faces
+        if self.grammar.precedence == Precedence::First {
+            faces.sort_by_key(|(r, pattern, _)| (r.start, Reverse(r.end), Reverse(*pattern)));
+        }
+        faces.into_iter().map(|(r, _, face)| (r, face)).collect()
     }
 }
 

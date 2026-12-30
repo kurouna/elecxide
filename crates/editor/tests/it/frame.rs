@@ -134,6 +134,8 @@ fn matching_brackets() {
 #[test]
 fn the_region_spans_rows() {
     assert_eq!(faces(&Harness::new("a¦b\ncd\ne|f"), Face::Region), [(0, 1..2), (1, 0..2), (2, 0..1)]);
+    let rows = window(&Harness::new("a¦\n\nb|")).rows;
+    assert_eq!(rows.iter().map(|r| r.region_continues).collect::<Vec<_>>(), [true, true, false]);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use text::Text;
 
 use super::{EDITS, EDITS_FIELD, FIELD, NONE, motion::indentation_end, typing};
 use crate::buffer::BufferId;
-use crate::command::{CommandResult, CommandSpec, Context, Prefix};
+use crate::command::{CommandResult, CommandSpec, Context, Prefix, repeated};
 use crate::doc::Doc;
 use crate::undo::EditKind;
 
@@ -114,7 +114,7 @@ fn history(c: &mut Context<'_>, redo: bool) -> CommandResult {
 }
 
 fn tab(c: &mut Context<'_>) -> CommandResult {
-    let spaces = " ".repeat(c.editor.options.tab_width * c.count().max(0) as usize);
+    let spaces = repeated(&" ".repeat(c.editor.options.tab_width), c.count())?;
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
     let end = range.start + spaces.len();
@@ -123,7 +123,7 @@ fn tab(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn open_line(c: &mut Context<'_>) -> CommandResult {
-    let newlines = "\n".repeat(c.count().max(0) as usize);
+    let newlines = repeated("\n", c.count())?;
     let mut doc = c.doc();
     let at = doc.cursor();
     doc.replace_to(at..at, &newlines, EditKind::Paste, at);
@@ -322,15 +322,15 @@ fn join_line(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn duplicate(c: &mut Context<'_>, dwim: bool) -> CommandResult {
-    let count = c.count().max(0) as usize;
+    let count = c.count();
     let mut doc = c.doc();
     if let Some(range) = doc.selection().filter(|_| dwim) {
-        let copy = doc.text().slice(range.clone()).repeat(count);
+        let copy = repeated(&doc.text().slice(range.clone()), count)?;
         doc.replace_to(range.end..range.end, &copy, EditKind::Paste, range.end + copy.len());
         return Ok(());
     }
     let line = doc.cursor_line();
-    let copy = format!("\n{}", doc.text().slice(line.clone())).repeat(count);
+    let copy = repeated(&format!("\n{}", doc.text().slice(line.clone())), count)?;
     let cursor = doc.cursor();
     doc.replace_to(line.end..line.end, &copy, EditKind::Paste, cursor + copy.len());
     Ok(())

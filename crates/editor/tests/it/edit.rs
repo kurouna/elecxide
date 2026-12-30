@@ -193,3 +193,15 @@ fn a_read_only_buffer_refuses_edits() {
     }
     assert_eq!(h.text(), "abc");
 }
+
+/// 回数と長さの積は、確保する前に確かめる。
+#[test]
+fn a_huge_repetition_is_refused() {
+    let line = "x".repeat(1024 * 1024);
+    for keys in ["C-u 9 9 9 9 C-c l", "C-x h C-u 9 9 9 9 C-c l", "C-u 1 0 0 0 C-y"] {
+        let mut h = Harness::new(&format!("|{line}"));
+        h.keys("C-x h M-w C-g M-<");
+        assert_eq!(h.keys(keys).message(), "Too long: over 67108864 bytes at once", "{keys}");
+        assert_eq!(h.text(), line, "{keys}");
+    }
+}

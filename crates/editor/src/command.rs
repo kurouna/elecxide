@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use bitflags::bitflags;
-use constants::editing::MAX_REPEAT;
+use constants::editing::{MAX_REPEAT, MAX_REPEAT_BYTES};
 
 use crate::doc::Doc;
 use crate::editor::Editor;
@@ -67,8 +67,10 @@ impl std::fmt::Debug for CommandSpec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Text,
-    /// 1 文字を打った時点で確定する。
+    /// 1 文字を打った時点で確定する。日本語でもよい。
     Char,
+    /// `Char` と同じだが、変換を通さずキーの文字をそのまま受ける。
+    Key,
     /// このうちの 1 文字。
     Choice(&'static str),
     /// この中の 1 つ。
@@ -87,6 +89,13 @@ pub struct ArgSpec {
     pub(crate) check: fn(&Editor, &[String], String) -> Result<String, String>,
     /// 尋ねる必要があるか。無ければ空文字で埋める。
     pub(crate) needed: fn(&Editor, &[String]) -> bool,
+}
+
+impl Source {
+    /// 1 文字で確定する。
+    pub(crate) fn is_single(&self) -> bool {
+        matches!(self, Self::Char | Self::Key | Self::Choice(_))
+    }
 }
 
 impl ArgSpec {
@@ -128,6 +137,15 @@ impl Prefix {
             Self::Universal(n) | Self::Number(n) => n.clamp(-MAX_REPEAT, MAX_REPEAT),
         }
     }
+}
+
+/// 前置引数の回数だけ並べる。回数の掛かる文字列は、必ずここで作る。
+pub(crate) fn repeated(s: &str, count: i64) -> Result<String, String> {
+    let count = usize::try_from(count).unwrap_or(0);
+    if s.len().saturating_mul(count) > MAX_REPEAT_BYTES {
+        return Err(format!("Too long: over {MAX_REPEAT_BYTES} bytes at once"));
+    }
+    Ok(s.repeat(count))
 }
 
 /// コマンドに渡すもの一式。
