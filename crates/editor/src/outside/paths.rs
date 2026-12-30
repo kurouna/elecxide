@@ -12,9 +12,26 @@ pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
     let joined = match input.strip_prefix('~') {
         Some("") => env.home.clone(),
         Some(rest) if rest.starts_with(is_separator) => env.home.join(rest.trim_start_matches(is_separator)),
-        _ => base.join(input),
+        _ => join(base, Path::new(input)),
     };
     clean(&joined)
+}
+
+/// `path` を `base` から数える。返すものは、`base` が絶対パスなら必ず絶対パスになる。
+///
+/// `C:a` のようにドライブだけを書いたものは、OS に任せるとプログラムを起こしたフォルダから数えられ、行き先が
+/// 起こし方で変わる。同じドライブなら `base` から、違うドライブならその根から数える。
+pub(crate) fn join(base: &Path, path: &Path) -> PathBuf {
+    let mut parts = path.components();
+    let Some(Component::Prefix(drive)) = parts.next().filter(|_| !path.has_root()) else {
+        return base.join(path);
+    };
+    let is_same = |own: Component<'_>| own.as_os_str().eq_ignore_ascii_case(drive.as_os_str());
+    let from = match base.components().next() {
+        Some(own) if is_same(own) => base.to_owned(),
+        _ => Path::new(drive.as_os_str()).join(std::path::MAIN_SEPARATOR_STR),
+    };
+    from.join(parts.as_path())
 }
 
 /// 打ち込んだフォルダ。ネットワークの上のものなら `None`。

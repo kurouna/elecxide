@@ -1,0 +1,92 @@
+//! 元の本文が閉じられたり、名前や場所を変えたりしたとき。
+
+use constants::preview::MAX_BYTES;
+use editor::{Effect, Input, Request, Task};
+use testkit::{Harness, root};
+
+use super::{open, resize};
+
+fn asked(h: &Harness) -> Vec<Request> {
+    let request = |e: &Effect| match e {
+        Effect::Start(request, Task::Typeset { .. }) => Some(*request),
+        _ => None,
+    };
+    h.held.iter().filter_map(request).collect()
+}
+
+fn is_cancelled(h: &Harness, request: Request) -> bool {
+    h.effects.iter().any(|e| matches!(e, Effect::Cancel(gone) if *gone == request))
+}
+
+fn held(source: &str) -> Harness {
+    let mut h = Harness::default();
+    resize(&mut h, 60, 20);
+    open(&mut h, "docs/a.md", source);
+    h.hold = true;
+    h.keys("C-c v");
+    h
+}
+
+/// 時間の掛かる図を描いているかもしれない。
+#[test]
+fn work_stops_with_either_buffer() {
+    for name in ["a.md", "*Markdown Preview: a.md*"] {
+        let mut h = held("text\n");
+        let [request] = asked(&h)[..] else { panic!("{:?}", h.held) };
+        h.keys("C-x k C-a C-k").type_text(name).keys("Enter");
+        assert!(is_cancelled(&h, request), "{name}");
+    }
+}
+
+/// 元が無くなっても、プレビューはプレビュー。
+#[test]
+fn a_preview_without_its_source_is_not_previewed() {
+    for is_read in [true, false] {
+        let mut h = held("text\n");
+        h.keys("C-x b Enter");
+        h.hold = !is_read;
+        if is_read {
+            h.reply();
+        }
+        h.keys("C-x b C-a C-k").type_text("*Markdown Preview: a.md*").keys("Enter");
+        h.keys("C-x k C-a C-k").type_text("a.md").keys("Enter");
+        for command in ["preview-markdown", "preview-text"] {
+            h.command(command);
+            assert_eq!(h.message(), "This is a preview already", "{is_read}");
+        }
+        h.keys("C-c v");
+        assert_eq!(h.message(), "The source is closed");
+    }
+}
+
+/// 図を描いている間に大きくなったら、描き終えても、古いものは見せない。
+#[test]
+fn a_source_that_grew_too_large_stops_the_work() {
+    let mut h = Harness::default();
+    resize(&mut h, 60, 20);
+    open(&mut h, "a.md", "```box\n5x5\n```\n");
+    h.hold = true;
+    h.keys("C-x 2 C-c v C-x o");
+    let [request] = asked(&h)[..] else { panic!("{:?}", h.held) };
+    let drawings = std::sync::Arc::default();
+    let first =
+        editor::Reply::Typeset { sheet: Box::new(editor::Sheet::plain("first".to_owned())), drawings };
+    h.answer_to(request, first, false);
+    let _ = h.send(Input::Text("x".repeat(MAX_BYTES + 1)));
+    assert!(is_cancelled(&h, request));
+    assert_eq!(h.message(), "Too large to preview");
+}
+
+#[test]
+fn a_renamed_source_is_followed() {
+    let mut h = Harness::default();
+    resize(&mut h, 60, 20);
+    h.write("docs/b.md", "old place");
+    h.write("new/b.md", "new place");
+    open(&mut h, "docs/a.md", "[link](b.md)\n");
+    h.keys("C-x 2 C-c v C-x o C-x C-w C-a C-k");
+    h.type_text(&root().join("new").join("c.md").display().to_string()).keys("Enter C-x o");
+    assert_eq!(h.editor.buffer().name, "*Markdown Preview: c.md*");
+    h.keys("Enter");
+    assert_eq!(h.text(), "new place");
+}

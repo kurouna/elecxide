@@ -42,7 +42,7 @@ pub(super) fn resolve(link: &str, dir: Option<&Path>) -> Option<Target> {
         return None;
     }
     let path = Path::new(&path);
-    let path = if path.is_absolute() { path.to_owned() } else { dir?.join(path) };
+    let path = if path.is_absolute() { path.to_owned() } else { paths::join(dir?, path) };
     let is_far = paths::is_network(&path) && !dir.is_some_and(paths::is_network);
     (!is_far).then(|| Target::File(paths::clean(&path)))
 }

@@ -27,8 +27,10 @@ pub(crate) type Quit = fn(&mut Editor, Request);
 
 #[derive(Debug)]
 struct Job {
-    /// 消えたら仕事もやめるバッファ。
+    /// 結果を受け取るバッファ。消えたら仕事もやめる。
     owner: Option<BufferId>,
+    /// 仕事の元になる、別のバッファ。これが消えても、仕事をやめる。
+    source: Option<BufferId>,
     receiver: Receiver,
     /// 使う人が終わるのを待っている仕事だけが持つ。
     quit: Option<Quit>,
@@ -57,15 +59,28 @@ impl Editor {
     /// 仕事を頼む。返事は、最後の 1 つまで `receiver` に届く。
     pub(crate) fn start(&mut self, task: Task, owner: Option<BufferId>, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner, receiver, quit: None });
+        self.jobs.running.insert(request, Job { owner, source: None, receiver, quit: None });
         self.effects.push(Effect::Start(request, task));
+        request
+    }
+
+    /// `source` の内容から、`owner` に見せるものを作る仕事を頼む。どちらが消えてもやめる。
+    pub(crate) fn start_from(
+        &mut self,
+        source: BufferId,
+        task: Task,
+        owner: BufferId,
+        receiver: Receiver,
+    ) -> Request {
+        let request = self.start(task, Some(owner), receiver);
+        self.jobs.running.entry(request).and_modify(|job| job.source = Some(source));
         request
     }
 
     /// 使う人が終わるのを待つ仕事を頼む。`C-g` でやめられ、そのときは返事の代わりに `quit` が呼ばれる。
     pub(crate) fn start_awaited(&mut self, task: Task, receiver: Receiver, quit: Quit) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, receiver, quit: Some(quit) });
+        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: Some(quit) });
         self.effects.push(Effect::Start(request, task));
         request
     }
@@ -103,7 +118,7 @@ impl Editor {
     /// `after` だけ経ったら `receiver` を呼ぶ。
     pub(crate) fn wait(&mut self, after: Duration, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
         self.effects.push(Effect::Timer { request, after });
         request
     }
@@ -116,7 +131,8 @@ impl Editor {
     }
 
     pub(crate) fn cancel_jobs_of(&mut self, buffer: BufferId) {
-        let jobs = self.jobs.running.iter().filter(|(_, job)| job.owner == Some(buffer));
+        let jobs =
+            self.jobs.running.iter().filter(|(_, job)| [job.owner, job.source].contains(&Some(buffer)));
         for request in jobs.map(|(request, _)| *request).collect::<Vec<_>>() {
             self.cancel(request);
         }

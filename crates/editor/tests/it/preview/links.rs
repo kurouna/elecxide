@@ -61,6 +61,17 @@ fn files_are_opened_from_the_folder_of_the_source() {
     assert_eq!(follow(&format!("[x](<file:///{}>)", whole.trim_start_matches('/'))).text(), "found");
 }
 
+/// `C:a` は、そのドライブで今いるフォルダを指す。どこかはプログラムの起こし方で変わるので、文書の所から探す。
+#[test]
+#[cfg(windows)]
+fn a_drive_without_a_root_is_read_from_the_document() {
+    assert_eq!(follow("[x](<C:../other.md>)").text(), "found");
+    assert_eq!(follow("[x](<c:日本語.md>)").text(), "found");
+    let h = follow("[x](<Z:other.md>)");
+    assert_eq!(h.message(), "(New file)");
+    assert_eq!(h.editor.buffer().path.as_deref(), Some(std::path::Path::new(r"Z:\other.md")));
+}
+
 #[test]
 fn names_are_found_in_the_same_document() {
     let long = "text\n\n".repeat(50);

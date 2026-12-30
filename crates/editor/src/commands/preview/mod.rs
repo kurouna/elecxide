@@ -37,7 +37,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
         "Preview the current buffer; in a preview, go back to its source",
         TEXT,
         |c| {
-            if c.editor.buffer().form().is_some() || c.editor.is_preview() {
+            if c.editor.is_preview() {
                 return quit(c);
             }
             let format = format_of(c.editor.buffer())?;
@@ -109,8 +109,9 @@ fn to_link(c: &mut Context<'_>, direction: i64) -> CommandResult {
 }
 
 impl Editor {
+    /// 元が閉じられていても、プレビューはプレビュー。
     fn is_preview(&self) -> bool {
-        self.preview_label(self.view().buffer).is_some()
+        self.buffer().layer == Some(LAYER)
     }
 
     /// 本文の `at` にあるリンクを開く。

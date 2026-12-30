@@ -6,6 +6,7 @@ mod follow;
 mod links;
 mod pictures;
 mod rows;
+mod source;
 
 use editor::{Input, WindowFrame};
 use testkit::{Harness, root};

@@ -31,6 +31,8 @@ pub(crate) struct Previews {
 #[derive(Debug)]
 struct Preview {
     source: BufferId,
+    /// 名前を付けたときの、元の名前。
+    source_name: String,
     format: Format,
     /// 今見せている、元の本文の版と、絵に関わるもの。
     drawn: Option<(u64, Looks)>,
@@ -142,20 +144,17 @@ impl Editor {
         let source = self.view().buffer;
         let window = self.windows.focus();
         let at = self.with_rows(window, host, |rows, view| scroll(rows, rows.position(&view.top)));
-        let name = format!("*{}: {}*", label(format), self.buffer().name);
-        let folder = self.buffer().dir().map(ToOwned::to_owned);
         let made =
             self.features.previews.shown.iter().find(|(_, p)| (p.source, p.format) == (source, format));
         let id = match made.map(|(id, _)| *id) {
             Some(id) => id,
             None => self.buffers.add(Buffer::listing("", self.env.line_ending)),
         };
-        let name = self.buffers.unique_name(&name, Some(id));
         let Some(buffer) = self.buffers.get_mut(id) else { return };
-        (buffer.name, buffer.folder) = (name, folder);
         (buffer.layer, buffer.actions) = (Some(LAYER), ACTIONS);
         let new = Preview {
             source,
+            source_name: String::new(),
             format,
             drawn: None,
             running: None,
@@ -166,7 +165,23 @@ impl Editor {
         // 本文が同じでも、画像のファイルは変わっているかもしれない
         preview.drawn = None;
         preview.place = at.map_or(Follow::Stale, Follow::Next);
+        self.name_preview(id);
         self.show_buffer(id);
+    }
+
+    /// 元の名前と場所に合わせる。リンクは、元のファイルのある所から数える。
+    fn name_preview(&mut self, id: BufferId) {
+        let Some(preview) = self.features.previews.shown.get_mut(&id) else { return };
+        let Some(source) = self.buffers.get(preview.source) else { return };
+        let folder = source.dir().map(ToOwned::to_owned);
+        let renamed = (preview.source_name != source.name).then(|| {
+            preview.source_name.clone_from(&source.name);
+            format!("*{}: {}*", label(preview.format), source.name)
+        });
+        let renamed = renamed.map(|name| self.buffers.unique_name(&name, Some(id)));
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        buffer.folder = folder;
+        renamed.into_iter().for_each(|name| buffer.name = name);
     }
 
     pub(crate) fn preview_label(&self, id: BufferId) -> Option<&'static str> {
@@ -177,17 +192,21 @@ impl Editor {
     pub(crate) fn keep_previews(&mut self) {
         let ids: Vec<_> = self.features.previews.shown.keys().copied().collect();
         for id in ids {
+            self.name_preview(id);
             let Some((task, seq, looks)) = self.next_typeset(id) else { continue };
             let Some(preview) = self.features.previews.shown.get_mut(&id) else { continue };
+            let source = preview.source;
+            // 次を頼まないときも、前のものはもう要らない
+            let old = preview.running.take();
+            if task.is_none() {
+                preview.drawn = Some((seq, looks.clone()));
+            }
+            old.into_iter().for_each(|old| self.cancel(old.request));
             let Some(task) = task else {
-                preview.drawn = Some((seq, looks));
                 self.echo("Too large to preview");
                 continue;
             };
-            if let Some(old) = preview.running.take() {
-                self.cancel(old.request);
-            }
-            let request = self.start(task, Some(id), |e, answer, _| e.typeset(answer));
+            let request = self.start_from(source, task, id, |e, answer, _| e.typeset(answer));
             if let Some(preview) = self.features.previews.shown.get_mut(&id) {
                 preview.running = Some(Running { request, seq, looks, is_shown: false });
             }
