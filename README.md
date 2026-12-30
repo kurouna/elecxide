@@ -1,0 +1,23 @@
+# gpuixzy
+
+Emacs の UI/UX を再現する [elecxzy](../elecxzy-dev) の思想を受け継ぐ、Rust 製のテキストエディタ。「gpuixzy」は開発名。
+
+```powershell
+cargo run --release -p app -- <ファイル>
+```
+
+- 設計: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- elecxzy との違いと、まだ無いもの: [docs/DIFFERENCES.md](docs/DIFFERENCES.md)
+
+## 開発
+
+Rust は `rust-toolchain.toml` の版が自動で入る。コミットの前に次の 3 つを通す。
+
+```powershell
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。
+学習データを汚さないよう、必ず一時フォルダを渡して起動する。
