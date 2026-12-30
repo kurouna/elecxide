@@ -18,7 +18,7 @@ pub mod shelf;
 mod store;
 pub mod timers;
 pub mod watcher;
-mod worker;
+pub mod worker;
 
 pub use clock::{now, seed};
 pub use conversion::{ChooseEngine, engine_of};

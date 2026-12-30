@@ -452,7 +452,11 @@ impl Editor {
         self.visit(id, Pane::Here, None);
     }
 
+    /// 説明のバッファを閉じる。書き出してふつうのファイルになっていたら、残す。
     fn close_message(&mut self, id: BufferId) {
+        if self.buffers.get(id).is_none_or(|b| b.layer != Some(MESSAGE_LAYER)) {
+            return;
+        }
         let was_writing = self.windows.focused_view().buffer == id;
         self.remove_buffer(id);
         // 続けて送れるよう、書き始めた所へ戻る

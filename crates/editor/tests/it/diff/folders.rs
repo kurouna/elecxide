@@ -76,6 +76,7 @@ fn folders_are_compared_again() {
     h.keys("g");
     assert_eq!(files(&h)[1], "=   came.txt");
     assert_eq!(line(&h), "!=  a.txt", "消えた項目の代わりは先頭");
+    assert_eq!(line(h.keys("n n g")), "<   gone.txt", "同じファイルに残る");
     h.keys("q");
     assert_eq!(names(&h), ["test.txt"]);
     assert_eq!(h.command("dir-diff-recompute").message(), "Not in a comparison");
@@ -97,4 +98,48 @@ fn closing_the_list_stops_comparing_again() {
     assert!(h.effects.iter().any(|e| matches!(e, editor::Effect::Cancel(_))), "{:?}", h.effects);
     h.reply();
     assert_eq!(names(&h), ["test.txt"]);
+}
+
+/// 比べている間にほかへ移ったら、結果は知らせるだけにする。
+#[test]
+fn a_late_list_does_not_take_the_screen() {
+    let mut h = listed();
+    h.open("b.txt", "|b");
+    h.execute("switch-to-buffer", &["*Dir Diff*"]);
+    h.write("old/came.txt", "y");
+    h.hold = true;
+    h.keys("g").execute("switch-to-buffer", &["b.txt"]);
+    h.reply();
+    assert_eq!(
+        (names(&h).as_slice(), h.message()),
+        (&["b.txt".to_owned()][..], "2 differ, 1 only in A, 0 only in B, 2 the same")
+    );
+    h.execute("switch-to-buffer", &["*Dir Diff*"]);
+    assert_eq!(files(&h)[1], "=   came.txt", "一覧は新しくなっている");
+}
+
+/// 次に比べている間も失敗した後も、見えている一覧は前のもののまま使える。
+#[test]
+fn the_list_shown_stays_usable_while_others_are_compared() {
+    let other = |h: &mut Harness| {
+        h.write("else/a.txt", "3");
+        h.hold = true;
+        h.execute("diff", &[&path("old"), &path("else")]);
+        // 何があるかの答え。比べた結果は、まだ来ない
+        h.reply_once();
+    };
+    let mut h = listed();
+    other(&mut h);
+    h.keys("q");
+    assert_ne!(names(&h), ["*Dir Diff*"], "{}", h.message());
+    h.hold = false;
+    let mut h = listed();
+    other(&mut h);
+    h.hold = false;
+    h.keys("Enter");
+    assert_eq!(texts(&h), ["1", "2"], "見えている一覧のフォルダのもの");
+    let mut h = listed();
+    other(&mut h);
+    h.reply();
+    assert_eq!(files(&h), ["!=  a.txt", "<   gone.txt", "<   same.txt", "<   sub/z.txt"]);
 }

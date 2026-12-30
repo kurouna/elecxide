@@ -6,7 +6,7 @@ use compare::{Comparison, Hunk, Kind, Options, Side as Changes, replacement};
 use constants::compare::MAX_BYTES;
 use style::Face;
 
-use super::{EDIT_LAYER, LAYER, NOT_HERE, Origin};
+use super::{EDIT_LAYER, LAYER, MOVED_ON, NOT_HERE, Origin};
 use crate::command::CommandResult;
 use crate::commands::READ_ONLY;
 use crate::display::Rows;
@@ -164,9 +164,8 @@ impl Editor {
     pub(super) fn load_beside(&mut self, id: BufferId, path: PathBuf) {
         self.load(id, path, |e, answer, _| {
             let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
-            // 待っている間にほかへ移ったのなら、もう要らない
-            if e.windows.target_view().buffer != id || e.mode.prompt().is_some() {
-                return;
+            if !e.is_still_at(id) {
+                return e.echo(MOVED_ON);
             }
             let Some(path) = e.buffers.get(id).and_then(|b| b.path.clone()) else { return };
             let done = result.map_err(|_| format!("Cannot read {}", path.display())).and_then(|loaded| {
@@ -234,9 +233,13 @@ impl Editor {
         let is_new = std::mem::take(&mut session.is_new);
         let count = hunks.len();
         session.found = Some(Found { seqs, hunks, chosen: None });
-        // 行のそろえ方は変わっても、もう片側のカーソルまで動かすことはない
+        // 段の番号が変わった。カーソルは、行を移っていた側にだけ合わせる
         session.tops = None;
         for ((window, id), side) in windows.into_iter().zip(buffers).zip(sides) {
+            // 尋ねている間に、ほかのものを見せていることがある
+            if self.windows.view_of(window, id).is_none() {
+                continue;
+            }
             self.set_blocks(window, OWNER, fillers(&side, &self.buffers[id]));
             let marks = marks(&side, &self.buffers[id]);
             self.windows
@@ -381,7 +384,7 @@ impl Editor {
             let text = self.buffers[id].text();
             let line = lines_of(&hunk, side).start.min(text.line_count() - 1);
             at[side] = line;
-            if let Some(view) = self.windows.view_mut(window) {
+            if let Some(view) = self.windows.view_of(window, id) {
                 view.cursor = text.line_start(line);
                 (view.goal, view.selecting) = (None, None);
             }
@@ -392,12 +395,17 @@ impl Editor {
     }
 
     /// 送った側に、もう片側を合わせる。空けた段があるので、左右の段の番号は同じになる。
+    ///
+    /// 比べ直しを待つ間は、空けた段が前の本文のものなので、上端だけを合わせる。カーソルは、返事が来てから合わせる。
     pub(crate) fn align_sides(&mut self, host: &mut dyn Host) {
         let Some(session) = self.features.diff.session.as_ref().filter(|s| s.found.is_some()) else { return };
         let windows = session.windows;
         let Some((tops, cursors)) = self.places(windows) else { return };
         let focus = windows.iter().position(|w| *w == self.windows.focus()).unwrap_or(1);
-        let moves_cursor = |side: usize| session.cursors.is_none_or(|last| last[side] != cursors[side]);
+        let seqs = session.buffers.map(|id| self.buffers[id].log().seq());
+        let is_current = session.found.as_ref().is_some_and(|found| found.seqs == seqs);
+        let moves_cursor =
+            |side: usize| is_current && session.cursors.is_none_or(|last| last[side] != cursors[side]);
         let moved =
             |side: &usize| moves_cursor(*side) || session.tops.is_none_or(|last| last[*side] != tops[*side]);
         let Some(leader) = [focus, 1 - focus].into_iter().find(moved) else { return };
@@ -416,7 +424,12 @@ impl Editor {
             view.scroll_x = scroll_x;
         });
         let (tops, cursors) = self.places(windows).unzip();
-        self.features.diff.session.iter_mut().for_each(|s| (s.tops, s.cursors) = (tops, cursors));
+        if let Some(session) = &mut self.features.diff.session {
+            session.tops = tops;
+            if is_current {
+                session.cursors = cursors;
+            }
+        }
     }
 
     /// 左右の上端と、カーソルのある行。同じ行の中で動いただけなら、もう片側は動かさない。

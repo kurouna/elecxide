@@ -165,13 +165,17 @@ impl Editor {
         let before = self.whereabouts();
         self.display.reveal |= matches!(input, Input::Key(_) | Input::Text(_));
         let handled = self.take(input, host);
-        // コマンドを通らない編集も、断ったらその場で知らせる。残すと、次のコマンドのせいになる
+        self.tell_refusals();
+        self.display.reveal |= self.whereabouts() != before;
+        handled
+    }
+
+    /// コマンドを通らない編集も、断ったらその場で知らせる。残すと、次のコマンドのせいになる。
+    fn tell_refusals(&mut self) {
         let is_refused = |refused: bool, buffer: &mut Buffer| buffer.take_refusal() | refused;
         if self.buffers.iter_mut().fold(false, is_refused) {
             self.fail(commands::PROTECTED.into());
         }
-        self.display.reveal |= self.whereabouts() != before;
-        handled
     }
 
     fn whereabouts(&self) -> (WindowId, BufferId, usize, u64, bool) {
@@ -206,6 +210,8 @@ impl Editor {
 
     /// 入力の後始末。見えているビューを今の本文に合わせ、カーソルを見える所に置く。
     pub(crate) fn settle(&mut self, host: &mut dyn Host) {
+        // 裏からの返事や外からの頼みは、`step` を通らない
+        self.tell_refusals();
         self.ask_about_conflicts(host);
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる

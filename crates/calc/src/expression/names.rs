@@ -2,6 +2,7 @@
 
 use std::f64::consts::{E, GOLDEN_RATIO, PI, TAU};
 
+use super::fine;
 use crate::format::plain;
 use crate::rewrite::{SQUARE_METERS_PER_TSUBO, round_half_up, round_to};
 use crate::theory::integers::{gcd, lcm};
@@ -84,8 +85,8 @@ const FUNCTIONS: &[(&str, Function)] = &[
     ("ceil", One(f64::ceil)),
     ("trunc", One(f64::trunc)),
     ("round", OneOrTwo(round)),
-    ("min", Many(|xs| extreme(xs, f64::min))),
-    ("max", Many(|xs| extreme(xs, f64::max))),
+    ("min", Many(|xs| xs.iter().copied().fold(f64::INFINITY, f64::min))),
+    ("max", Many(|xs| xs.iter().copied().fold(f64::NEG_INFINITY, f64::max))),
     ("hypot", Many(|xs| xs.iter().copied().fold(0., f64::hypot))),
     ("avg", Many(|xs| xs.iter().sum::<f64>() / xs.len() as f64)),
     ("sum", Many(|xs| xs.iter().sum())),
@@ -107,14 +108,14 @@ pub(super) fn function(name: &str) -> Option<Function> {
 impl Function {
     pub fn call(self, name: &str, args: &[f64]) -> Outcome {
         match (self, args) {
-            (One(f), &[x]) => Ok(f(x)),
-            (TryOne(f), &[x]) => f(x),
-            (Two(f), &[a, b]) => Ok(f(a, b)),
-            (OneOrTwo(f), &[x]) => f(x, None),
-            (OneOrTwo(f), &[x, y]) => f(x, Some(y)),
+            (One(f), &[x]) => fine(f(x)),
+            (TryOne(f), &[x]) => f(x).and_then(fine),
+            (Two(f), &[a, b]) => fine(f(a, b)),
+            (OneOrTwo(f), &[x]) => f(x, None).and_then(fine),
+            (OneOrTwo(f), &[x, y]) => f(x, Some(y)).and_then(fine),
             (Bits(f), &[a, b]) => Ok(f64::from(f(int32(a, name)?, int32(b, name)?))),
-            (Many(f), [_, ..]) => Ok(f(args)),
-            (Integers(f), [_, ..]) if args.iter().all(|x| whole(*x).is_some()) => f(args),
+            (Many(f), [_, ..]) => fine(f(args)),
+            (Integers(f), [_, ..]) if args.iter().all(|x| whole(*x).is_some()) => f(args).and_then(fine),
             (Integers(..), [_, ..]) => Err(format!("{name} needs whole numbers")),
             (Many(_) | Integers(..), []) => Err(format!("{name} needs at least one argument")),
             (OneOrTwo(_), _) => Err(format!("{name} takes 1-2 arguments, got {}", args.len())),
@@ -122,12 +123,6 @@ impl Function {
             (Two(_) | Bits(_), _) => Err(format!("{name} takes 2 argument(s), got {}", args.len())),
         }
     }
-}
-
-/// 数でないものが混ざれば、答えも数でない。
-fn extreme(xs: &[f64], pick: fn(f64, f64) -> f64) -> f64 {
-    let mixed = |a: f64, b: f64| if a.is_nan() || b.is_nan() { f64::NAN } else { pick(a, b) };
-    xs.iter().copied().reduce(mixed).unwrap_or(f64::NAN)
 }
 
 fn round(x: f64, digits: Option<f64>) -> Outcome {

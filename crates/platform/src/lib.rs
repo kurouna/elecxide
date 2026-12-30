@@ -2,6 +2,7 @@
 //!
 //! OS を分ける `cfg` と `unsafe` は、このクレートの外に書かない。
 
+use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 
@@ -57,6 +58,9 @@ pub fn plain_path(path: &Path) -> PathBuf {
         .map(|part| match part {
             Component::Prefix(prefix) => match prefix.kind() {
                 Prefix::VerbatimDisk(disk) => format!("{}:", char::from(disk)).into(),
+                Prefix::VerbatimUNC(host, share) => {
+                    [r"\\".as_ref(), host, r"\".as_ref(), share].iter().copied().collect::<OsString>()
+                }
                 _ => prefix.as_os_str().to_owned(),
             },
             part => part.as_os_str().to_owned(),
@@ -66,7 +70,15 @@ pub fn plain_path(path: &Path) -> PathBuf {
 
 /// ただ 1 つのものを指しているか。`*` や `?` があると、合うものすべてを消す OS がある。
 pub fn is_exact(path: &Path) -> bool {
-    path.is_absolute() && path.file_name().is_some() && !path.to_string_lossy().contains(['*', '?', '\0'])
+    let path = plain_path(path);
+    let is_plain = |part: Component<'_>| match part {
+        Component::Normal(name) => os::is_literal(&name.to_string_lossy()),
+        _ => true,
+    };
+    path.is_absolute()
+        && path.file_name().is_some()
+        && !path.to_string_lossy().contains(['*', '?', '\0'])
+        && path.components().all(is_plain)
 }
 
 /// OS のファイルの一覧で見せる。

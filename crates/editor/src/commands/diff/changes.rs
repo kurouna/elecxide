@@ -71,13 +71,15 @@ impl Editor {
         self.open_change();
     }
 
-    /// 前に頼んだものを待つのをやめる。
-    fn drop_waiting(&mut self) {
-        for half in self.features.diff.waiting.take().into_iter().flat_map(|w| w.halves) {
+    /// 頼んだものを待つのをやめる。
+    fn drop_waiting(&mut self) -> Option<Waiting> {
+        let waiting = self.features.diff.waiting.take()?;
+        for half in &waiting.halves {
             if let Half::Asked(request, _) = half {
-                self.cancel(request);
+                self.cancel(*request);
             }
         }
+        Some(waiting)
     }
 
     /// 記録してある片側を尋ねる。無い側は、空の本文にする。
@@ -103,7 +105,7 @@ impl Editor {
                 self.open_change();
             }
             (_, Reply::Git(Err(reason))) => {
-                let Some(waiting) = self.features.diff.waiting.take() else { return };
+                let Some(waiting) = self.drop_waiting() else { return };
                 // 子の保管庫のように、本文の無いものもある
                 if waiting.is_from_panel {
                     self.ask_unified(&waiting.file, false);
@@ -111,7 +113,7 @@ impl Editor {
                     self.echo(reason);
                 }
             }
-            _ => self.features.diff.waiting = None,
+            _ => _ = self.drop_waiting(),
         }
     }
 

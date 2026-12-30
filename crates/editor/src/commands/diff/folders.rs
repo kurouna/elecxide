@@ -4,11 +4,11 @@ use std::path::PathBuf;
 
 use style::Face;
 
-use super::{Diff, FOLDERS_LAYER, NOT_HERE, Origin};
+use super::{Asked, Diff, FOLDERS_LAYER, NOT_HERE, Origin};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::editor::Editor;
-use crate::event::{FolderComparison, Likeness, Reply, Request, Task};
+use crate::event::{FolderComparison, Likeness, Reply, Task};
 use crate::model::buffer::BufferId;
 use crate::model::listing::{Page, Target, Thing};
 use crate::outside::files::Pane;
@@ -23,13 +23,13 @@ const ACTIONS: &[(&str, &str)] = &[
     ("dir-diff-quit", "Quit"),
 ];
 
+/// 一覧に出している比較。次の比較が終わるまで、前のもののまま使える。
 #[derive(Debug)]
 pub(super) struct Folders {
     sides: [PathBuf; 2],
     found: FolderComparison,
     hides_same: bool,
-    list: Option<BufferId>,
-    running: Option<Request>,
+    list: BufferId,
 }
 
 /// 一覧の 1 つのファイル。
@@ -61,10 +61,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("dir-diff-recompute", "Compare the two folders again", INTERNAL, |c| {
         let sides = c.editor.features.diff.folders.as_ref().ok_or(NOT_HERE)?.sides.clone();
-        c.editor.compare_folders(sides)
+        let from = c.editor.windows.target_view().buffer;
+        c.editor.compare_folders(sides, from)
     }),
     CommandSpec::new("dir-diff-quit", "Close this list", INTERNAL, |c| {
-        let list = c.editor.features.diff.folders.take().and_then(|f| f.list).ok_or(NOT_HERE)?;
+        let list = c.editor.features.diff.folders.as_ref().ok_or(NOT_HERE)?.list;
         c.editor.remove_buffer(list);
         Ok(())
     }),
@@ -76,54 +77,51 @@ fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
 }
 
 impl Editor {
-    pub(super) fn compare_folders(&mut self, sides: [PathBuf; 2]) -> CommandResult {
+    /// `from` は、頼んだときに見ていたバッファ。
+    pub(super) fn compare_folders(&mut self, sides: [PathBuf; 2], from: BufferId) -> CommandResult {
         if sides.iter().any(paths::is_network) {
             return Err("Network folders are not compared".into());
         }
-        if let Some(request) = self.features.diff.folders.as_mut().and_then(|f| f.running.take()) {
-            self.cancel(request);
+        if let Some(asked) = self.features.diff.comparing.take() {
+            self.cancel(asked.request);
         }
+        // 同じ 2 つの比べ直しなら、一覧を閉じたときにやめる
+        let last = self.features.diff.folders.as_ref().filter(|f| f.sides == sides);
         let [old, new] = sides.clone();
-        let last = self.features.diff.folders.take().filter(|f| f.sides == sides);
-        // 一覧を閉じたら、比べるのもやめる
-        let list = last.as_ref().and_then(|f| f.list);
         let task = Task::CompareFolders { old, new };
-        let request = self.start(task, list, |e, answer, _| e.folders_compared(answer));
-        let folders = last.unwrap_or(Folders {
-            sides,
-            found: FolderComparison::default(),
-            hides_same: false,
-            list: None,
-            running: None,
-        });
-        self.features.diff.folders = Some(Folders { running: Some(request), ..folders });
+        let request = self.start(task, last.map(|f| f.list), |e, answer, _| e.folders_compared(answer));
+        self.features.diff.comparing = Some(Asked { request, sides, from });
         self.echo("Comparing folders…");
         Ok(())
     }
 
     fn folders_compared(&mut self, answer: Answer) {
-        let Some(folders) = &mut self.features.diff.folders else { return };
-        if folders.running.take_if(|r| *r == answer.request).is_none() {
-            return;
-        }
+        let Some(asked) = Asked::answered(&mut self.features.diff.comparing, &answer) else { return };
         let found = match answer.reply {
             Reply::Folders(Ok(found)) => found,
             Reply::Folders(Err(reason)) => return self.echo(reason),
             _ => return,
         };
         let told = summary(&found);
-        folders.found = found;
-        let is_new = folders.list.is_none_or(|id| self.view().buffer != id);
-        let id = self.list_folders();
-        if let Some(id) = id.filter(|_| is_new && self.mode.prompt().is_none()) {
-            self.visit(id, Pane::Here, None);
+        let is_here = self.is_still_at(asked.from);
+        let last = self.features.diff.folders.take();
+        let hides_same = last.as_ref().is_some_and(|f| f.hides_same && f.sides == asked.sides);
+        // 前の一覧があれば、カーソルのファイルを覚えたまま書き直す
+        let list = match last {
+            Some(last) => last.list,
+            None => self.fill_listing(NAME, FOLDERS_LAYER, Page::default()),
+        };
+        self.features.diff.folders = Some(Folders { sides: asked.sides, found, hides_same, list });
+        self.list_folders();
+        if is_here && self.view().buffer != list {
+            self.visit(list, Pane::Here, None);
         }
         self.echo(told);
     }
 
     /// 一覧を作り直す。カーソルは同じファイルに残す。
-    fn list_folders(&mut self) -> Option<BufferId> {
-        let folders = self.features.diff.folders.as_ref()?;
+    fn list_folders(&mut self) {
+        let Some(folders) = &self.features.diff.folders else { return };
         let mut page = Page::default();
         for (label, dir) in ["A", "B"].into_iter().zip(&folders.sides) {
             let line = format!("{label}  {}", paths::abbreviate(dir, &self.env));
@@ -143,7 +141,7 @@ impl Editor {
             let note = if folders.found.files.is_empty() { "No files" } else { "Every file is the same" };
             page.line(note, [(0..note.len(), Face::Comment)], None);
         }
-        let kept = folders.list.and_then(|id| self.buffers.get(id)).and_then(|b| {
+        let kept = self.buffers.get(folders.list).and_then(|b| {
             let line = b.text().line_of(self.windows.target_view().cursor);
             Some(b.listing.as_ref()?.get(b.listing.as_ref()?.at_line(line)?)?.1.clone())
         });
@@ -155,13 +153,11 @@ impl Editor {
             buffer.last_point = at;
             self.display.reveals.extend(self.windows.place_cursors(id, buffer, at));
         }
-        self.features.diff.folders.iter_mut().for_each(|f| f.list = Some(id));
-        Some(id)
     }
 
     fn compare_pair(&mut self, pair: &Pair) -> CommandResult {
         let folders = self.features.diff.folders.as_ref().ok_or(NOT_HERE)?;
-        let (sides, list) = (folders.sides.clone(), folders.list.ok_or(NOT_HERE)?);
+        let (sides, list) = (folders.sides.clone(), folders.list);
         let mut guests = Vec::new();
         let missing = match pair.likeness {
             Likeness::OnlyOld => Some(1),
@@ -213,7 +209,7 @@ impl Editor {
 impl Diff {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub(crate) fn forget(&mut self, id: BufferId) {
-        self.folders.take_if(|f| f.list == Some(id));
+        self.folders.take_if(|f| f.list == id);
     }
 }
 

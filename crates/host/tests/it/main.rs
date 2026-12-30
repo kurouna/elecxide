@@ -7,6 +7,7 @@ mod process;
 mod repository;
 mod search;
 mod session;
+mod tasks;
 mod watcher;
 
 use host::process::control::Control;

@@ -198,3 +198,17 @@ fn the_largest_values_stay_finite() {
     assert_eq!(sum("1e308 1e308").to_f64(), f64::INFINITY);
     assert_eq!(sum("1e308 1/3").to_f64(), 1e308);
 }
+
+/// 断られないぎりぎりの長さが続いても、分母の種類が同じなら待たせない。
+#[test]
+fn repeated_denominators_are_added_quickly() {
+    let once: String = (1..=2000).map(|i| format!("1/{i} ")).collect();
+    let once = rationals(&once).expect("rational");
+    let started = std::time::Instant::now();
+    let single = Rational::sum(&once).expect("sum");
+    let limit = started.elapsed() * 8 + std::time::Duration::from_millis(200);
+    let started = std::time::Instant::now();
+    let many = Rational::sum(&vec![once; 40].concat()).expect("sum");
+    assert!(started.elapsed() < limit, "{:?} > {limit:?}", started.elapsed());
+    assert_eq!(many, Rational::sum(&vec![single; 40]).expect("sum"));
+}

@@ -364,6 +364,18 @@ fn moving_along_a_line_leaves_the_other_side_alone() {
     assert_ne!(left(&h), before, "行を移れば付いて行く");
 }
 
+/// 行のそろえ方が変わる編集では、比べ直した後にそろえる。
+#[test]
+fn an_edit_that_adds_lines_keeps_the_other_side_at_the_same_text() {
+    let mut h = compared("one\ntwo\nthree", "one\ntwo\nthree");
+    h.keys("Enter M-< Enter");
+    assert_eq!((texts(&h)[1].as_str(), cursors(&h)), ("\none\ntwo\nthree", [0, 1]));
+    let lines: String = (0..300).map(|i| format!("{i}\n")).collect();
+    let mut h = compared(&lines, &lines);
+    h.keys("Enter C-u 1 0 C-n").type_text("a\nb\nc\n");
+    assert_eq!(cursors(&h), [10, 13]);
+}
+
 #[test]
 fn only_the_last_request_is_answered() {
     let mut h = Harness::new("|test");
@@ -390,6 +402,24 @@ fn a_late_answer_does_not_take_the_screen() {
     h.reply();
     assert_eq!(names(&h), ["b.txt"]);
     assert!(h.editor.buffers().all(|(_, b)| !b.name.contains("<disk>")));
+}
+
+/// `diff` は、比べるものを調べてから画面を組み替える。
+#[test]
+fn a_late_comparison_does_not_take_the_screen() {
+    let moves: [fn(&mut Harness); 2] =
+        [|h| _ = h.execute("switch-to-buffer", &["b.txt"]), |h| _ = h.keys("M-x")];
+    for (i, leave) in moves.into_iter().enumerate() {
+        let mut h = Harness::new("|test");
+        h.open("b.txt", "|b");
+        h.write("a.txt", "a");
+        h.execute("switch-to-buffer", &["test.txt"]);
+        h.hold = true;
+        h.execute("diff", &[&path("a.txt"), &path("b.txt")]);
+        leave(&mut h);
+        h.reply();
+        assert_eq!(names(&h).len(), 1, "{i}");
+    }
 }
 
 const KEYS: &[&str] = &[

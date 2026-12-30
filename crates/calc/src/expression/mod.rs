@@ -18,6 +18,10 @@ pub fn evaluate(input: &str, answer: Option<f64>) -> Result<f64, String> {
     if tokens.is_empty() {
         return Err("Empty expression".into());
     }
-    let value = parser::parse(&tokens, answer)?;
+    parser::parse(&tokens, answer)
+}
+
+/// 計算の 1 段ごとに通す。溢れた値や数でない値は、次の段でもっともらしい数に化けることがある。
+fn fine(value: f64) -> Result<f64, String> {
     if value.is_finite() { Ok(value) } else { Err("Result is not a finite number".into()) }
 }

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 use compare::{Comparison, Kind, Options, Side};
@@ -46,6 +47,16 @@ fn many_differences_are_found_quickly() {
 #[test]
 fn it_stops_when_told() {
     assert_eq!(Comparison::new(&"a".into(), &"b".into(), Options::default(), &|| true), None);
+}
+
+/// 違いが 1 つでも、大きければ途中でやめる。
+#[test]
+fn it_stops_inside_a_large_difference() {
+    let text = |c: char| (0..1000).map(|i| format!("{c}{i} {c}\n")).collect::<String>();
+    let (old, new) = (text('a'), text('b'));
+    let asked = Cell::new(0);
+    let stop = || asked.replace(asked.get() + 1) >= 10;
+    assert_eq!(Comparison::new(&old.as_str().into(), &new.as_str().into(), Options::default(), &stop), None);
 }
 
 proptest! {

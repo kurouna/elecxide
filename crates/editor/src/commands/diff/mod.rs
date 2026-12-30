@@ -16,6 +16,7 @@ use crate::editor::Editor;
 use crate::event::{FileState, Reply, Request, Task};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
+use crate::outside::jobs::Answer;
 use crate::outside::paths;
 
 pub(in crate::commands) use changes::ChangedFile;
@@ -30,6 +31,8 @@ pub(super) const EDIT_LAYER: Layer = Layer("diff-edit");
 pub(super) const FOLDERS_LAYER: Layer = Layer("dir-diff");
 
 const NOT_HERE: &str = "Not in a comparison";
+/// 待っている間にほかへ移ったので、画面を取り上げなかった。
+const MOVED_ON: &str = "Not compared: you moved on while the files were read";
 
 #[derive(Debug, Default)]
 pub(crate) struct Diff {
@@ -39,7 +42,25 @@ pub(crate) struct Diff {
     folders: Option<Folders>,
     waiting: Option<Waiting>,
     /// 何があるかを調べている、比べる 2 つ。
-    asked: Option<(Request, [PathBuf; 2])>,
+    asked: Option<Asked>,
+    /// 比べているフォルダ。
+    comparing: Option<Asked>,
+}
+
+/// 答えを待っている、比べる 2 つ。
+#[derive(Debug)]
+struct Asked {
+    request: Request,
+    sides: [PathBuf; 2],
+    /// 頼んだときに見ていたバッファ。
+    from: BufferId,
+}
+
+impl Asked {
+    /// この返事を待っていたものなら、取り出す。
+    fn answered(slot: &mut Option<Self>, answer: &Answer) -> Option<Self> {
+        slot.take_if(|asked| asked.request == answer.request)
+    }
 }
 
 /// 比べているものを選んだ所。次のファイルへ動くのに使う。
@@ -71,21 +92,19 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
             TEXT,
             |c| {
                 let sides = [PathBuf::from(c.arg(0)), PathBuf::from(c.arg(1))];
-                if let Some((request, _)) = c.editor.features.diff.asked.take() {
-                    c.editor.cancel(request);
+                if let Some(asked) = c.editor.features.diff.asked.take() {
+                    c.editor.cancel(asked.request);
                 }
                 let request = c.editor.start(Task::Stat(sides.to_vec()), None, |e, answer, _| {
-                    let Some((_, sides)) = e.features.diff.asked.take_if(|(r, _)| *r == answer.request)
-                    else {
-                        return;
-                    };
+                    let Some(asked) = Asked::answered(&mut e.features.diff.asked, &answer) else { return };
                     if let Reply::States(states) = answer.reply
-                        && let Err(reason) = e.compare_paths(sides, &states)
+                        && let Err(reason) = e.compare_paths(asked, &states)
                     {
                         e.echo(reason);
                     }
                 });
-                c.editor.features.diff.asked = Some((request, sides));
+                let from = c.editor.windows.target_view().buffer;
+                c.editor.features.diff.asked = Some(Asked { request, sides, from });
                 Ok(())
             },
         )
@@ -193,8 +212,14 @@ impl Editor {
         }
     }
 
+    /// 頼んだときのバッファを、まだ見ているか。ほかへ移ったり何かを尋ねたりしていれば、画面を取り上げない。
+    fn is_still_at(&self, from: BufferId) -> bool {
+        self.windows.target_view().buffer == from && self.mode.prompt().is_none()
+    }
+
     /// 調べた結果に合わせて、ファイルかフォルダを比べる。
-    fn compare_paths(&mut self, sides: [PathBuf; 2], states: &[FileState]) -> CommandResult {
+    fn compare_paths(&mut self, asked: Asked, states: &[FileState]) -> CommandResult {
+        let sides = asked.sides;
         let is_open =
             |path: &PathBuf| self.buffer_visiting(path).is_some_and(|id| !self.buffers[id].is_unread);
         let folders = states.iter().filter(|s| **s == FileState::Folder).count();
@@ -205,12 +230,13 @@ impl Editor {
             }
         }
         match folders {
+            0 if !self.is_still_at(asked.from) => Err(MOVED_ON.into()),
             0 => {
                 let mut guests = Vec::new();
                 let sides = sides.map(|path| self.side_of(&path, &mut guests));
                 self.compare_sides(sides, guests, None)
             }
-            2 => self.compare_folders(sides),
+            2 => self.compare_folders(sides, asked.from),
             _ => Err("Compare two files or two folders".into()),
         }
     }

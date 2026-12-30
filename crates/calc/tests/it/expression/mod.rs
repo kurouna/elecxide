@@ -231,6 +231,24 @@ fn results_that_are_not_numbers_are_refused() {
     ]);
 }
 
+/// 溢れた値も数でない値も、次の計算でもっともらしい数に化ける。
+#[test]
+fn a_broken_step_is_refused_even_if_the_end_looks_fine() {
+    let steps = [
+        "1/10^400",
+        "5/(1e200*1e200)",
+        "atan(1e308*10)",
+        "min(1, 10^400)",
+        "sqrt(-1)^0",
+        "sign(exp(1000))",
+        "0*(1e308+1e308)",
+        "1/(-1e308-1e308)",
+    ];
+    for input in steps {
+        assert_eq!(error(input), "Result is not a finite number", "{input}");
+    }
+}
+
 #[test]
 fn long_or_deep_expressions_are_refused() {
     let nested = |n| "(".repeat(n) + "1" + &")".repeat(n);

@@ -26,13 +26,14 @@ pub fn sequence(values: &[f64]) -> Result<Sequence, String> {
     if values.len() < 3 {
         return Err(TOO_FEW.into());
     }
-    if is_constant(values) {
+    let noise = noise(values);
+    if is_constant(values, noise) {
         return Ok(Sequence { pattern: Pattern::Constant, next: first });
     }
     let differences = differences(values);
     // 溢れた差どうしは「同じ」に見えてしまう
     differences.iter().try_for_each(|d| finite(*d).map(drop))?;
-    if is_constant(&differences) {
+    if is_constant(&differences, noise) {
         let difference = differences[0];
         let next = finite(last + difference)?;
         return Ok(Sequence { pattern: Pattern::Arithmetic { difference }, next });
@@ -40,19 +41,19 @@ pub fn sequence(values: &[f64]) -> Result<Sequence, String> {
     if values.iter().all(|v| *v != 0.) {
         let ratios: Vec<_> = values.windows(2).map(|w| w[1] / w[0]).collect();
         ratios.iter().try_for_each(|r| finite(*r).map(drop))?;
-        if is_constant(&ratios) {
+        if is_constant(&ratios, 0.) {
             let ratio = ratios[0];
             return Ok(Sequence { pattern: Pattern::Geometric { ratio }, next: finite(last * ratio)? });
         }
     }
-    let found = polynomial(last, differences).ok_or("the numbers do not follow a simple pattern")?;
+    let found = polynomial(last, differences, noise).ok_or("the numbers do not follow a simple pattern")?;
     finite(found.next).map(|_| found)
 }
 
 const TOO_FEW: &str = "at least three numbers are needed to guess a sequence";
 
 /// 差を取り続けて、すべて同じになれば多項式。次の項は、各段の最後の差の合計になる。
-fn polynomial(last: f64, mut level: Vec<f64>) -> Option<Sequence> {
+fn polynomial(last: f64, mut level: Vec<f64>, noise: f64) -> Option<Sequence> {
     let mut next = last + level.last()?;
     for degree in 2..=MAX_DEGREE {
         // 残り 1 つの差は、何でも「すべて同じ」になってしまう
@@ -61,7 +62,7 @@ fn polynomial(last: f64, mut level: Vec<f64>) -> Option<Sequence> {
         }
         level = differences(&level);
         next += level.last()?;
-        if is_constant(&level) {
+        if is_constant(&level, noise) {
             return Some(Sequence { pattern: Pattern::Polynomial { degree }, next });
         }
     }
@@ -72,9 +73,15 @@ fn differences(values: &[f64]) -> Vec<f64> {
     values.windows(2).map(|w| w[1] - w[0]).collect()
 }
 
-/// 2 進の小数の誤差は見逃す。
-fn is_constant(values: &[f64]) -> bool {
-    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.);
+/// 引き算を重ねた値に残りうる、2 進の小数の誤差。元の数の大きさで決まり、差が小さくても小さくならない。
+fn noise(values: &[f64]) -> f64 {
+    let largest = values.iter().fold(0., |max: f64, v| max.max(v.abs()));
+    largest * f64::EPSILON * f64::from(1 << MAX_DEGREE)
+}
+
+/// `noise` までの違いは見逃す。
+fn is_constant(values: &[f64], noise: f64) -> bool {
+    let same = |a: f64, b: f64| (a - b).abs() <= (1e-9 * a.abs().max(b.abs())).max(noise);
     values.iter().all(|v| same(*v, values[0]))
 }
 

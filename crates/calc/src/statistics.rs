@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use crate::TOO_LARGE;
 use crate::format::{counted, grouped, number};
 
+/// 2 乗しても桁を失わない大きさの下限。上限は、その逆数。
+const LEAST_SQUARABLE: f64 = 1e-100;
+
 /// 値の並びのまとめ。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Statistics {
@@ -38,9 +41,21 @@ impl Statistics {
         let mean =
             if sum.is_finite() { sum / count as f64 } else { values.iter().map(|v| v / count as f64).sum() };
         // 2 乗の和から平均の 2 乗を引くと桁落ちするので、差を取ってから 2 乗する
-        let squares: f64 = values.iter().map(|v| (v - mean).powi(2)).sum();
-        let population_variance = squares / count as f64;
-        let variance = if count > 1 { squares / (count - 1) as f64 } else { 0. };
+        let gaps = values.iter().map(|v| v - mean);
+        // 小さい差や大きい差の 2 乗は 0 や無限大になるので、いちばん大きい差を 1 と見て足す
+        let largest = gaps.clone().fold(0., |max: f64, gap| max.max(gap.abs()));
+        let unit = if (LEAST_SQUARABLE..=1. / LEAST_SQUARABLE).contains(&largest) || largest == 0. {
+            1.
+        } else {
+            largest
+        };
+        let squares: f64 = gaps.map(|gap| (gap / unit).powi(2)).sum();
+        let of = |count: usize| {
+            let variance = squares / count as f64;
+            (variance * unit * unit, variance.sqrt() * unit)
+        };
+        let (population_variance, population_stdev) = of(count);
+        let (variance, stdev) = if count > 1 { of(count - 1) } else { (0., 0.) };
         Some(Self {
             count,
             sum,
@@ -49,9 +64,9 @@ impl Statistics {
             min,
             max,
             variance,
-            stdev: variance.sqrt(),
+            stdev,
             population_variance,
-            population_stdev: population_variance.sqrt(),
+            population_stdev,
             q1: quantile(&sorted, 0.25),
             q3: quantile(&sorted, 0.75),
             product: values.iter().product(),

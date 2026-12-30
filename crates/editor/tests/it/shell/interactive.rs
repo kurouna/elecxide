@@ -314,3 +314,13 @@ proptest! {
         }
     }
 }
+
+/// 裏から届いた編集も、断ったらその場で知らせる。残すと、次の入力のせいになる。
+#[test]
+fn inserting_a_file_into_the_output_is_refused_at_once() {
+    let mut h = shell();
+    h.write("in.txt", "new");
+    h.keys("M-<").execute("insert-file", &[&root().join("in.txt").to_string_lossy()]);
+    assert_eq!((h.message(), h.text().as_str()), ("Text is read-only", "hello\n$ "));
+    assert_eq!(h.keys("C-n").message(), "");
+}

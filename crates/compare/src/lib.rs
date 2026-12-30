@@ -75,13 +75,13 @@ impl Comparison {
         let starts = [starts(&a), starts(&b)];
         let mut found = Self { hunks: hunks(&a, &b, options), ..Self::default() };
         for hunk in &found.hunks {
-            if stop() {
-                return None;
-            }
             let [left, right] = &mut found.sides;
             // 次に見せる行。相手だけの行があれば、その前を空ける
             let (mut i, mut j) = (hunk.old.start, hunk.new.start);
             for pair in pairs(&a, &b, hunk) {
+                if stop() {
+                    return None;
+                }
                 match pair {
                     Pair::Both(x, y) => {
                         left.row(x, Kind::Changed);

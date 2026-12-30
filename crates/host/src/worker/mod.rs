@@ -3,22 +3,19 @@
 //! 書く仕事は 1 本の列で順に行うので、続けての保存が入れ替わらない。読む仕事も列に並び、自分より前の書き込みが
 //! 済んだら別のスレッドで走る。だから保存した内容が必ず読め、しかも遅い読み込みが後の保存を待たせない。
 
-use std::path::{Path, PathBuf};
+pub mod tasks;
+
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
-use compare::Comparison;
 use constants::files::EXIT_TIMEOUT;
-use editor::{FileList, HostEvent, Reply, Request, SaveRequest, Task};
+use editor::{HostEvent, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
-use crate::folders;
-use crate::process::{control::Control, gather, live};
-use crate::repository;
-use crate::repository::git_process;
-use crate::search;
+use crate::process::control::Control;
 use crate::session::Wake;
 use crate::store;
 
@@ -69,7 +66,11 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                 Job::Start { request, task, control } => {
                     let (events, wake, program) = (events.clone(), wake.clone(), program.clone());
                     thread::spawn(move || {
-                        run_task(request, &task, program.as_deref(), &control, &events, &wake)
+                        tasks::run(&task, program.as_deref(), &control, |reply, done| {
+                            // 相手がもういなければ、読む人のいない結果になるだけ
+                            let _ = events.send(HostEvent::Reply { request, reply, done });
+                            wake();
+                        });
                     });
                     continue;
                 }
@@ -93,54 +94,4 @@ fn read(events: Sender<HostEvent>, wake: Wake, work: impl FnOnce() -> HostEvent 
         let _ = events.send(work());
         wake();
     });
-}
-
-fn run_task(
-    request: Request,
-    task: &Task,
-    program: Option<&Path>,
-    control: &Control,
-    events: &Sender<HostEvent>,
-    wake: &Wake,
-) {
-    // 始める前にやめたものは、何も変えない。返事を待つ人も、もういない
-    if control.is_stopped() {
-        return;
-    }
-    // 相手がもういなければ、読む人のいない結果になるだけ
-    let send = |reply, done| {
-        let _ = events.send(HostEvent::Reply { request, reply, done });
-        wake();
-    };
-    match task {
-        Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
-        Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
-        Task::Create { path, is_dir } => send(Reply::Done(files::create(path, *is_dir)), true),
-        Task::Trash(path) => {
-            let trashed = platform::trash(path).map(|()| path.clone());
-            send(Reply::Done(trashed.map_err(|e| format!("Cannot trash {}: {e}", path.display()))), true);
-        }
-        Task::Git { root, is_trusted, operation } => {
-            send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
-        }
-        Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
-        Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
-        Task::Compare { old, new, options } => {
-            let found = Comparison::new(old, new, *options, &|| control.is_stopped());
-            send(Reply::Compared(found), true);
-        }
-        Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
-        Task::ListFiles { dir } => {
-            let root = repository::root(dir);
-            let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });
-            let is_cut = search::list_files(&root, control, |files| send(list(files, false), false));
-            send(list(Vec::new(), is_cut), true);
-        }
-        Task::Run(run) => send(Reply::Ran(gather::run(run, control)), true),
-        Task::Shell { dir } => live::run(dir, program, control, send),
-        Task::Grep(query) => {
-            let summary = search::grep(query, control, |files| send(Reply::Matches(files), false));
-            send(Reply::Searched(summary), true);
-        }
-    }
 }

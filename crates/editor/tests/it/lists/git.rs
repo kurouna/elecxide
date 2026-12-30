@@ -499,3 +499,21 @@ fn moving_between_changes_stops_at_the_ends() {
     assert_eq!(h.message(), "No more changes");
     assert!(h.state().contains("\n|@@ -9"));
 }
+
+/// 記録している間に書き出したら、もう説明のバッファではない。
+#[test]
+fn a_message_saved_as_a_file_meanwhile_is_kept() {
+    let (mut h, _) = harness(true);
+    h.keys("c");
+    h.type_text("notes");
+    h.hold = true;
+    h.keys("C-c C-c");
+    h.hold = false;
+    h.execute("write-file", &[&root().join("notes.txt").to_string_lossy()]);
+    h.type_text("!");
+    h.reply();
+    assert_eq!(
+        (buffer_name(&h).as_str(), h.text().as_str(), bottom(&h).as_str()),
+        ("notes.txt", "notes!", "Committed")
+    );
+}

@@ -43,6 +43,11 @@ pub(crate) fn config_root() -> PathBuf {
     std::env::var_os("APPDATA").map_or_else(crate::home_dir, PathBuf::from)
 }
 
+/// 書いたとおりの名前として読まれるか。終わりの `.` と空白は取り除いて読まれるので、`a.` は `a` を指してしまう。
+pub fn is_literal(name: &str) -> bool {
+    !name.ends_with(['.', ' '])
+}
+
 /// フォルダへのリンクか。リンクの先には触らない (先がネットワークなら、触るだけで認証情報が送られる)。
 pub fn is_dir_link(file_type: FileType, _path: &Path) -> bool {
     file_type.is_symlink_dir()

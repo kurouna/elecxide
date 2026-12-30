@@ -12,6 +12,11 @@ pub const LINE_ENDING: &str = "\n";
 /// 見張っているフォルダの、上のフォルダの名前を変えられないか。
 pub const WATCH_BLOCKS_RENAME: bool = false;
 
+/// 書いたとおりの名前として読まれるか。
+pub fn is_literal(_name: &str) -> bool {
+    true
+}
+
 pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {
     file_type.is_symlink() && path.is_dir()
 }

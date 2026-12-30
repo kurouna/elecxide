@@ -1,0 +1,48 @@
+//! 裏の仕事の中身。
+
+use std::path::Path;
+
+use compare::Comparison;
+use editor::{FileList, Reply, Task};
+
+use crate::process::{control::Control, gather, live};
+use crate::repository::{self, git_process};
+use crate::{files, folders, search};
+
+/// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
+///
+/// 始まる前に止められていても、最後の返事は返す。途中までの結果や、終わったことを待つ人がいる。
+/// 何も動かさずに終わるのは、それぞれの仕事の役目。
+pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
+    match task {
+        Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
+        Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
+        Task::Create { path, is_dir } => send(Reply::Done(files::create(path, *is_dir)), true),
+        Task::Trash(path) => {
+            let trashed = platform::trash(path).map(|()| path.clone());
+            send(Reply::Done(trashed.map_err(|e| format!("Cannot trash {}: {e}", path.display()))), true);
+        }
+        Task::Git { root, is_trusted, operation } => {
+            send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
+        }
+        Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
+        Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
+        Task::Compare { old, new, options } => {
+            let found = Comparison::new(old, new, *options, &|| control.is_stopped());
+            send(Reply::Compared(found), true);
+        }
+        Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
+        Task::ListFiles { dir } => {
+            let root = repository::root(dir);
+            let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });
+            let is_cut = search::list_files(&root, control, |files| send(list(files, false), false));
+            send(list(Vec::new(), is_cut), true);
+        }
+        Task::Run(run) => send(Reply::Ran(gather::run(run, control)), true),
+        Task::Shell { dir } => live::run(dir, program, control, send),
+        Task::Grep(query) => {
+            let summary = search::grep(query, control, |files| send(Reply::Matches(files), false));
+            send(Reply::Searched(summary), true);
+        }
+    }
+}

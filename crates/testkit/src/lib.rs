@@ -356,13 +356,18 @@ impl Harness {
         }
     }
 
-    /// 待たせていた頼みごとに、古い順に返事をする。
-    pub fn reply(&mut self) {
-        self.hold = false;
+    /// 今待たせている頼みごとにだけ返事をする。その返事から出た頼みごとは、また待たせる。
+    pub fn reply_once(&mut self) {
         for effect in std::mem::take(&mut self.held) {
             self.answer(effect);
         }
         self.run_effects();
+    }
+
+    /// 待たせていた頼みごとに、古い順に返事をする。
+    pub fn reply(&mut self) {
+        self.hold = false;
+        self.reply_once();
     }
 
     fn answer(&mut self, effect: Effect) {

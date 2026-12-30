@@ -119,8 +119,18 @@ fn paths_are_written_as_the_shell_reads_them() {
         (r"C:/a/b.txt", r"C:\a\b.txt"),
         (r"\\?\c:\a\日本.txt", r"C:\a\日本.txt"),
         (r"\\host\share\a.txt", r"\\host\share\a.txt"),
+        (r"\\?\UNC\host\share\a.txt", r"\\host\share\a.txt"),
         (r"C:\", r"C:\"),
     ] {
         assert_eq!(platform::plain_path(path.as_ref()).as_os_str(), plain, "{path}");
     }
+}
+
+/// 終わりの `.` と空白は、Windows が取り除いて読む。`a.` を捨てると `a` が消える。
+#[test]
+fn names_that_windows_reads_as_another_are_not_exact() {
+    for path in [r"C:\a\foo.", r"C:\a\foo ", r"\\?\C:\a\foo.", r"C:\a.\foo"] {
+        assert!(!platform::is_exact(path.as_ref()), "{path:?}");
+    }
+    assert!(platform::is_exact(r"C:\a\.foo".as_ref()));
 }

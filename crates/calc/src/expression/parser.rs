@@ -2,6 +2,7 @@
 
 use constants::calc::MAX_NESTING;
 
+use super::fine;
 use super::lexer::Token;
 use super::names::{constant, factorial, function, int32, shift_left, shift_right};
 
@@ -65,7 +66,7 @@ impl Parser<'_> {
     /// `-2^2` は -4、`2^-1` は 0.5、`2^3^2` は右から。
     fn power(&mut self) -> Outcome {
         let base = self.postfix()?;
-        if self.eat(&["^"]).is_some() { Ok(base.powf(self.unary()?)) } else { Ok(base) }
+        if self.eat(&["^"]).is_some() { fine(base.powf(self.unary()?)) } else { Ok(base) }
     }
 
     /// `3!^2` は 36、`2^3!` は 64。
@@ -137,11 +138,11 @@ fn operate(symbol: &str, a: f64, b: f64) -> Outcome {
     let bits = |f: fn(i32, i32) -> i32| Ok(f64::from(f(int32(a, symbol)?, int32(b, symbol)?)));
     match symbol {
         "/" | "%" if b == 0. => Err("Division by zero".into()),
-        "+" => Ok(a + b),
-        "-" => Ok(a - b),
-        "*" => Ok(a * b),
-        "/" => Ok(a / b),
-        "%" => Ok(a % b),
+        "+" => fine(a + b),
+        "-" => fine(a - b),
+        "*" => fine(a * b),
+        "/" => fine(a / b),
+        "%" => fine(a % b),
         "|" => bits(|a, b| a | b),
         "&" => bits(|a, b| a & b),
         "<<" => bits(shift_left),

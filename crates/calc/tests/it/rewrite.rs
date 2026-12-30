@@ -41,6 +41,8 @@ fn running_totals_start_from_the_first() {
     assert_eq!(all(cumulative(&[1., 2., 3., 4.])), [1., 3., 6., 10.]);
     assert_eq!(all(cumulative(&[5.])), [5.]);
     assert_eq!(cumulative(&[]), Err("no numbers to transform".into()));
+    // 途中で溢れると、その後のどの合計も正しくない
+    assert_eq!(cumulative(&[2., 1e308, 1e308, 5.]), Err("the numbers are too large".into()));
 }
 
 #[test]
@@ -50,6 +52,10 @@ fn z_scores_have_mean_zero_and_deviation_one() {
     assert_close(stats.mean, 0., 1e-12);
     assert_close(stats.stdev, 1., 1e-12);
     assert_eq!(all(z_scores(&[1., 3.])), [-0.7071067811865475, 0.7071067811865475]);
+    for scale in [1e-200, 1e200] {
+        let z = all(z_scores(&[scale, 2. * scale, 3. * scale]));
+        [(z[0], -1.), (z[1], 0.), (z[2], 1.)].iter().for_each(|(z, want)| assert_close(*z, *want, 1e-12));
+    }
     let same = "every number is the same, so there is no spread to divide by";
     assert_eq!(z_scores(&[3., 3., 3.]), Err(same.into()));
     assert_eq!(z_scores(&[42.]), Err(same.into()));
@@ -178,6 +184,10 @@ proptest! {
 fn values_near_the_limit_are_never_replaced_by_wrong_ones() {
     let too_large = || Err("the numbers are too large".into());
     assert_eq!(calc::percentages(&[1e308, 1e308]), too_large());
-    assert_eq!(calc::z_scores(&[-1e308, 1e308]), too_large());
+    let half = 0.5f64.sqrt();
+    for (z, want) in all(calc::z_scores(&[-1e307, 1e307])).into_iter().zip([-half, half]) {
+        assert_close(z, want, 1e-12);
+    }
+    assert_eq!(calc::z_scores(&[-1.7e308, 1.7e308]), too_large(), "差がもう表せない");
     assert_eq!(all(calc::rounded(&[1e300, -1e308], 15)), [1e300, -1e308]);
 }

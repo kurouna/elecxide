@@ -32,14 +32,14 @@ pub fn differences(values: &[f64]) -> Column {
     Ok(std::iter::once(Some(0.)).chain(steps).collect())
 }
 
-/// そこまでの合計。
+/// そこまでの合計。溢れたら、その後の合計もすべて正しくないので断る。
 pub fn cumulative(values: &[f64]) -> Column {
     let mut sum = 0.;
     let sums = values.iter().map(|v| {
         sum += v;
-        Some(sum)
+        finite(sum).map(Some)
     });
-    if values.is_empty() { Err(NO_NUMBERS.into()) } else { Ok(sums.collect()) }
+    if values.is_empty() { Err(NO_NUMBERS.into()) } else { sums.collect() }
 }
 
 /// 平均を 0、標準偏差を 1 にそろえた値。

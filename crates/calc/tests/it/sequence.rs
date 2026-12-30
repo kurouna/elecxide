@@ -23,6 +23,21 @@ fn simple_rules_are_recognized() {
     check(&[1., 8., 27., 64., 125., 216.], Pattern::Polynomial { degree: 3 }, 343.);
 }
 
+/// 「同じ」と見なす幅は、数の大きさに合わせる。
+#[test]
+fn the_scale_does_not_change_the_rule() {
+    for scale in [1e-200, 1e-10, 1., 1e10, 1e200] {
+        let of = |values: &[f64]| sequence(&values.iter().map(|v| v * scale).collect::<Vec<_>>());
+        let pattern = |values: &[f64]| of(values).map(|s| s.pattern);
+        assert!(matches!(pattern(&[1., 2., 4.]), Ok(Pattern::Geometric { .. })), "{scale}");
+        assert!(matches!(pattern(&[1., 2., 3.]), Ok(Pattern::Arithmetic { .. })), "{scale}");
+        assert!(matches!(pattern(&[0.1, 0.4, 0.9, 1.6]), Ok(Pattern::Polynomial { degree: 2 })), "{scale}");
+        assert_eq!(pattern(&[3., 3., 3.]), Ok(Pattern::Constant), "{scale}");
+    }
+    let tiny_steps = sequence(&[1e6, 1e6 + 1e-3, 1e6 + 2e-3]).map(|s| s.pattern);
+    assert!(matches!(tiny_steps, Ok(Pattern::Arithmetic { .. })), "{tiny_steps:?}");
+}
+
 #[test]
 fn no_rule_is_made_up() {
     let unknown = Err("the numbers do not follow a simple pattern".into());

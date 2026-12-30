@@ -78,6 +78,16 @@ fn a_small_spread_on_large_numbers_survives() {
     assert_eq!((same.variance, same.stdev), (0., 0.));
 }
 
+/// 2 乗すると 0 や無限大になる大きさでも、ばらつきはある。
+#[test]
+fn the_deviation_does_not_depend_on_the_scale() {
+    for scale in [1e-300, 1e-200, 1., 1e200, 1e300] {
+        let s = stats(&[1. * scale, 3. * scale]);
+        assert_close(s.stdev / scale, 2f64.sqrt(), 1e-12);
+        assert_close(s.population_stdev / scale, 1., 1e-12);
+    }
+}
+
 #[test]
 fn a_product_out_of_range_is_refused() {
     assert_eq!(Metric::Product.of(&stats(&[1e300, 1e300])), Err("the product is too large to be exact"));

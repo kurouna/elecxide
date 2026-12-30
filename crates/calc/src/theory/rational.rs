@@ -48,16 +48,24 @@ impl Rational {
         Self::new(is_negative, numerator, denominator).unwrap_or_else(Self::zero)
     }
 
-    /// 半分ずつ足す。前から順に足すと、大きくなった分母を何度も約分することになる。
+    /// 正確な和。
     ///
     /// 分母に共通の約数が無いと、足すたびに桁が増えて終わらなくなるので、長くなりすぎたら断る。
     pub fn sum(values: &[Self]) -> Result<Self, String> {
+        // 分母の同じものを先に足せば、大きな分母の約分は、分母の種類の数だけで済む
+        let mut values: Vec<_> = values.iter().collect();
+        values.sort_by(|a, b| a.denominator.cmp(&b.denominator));
+        Self::sum_in_order(&values)
+    }
+
+    /// 半分ずつ足す。前から順に足すと、大きくなった分母を何度も約分することになる。
+    fn sum_in_order(values: &[&Self]) -> Result<Self, String> {
         let sum = match values {
             [] => Self::zero(),
-            [one] => one.clone(),
+            [one] => (*one).clone(),
             _ => {
                 let (a, b) = values.split_at(values.len() / 2);
-                Self::sum(a)?.plus(&Self::sum(b)?)
+                Self::sum_in_order(a)?.plus(&Self::sum_in_order(b)?)
             }
         };
         let is_short = sum.numerator.bits().max(sum.denominator.bits()) <= EXACT_SUM_MAX_BITS;
