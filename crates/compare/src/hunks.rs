@@ -36,18 +36,16 @@ pub fn key(line: &str, options: Options) -> Cow<'_, str> {
 
 /// 違う所を前から順に。同じなら空。
 pub fn hunks(old: &[&str], new: &[&str], options: Options) -> Vec<Hunk> {
-    if options == Options::default() {
-        return differences(old, new);
-    }
-    let keys = |lines: &[&str]| lines.iter().map(|l| key(l, options).into_owned()).collect::<Vec<_>>();
-    let (old, new) = (keys(old), keys(new));
-    differences(&borrowed(&old), &borrowed(&new))
+    let changes = if options == Options::default() {
+        diff::lines(old, new)
+    } else {
+        let keys = |lines: &[&str]| lines.iter().map(|l| key(l, options).into_owned()).collect::<Vec<_>>();
+        let (a, b) = (keys(old), keys(new));
+        diff::lines_shown_as([&borrowed(&a), &borrowed(&b)], [old, new])
+    };
+    changes.into_iter().map(|c| Hunk { old: c.old, new: c.new }).collect()
 }
 
 fn borrowed(keys: &[String]) -> Vec<&str> {
     keys.iter().map(String::as_str).collect()
-}
-
-fn differences(old: &[&str], new: &[&str]) -> Vec<Hunk> {
-    diff::lines(old, new).into_iter().map(|c| Hunk { old: c.old, new: c.new }).collect()
 }

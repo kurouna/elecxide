@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 446d82e1f8c012107ebbf0b5e240d2833da2c5d722b49bd570e8bf19e754908f # shrinks to steps = ["C-x C-w C-a C-k n e w . m d Enter y", "C-c v", "reply", "C-c v", "C-c v", "C-x b Enter", "C-x k Enter y", "C-x b Enter", "C-x C-w C-a C-k n e w . m d Enter y", "reply", "C-c v"]

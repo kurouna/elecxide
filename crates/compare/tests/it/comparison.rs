@@ -22,6 +22,17 @@ fn both_sides_say_what_to_draw() {
     assert_eq!(words.concat(), "size", "{words:?}");
 }
 
+/// 片側だけの行は、組になった行との間に空きを作る。
+#[test]
+fn gaps_follow_the_pairs() {
+    let found = compared("let name = 1;\n// gone", "+\nlet name = 2;\n+\n+");
+    let [old, new] = &found.sides;
+    assert_eq!(old.rows, [(0..1, Kind::Changed), (1..2, Kind::Removed)]);
+    assert_eq!(old.gaps, [(0, 1), (2, 2)]);
+    assert_eq!(new.rows, [(0..1, Kind::Added), (1..2, Kind::Changed), (2..4, Kind::Added)]);
+    assert_eq!(new.gaps, [(2, 1)]);
+}
+
 #[test]
 fn a_new_file_is_all_added() {
     let found = compared("", "a\nb");

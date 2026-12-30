@@ -12,7 +12,7 @@ mod slide;
 
 use std::ops::Range;
 
-pub use lines::lines;
+pub use lines::{lines, lines_shown_as};
 pub use pattern::Pattern;
 
 /// 違う所。`old` を `new` に置き換える。どちらかが空のこともある。

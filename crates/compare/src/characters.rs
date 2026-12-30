@@ -4,10 +4,11 @@ use std::ops::Range;
 
 use constants::compare::{MAX_LINE_CHARS, MIN_COMMON_CHARS};
 use diff::Change;
+use text::grapheme_end;
 
 /// 2 つの行の違う所。それぞれの行の中のバイト位置。長すぎる行は比べない。
 ///
-/// 違う所の間に、たまたま同じ文字が少しだけあっても、続いた 1 つの違いと見なす。
+/// 結合文字や絵文字の並びは、途中で分けない。違う所の間に、たまたま同じ文字が少しだけあっても、続いた 1 つの違いと見なす。
 pub fn characters(old: &str, new: &str) -> Option<[Vec<Range<usize>>; 2]> {
     if is_long(old) || is_long(new) {
         return None;
@@ -16,9 +17,9 @@ pub fn characters(old: &str, new: &str) -> Option<[Vec<Range<usize>>; 2]> {
     if old.is_ascii() && new.is_ascii() {
         return Some(joined(diff::symbols(old.as_bytes(), new.as_bytes())));
     }
-    let [a, b] = [old, new].map(|s| s.chars().collect::<Vec<_>>());
-    let [a, b] = joined(diff::symbols(&a, &b));
-    Some([in_bytes(old, a), in_bytes(new, b)])
+    let (x, y) = (graphemes(old), graphemes(new));
+    let [a, b] = joined(diff::symbols(&x, &y));
+    Some([in_bytes(&x, a), in_bytes(&y, b)])
 }
 
 fn is_long(line: &str) -> bool {
@@ -46,8 +47,20 @@ fn joined(changes: Vec<Change>) -> [Vec<Range<usize>>; 2] {
     [a, b]
 }
 
+/// 見える文字ごとに分ける。
+fn graphemes(s: &str) -> Vec<&str> {
+    let mut at = 0;
+    let next = || {
+        let start = at;
+        at = grapheme_end(s, start);
+        (start < at).then(|| &s[start..at])
+    };
+    std::iter::from_fn(next).collect()
+}
+
 /// 文字の番号を、バイト位置に直す。
-fn in_bytes(s: &str, ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
-    let starts: Vec<_> = s.char_indices().map(|(at, _)| at).chain([s.len()]).collect();
+fn in_bytes(items: &[&str], ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    let next = |at: &mut usize, item: &&str| Some(std::mem::replace(at, *at + item.len()));
+    let starts: Vec<_> = items.iter().chain([&""]).scan(0, next).collect();
     ranges.into_iter().map(|r| starts[r.start]..starts[r.end]).collect()
 }

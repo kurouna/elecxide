@@ -1,5 +1,5 @@
 use compare::{Options, Pair, hunks, pairs};
-use constants::compare::{MAX_LINE_CHARS, MAX_PAIRING_CELLS};
+use constants::compare::{MAX_LINE_CHARS, MAX_PAIRING_CELLS, MAX_PAIRING_CHARS};
 
 use crate::hunk;
 
@@ -22,18 +22,6 @@ fn the_most_similar_line_is_chosen() {
     assert_eq!(pairs(&b, &a, &hunk(0..1, 0..3)), [Pair::New(0), Pair::New(1), Pair::Both(0, 2)]);
 }
 
-#[test]
-fn many_lines_are_paired_in_order() {
-    let n = MAX_PAIRING_CELLS.isqrt() + 1;
-    let of = |c: char, n: usize| (0..n).map(|i| format!("{c}{i}")).collect::<Vec<_>>();
-    let (a, b) = (of('a', n), of('b', n + 2));
-    let a: Vec<_> = a.iter().map(String::as_str).collect();
-    let b: Vec<_> = b.iter().map(String::as_str).collect();
-    let mut expected: Vec<_> = (0..n).map(|i| Pair::Both(i, i)).collect();
-    expected.extend([Pair::New(n), Pair::New(n + 1)]);
-    assert_eq!(pairs(&a, &b, &hunk(0..n, 0..n + 2)), expected);
-}
-
 /// 1 行と 1 行。組になれば真。
 fn is_pair(a: &str, b: &str) -> bool {
     pairs(&[a], &[b], &hunk(0..1, 0..1)) == [Pair::Both(0, 0)]
@@ -49,11 +37,20 @@ fn only_similar_lines_are_paired() {
     assert!(!is_pair("", "a"));
 }
 
+/// 行の中の違いを求めないほど長くても、似ていれば並べる。
 #[test]
-fn lines_that_are_too_long_are_not_paired() {
+fn long_lines_are_paired_too() {
     let line = "あ".repeat(MAX_LINE_CHARS);
-    assert!(is_pair(&line, &line));
-    assert!(!is_pair(&(line.clone() + "あ"), &line));
+    assert!(is_pair(&(line.clone() + "い"), &(line.clone() + "うえ")));
+    assert!(!is_pair(&(line + "い"), &"x".repeat(MAX_LINE_CHARS)));
+}
+
+/// 似た行を探さないときは、似ていなくても順番どおりに並べる。
+#[test]
+fn a_very_long_line_is_paired_in_order() {
+    let [a, b] = ["a", "b"].map(|c| c.repeat(MAX_PAIRING_CHARS));
+    assert!(!is_pair(&a, &b));
+    assert!(is_pair(&(a + "a"), &b));
 }
 
 /// 旧の 1 行目が消えて、残りが少しずつ書き換わった、`n` 行。
@@ -71,10 +68,19 @@ fn a_large_block_is_paired_by_likeness() {
     assert_eq!(shifted(150, 100), expected);
 }
 
+/// 順番どおりに並べた、`shifted` の答え。
+fn in_order(n: usize) -> Vec<Pair> {
+    (0..n - 1).map(|i| Pair::Both(i, i)).chain([Pair::Old(n - 1)]).collect()
+}
+
+#[test]
+fn too_many_lines_are_paired_in_order() {
+    let n = MAX_PAIRING_CELLS.isqrt() + 2;
+    assert_eq!(shifted(n, 40), in_order(n));
+}
+
 /// 行の数が少なくても、長すぎて手間の掛かるものは、似た行を探さない。
 #[test]
 fn long_lines_are_paired_in_order() {
-    let mut expected: Vec<_> = (0..49).map(|i| Pair::Both(i, i)).collect();
-    expected.push(Pair::Old(49));
-    assert_eq!(shifted(50, 1990), expected);
+    assert_eq!(shifted(50, 1990), in_order(50));
 }

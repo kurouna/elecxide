@@ -20,7 +20,8 @@ fn an_empty_text_has_no_lines() {
 fn a_key_drops_what_is_ignored() {
     assert_eq!(key("  A  b ", EXACT), "  A  b ");
     assert_eq!(key("\t if (x)  {  ", NO_SPACE), "if (x) {");
-    assert_eq!(key("Foo BAR", NO_CASE), "foo bar");
+    assert_eq!(key("　あ　　い　", NO_SPACE), "あ い", "全角の空白");
+    assert_eq!(key("Foo BAR ÉΣ", NO_CASE), "foo bar éς");
 }
 
 #[test]
@@ -44,6 +45,18 @@ fn ignored_differences_are_not_hunks() {
     assert_eq!(hunks(&["Foo"], &["foo"], EXACT).len(), 1);
 }
 
+/// 空白を無視しても、足した所は、見えている字下げで切る。
+#[test]
+fn ignoring_spaces_does_not_move_a_block() {
+    let element = |id: u32| format!("    {{\n        \"id\": {id}\n    }},");
+    let of =
+        |ids: &[u32]| format!("[\n{}\n]", ids.iter().map(|id| element(*id)).collect::<Vec<_>>().join("\n"));
+    let (a, b) = (of(&[1, 3]), of(&[1, 2, 3]));
+    for options in [EXACT, NO_SPACE, NO_CASE] {
+        assert_eq!(hunks(&lines(&a), &lines(&b), options), [hunk(4..4, 4..7)]);
+    }
+}
+
 #[test]
 fn characters_name_the_parts_that_differ() {
     let of = |a, b| characters(a, b).expect("short").map(|found| format!("{found:?}"));
@@ -52,6 +65,11 @@ fn characters_name_the_parts_that_differ() {
     assert_eq!(of("", "ab"), ["[]", "[0..2]"]);
     assert_eq!(of("a😀b", "a😁b"), ["[1..5]", "[1..5]"], "文字を割らない");
     assert_eq!(of("f(&str)", "f(&Path)"), ["[3..6]", "[3..7]"], "たまたま同じ t では切らない");
+    assert_eq!(of("か", "か\u{3099}"), ["[0..3]", "[0..6]"], "濁点だけを切り離さない");
+    assert_eq!(of("a👨‍👩‍👧b", "a👨‍👩‍👦b"), ["[1..19]", "[1..19]"], "絵文字の並びを割らない");
+    assert_eq!(of("🇯🇵🇺🇸", "🇯🇵🇫🇷"), ["[8..16]", "[8..16]"], "旗を割らない");
+    assert_eq!(of("1ab2", "3ab4"), ["[0..4]", "[0..4]"], "2 文字だけ同じなら、まとめる");
+    assert_eq!(of("1abc2", "3abc4"), ["[0..1, 4..5]", "[0..1, 4..5]"], "3 文字同じなら、分ける");
     assert_eq!(characters(&"x".repeat(MAX_LINE_CHARS + 1), "x"), None);
     assert!(characters(&"あ".repeat(MAX_LINE_CHARS), "x").is_some(), "文字の数で数える");
 }

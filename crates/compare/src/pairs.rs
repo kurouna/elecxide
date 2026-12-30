@@ -1,6 +1,6 @@
 //! 違う所の中で、書き換えられた行の組を見つける。
 
-use constants::compare::{MAX_LINE_CHARS, MAX_PAIRING_CELLS, MAX_PAIRING_COST, PAIRING_THRESHOLD};
+use constants::compare::{MAX_PAIRING_CELLS, MAX_PAIRING_CHARS, MAX_PAIRING_COST, PAIRING_THRESHOLD};
 use diff::Pattern;
 
 use crate::Hunk;
@@ -72,11 +72,14 @@ fn similarity(common: usize, a: usize, b: usize) -> f32 {
 
 /// 長さだけを見て、組になり得るか。共通する文字は、短い方の長さを超えない。
 fn may_pair(a: usize, b: usize) -> bool {
-    a.max(b) <= MAX_LINE_CHARS && similarity(a.min(b), a, b) > PAIRING_THRESHOLD
+    similarity(a.min(b), a, b) > PAIRING_THRESHOLD
 }
 
-/// 組を探す手間の見積もり。長さで除ける組は数えない。
+/// 組を探す手間の見積もり。長さで除ける組は数えない。長すぎる行があれば、探さない。
 fn cost(old: &[usize], new: &[usize]) -> usize {
+    if old.iter().chain(new).any(|len| *len > MAX_PAIRING_CHARS) {
+        return usize::MAX;
+    }
     let cells = old.iter().flat_map(|a| new.iter().map(move |b| (*a, *b)));
     cells.filter(|(a, b)| may_pair(*a, *b)).map(|(a, b)| a.div_ceil(u64::BITS as usize) * b).sum()
 }

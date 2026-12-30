@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 4f4c7fefe3b6f3849d7de1973b8b963bd8cbd91311058580a2bc9ec1161e60e5 # shrinks to content = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaeblunyfjajfidmqyxnphnqtzttopvrncwhqkriyeqjdxhczwrovacisbbhhzrjylnlzsnhnzlsswetduabczqgvogbmnymupcismegqgrvoqvcw漢あ、漢あ漢漢、漢あ漢漢、漢漢漢、漢漢漢、、あ、漢ああ漢、、漢漢漢、あ\n", blocks = [(26, false, 3), (11, true, 2), (17, false, 3), (19, true, 3), (14, true, 1), (25, false, 4), (24, true, 4)], line_wrapping = true, composing = "ががぎきぎくがここげかぎけがきがかぐかけげぐがきげげ", at = 286

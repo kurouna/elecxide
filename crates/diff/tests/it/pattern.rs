@@ -16,6 +16,14 @@ fn small_cases() {
     assert_eq!(common("旧API: 次の版", "新API: 次の次の版"), 8);
 }
 
+/// 64 文字の境で繰り上がるのが、足した分からでも、前の桁からでも、次へ伝わる。
+#[test]
+fn carries_cross_words() {
+    let line = "a".repeat(64) + &"b".repeat(64) + "a";
+    assert_eq!(common(&line, "aa"), 2);
+    assert_eq!(common(&line, &line), 129);
+}
+
 /// 前に比べた行の跡は残らない。
 #[test]
 fn a_pattern_can_be_used_again() {
