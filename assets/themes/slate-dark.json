@@ -1,0 +1,43 @@
+{
+  "ui": {
+    "background": "#21262d",
+    "foreground": "#d5dbe2",
+    "cursor": "#8fb4e0",
+    "line-number": "#5d6874",
+    "mode-line-background": "#37404e",
+    "mode-line-foreground": "#dce4ec",
+    "inactive-mode-line-background": "#2a3038",
+    "inactive-mode-line-foreground": "#8a95a1",
+    "minibuffer-background": "#1b1f24",
+    "minibuffer-foreground": "#d5dbe2",
+    "popup-background": "#2a3038",
+    "popup-border": "#454f5b",
+    "scrollbar": "#6b7683a0"
+  },
+  "faces": {
+    "comment": { "color": "#7d8a97", "italic": true },
+    "string": { "color": "#a5c28b" },
+    "number": { "color": "#d9a679" },
+    "keyword": { "color": "#8fb4e0" },
+    "function": { "color": "#d8c78a" },
+    "type": { "color": "#7fc4bd" },
+    "constant": { "color": "#d9a679" },
+    "variable": {},
+    "property": { "color": "#a9c3dd" },
+    "operator": { "color": "#a7b1bc" },
+    "punctuation": { "color": "#a7b1bc" },
+    "tag": { "color": "#8fb4e0" },
+    "attribute": { "color": "#c3a5d4" },
+    "heading": { "color": "#8fb4e0", "bold": true },
+    "region": { "background": "#455775" },
+    "match": { "background": "#5a5330" },
+    "current-match": { "color": "#1b1f24", "background": "#e0c068" },
+    "paren": { "background": "#4a5a6d", "bold": true },
+    "paren-mismatch": { "background": "#8c3a3f" },
+    "current-line": { "background": "#2a3038" },
+    "preedit": { "underline": true },
+    "preedit-target": { "background": "#3d5a80", "underline": true },
+    "prompt": { "color": "#8fb4e0" },
+    "selected": { "background": "#455775" }
+  }
+}

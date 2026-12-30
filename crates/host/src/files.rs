@@ -1,0 +1,122 @@
+//! 開く、保存する、一覧する。
+
+use std::fs::{self, File, Metadata};
+use std::io::{self, ErrorKind, Write};
+use std::path::{Path, PathBuf};
+
+use editor::{DirEntry, FileStamp, LoadedFile, OpenError, SaveError, SaveGuard, SaveRequest, SavedFile};
+use text::LineEnding;
+
+use crate::codec;
+
+fn stamp(meta: &Metadata) -> FileStamp {
+    FileStamp { modified: meta.modified().ok(), len: meta.len() }
+}
+
+pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {
+    let failed = |e: io::Error| match e.kind() {
+        ErrorKind::NotFound => OpenError::NotFound,
+        _ => OpenError::Other(e.to_string()),
+    };
+    // 読む前の状態を覚える。読んでいる間に書き換えられたら、次の保存で気付ける
+    let meta = fs::metadata(path).map_err(failed)?;
+    if meta.is_dir() {
+        return Err(OpenError::IsDirectory);
+    }
+    let decoded = codec::decode(fs::read(path).map_err(failed)?);
+    Ok(LoadedFile {
+        content: decoded.content,
+        encoding: decoded.encoding,
+        stamp: stamp(&meta),
+        lossy: decoded.lossy,
+        read_only: meta.permissions().readonly(),
+    })
+}
+
+/// 途中で落ちても、前の内容か新しい内容のどちらかが必ず残る。
+pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
+    let failed = |e: io::Error| SaveError::Other(e.to_string());
+    let target = follow_link(&request.path).map_err(failed)?;
+    let now = match fs::metadata(&target) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) => return Err(failed(e)),
+    };
+    let expected = match request.guard {
+        SaveGuard::Unchanged(seen) => now.as_ref().is_none_or(|m| stamp(m) == seen),
+        SaveGuard::Absent => now.is_none(),
+        SaveGuard::Overwrite => true,
+    };
+    if !expected {
+        return Err(SaveError::Conflict);
+    }
+    let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
+    let bytes = codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)?;
+    let meta = replace(&target, &bytes, now.as_ref()).map_err(failed)?;
+    Ok(SavedFile { stamp: stamp(&meta), encoding: request.encoding.clone() })
+}
+
+/// 改行を置き換えながら流す。
+fn with_line_ending<'a>(
+    chunks: impl Iterator<Item = &'a str>,
+    ending: LineEnding,
+) -> impl Iterator<Item = &'a str> {
+    let ending = ending.as_str();
+    chunks.flat_map(move |chunk| {
+        let whole = (ending == "\n").then_some(chunk);
+        let lines = (ending != "\n").then(|| {
+            chunk.split_inclusive('\n').flat_map(move |line| match line.strip_suffix('\n') {
+                Some(body) => [body, ending],
+                None => [line, ""],
+            })
+        });
+        whole.into_iter().chain(lines.into_iter().flatten())
+    })
+}
+
+/// リンクなら、リンクを残して先のファイルを書き換える。
+fn follow_link(path: &Path) -> io::Result<PathBuf> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => fs::canonicalize(path),
+        _ => Ok(path.to_owned()),
+    }
+}
+
+/// 同じフォルダの一時ファイルに書き、ディスクに届いてから置き換える。
+pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io::Result<Metadata> {
+    if old.is_some_and(|m| m.permissions().readonly()) {
+        return Err(io::Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
+    }
+    let name = target.file_name().ok_or(ErrorKind::InvalidInput)?.to_string_lossy();
+    let temporary = target.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    let written = (|| {
+        let mut file = File::create(&temporary)?;
+        file.write_all(bytes)?;
+        if let Some(old) = old {
+            file.set_permissions(old.permissions())?;
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, target)?;
+        fs::metadata(target)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// フォルダの中身。読めなければ空。
+pub fn list(dir: &Path) -> Vec<DirEntry> {
+    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let mut entries: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let kind = entry.file_type().ok()?;
+            let is_dir = kind.is_dir() || platform::is_dir_link(kind, &entry.path());
+            Some(DirEntry { name: entry.file_name().into_string().ok()?, is_dir })
+        })
+        .collect();
+    entries.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
+    entries
+}

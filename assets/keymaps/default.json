@@ -56,6 +56,8 @@
     "M-c": "capitalize-word",
     "M-;": "comment-dwim",
     "C-x C-;": "comment-line",
+    "C-\\": "toggle-input-method",
+    "C-¥": "toggle-input-method",
     "C-/": "undo",
     "C-_": "undo",
     "C-x u": "undo",

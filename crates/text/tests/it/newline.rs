@@ -25,5 +25,6 @@ fn normalizes_to_lf() {
 fn text_without_cr_is_not_copied() {
     let s = String::from("a\nb");
     let ptr = s.as_ptr();
-    assert_eq!(normalize_newlines(s).as_ptr(), ptr);
+    let normalized = normalize_newlines(s);
+    assert_eq!(normalized.as_ptr(), ptr);
 }

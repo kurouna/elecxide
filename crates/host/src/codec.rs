@@ -1,0 +1,138 @@
+//! バイト列と文字列の間の変換。元のバイト列に戻せない読み方をしたら `lossy` で知らせる。
+
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
+use encoding_rs::{EncoderResult, Encoding, ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE};
+
+pub const UTF8: &str = "utf-8";
+const UTF8_BOM: &str = "utf-8-with-signature";
+
+/// BOM と、それが付いた文字コードの名前。
+const BOMS: &[(&[u8], &str)] = &[
+    (b"\xEF\xBB\xBF", UTF8_BOM),
+    (b"\xFF\xFE", "utf-16le-with-signature"),
+    (b"\xFE\xFF", "utf-16be-with-signature"),
+];
+
+/// 書けない文字を知らせるときの、文字の数の上限。
+const MAX_REPORTED: usize = 5;
+/// 判定に使う先頭の量。
+const DETECT_BYTES: usize = 256 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decoded {
+    pub content: String,
+    pub encoding: String,
+    pub lossy: bool,
+}
+
+/// 名前から、BOM の有無と文字コードを引く。
+fn lookup(name: &str) -> Option<(&'static [u8], &'static Encoding)> {
+    let bom = BOMS.iter().find(|(_, n)| *n == name).map_or(&b""[..], |(b, _)| b);
+    let label = name.strip_suffix("-with-signature").unwrap_or(name);
+    Some((bom, Encoding::for_label(label.as_bytes())?))
+}
+
+pub fn decode(bytes: Vec<u8>) -> Decoded {
+    if let Some((bom, name)) = BOMS.iter().find(|(bom, _)| bytes.starts_with(bom)) {
+        return decode_as(&bytes, bom.len(), name);
+    }
+    if bytes.contains(&0x1B) && !bytes.iter().any(|b| *b >= 0x80) {
+        let (_, broken) = ISO_2022_JP.decode_without_bom_handling(&bytes);
+        // 端末の色の指定のような、ただの ASCII の列と見分ける
+        if !broken && [&b"\x1B$B"[..], b"\x1B$@"].iter().any(|e| bytes.windows(3).any(|w| w == *e)) {
+            return decode_as(&bytes, 0, "iso-2022-jp");
+        }
+    }
+    let bytes = match String::from_utf8(bytes) {
+        Ok(content) => match utf16_by_nuls(content.as_bytes()) {
+            Some(name) => return decode_as(content.as_bytes(), 0, name),
+            None => return Decoded { content, encoding: UTF8.into(), lossy: false },
+        },
+        Err(e) => e.into_bytes(),
+    };
+    if let Some(name) = utf16_by_nuls(&bytes) {
+        return decode_as(&bytes, 0, name);
+    }
+    if is_mostly_utf8(&bytes) {
+        return decode_as(&bytes, 0, UTF8);
+    }
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
+    detector.feed(&bytes[..bytes.len().min(DETECT_BYTES)], true);
+    // 手がかりが少ないときは日本語とみなす
+    let guessed = detector.guess(Some(b"jp"), Utf8Detection::Deny);
+    decode_as(&bytes, 0, &guessed.name().to_ascii_lowercase())
+}
+
+fn decode_as(bytes: &[u8], skip: usize, name: &str) -> Decoded {
+    let encoding = lookup(name).map_or(UTF_8, |(_, e)| e);
+    let (content, broken) = encoding.decode_without_bom_handling(&bytes[skip..]);
+    let content = content.into_owned();
+    let lossy = broken || encode(std::iter::once(&*content), name).as_deref() != Ok(bytes);
+    Decoded { content, encoding: name.to_owned(), lossy }
+}
+
+/// 半角文字の多い UTF-16 は、片側のバイトに NUL が並ぶ。
+fn utf16_by_nuls(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(2) || !bytes.contains(&0) {
+        return None;
+    }
+    let count = |odd: usize| bytes.iter().skip(odd).step_by(2).filter(|b| **b == 0).count();
+    let (even, odd) = (count(0), count(1));
+    let enough = |n: usize| n * 10 >= bytes.len() / 2 * 3;
+    match () {
+        () if enough(odd) && odd > even => Some("utf-16le"),
+        () if enough(even) && even > odd => Some("utf-16be"),
+        () => None,
+    }
+}
+
+/// 一部だけ壊れた UTF-8。別の文字コードと取り違えると、全体が化ける。
+fn is_mostly_utf8(bytes: &[u8]) -> bool {
+    let (mut multi, mut invalid) = (0, 0);
+    for chunk in bytes.utf8_chunks() {
+        multi += chunk.valid().chars().filter(|c| !c.is_ascii()).count();
+        invalid += usize::from(!chunk.invalid().is_empty());
+    }
+    multi >= 2 && multi >= 2 * invalid
+}
+
+/// 書けない文字があれば、その文字を返す。
+pub fn encode<'a>(chunks: impl Iterator<Item = &'a str>, name: &str) -> Result<Vec<u8>, Vec<char>> {
+    let (bom, encoding) = lookup(name).unwrap_or((b"", UTF_8));
+    let mut out = bom.to_vec();
+    if encoding == UTF_8 {
+        chunks.for_each(|s| out.extend_from_slice(s.as_bytes()));
+        return Ok(out);
+    }
+    if encoding == UTF_16LE || encoding == UTF_16BE {
+        let to_bytes = if encoding == UTF_16LE { u16::to_le_bytes } else { u16::to_be_bytes };
+        chunks.for_each(|s| out.extend(s.encode_utf16().flat_map(to_bytes)));
+        return Ok(out);
+    }
+    let mut encoder = encoding.new_encoder();
+    let mut bad = Vec::new();
+    let mut chunks = chunks.peekable();
+    while let Some(mut s) = chunks.next() {
+        let last = chunks.peek().is_none();
+        loop {
+            out.reserve(
+                encoder.max_buffer_length_from_utf8_without_replacement(s.len()).unwrap_or(s.len()) + 16,
+            );
+            let (result, read) = encoder.encode_from_utf8_to_vec_without_replacement(s, &mut out, last);
+            s = &s[read..];
+            match result {
+                EncoderResult::InputEmpty => break,
+                EncoderResult::OutputFull => {}
+                EncoderResult::Unmappable(c) => {
+                    if !bad.contains(&c) {
+                        bad.push(c);
+                    }
+                    if bad.len() == MAX_REPORTED {
+                        return Err(bad);
+                    }
+                }
+            }
+        }
+    }
+    if bad.is_empty() { Ok(out) } else { Err(bad) }
+}

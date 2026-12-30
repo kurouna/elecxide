@@ -13,15 +13,28 @@ publish = false
 [workspace.dependencies]
 constants = { path = "crates/constants" }
 editor = { path = "crates/editor" }
+host = { path = "crates/host" }
+platform = { path = "crates/platform" }
+syntax = { path = "crates/syntax" }
 testkit = { path = "crates/testkit" }
 text = { path = "crates/text" }
 
 bitflags = "2"
+chardetng = "1.0.0"
+encoding_rs = "0.8.44"
 icu_segmenter = "2.4"
 memchr = "2"
 proptest = "1.12"
+raw-window-handle = "0.6.2"
 regex = "1.13"
 serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3.27"
+tree-sitter = "0.27.3"
+tree-sitter-javascript = "0.25"
+tree-sitter-json = "0.24.8"
+tree-sitter-python = "0.25"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
 unicode-segmentation = "1.14"
 unicode-width = "0.2"
 

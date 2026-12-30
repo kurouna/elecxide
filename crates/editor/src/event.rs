@@ -85,6 +85,7 @@ pub enum Effect {
         key: &'static str,
         value: bool,
     },
+    ToggleInputMethod,
     Quit,
 }
 
@@ -153,11 +154,10 @@ pub enum HostEvent {
     Opened(Request, Result<LoadedFile, OpenError>),
     Saved(Request, Result<SavedFile, SaveError>),
     Listed(Request, Vec<DirEntry>),
-    /// `seq` の版で、`range` の範囲の色。
+    /// `seq` の版での色。前の色と入れ替える。
     Highlighted {
         buffer: BufferId,
         seq: u64,
-        range: Range<usize>,
         spans: Vec<(Range<usize>, Face)>,
     },
     /// 拡張や AI エージェントからの編集。

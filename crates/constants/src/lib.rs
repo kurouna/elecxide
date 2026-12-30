@@ -61,9 +61,35 @@ pub mod files {
         "utf-8-with-signature",
         "utf-16le",
         "utf-16be",
+        "utf-16le-with-signature",
+        "utf-16be-with-signature",
         "shift_jis",
         "euc-jp",
         "iso-2022-jp",
         "windows-1252",
     ];
+}
+
+/// 色分け。
+pub mod syntax {
+    /// これより大きい本文には色を付けない。構文木は本文の 10 倍ほどのメモリを使う。
+    pub const MAX_BYTES: usize = 5 * 1024 * 1024;
+    /// 見えている範囲の前後に、余分に色を求める量。少し送っただけでは求め直さない。
+    pub const MARGIN_BYTES: usize = 16 * 1024;
+    /// 1 回の問い合わせで同時に追う候補の数。
+    pub const MATCH_LIMIT: u32 = 256;
+}
+
+/// 変換エンジン。
+pub mod input_method {
+    use std::time::Duration;
+
+    pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+    pub const KEY_TIMEOUT: Duration = Duration::from_secs(2);
+    /// 終了を頼んでから待つ時間。学習の保存に使われる。
+    pub const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
+    /// 終了したかを見に行く間隔。
+    pub const EXIT_POLL: Duration = Duration::from_millis(20);
+    /// 取り消しで `escape` を送る回数の上限。変換 → 入力中 → 空、と戻る。
+    pub const CANCEL_STEPS: usize = 4;
 }

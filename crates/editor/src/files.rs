@@ -135,7 +135,7 @@ impl Editor {
                     mb.completed_at = None;
                 }
             }
-            HostEvent::Highlighted { buffer, seq, range: _, spans } => {
+            HostEvent::Highlighted { buffer, seq, spans } => {
                 if self.buffers.contains_key(&buffer) {
                     self.highlights.insert(buffer, Highlights::new(seq, spans));
                 }

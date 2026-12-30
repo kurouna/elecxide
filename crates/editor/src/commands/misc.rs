@@ -36,6 +36,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(COMMAND),
+    CommandSpec::new("toggle-input-method", "Toggle Japanese input", TRANSPARENT, |c| {
+        c.editor.effects.push(Effect::ToggleInputMethod);
+        Ok(())
+    }),
     CommandSpec::new("line-number-mode", "Toggle line numbers", NONE, |c| {
         toggle(c, "line-number-mode", "lineNumberMode", |o| &mut o.line_numbers)
     }),

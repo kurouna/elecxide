@@ -1,0 +1,28 @@
+use std::fs::FileType;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use raw_window_handle::HasWindowHandle;
+
+use crate::Area;
+
+pub const HOME_VARIABLE: &str = "HOME";
+pub const LINE_ENDING: &str = "\n";
+pub const IGNORE_PATH_CASE: bool = false;
+pub const FONTS: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
+
+pub(crate) fn config_root() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| crate::home_dir().join(".config"), PathBuf::from)
+}
+
+pub fn hide_console(_command: &mut Command) {}
+
+pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {
+    file_type.is_symlink() && path.is_dir()
+}
+
+pub fn request_redraw(_window: &impl HasWindowHandle) {}
+
+pub fn set_composition_area(_window: &impl HasWindowHandle, _area: Area) {}
+
+pub fn toggle_ime(_window: &impl HasWindowHandle) {}

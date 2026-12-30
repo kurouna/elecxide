@@ -1,0 +1,152 @@
+//! 編集器・裏の仕事・設定をつないだ動き。一時フォルダの実ファイルを使う。
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use editor::{Chord, Face, Handled, Input};
+use host::{Paths, Request, Session};
+use tempfile::TempDir;
+use testkit::FakeHost;
+
+struct Running {
+    session: Session,
+    host: FakeHost,
+    woken: Receiver<()>,
+    dir: TempDir,
+}
+
+const LIMIT: Duration = Duration::from_secs(20);
+
+fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, content) in files {
+        fs::write(dir.path().join(name), content).expect("write");
+    }
+    let root = dir.path().to_owned();
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root };
+    let (sender, woken) = channel();
+    let wake = Arc::new(move || drop(sender.send(())));
+    let session = Session::start(&paths, open.iter().map(PathBuf::from).collect(), wake);
+    Running { session, host: FakeHost::default(), woken, dir }
+}
+
+impl Running {
+    /// 裏の仕事を待ちながら、条件が成り立つまで進める。
+    fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
+        self.session.poll(&mut self.host);
+        while !done(&self.session) {
+            self.woken.recv_timeout(LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
+            self.session.poll(&mut self.host);
+        }
+    }
+
+    fn keys(&mut self, keys: &str) {
+        for chord in Chord::parse_sequence(keys).expect("keys") {
+            if self.session.handle(Input::Key(chord), &mut self.host) == Handled::No
+                && let Some(c) = chord.printable()
+            {
+                let _ = self.session.handle(Input::Text(c.into()), &mut self.host);
+            }
+        }
+    }
+
+    fn text(&self) -> String {
+        self.session.editor().buffer().text().to_string()
+    }
+}
+
+#[test]
+fn opening_editing_saving_and_quitting() {
+    let mut r = start(&[("a.txt", "one\r\n")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("X C-x C-c y");
+    let mut requests = Vec::new();
+    while !requests.contains(&Request::Quit) {
+        r.woken.recv_timeout(LIMIT).expect("保存の返事");
+        r.session.poll(&mut r.host);
+        requests.extend(r.session.take_requests());
+    }
+    assert_eq!(fs::read_to_string(r.dir.path().join("a.txt")).expect("read"), "Xone\r\n");
+}
+
+#[test]
+fn several_files_are_opened_in_order() {
+    let mut r = start(&[("a.txt", "a"), ("b.txt", "b")], &["a.txt", "b.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
+    assert_eq!(r.text(), "b");
+}
+
+#[test]
+fn colours_arrive_and_follow_typing() {
+    let mut r = start(&[("a.rs", "fn a() {}\n")], &["a.rs"]);
+    let keyword = |s: &Session| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        frame.windows[0].rows[0].spans.iter().find(|(_, f)| *f == Face::Keyword).map(|(r, _)| r.clone())
+    };
+    r.until("色分け", |s| keyword(s) == Some(0..2));
+    r.keys("Space Space");
+    assert_eq!(keyword(&r.session), Some(2..4), "届くまでは前の色をずらす");
+    r.keys("C-e Enter");
+    for c in "let x".chars() {
+        let _ = r.session.handle(Input::Text(c.into()), &mut r.host);
+    }
+    r.until("2 行目の色", |s| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        frame.windows[0].rows[1].spans.iter().any(|(r, f)| *f == Face::Keyword && *r == (0..3))
+    });
+}
+
+#[test]
+fn a_changed_setting_is_written_back() {
+    let mut r = start(&[("config.json", r#"{"mine": 1, "tabWidth": 2, "showParenMode": true}"#)], &[]);
+    assert_eq!(r.session.settings().options.tab_width, 2);
+    r.session.handle_command("line-number-mode", &mut r.host);
+    let path = r.dir.path().join("config.json");
+    let expected =
+        "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"lineNumberMode\": true\n}\n";
+    let deadline = std::time::Instant::now() + LIMIT;
+    while fs::read_to_string(&path).expect("read") != expected {
+        assert!(std::time::Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_broken_config_is_reported_and_kept() {
+    let mut r = start(&[("config.json", "{ oops")], &[]);
+    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("invalid JSON")));
+    r.session.handle_command("line-number-mode", &mut r.host);
+    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("not saved")));
+    assert_eq!(fs::read_to_string(r.dir.path().join("config.json")).expect("read"), "{ oops");
+}
+
+#[test]
+fn the_users_keys_are_used() {
+    let mut r = start(&[("keybinds.json", r#"{"C-t": "mark-whole-buffer", "C-q": "nope"}"#)], &[]);
+    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("unknown command(s): nope")));
+    r.keys("a b C-t C-w");
+    assert_eq!(r.text(), "");
+}
+
+#[test]
+fn without_an_engine_the_system_input_method_is_toggled() {
+    let mut r = start(&[], &[]);
+    r.keys("C-\\");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
+    assert!(r.session.accepts_os_input_method());
+    r.keys("C-x");
+    assert!(!r.session.accepts_os_input_method());
+}
+
+#[test]
+fn a_missing_helper_falls_back() {
+    let config = r#"{"japaneseInputMethod": "mozc", "mozcHelperPath": "no-such-helper.exe"}"#;
+    let mut r = start(&[("config.json", config)], &[]);
+    r.keys("C-\\");
+    assert!(r.session.editor().message().is_some_and(|m| m.contains("using the system input method")));
+    r.keys("a");
+    assert_eq!(r.text(), "a");
+}

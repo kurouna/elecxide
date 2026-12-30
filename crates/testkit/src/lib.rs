@@ -18,6 +18,12 @@ pub struct FakeHost {
     measure: Cells,
 }
 
+impl Default for FakeHost {
+    fn default() -> Self {
+        Self { clipboard: None, measure: Cells { tab_width: 4 } }
+    }
+}
+
 impl TextMeasure for FakeHost {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         self.measure.x_at(line, byte)

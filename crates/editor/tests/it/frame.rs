@@ -142,7 +142,7 @@ fn colours_move_with_edits_until_new_ones_arrive() {
     let (buffer, _) = h.editor.visible_ranges().remove(0);
     let seq = h.editor.buffer().log().seq();
     let spans = vec![(0..3, Face::Keyword)];
-    let _ = h.send(Input::Host(HostEvent::Highlighted { buffer, seq, range: 0..5, spans }));
+    let _ = h.send(Input::Host(HostEvent::Highlighted { buffer, seq, spans }));
     h.type_text("  ");
     assert_eq!(faces(&h, Face::Keyword), [(0, 2..5)]);
 }
