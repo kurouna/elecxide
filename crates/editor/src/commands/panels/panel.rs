@@ -12,7 +12,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
-use crate::commands::panels::files;
+use crate::commands::panels::{files, outline};
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
@@ -34,8 +34,14 @@ const PINNED: &str = "pinnedPanels";
 pub(crate) const WIDTHS: &str = "panelWidths";
 
 /// サイドバーの種類。並びは、起動したときに出す順。
-const PANELS: &[&PanelSpec] =
-    &[&files::FILES, &bookmark::BOOKMARKS, &bookmark::RECENT, &kill::RING, &register::PANEL];
+const PANELS: &[&PanelSpec] = &[
+    &files::FILES,
+    &bookmark::BOOKMARKS,
+    &outline::OUTLINE,
+    &bookmark::RECENT,
+    &kill::RING,
+    &register::PANEL,
+];
 
 #[derive(Debug)]
 pub(crate) struct PanelSpec {

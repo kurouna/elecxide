@@ -23,7 +23,7 @@ pub use editor::{Block, Editor};
 pub use event::{
     Action, DirEntry, Effect, FileList, FileMatches, FileState, GrepQuery, Handled, HostEvent, Input,
     LoadedFile, MatchedLine, OpenError, Outcome, Preedit, Project, Renamed, Reply, Request, SaveError,
-    SaveGuard, SaveRequest, SavedFile, SearchEnd, SearchSummary, Store, Task,
+    SaveGuard, SaveRequest, SavedFile, SearchEnd, SearchSummary, Store, Symbol, Task,
 };
 pub use extension::{Edits, Invocation};
 pub use input::completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};

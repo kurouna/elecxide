@@ -20,7 +20,7 @@ use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{files as file_tree, panel};
+use panels::{files as file_tree, outline, panel};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
@@ -71,6 +71,7 @@ pub(crate) struct Features {
     last_search: (String, bool),
     pub(crate) panels: panel::Panels,
     pub(crate) tree: file_tree::Tree,
+    outline: outline::Outline,
     project: project::Project,
     registers: register::Registers,
     /// `next-error` がたどる一覧。

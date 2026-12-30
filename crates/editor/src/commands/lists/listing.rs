@@ -160,7 +160,7 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
-        Target::Run { .. } | Target::Folder(_) => {}
+        Target::Run { .. } | Target::Folder(_) | Target::Symbol { .. } => {}
     }
     Ok(())
 }
@@ -171,6 +171,7 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
         c.editor.toggle_fold();
         return Ok(());
     }
+    let target = c.editor.symbol_place(&target).unwrap_or(target);
     let pane = if stay { Pane::Peek } else { Pane::Here };
     if !stay {
         c.editor.leave_panel(true);
@@ -182,7 +183,7 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
         Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
-        Target::Folder(_) => {}
+        Target::Folder(_) | Target::Symbol { .. } => {}
         Target::Command { name, .. } => run_named(c, name, Vec::new())?,
         Target::Run { name, arg } => run_named(c, name, vec![arg])?,
     }

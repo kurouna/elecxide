@@ -274,6 +274,12 @@ impl Editor {
                     buffer.highlights = Highlights::new(seq, spans);
                 }
             }
+            HostEvent::Outlined { buffer, seq, symbols } => {
+                // 古い版のものなら、新しいものがこの後に届く
+                if self.buffers.get(buffer).is_some_and(|b| b.log().seq() == seq) {
+                    self.outline_found(buffer, symbols);
+                }
+            }
             HostEvent::Edits(edits) => {
                 let request = edits.request;
                 let result = self.apply_edits(edits);

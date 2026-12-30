@@ -330,6 +330,11 @@ impl Buffer {
         self.markers.marker(at, Bias::Before)
     }
 
+    /// ちょうどその位置に足した文字の、後ろへ動く印。その位置から始まるものを指す。
+    pub(crate) fn marker_of_start(&mut self, at: usize) -> Marker {
+        self.markers.marker(at, Bias::After)
+    }
+
     /// 本文に付いて動く範囲。
     pub(crate) fn span(&mut self, range: Range<usize>) -> Span {
         self.markers.span(range)

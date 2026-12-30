@@ -497,3 +497,24 @@ fn the_files_of_the_last_run_come_back() {
     r.until("読む", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
     assert_eq!(r.text(), "Xone\n");
 }
+
+#[test]
+fn headings_arrive_and_follow_the_text() {
+    let mut r = start(&[("a.md", "# One\n"), ("b.rs", "fn two() {}\n"), ("c.txt", "x")], &["a.md"]);
+    let shows = |s: &Session, wanted: &str| {
+        let frame = s.editor().frame(&FakeHost::default());
+        let panel = frame.windows.iter().find(|w| w.is_panel);
+        panel.is_some_and(|w| w.rows.iter().any(|row| row.text.trim() == wanted))
+    };
+    r.until("読み込み", |s| s.editor().buffer().name == "a.md");
+    r.keys("C-c o s C-x o");
+    r.until("見出し", |s| shows(s, "One"));
+    r.keys("M-> # Space N e w");
+    r.until("足した見出し", |s| shows(s, "New"));
+    r.keys("C-x C-f b . r s Enter");
+    r.until("別のバッファの見出し", |s| shows(s, "two"));
+    r.keys("C-x b a . m d Enter");
+    r.until("戻ったバッファの見出し", |s| shows(s, "New"));
+    r.keys("C-x C-f c . t x t Enter");
+    r.until("見出しの無い種類", |s| shows(s, "No outline for this kind of text"));
+}

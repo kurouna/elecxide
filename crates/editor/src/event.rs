@@ -384,6 +384,18 @@ pub enum Reply {
     Elapsed,
 }
 
+/// 本文の見出し。並びは前から順で、深いものは、すぐ前の浅いものの中にある。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Symbol {
+    pub name: String,
+    /// 種類を表す短い語。
+    pub kind: &'static str,
+    pub face: Face,
+    pub start: usize,
+    /// 0 から始まる深さ。
+    pub depth: usize,
+}
+
 #[derive(Clone, Debug)]
 pub enum HostEvent {
     Opened(Request, Result<LoadedFile, OpenError>),
@@ -396,6 +408,12 @@ pub enum HostEvent {
         /// 色を調べた言語。別の名前で保存して言語が変わっていれば、使わない。
         language: &'static str,
         spans: Vec<(Range<usize>, Face)>,
+    },
+    /// `seq` の版での見出し。求められない本文なら `None`。
+    Outlined {
+        buffer: BufferId,
+        seq: u64,
+        symbols: Option<Vec<Symbol>>,
     },
     /// 裏の仕事からの返事。`done` なら、これが最後。
     Reply {

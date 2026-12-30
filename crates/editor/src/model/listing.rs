@@ -31,6 +31,13 @@ pub(crate) enum Target {
         name: &'static str,
         arg: String,
     },
+    /// 本文の見出し。編集で位置が変わっても見分けられるよう、上の見出しからの名前で呼ぶ。
+    Symbol {
+        buffer: BufferId,
+        name: String,
+        /// 同じ名前の何番目か。
+        nth: usize,
+    },
     /// 下の行を開け閉めする行。
     Folder(PathBuf),
 }

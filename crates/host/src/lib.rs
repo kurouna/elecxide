@@ -2,11 +2,11 @@
 //!
 //! UI が持つのは [`Session`] だけ。
 
+mod analyst;
 mod clock;
 pub mod codec;
 mod conversion;
 pub mod files;
-mod highlighter;
 pub mod input_method;
 pub mod repository;
 pub mod search;

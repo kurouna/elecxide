@@ -1,6 +1,7 @@
 //! 構文木から、本文の色の意味 (`Face`) を求める。スレッドも編集器の状態も知らない。
 
 mod grammar;
+mod outline;
 
 use std::cmp::Reverse;
 use std::ops::{ControlFlow, Range};
@@ -14,6 +15,24 @@ use tree_sitter::{
 
 pub use grammar::NAMES as LANGUAGES;
 use grammar::{Grammar, Precedence};
+pub use outline::Symbol;
+
+const MARKDOWN: &str = "Markdown";
+
+/// 見出しを求められる言語か。
+pub fn has_outline(language: &str) -> bool {
+    reads_lines(language) || LANGUAGES.contains(&language)
+}
+
+/// 見出しに木が要らず、行だけで分かる言語か。
+pub fn reads_lines(language: &str) -> bool {
+    language == MARKDOWN
+}
+
+/// 行だけから求めた見出し。木の要る言語か、`cancelled` が真を返して途中でやめたら `None`。
+pub fn outline_of_lines(language: &str, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
+    if reads_lines(language) { outline::markdown::outline(text, cancelled) } else { None }
+}
 
 /// 1 つの本文の構文木。編集に合わせて差分だけを解析し直す。
 pub struct Document {
@@ -73,6 +92,11 @@ impl Document {
             faces.sort_by_key(|(r, pattern, _)| (r.start, Reverse(r.end), Reverse(*pattern)));
         }
         faces.into_iter().map(|(r, _, face)| (r, face)).collect()
+    }
+
+    /// 本文全体の見出し。`cancelled` が真を返したら途中でやめて `None`。
+    pub fn outline(&self, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
+        outline::queries::outline(self.grammar, self.tree.as_ref()?.root_node(), &self.text, cancelled)
     }
 }
 

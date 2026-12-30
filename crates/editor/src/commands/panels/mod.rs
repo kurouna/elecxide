@@ -1,8 +1,9 @@
 //! サイドバー。`panel` が出し入れと行の扱いを受け持ち、残りのファイルが中身を作る。
 
 pub(super) mod files;
+pub(super) mod outline;
 pub(super) mod panel;
 
 use crate::command::CommandSpec;
 
-pub(super) const COMMANDS: &[&[CommandSpec]] = &[files::COMMANDS, panel::COMMANDS];
+pub(super) const COMMANDS: &[&[CommandSpec]] = &[files::COMMANDS, outline::COMMANDS, panel::COMMANDS];

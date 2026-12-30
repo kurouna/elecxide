@@ -48,6 +48,7 @@
     "C-c 3": "set-cursor-vfx-elenyan",
     "C-c w": "toggle-workspace-sidebar",
     "C-,": "toggle-workspace-sidebar",
+    "C-c o": "outline-view",
     "C-c a": "add-folder-to-workspace",
     "C-x d": "dired",
     "C-c c": "browse-recent-files",

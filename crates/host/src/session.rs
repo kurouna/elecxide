@@ -13,8 +13,8 @@ use editor::{
 };
 use text::LineEnding;
 
+use crate::analyst::Analyst;
 use crate::conversion::{self, ChooseEngine, Conversion, Said};
-use crate::highlighter::Highlighter;
 use crate::search::Stop;
 use crate::store;
 use crate::timers::Timers;
@@ -61,7 +61,7 @@ pub struct Session {
     jobs: Worker,
     timers: Timers,
     watcher: Watcher,
-    highlighter: Highlighter,
+    analyst: Analyst,
     events: Receiver<HostEvent>,
     requests: Vec<Request>,
     /// OS の IME で日本語が打てる状態か。IME が無ければ `None`。
@@ -131,7 +131,7 @@ impl Session {
             timers,
             watcher,
             jobs: worker::start(sender.clone(), wake.clone()),
-            highlighter: Highlighter::start(sender.clone(), wake.clone()),
+            analyst: Analyst::start(sender.clone(), wake.clone()),
             editor,
             config_file,
             state_file,
@@ -328,7 +328,7 @@ impl Session {
         let said = self.conversion.follow(self.editor.configured());
         self.apply(said, host);
         self.report_input_method(host);
-        self.highlighter.refresh(&self.editor, host);
+        self.analyst.refresh(&self.editor, host);
     }
 
     /// 頼みごとを、頼まれた順に行う。

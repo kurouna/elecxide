@@ -258,6 +258,11 @@ pub mod syntax {
     pub const MARGIN_BYTES: usize = 16 * 1024;
     /// 1 回の問い合わせで同時に追う候補の数。
     pub const MATCH_LIMIT: u32 = 256;
+    /// これより大きい本文からは、行だけで分かる見出しも求めない。
+    pub const OUTLINE_BYTES: usize = 32 * 1024 * 1024;
+    /// 1 つの本文から取る見出しの数と、名前の長さ。
+    pub const OUTLINE_MAX: usize = 5000;
+    pub const OUTLINE_NAME_CHARS: usize = 100;
 }
 
 /// 変換エンジン。

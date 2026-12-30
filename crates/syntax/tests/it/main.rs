@@ -1,3 +1,5 @@
+mod outline;
+
 use proptest::prelude::*;
 use style::Face;
 use syntax::Document;
