@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use git::{Change, Operation, Status, commits, file_changes, safety};
 use host::git_process;
@@ -152,4 +154,103 @@ fn a_place_without_git_is_an_error() {
     let dir = tempfile::tempdir().expect("temp dir");
     assert!(run(&dir.path().join("none"), false, Operation::Status).is_err());
     assert!(run(Path::new(r"\\host\share"), false, Operation::Status).is_err());
+}
+
+fn hook(root: &Path, name: &str, script: &str) {
+    let hooks = root.join(".git").join("hooks");
+    fs::create_dir_all(&hooks).expect("dir");
+    let file = hooks.join(name);
+    fs::write(&file, format!("#!/bin/sh\n{script}\n")).expect("write");
+    #[cfg(unix)]
+    fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
+}
+
+/// 裏に残るものをフックが起こしても、git が終われば終わりとする。
+#[test]
+fn a_program_left_behind_does_not_hold_the_answer() {
+    let dir = repository();
+    hook(dir.path(), "post-commit", "sleep 30 &");
+    fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let started = Instant::now();
+    run(dir.path(), true, Operation::Commit { message: "x".into() }).expect("commit");
+    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+}
+
+/// 止めたら、フックが起こしたものも残さない。
+#[test]
+fn stopping_ends_everything_git_started() {
+    let dir = repository();
+    let marker = dir.path().join("late");
+    hook(dir.path(), "pre-commit", "echo x > begun; sleep 3; echo x > late");
+    fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let stop = Stop::new(false);
+    let commit = Operation::Commit { message: "x".into() };
+    thread::scope(|scope| {
+        let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
+        while !dir.path().join("begun").exists() {
+            thread::sleep(Duration::from_millis(20));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
+    });
+    thread::sleep(Duration::from_secs(4));
+    assert!(!marker.exists());
+}
+
+/// 信頼していない保管庫が外を指していれば、git を動かさない。
+#[test]
+fn an_untrusted_repository_does_not_reach_elsewhere() {
+    let refused: Result<String, String> = Err(safety::ELSEWHERE.into());
+    let write = |root: &Path, name: &str, content: &str| {
+        let path = root.join(".git").join(name);
+        fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        let old = fs::read_to_string(&path).unwrap_or_default();
+        fs::write(path, old + content).expect("write");
+    };
+    let bad = [
+        ("config", "[core]\n\tworktree = //host/share\n"),
+        ("config", "[CORE] WorkTree=\"\\\\\\\\host\\\\share\"\n"),
+        ("config", "[include]\n\tpath = other\n"),
+        ("config", "[includeIf \"gitdir:**\"]\n\tpath = other\n"),
+        ("commondir", "//host/share\n"),
+        ("objects/info/alternates", "//host/share\n"),
+        ("objects/info/alternates", "\"\\057\\057host\"\n"),
+    ];
+    for (name, content) in bad {
+        let dir = repository();
+        run(dir.path(), false, Operation::Status).expect("status");
+        write(dir.path(), name, content);
+        assert_eq!(run(dir.path(), false, Operation::Status), refused, "{content}");
+        assert_eq!(run(dir.path(), false, Operation::Log { count: 1 }), refused, "{content}");
+    }
+    let dir = repository();
+    write(dir.path(), "config", "[core]\n\texcludesfile = //host/share\n");
+    let reason = run(dir.path(), false, Operation::Status).expect_err("refused");
+    assert_eq!(reason, "Not trusted: its settings can run commands (core.excludesfile)");
+}
+
+/// 中身を借りているだけの保管庫と、別に作った作業ツリーは見られる。
+#[test]
+fn nearby_repositories_are_read() {
+    let (dir, place) = (repository(), tempfile::tempdir().expect("temp dir"));
+    let (shared, tree) = (place.path().join("shared"), place.path().join("tree"));
+    let source = dir.path().to_string_lossy().into_owned();
+    git(place.path(), &["clone", "-q", "--shared", &source, "shared"]);
+    git(dir.path(), &["worktree", "add", "-q", &tree.to_string_lossy()]);
+    for root in [shared, tree] {
+        run(&root, false, Operation::Status).expect("status");
+        run(&root, false, Operation::Log { count: 1 }).expect("log");
+    }
+}
+
+/// 元の名前で別のファイルを作っていたら、上書きしない。
+#[test]
+fn taking_back_a_rename_keeps_a_new_file() {
+    let dir = repository();
+    git(dir.path(), &["mv", "a.txt", "b.txt"]);
+    fs::write(dir.path().join("a.txt"), "mine").expect("write");
+    let forget = Operation::Forget { path: "b.txt".into(), from: Some("a.txt".into()) };
+    run(dir.path(), true, forget).expect_err("refused");
+    assert_eq!(fs::read_to_string(dir.path().join("a.txt")).expect("read"), "mine");
+    assert!(dir.path().join("b.txt").exists());
 }

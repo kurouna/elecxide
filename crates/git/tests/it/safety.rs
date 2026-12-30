@@ -6,8 +6,12 @@ fn config(entries: &[(&str, &str, &str)]) -> String {
     entries.iter().map(|(scope, key, value)| format!("{scope}\0{key}\n{value}\0")).collect()
 }
 
+fn is_network(path: &str) -> bool {
+    path.starts_with("//")
+}
+
 fn risky(entries: &[(&str, &str, &str)]) -> Vec<String> {
-    safety::risky_keys(&config(entries))
+    safety::risky_keys(&config(entries), is_network)
 }
 
 fn operations() -> Vec<Operation> {
@@ -111,7 +115,7 @@ fn settings_that_can_run_commands_are_found() {
         [clean],
         "改行では偽れない"
     );
-    assert_eq!(safety::risky_keys(""), [""; 0]);
+    assert_eq!(safety::risky_keys("", is_network), [""; 0]);
 }
 
 #[test]
@@ -128,4 +132,23 @@ fn the_reason_of_a_failure_is_one_line() {
     assert_eq!(reason("hint: x\nfatal: no upstream\n"), "fatal: no upstream");
     assert_eq!(reason(" \nsomething\n"), "something");
     assert_eq!(reason(""), "git failed without saying why");
+}
+
+#[test]
+fn settings_that_point_elsewhere_are_seen() {
+    for config in [
+        "[core]\nworktree = //host/x",
+        "[core] WORKTREE=\\\\\\\\host",
+        "worktree = \" //host\"",
+        "[Include]\npath=x",
+    ] {
+        assert!(safety::reads_elsewhere(config), "{config}");
+    }
+    for config in
+        ["", "[core]\n\tworktree = ../../../sub", "[extensions]\n\tworktreeConfig = true", "worktree = C:/x"]
+    {
+        assert!(!safety::reads_elsewhere(config), "{config}");
+    }
+    assert_eq!(risky(&[("local", "core.excludesfile", "//host/x")]), ["core.excludesfile"]);
+    assert_eq!(risky(&[("local", "core.excludesfile", "x")]), [""; 0]);
 }

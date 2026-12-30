@@ -1,10 +1,12 @@
 //! 作って見せるバッファ (`*Occur*` など) の、行ごとの行き先。
 
+use std::any::Any;
+use std::fmt::Debug;
 use std::ops::Range;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use git::Change;
-
+use crate::command::{CommandResult, Context};
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
 use crate::outside::files::Spot;
@@ -44,30 +46,75 @@ pub(crate) enum Target {
     Folder(PathBuf),
     /// 下の行を開け閉めするだけの見出し。
     Section(&'static str),
-    /// 設定の項目。`config.json` の名前で呼ぶ。
-    Setting(&'static str),
-    Git {
-        root: PathBuf,
-        item: GitItem,
-    },
+    /// 一覧を作った機能だけが中身を知るもの。
+    Own(Own),
 }
 
-/// Git サイドバーの行。パスは `root` からの、`/` 区切りのもの。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum GitItem {
-    /// 今のブランチの行。
-    Repository,
-    Changes,
-    History,
-    Commit(String),
-    File {
-        /// 無ければ、まだ記録していない変更。
-        commit: Option<String>,
-        path: String,
-        change: Change,
-        /// 名前を変える前のもの。
-        from: Option<String>,
-    },
+/// 機能が自分の一覧に並べるもの。一覧とサイドバーは、中身を知らずに扱う。
+pub(crate) trait Thing: Debug + PartialEq + 'static {
+    /// 使う。`stay` なら、見せるだけで一覧に残る。
+    fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult;
+
+    /// ディスクの上のものなら、そのパス。
+    fn path(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+trait AnyThing: Any + Debug {
+    fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult;
+    fn path(&self) -> Option<PathBuf>;
+    fn is_same(&self, other: &dyn AnyThing) -> bool;
+}
+
+impl<T: Thing> AnyThing for T {
+    fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult {
+        Thing::choose(self, c, stay)
+    }
+
+    fn path(&self) -> Option<PathBuf> {
+        Thing::path(self)
+    }
+
+    fn is_same(&self, other: &dyn AnyThing) -> bool {
+        (other as &dyn Any).downcast_ref() == Some(self)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Own(Rc<dyn AnyThing>);
+
+impl PartialEq for Own {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.is_same(&*other.0)
+    }
+}
+
+impl Own {
+    pub fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult {
+        self.0.choose(c, stay)
+    }
+}
+
+impl Target {
+    pub fn own(thing: impl Thing) -> Self {
+        Self::Own(Own(Rc::new(thing)))
+    }
+
+    /// 機能の並べたもの。ほかの機能のものなら無い。
+    pub fn get<T: Thing>(&self) -> Option<&T> {
+        let Self::Own(Own(thing)) = self else { return None };
+        (&**thing as &dyn Any).downcast_ref()
+    }
+
+    /// ディスクの上のものなら、そのパス。
+    pub fn path(&self) -> Option<PathBuf> {
+        match self {
+            Self::File { path, .. } | Self::Folder(path) => Some(path.clone()),
+            Self::Own(Own(thing)) => thing.path(),
+            _ => None,
+        }
+    }
 }
 
 /// 項目。

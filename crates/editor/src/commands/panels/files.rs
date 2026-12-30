@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
-use crate::commands::panels::panel::{self, PanelSpec, path_here};
+use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT, prompt};
 use crate::editor::Editor;
 use crate::event::{DirEntry, Reply, Task};
@@ -88,7 +88,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("tree-new-folder", "Create a folder in this folder", INTERNAL, |c| create(c, true))
         .args(&[name_in(|ask| format!("New folder in {}: ", folder_label(ask)))]),
     CommandSpec::new("tree-rename", "Rename this file or folder", INTERNAL, |c| {
-        let from = path_here(c.editor).ok_or(NOTHING_HERE)?;
+        let from = path_of(c.subject.as_ref()).ok_or(NOTHING_HERE)?;
         let to = PathBuf::from(c.arg(0));
         if from == to {
             return Err("File name unchanged".into());
@@ -103,7 +103,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         .requires(on_a_file)
         .args(&[prompt::yes_or_no(|ask| format!("Move {} to the trash? (y or n) ", name_label(ask)))
             .needed(|ask| {
-                path_here(ask.editor).is_some_and(|p| !ask.editor.features.tree.folders.contains(&p))
+                path_of(ask.subject).is_some_and(|p| !ask.editor.features.tree.folders.contains(&p))
             })]),
     CommandSpec::new("tree-reload", "Read the folders again", INTERNAL, |c| {
         c.editor.features.tree.listed.doubt();
@@ -114,24 +114,28 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 const NOTHING_HERE: &str = "No file here";
 
 fn on_a_file(e: &Editor) -> CommandResult {
-    path_here(e).map(|_| ()).ok_or(NOTHING_HERE.into())
+    path_of(e.subject().as_ref()).map(|_| ()).ok_or(NOTHING_HERE.into())
+}
+
+fn path_of(subject: Option<&Target>) -> Option<PathBuf> {
+    subject.and_then(Target::path)
 }
 
 /// 選んでいる行のフォルダ。ファイルなら、それのあるフォルダ。
-fn folder_here(e: &Editor) -> Option<PathBuf> {
-    match &e.item_here()?.target {
+fn folder_of(subject: Option<&Target>) -> Option<PathBuf> {
+    match subject? {
         Target::Folder(dir) => Some(dir.clone()),
-        _ => path_here(e)?.parent().map(Path::to_owned),
+        target => target.path()?.parent().map(Path::to_owned),
     }
 }
 
 fn folder_label(ask: &Ask<'_>) -> String {
-    let dir = folder_here(ask.editor).unwrap_or_default();
+    let dir = folder_of(ask.subject).unwrap_or_default();
     paths::dir_label(Path::new(&paths::short(&dir, &ask.editor.env)))
 }
 
 fn name_label(ask: &Ask<'_>) -> String {
-    let path = path_here(ask.editor).unwrap_or_default();
+    let path = path_of(ask.subject).unwrap_or_default();
     path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
@@ -143,8 +147,8 @@ const fn name_in(label: fn(&Ask<'_>) -> String) -> ArgSpec {
         }
         // 名前を変えるときは、フォルダも、それのあるフォルダの中の名前で呼ぶ
         let dir = match ask.command.name {
-            "tree-rename" => path_here(ask.editor).and_then(|p| Some(p.parent()?.to_owned())),
-            _ => folder_here(ask.editor),
+            "tree-rename" => path_of(ask.subject).and_then(|p| Some(p.parent()?.to_owned())),
+            _ => folder_of(ask.subject),
         };
         let path = paths::resolve(&typed, &dir.ok_or(NOTHING_HERE)?, &ask.editor.env);
         Ok(path.to_string_lossy().into_owned())
@@ -164,7 +168,7 @@ fn create(c: &mut Context<'_>, is_dir: bool) -> CommandResult {
 }
 
 fn trash(c: &mut Context<'_>) -> CommandResult {
-    let path = path_here(c.editor).ok_or(NOTHING_HERE)?;
+    let path = path_of(c.subject.as_ref()).ok_or(NOTHING_HERE)?;
     let tree = &c.editor.features.tree;
     if tree.folders.contains(&path) {
         let rest = tree.folders.iter().filter(|f| **f != path).cloned().collect();

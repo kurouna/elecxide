@@ -108,11 +108,11 @@ impl Group {
         for (i, op) in self.ops.iter().enumerate() {
             let is_backward = i > 0 && op.after < self.ops[i - 1].after;
             if self.kind == EditKind::Delete && is_backward {
-                removed.insert_str(0, &op.removed);
+                removed.insert_str(0, head(&op.removed));
             } else {
-                removed.push_str(&op.removed);
+                removed.push_str(head(&op.removed));
             }
-            inserted.push_str(&op.inserted);
+            inserted.push_str(head(&op.inserted));
             // 見せるのは初めの方だけ
             if removed.len().max(inserted.len()) > UNDO_SUMMARY_BYTES {
                 break;
@@ -124,6 +124,11 @@ impl Group {
     pub fn after(&self) -> usize {
         self.after.or(self.ops.last().map(|op| op.after)).unwrap_or(0)
     }
+}
+
+/// 見せるのに足りるだけの、初めの方。
+fn head(s: &str) -> &str {
+    &s[..s.floor_char_boundary(UNDO_SUMMARY_BYTES)]
 }
 
 /// 履歴の中の一時点。`edits` 回の編集を終えたところ。
@@ -295,6 +300,11 @@ impl History {
                 moment.id == self.saved.0 && self.current.as_ref().is_none_or(|g| g.id != moment.id);
         }
         moments
+    }
+
+    /// 今の時点は、`moments` の何番目か。
+    pub fn now_at(&self) -> usize {
+        self.undone.len()
     }
 
     /// その時点へ行くのに戻す回数。負なら、やり直す回数。

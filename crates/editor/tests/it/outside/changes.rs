@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use editor::{Effect, HostEvent, Input, Outside, Reply};
+use editor::{Effect, HostEvent, Input, LoadedFile, Outside, Reply, Task};
 use settings::Settings;
 use testkit::{Harness, root};
 
@@ -166,4 +166,86 @@ fn a_save_asked_for_during_an_auto_save_still_asks() {
     h.reply();
     h.elapse();
     assert!(h.editor.prompt().is_some(), "使う人が頼んだ保存なので尋ねる");
+}
+
+/// 読めないファイルを、読もうとし続けない。
+#[test]
+fn a_file_that_cannot_be_read_is_tried_once() {
+    let mut h = Harness::new("|a");
+    h.unreadable.insert(root().join("test.txt"));
+    h.write("test.txt", "b");
+    touch(&mut h);
+    assert_eq!((h.text().as_str(), outside(&h)), ("a", Outside::Changed));
+    h.unreadable.clear();
+    h.elapse();
+    assert_eq!(h.text(), "a", "変わっていなければ読まない");
+    h.write("test.txt", "c");
+    touch(&mut h);
+    assert_eq!((h.text().as_str(), outside(&h)), ("c", Outside::Same));
+}
+
+#[test]
+fn a_change_while_reading_is_seen_a_little_later() {
+    let mut h = Harness::new("|a");
+    h.write("test.txt", "b");
+    touch(&mut h);
+    h.write("test.txt", "c");
+    assert_eq!(h.text(), "b");
+    h.elapse();
+    assert_eq!(h.text(), "c");
+}
+
+/// 読んでいる間に別の名前で保存したら、前のファイルの中身を入れない。
+#[test]
+fn saving_drops_what_was_being_read() {
+    let mut h = Harness::new("|a");
+    h.write("test.txt", "b");
+    h.hold = true;
+    touch(&mut h);
+    let check = h.held.remove(0);
+    let Effect::Start(request, _) = check else { panic!("{check:?}") };
+    let state = editor::FileState::Present(h.files[&root().join("test.txt")].stamp);
+    let _ = h.send(Input::Host(HostEvent::Reply { request, reply: Reply::States(vec![state]), done: true }));
+    let is_load = |e: &mut Effect| matches!(e, Effect::Start(_, Task::Load { .. }));
+    let load: Vec<_> = h.held.extract_if(.., is_load).collect();
+    let [Effect::Start(request, _)] = load[..] else { panic!("{load:?}") };
+    h.execute("write-file", &[&root().join("new.txt").to_string_lossy()]);
+    h.reply();
+    let old = LoadedFile {
+        content: "b".into(),
+        encoding: "utf-8".into(),
+        stamp: h.files[&root().join("test.txt")].stamp,
+        lossy: false,
+        read_only: false,
+    };
+    let _ = h.send(Input::Host(HostEvent::Reply { request, reply: Reply::Loaded(Ok(old)), done: true }));
+    assert_eq!((h.text().as_str(), h.disk("new.txt"), h.disk("test.txt")), ("a", "a", "b"));
+}
+
+#[test]
+fn reading_again_keeps_the_read_only_mode_the_user_chose() {
+    let mut h = Harness::new("|a");
+    h.keys("C-x C-q");
+    h.write("test.txt", "b");
+    touch(&mut h);
+    assert_eq!((h.text().as_str(), h.editor.buffer().read_only), ("b", true));
+    h.keys("C-x C-q");
+    h.locked.insert(root().join("test.txt"));
+    h.write("test.txt", "c");
+    touch(&mut h);
+    assert!(h.editor.buffer().read_only, "ファイルが書き込めなくなった");
+    h.keys("C-x C-q");
+    h.write("test.txt", "d");
+    touch(&mut h);
+    assert_eq!((h.text().as_str(), h.editor.buffer().read_only), ("d", false));
+}
+
+#[test]
+fn repositories_of_closed_files_are_not_watched() {
+    let mut h = Harness::default();
+    h.git = Some(Box::new(|_, _| Ok(String::new())));
+    h.open("a/x.txt", "|");
+    assert!(watched(&h).contains(&root().join(".git")), "{:?}", watched(&h));
+    h.keys("C-x k Enter");
+    assert!(!watched(&h).contains(&root().join(".git")), "{:?}", watched(&h));
 }

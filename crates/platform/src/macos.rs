@@ -18,6 +18,8 @@ pub(crate) fn config_root() -> PathBuf {
     crate::home_dir().join("Library").join("Application Support")
 }
 
+pub use crate::unix::Tree;
+
 pub fn hide_console(_command: &mut Command) {}
 
 pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {

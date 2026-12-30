@@ -63,6 +63,13 @@ impl Editor {
         }
     }
 
+    /// 裏で読んでいれば、やめる。
+    pub(crate) fn stop_loading(&mut self, id: BufferId) {
+        if let Some(request) = self.jobs.loading.remove(&id) {
+            self.cancel(request);
+        }
+    }
+
     pub(crate) fn is_loading(&self, id: BufferId) -> bool {
         self.jobs.loading.get(&id).is_some_and(|request| self.jobs.is_running(*request))
     }

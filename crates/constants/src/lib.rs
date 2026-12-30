@@ -230,6 +230,8 @@ pub mod files {
 
     /// 見張っているフォルダがこれだけ静かになったら、変わったと伝える。
     pub const WATCH_QUIET: Duration = Duration::from_millis(100);
+    /// 読み直した後に、読む間の変更が無かったかを見るまでの時間。書かれ続けるファイルを読み続けないようにする。
+    pub const RECHECK: Duration = Duration::from_millis(1000);
     /// 変わり続けていても、これだけ経ったら 1 度伝える。
     pub const WATCH_LIMIT: Duration = Duration::from_millis(1000);
     /// 終えるとき、書き込みを待つ上限。
@@ -259,7 +261,11 @@ pub mod git {
     use std::time::Duration;
 
     /// git から受け取る出力の上限。
-    pub const OUTPUT_MAX: u64 = 16 * 1024 * 1024;
+    pub const OUTPUT_MAX: usize = 16 * 1024 * 1024;
+    /// 出力を 1 度に読む量。
+    pub const READ_CHUNK: usize = 64 * 1024;
+    /// git が終わってからも出力が閉じないとき、残りを待つ時間。
+    pub const PIPE_GRACE: Duration = Duration::from_millis(500);
     /// 差分で、変わった所の前後に見せる行の数。
     pub const DIFF_CONTEXT: usize = 3;
     /// サイドバーに並べる、変わったファイルとコミットの数。
@@ -267,14 +273,17 @@ pub mod git {
     pub const LOG_COUNT: usize = 200;
     /// 止められていないかを見る間隔。
     pub const POLL: Duration = Duration::from_millis(100);
-    /// 手元だけで済む操作と、ほかの計算機とやり取りする操作を待つ時間。
+    /// 見るだけの操作を待つ時間。
     pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
-    pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(600);
     /// ブランチの名前が長ければ、ここで切って見せる。
     pub const LABEL_CHARS: usize = 24;
     pub const SHORT_ID_CHARS: usize = 7;
     /// `HEAD` は短い 1 行なので、これより大きいものは読まない。
     pub const HEAD_MAX_BYTES: u64 = 4096;
+    /// 信頼していない保管庫の設定が、これより大きければ読まない。
+    pub const CONFIG_MAX_BYTES: u64 = 1024 * 1024;
+    /// ほかの保管庫の中身を借りている保管庫を、たどる深さ。
+    pub const BORROW_DEPTH: usize = 5;
 }
 
 /// 色分け。

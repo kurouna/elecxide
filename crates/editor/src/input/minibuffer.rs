@@ -10,6 +10,7 @@ use crate::command::{ArgSpec, Candidate, CommandSpec, Prefix};
 use crate::event::{DirEntry, Request};
 use crate::input::completion;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 
@@ -28,6 +29,8 @@ pub(crate) struct Minibuffer {
     pub command: &'static CommandSpec,
     pub args: Vec<String>,
     pub prefix: Option<Prefix>,
+    /// 尋ね始めたときに一覧で選んでいた行き先。
+    pub subject: Option<Target>,
     /// 尋ね始める前の「直前のコマンド」。
     pub previous: Option<&'static CommandSpec>,
     /// 尋ね始めたときの、マクロの記録の長さ。
@@ -71,6 +74,7 @@ impl Minibuffer {
             command,
             args,
             prefix: None,
+            subject: None,
             previous: None,
             recorded_at: 0,
             label,

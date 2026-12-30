@@ -8,13 +8,13 @@ use settings::Setting;
 use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
-use crate::commands::panels::git_panel::GIT;
-use crate::commands::{INTERNAL, prompt};
+use crate::commands::panels::git_panel::{GIT, GitItem, GitRow};
+use crate::commands::{INTERNAL, NONE, prompt};
 use crate::editor::Editor;
-use crate::event::{Reply, Request, Task};
+use crate::event::{Effect, Reply, Request, Task};
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::listing::{GitItem, Page, Target};
+use crate::model::listing::{Page, Target};
 use crate::outside::files::{Pane, Spot};
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
@@ -42,6 +42,8 @@ const READ: &[(&str, &str)] = &[
 /// 走っている、保管庫を変える操作。
 #[derive(Debug)]
 pub(crate) struct Running {
+    pub(super) request: Request,
+    root: PathBuf,
     /// `Pushing` のような、している間の言葉。
     pub label: &'static str,
     /// 済んだときに伝える文。
@@ -55,9 +57,10 @@ enum Next {
     Nothing,
     /// 記録から外したファイルを、ごみ箱に入れる。
     Trash(PathBuf),
-    /// 書き終えた説明を閉じる。
-    CloseMessage {
-        and_push: bool,
+    /// 書き終えた説明を閉じ、頼まれていれば送る。何を送るかは、頼んだ時に決めてある。
+    Committed {
+        message: BufferId,
+        push: Option<Operation>,
     },
 }
 
@@ -69,7 +72,7 @@ pub(crate) struct Asked {
     title: String,
     root: PathBuf,
     file: Option<PathBuf>,
-    pane: Pane,
+    stay: bool,
 }
 
 /// 信頼するか。もう信頼しているか、信頼の要らない操作なら尋ねない。
@@ -81,7 +84,7 @@ const TRUST: ArgSpec = prompt::yes_or_no(|ask| {
 
 fn needs_trust(ask: &Ask<'_>) -> bool {
     let is_untracked =
-        ask.command.name == DISCARD && matches!(change_here(ask.editor), Some((_, Change::Untracked, _)));
+        ask.command.name == DISCARD && matches!(change_of(ask.subject), Some((_, _, Change::Untracked, _)));
     !is_untracked && ask.editor.repository().is_some_and(|(root, _)| !ask.editor.trusts(root))
 }
 
@@ -118,13 +121,16 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         commit(c, true)
     }),
     CommandSpec::new("git-commit-cancel", "Throw this message away", INTERNAL, |c| {
-        c.editor.close_message();
+        let (id, _) = message_here(c.editor)?;
+        c.editor.close_message(id);
         c.echo("Commit canceled");
         Ok(())
     }),
     CommandSpec::new("git-push", "Push this branch", INTERNAL, |c| {
-        trusted(c)?;
-        c.editor.push_branch()
+        let root = trusted(c)?;
+        let push = push_of(c.editor.status_of(&root))?;
+        c.editor.write_git(&root, push, "Pushing", "Pushed", Next::Nothing);
+        Ok(())
     })
     .requires(|e| if idle(e)?.1.branch.is_none() { Err(NO_BRANCH.into()) } else { Ok(()) })
     .args(&[TRUST]),
@@ -144,13 +150,18 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(DISCARD, "Discard the changes of this file", INTERNAL, discard)
         .requires(|e| {
             idle(e)?;
-            change_here(e).map(|_| ()).ok_or("No changed file on this line".into())
+            change_of(e.subject().as_ref()).map(|_| ()).ok_or(NO_CHANGE.into())
         })
         .args(&[
             TRUST,
-            prompt::yes_or_no(|ask| match change_here(ask.editor) {
-                Some((path, change, _)) if change.is_new() => format!("Move {path} to the trash? (y or n) "),
-                Some((path, ..)) => format!("Discard the changes of {path}? (y or n) "),
+            prompt::yes_or_no(|ask| match change_of(ask.subject) {
+                Some((_, path, change, _)) if change.is_new() => {
+                    format!("Move {path} to the trash? (y or n) ")
+                }
+                Some((_, path, _, Some(from))) => {
+                    format!("Put {from} back and move {path} to the trash? (y or n) ")
+                }
+                Some((_, path, ..)) => format!("Discard the changes of {path}? (y or n) "),
                 None => String::new(),
             })
             .needed(|ask| ask.args.first().is_none_or(|a| a != "n")),
@@ -179,11 +190,18 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     })
     .requires(|e| idle(e).map(|_| ()))
     .args(&[TRUST]),
+    CommandSpec::new("git-stop", "Stop the Git command that is running", NONE, |c| {
+        let running = c.editor.features.git.running.as_ref().ok_or("Git is not running")?;
+        // 途中まで済んでいるかもしれないので、終わりの知らせは受け取る
+        c.editor.effects.push(Effect::Cancel(running.request));
+        Ok(())
+    }),
     CommandSpec::new("diff-next-hunk", "Move to the next change", INTERNAL, |c| step_hunk(c, 1)),
     CommandSpec::new("diff-previous-hunk", "Move to the previous change", INTERNAL, |c| step_hunk(c, -1)),
 ];
 
 const NO_BRANCH: &str = "Not on a branch";
+const NO_CHANGE: &str = "No changed file on this line";
 
 fn in_repository(e: &Editor) -> CommandResult {
     e.repository().map(|_| ()).ok_or("Not in a Git repository".into())
@@ -199,14 +217,27 @@ fn idle(e: &Editor) -> Result<(&Path, &Status), String> {
     known.ok_or("Cannot read this repository".into())
 }
 
-/// 選んでいる、まだ記録していない変更。パスと種類と、変える前の名前。
-fn change_here(e: &Editor) -> Option<(&str, Change, Option<&String>)> {
-    match &e.item_here()?.target {
-        Target::Git { item: GitItem::File { commit: None, path, change, from }, .. } => {
-            Some((path, *change, from.as_ref()))
-        }
+/// まだ記録していない変更の行なら、その行と、パスと種類と、変える前の名前。
+fn change_of(subject: Option<&Target>) -> Option<(&GitRow, &str, Change, Option<&String>)> {
+    let row = subject?.get::<GitRow>()?;
+    match &row.item {
+        GitItem::File { commit: None, path, change, from } => Some((row, path, *change, from.as_ref())),
         _ => None,
     }
+}
+
+/// 今いるバッファが書きかけの説明なら、それと、記録する保管庫。
+fn message_here(e: &Editor) -> Result<(BufferId, PathBuf), String> {
+    let (id, buffer) = (e.view().buffer, e.buffer());
+    let root = buffer.folder.clone().filter(|_| buffer.layer == Some(MESSAGE_LAYER));
+    root.map(|root| (id, root)).ok_or("Not in a commit message".into())
+}
+
+/// 今のブランチを送る操作。
+fn push_of(status: Option<&Status>) -> Result<Operation, String> {
+    let status = status.ok_or("Cannot read this repository")?;
+    let branch = status.branch.clone().ok_or(NO_BRANCH)?;
+    Ok(Operation::Push { publish: status.upstream.is_none().then_some(branch) })
 }
 
 /// 信頼している保管庫。尋ねて `y` なら、これからも信頼する。
@@ -227,45 +258,41 @@ fn trusted(c: &mut Context<'_>) -> Result<PathBuf, String> {
 }
 
 fn discard(c: &mut Context<'_>) -> CommandResult {
-    let (path, change, from) = change_here(c.editor).ok_or("No changed file on this line")?;
-    let (path, from) = (path.to_owned(), from.cloned());
-    let root = c.editor.repository().map(|(root, _)| root.to_owned()).unwrap_or_default();
-    let file = root.join(&path);
-    if change != Change::Untracked {
-        trusted(c)?;
+    let subject = c.subject.clone();
+    let (row, path, change, from) = change_of(subject.as_ref()).ok_or(NO_CHANGE)?;
+    let (root, file) = (&row.root, row.full(path));
+    if change != Change::Untracked && trusted(c)? != *root {
+        return Err("Another repository is shown now".into());
     }
     if c.arg(1) != "y" {
         return Ok(());
     }
+    let (path, from) = (path.to_owned(), from.cloned());
     let done = format!("Discarded the changes of {path}");
     match change {
         Change::Untracked => c.editor.trash_new_file(file),
         Change::Added | Change::Renamed => {
-            c.editor.write_git(
-                &root,
-                Operation::Forget { path, from },
-                "Discarding",
-                done,
-                Next::Trash(file),
-            );
+            let forget = Operation::Forget { path, from };
+            c.editor.write_git(root, forget, "Discarding", done, Next::Trash(file));
         }
         Change::Modified | Change::Deleted | Change::Conflicted => {
-            c.editor.write_git(&root, Operation::Restore { path }, "Discarding", done, Next::Nothing);
+            c.editor.write_git(root, Operation::Restore { path }, "Discarding", done, Next::Nothing);
         }
     }
     Ok(())
 }
 
 fn commit(c: &mut Context<'_>, and_push: bool) -> CommandResult {
-    let (id, root) = c.editor.features.git.message.clone().ok_or("No message to commit with")?;
-    let message = c.editor.buffers[id].text().to_string();
+    let (id, root) = message_here(c.editor)?;
+    let message = c.editor.buffer().text().to_string();
     if message.trim().is_empty() {
         return Err("Type a message first".into());
     }
     if let Some(running) = &c.editor.features.git.running {
         return Err(format!("{}…", running.label));
     }
-    let next = Next::CloseMessage { and_push };
+    let push = if and_push { Some(push_of(c.editor.status_of(&root))?) } else { None };
+    let next = Next::Committed { message: id, push };
     c.editor.write_git(&root, Operation::Commit { message }, "Committing", "Committed", next);
     Ok(())
 }
@@ -289,42 +316,35 @@ fn step_hunk(c: &mut Context<'_>, direction: i64) -> CommandResult {
 }
 
 /// Git サイドバーの項目を使う。`stay` なら、サイドバーに残る。
-pub(in crate::commands) fn choose(
-    c: &mut Context<'_>,
-    root: &Path,
-    item: GitItem,
-    stay: bool,
-) -> CommandResult {
-    match item {
+pub(super) fn choose(c: &mut Context<'_>, row: &GitRow, stay: bool) -> CommandResult {
+    match &row.item {
         GitItem::Repository => Err("Nothing to show".into()),
         GitItem::Changes | GitItem::History | GitItem::Commit(_) => {
             c.editor.toggle_fold();
             Ok(())
         }
         GitItem::File { commit, path, change, .. } => {
-            if !stay {
-                c.editor.leave_panel(true);
-            }
             let of = commit
                 .as_ref()
                 .map(|c| format!("  {}", c.get(..constants::git::SHORT_ID_CHARS).unwrap_or(c)));
             let title = format!("{path}{}", of.unwrap_or_default());
-            let file = commit.is_none().then(|| root.join(&path));
-            let operation = Operation::Diff { commit, path, is_new: change.is_new() };
-            let request = c.editor.start_git(root, operation, |e, answer, _| e.show_diff(answer));
-            let pane = if stay { Pane::Peek } else { Pane::Here };
-            c.editor.features.git.diff = Some(Asked { request, title, root: root.to_owned(), file, pane });
+            let file = commit.is_none().then(|| row.full(path));
+            let operation =
+                Operation::Diff { commit: commit.clone(), path: path.clone(), is_new: change.is_new() };
+            let request = c.editor.start_git(&row.root, operation, |e, answer, _| e.show_diff(answer));
+            let asked = Asked { request, title, root: row.root.clone(), file, stay };
+            c.editor.features.git.diff = Some(asked);
             Ok(())
         }
     }
 }
 
 impl Editor {
+    /// 届くまではサイドバーに残る。待つ間に打ったキーが、見ていたファイルに入らないようにする。
     fn show_diff(&mut self, answer: Answer) {
         // 待つ間に別の行を選んだのなら、もう要らない
         let Some(asked) = self.features.git.diff.take_if(|a| a.request == answer.request) else { return };
-        let is_in_panel = self.windows.focused_dock().is_some();
-        if is_in_panel != (asked.pane == Pane::Peek) || self.mode.prompt().is_some() {
+        if self.windows.focused_dock().is_none() || self.mode.prompt().is_some() {
             return;
         }
         let output = match answer.reply {
@@ -350,7 +370,10 @@ impl Editor {
         if let Some(buffer) = self.buffers.get_mut(id) {
             (buffer.folder, buffer.actions) = (Some(asked.root), READ);
         }
-        self.visit(id, asked.pane, None);
+        if !asked.stay {
+            self.leave_panel(true);
+        }
+        self.visit(id, if asked.stay { Pane::Peek } else { Pane::Here }, None);
     }
 
     /// 保管庫を変える操作を始める。
@@ -362,8 +385,9 @@ impl Editor {
         done: impl Into<String>,
         next: Next,
     ) {
-        self.start_git(root, operation, |e, answer, _| e.git_written(answer.reply));
-        self.features.git.running = Some(Running { label, done: done.into(), next });
+        let request = self.start_git(root, operation, |e, answer, _| e.git_written(answer.reply));
+        let root = root.to_owned();
+        self.features.git.running = Some(Running { request, root, label, done: done.into(), next });
         self.features.git.version += 1;
         self.echo(format!("{label}…"));
     }
@@ -380,10 +404,10 @@ impl Editor {
                 match running.next {
                     Next::Nothing => {}
                     Next::Trash(path) => self.trash_new_file(path),
-                    Next::CloseMessage { and_push } => {
-                        self.close_message();
-                        if and_push && let Err(reason) = self.push_branch() {
-                            self.echo(format!("Committed, but not pushed: {reason}"));
+                    Next::Committed { message, push } => {
+                        self.close_message(message);
+                        if let Some(push) = push {
+                            self.write_git(&running.root, push, "Pushing", "Pushed", Next::Nothing);
                         }
                     }
                 }
@@ -391,16 +415,6 @@ impl Editor {
             Reply::Git(Err(reason)) => self.echo(reason),
             _ => {}
         }
-    }
-
-    fn push_branch(&mut self) -> CommandResult {
-        let (root, status) = self.repository().ok_or("Not in a Git repository")?;
-        let status = status.ok_or("Cannot read this repository")?;
-        let branch = status.branch.clone().ok_or(NO_BRANCH)?;
-        let publish = status.upstream.is_none().then_some(branch);
-        let root = root.to_owned();
-        self.write_git(&root, Operation::Push { publish }, "Pushing", "Pushed", Next::Nothing);
-        Ok(())
     }
 
     fn trash_new_file(&mut self, path: PathBuf) {
@@ -420,30 +434,25 @@ impl Editor {
     /// 説明を書くバッファを出す。書きかけがあれば、その続き。何を記録するか見えるよう、サイドバーは残す。
     fn write_message(&mut self, root: PathBuf) {
         self.rest_panel();
-        let old = self.features.git.message.take().filter(|(_, r)| *r == root).map(|(id, _)| id);
-        let id = old.unwrap_or_else(|| {
+        let is_old = |b: &Buffer| b.layer == Some(MESSAGE_LAYER) && b.folder.as_ref() == Some(&root);
+        let id = self.buffers.find(is_old).unwrap_or_else(|| {
             let name = self.buffers.unique_name(MESSAGE, None);
-            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, root.clone(), self.env.line_ending))
+            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, root, self.env.line_ending))
         });
-        self.features.git.message = Some((id, root));
         self.visit(id, Pane::Here, None);
     }
 
-    fn close_message(&mut self) {
-        if let Some((id, _)) = self.features.git.message.take() {
-            let was_writing = self.windows.focused_view().buffer == id;
-            self.remove_buffer(id);
-            // 続けて送れるよう、書き始めた所へ戻る
-            if was_writing && self.features.panels.is_shown(&GIT) {
-                self.open_panel(&GIT);
-            }
+    fn close_message(&mut self, id: BufferId) {
+        let was_writing = self.windows.focused_view().buffer == id;
+        self.remove_buffer(id);
+        // 続けて送れるよう、書き始めた所へ戻る
+        if was_writing && self.features.panels.is_shown(&GIT) {
+            self.open_panel(&GIT);
         }
     }
-}
 
-impl super::git_panel::Git {
-    /// 消えたバッファについて覚えていたことを捨てる。
-    pub(in crate::commands) fn forget(&mut self, id: BufferId) {
-        self.message.take_if(|(message, _)| *message == id);
+    /// 保管庫を変えている途中か。
+    pub(crate) fn is_writing_git(&self) -> bool {
+        self.features.git.running.is_some()
     }
 }

@@ -1,6 +1,6 @@
 //! ファイルツリー。元: elecxzy `hooks/useWorkspaceSidebar*.test.ts`、`components/WorkspaceSidebar*.dom.test.tsx`
 
-use editor::{Bottom, Effect, HostEvent, Input, Store, WindowFrame};
+use editor::{Bottom, DirEntry, Effect, HostEvent, Input, Reply, Store, Task, WindowFrame};
 use serde_json::{Value, json};
 use testkit::{Harness, root};
 
@@ -180,4 +180,24 @@ fn what_changes_outside_is_shown() {
     let _ = h.send(Input::Host(HostEvent::Touched));
     assert_eq!(lines(&h)[5], "    b.txt");
     assert_eq!(watched(&h), Some(true));
+}
+
+/// 調べている間にまた変わったら、答えが同じでも調べ直す。
+#[test]
+fn a_change_while_listing_is_not_missed() {
+    let mut h = Harness::default();
+    h.open("a.txt", "|");
+    h.command("toggle-workspace-sidebar");
+    let touch = |h: &mut Harness| _ = h.send(Input::Host(HostEvent::Touched));
+    h.hold = true;
+    touch(&mut h);
+    touch(&mut h);
+    let is_list = |e: &mut Effect| matches!(e, Effect::Start(_, Task::ListDir { .. }));
+    let asked: Vec<_> = h.held.extract_if(.., is_list).collect();
+    let [Effect::Start(request, _)] = asked[..] else { panic!("{asked:?}") };
+    h.hold = false;
+    h.write("b.txt", "");
+    let old = Reply::Entries(vec![DirEntry { name: "a.txt".into(), is_dir: false }]);
+    let _ = h.send(Input::Host(HostEvent::Reply { request, reply: old, done: true }));
+    assert!(lines(&h).iter().any(|l| l.contains("b.txt")), "{:?}", lines(&h));
 }

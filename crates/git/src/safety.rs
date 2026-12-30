@@ -20,7 +20,7 @@ const OUTSIDE_SUBMODULES: &str = "--ignore-submodules=dirty";
 const SHOWN_KEYS: usize = 3;
 
 /// すべての設定を、書いてある所と一緒に書き出させる。`refusal` に渡す。
-pub const LIST_CONFIG: &[&str] = &["config", "--show-scope", "-z", "--list"];
+pub const LIST_CONFIG: &[&str] = &["config", "--show-scope", "--no-includes", "-z", "--list"];
 
 pub fn is_read(args: &[String]) -> bool {
     args.first().is_some_and(|sub| READS.contains(&sub.as_str()))
@@ -183,10 +183,31 @@ fn is_harmless(key: &str) -> bool {
     }
 }
 
+/// 見るだけで、値のファイルを読む項目。
+fn is_path(key: &str) -> bool {
+    ["core.excludesfile", "core.attributesfile", "core.worktree"].iter().any(|k| k.eq_ignore_ascii_case(key))
+}
+
+/// 設定のファイルが、保管庫の外を読ませるか。git は設定を書き出すだけでも読むので、git を動かす前に調べる。
+///
+/// git と同じには読まない。迷うものは、読ませる方に数える。
+pub fn reads_elsewhere(config: &str) -> bool {
+    let config = config.to_ascii_lowercase();
+    let is_elsewhere = |(at, name): (usize, &str)| {
+        let rest = config[at + name.len()..].lines().next().unwrap_or_default().trim_start();
+        // `worktreeConfig` は別の項目
+        rest.strip_prefix('=').is_some_and(|value| {
+            let value = value.replace('"', "");
+            value.contains('\\') || value.trim_start().starts_with("//")
+        })
+    };
+    config.contains("[include") || config.match_indices("worktree").any(is_elsewhere)
+}
+
 /// `LIST_CONFIG` の結果から、見るだけでも何かを実行しうる、保管庫の持ち込んだ項目を選ぶ。
 ///
-/// 使う人自身の設定に同じ値があるものは、選ばない。
-pub fn risky_keys(config: &str) -> Vec<String> {
+/// 使う人自身の設定に同じ値があるものは、選ばない。`is_network` は、触るだけで認証情報を送ってしまうパスか。
+pub fn risky_keys(config: &str, is_network: fn(&str) -> bool) -> Vec<String> {
     let mut own: BTreeSet<(&str, &str)> = BTreeSet::new();
     let mut brought: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     // 値は改行を含みうるので、行では区切らない
@@ -200,13 +221,16 @@ pub fn risky_keys(config: &str) -> Vec<String> {
         }
     }
     let is_risky = |(key, values): &(&str, Vec<&str>)| {
-        !is_harmless(key) && !values.iter().all(|value| own.contains(&(*key, *value)))
+        let is_harmless = is_harmless(key) && !(is_path(key) && values.iter().any(|v| is_network(v)));
+        !is_harmless && !values.iter().all(|value| own.contains(&(*key, *value)))
     };
     brought.into_iter().filter(is_risky).map(|(key, _)| key.to_owned()).collect()
 }
 
 /// 書き込みを断る文。
 pub const NOT_TRUSTED: &str = "This repository is not trusted";
+/// 保管庫が、別の所にあるものを読ませるときの文。
+pub const ELSEWHERE: &str = "Not trusted: this repository refers to files elsewhere";
 /// 設定を読めなかったときの文。読めないまま通すと、検査が素通りする。
 pub const UNREADABLE: &str = "Cannot read the settings of this repository (git 2.26 or later is needed)";
 

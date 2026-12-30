@@ -365,7 +365,8 @@ impl Editor {
             let is_mixed = LineEnding::is_mixed(&loaded.content);
             buffer.reset(loaded.content, loaded.encoding);
             buffer.stamp = Some(loaded.stamp);
-            buffer.read_only |= loaded.read_only || loaded.lossy;
+            buffer.is_locked = loaded.read_only || loaded.lossy;
+            buffer.read_only |= buffer.is_locked;
             if loaded.lossy {
                 message = Some(format!("Some bytes are not valid {}; opened read-only", buffer.encoding));
             } else if is_mixed {
@@ -396,7 +397,11 @@ impl Editor {
         let Some(buffer) = self.buffers.get_mut(id) else { return };
         self.windows.reload(id, buffer, loaded.content, loaded.encoding);
         (buffer.stamp, buffer.outside) = (Some(loaded.stamp), Outside::Same);
-        buffer.read_only = loaded.read_only || loaded.lossy;
+        // ファイルの都合が変わらなければ、使う人が決めたままにする
+        let is_locked = loaded.read_only || loaded.lossy;
+        if std::mem::replace(&mut buffer.is_locked, is_locked) != is_locked {
+            buffer.read_only = is_locked;
+        }
     }
 
     pub(crate) fn is_saving(&self, id: BufferId) -> bool {
@@ -415,6 +420,13 @@ impl Editor {
     /// 書き終わっていれば終える。待つ間に打った分が残っていれば、終えずに知らせる。
     pub(crate) fn quit_when_ready(&mut self) {
         if !self.files.saving.is_empty() || !self.files.renaming.is_empty() {
+            return;
+        }
+        if self.is_writing_git() {
+            // 途中で止めると、保管庫が中途半端に残る
+            if self.files.quitting.is_some() {
+                self.echo("Waiting for Git to finish… (M-x git-stop to stop it)");
+            }
             return;
         }
         let Some(Quitting { discarded }) = self.files.quitting.take() else { return };
@@ -440,6 +452,11 @@ impl Editor {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
             return Err("Not saved: the file is being renamed".into());
         }
+        if self.buffers.get(id).is_some_and(|b| b.is_unread) {
+            return Err("Not saved: the file is not read yet".into());
+        }
+        // 書く前の中身を読んでも、もう使えない
+        self.stop_loading(id);
         let request = self.request();
         let Some(buffer) = self.buffers.get_mut(id) else { return Ok(()) };
         if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
@@ -514,6 +531,8 @@ impl Editor {
     }
 
     fn set_path(&mut self, id: BufferId, path: PathBuf) {
+        // 前のファイルを読んでも、もう使えない
+        self.stop_loading(id);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let name = self.buffers.unique_name(&name, Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {

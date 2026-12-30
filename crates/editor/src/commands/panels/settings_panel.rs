@@ -9,7 +9,7 @@ use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
-use crate::model::listing::{More, Page, Target};
+use crate::model::listing::{More, Page, Target, Thing};
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("settings-panel");
@@ -65,10 +65,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 const NOTHING_HERE: &str = "No setting on this line";
 
 fn setting_here(e: &Editor) -> Option<&'static Setting> {
-    match &e.item_here()?.target {
-        Target::Setting(key) => Setting::find(key),
-        _ => None,
-    }
+    Some(e.item_here()?.target.get::<SettingRow>()?.0)
 }
 
 /// 見出しの上では、開けるか閉じる。
@@ -86,9 +83,24 @@ fn step(c: &mut Context<'_>, forward: bool) -> CommandResult {
     Ok(())
 }
 
+/// 設定の行。
+#[derive(Debug)]
+struct SettingRow(&'static Setting);
+
+impl PartialEq for SettingRow {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.key == other.0.key
+    }
+}
+
+impl Thing for SettingRow {
+    fn choose(&self, c: &mut Context<'_>, _: bool) -> CommandResult {
+        change(c, self.0)
+    }
+}
+
 /// 切り替えるか、尋ねて変える。
-pub(in crate::commands) fn change(c: &mut Context<'_>, key: &str) -> CommandResult {
-    let setting = Setting::find(key).ok_or(NOTHING_HERE)?;
+fn change(c: &mut Context<'_>, setting: &'static Setting) -> CommandResult {
     if setting.is_flag() {
         return step(c, true);
     }
@@ -146,7 +158,7 @@ fn item(e: &Editor, page: &mut Page, setting: &'static Setting) {
     doc.get_mut(..1).into_iter().for_each(str::make_ascii_uppercase);
     let was = if is_standard { String::new() } else { format!(". Standard: {}", setting.show(&standard)) };
     let more = More { depth: 1, is_open: None, tail: Some(tail), hint: format!("{doc}{was}") };
-    page.node(setting.label, [], Target::Setting(setting.key), more);
+    page.node(setting.label, [], Target::own(SettingRow(setting)), more);
 }
 
 /// 初めの値と違う印。

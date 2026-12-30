@@ -26,10 +26,7 @@ pub(in crate::commands) const HISTORY: PanelSpec = PanelSpec {
         vec![u64::from(id.0), buffer.log().seq(), buffer.undo_steps() as u64, u64::from(buffer.is_modified())]
     },
     build,
-    follow: |e, _| {
-        let moments = e.buffers[e.windows.target_view().buffer].moments();
-        moments.iter().position(|moment| moment.is_current)
-    },
+    follow: |e, _| Some(e.buffers[e.windows.target_view().buffer].history.now_at()),
 };
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[

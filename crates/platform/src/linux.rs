@@ -18,6 +18,8 @@ pub(crate) fn config_root() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| crate::home_dir().join(".config"), PathBuf::from)
 }
 
+pub use crate::unix::Tree;
+
 pub fn hide_console(_command: &mut Command) {}
 
 pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {

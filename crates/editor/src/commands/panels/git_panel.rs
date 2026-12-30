@@ -8,15 +8,14 @@ use constants::git::{CHANGES_MAX, LOG_COUNT};
 use git::{Change, Commit, Entry, FileChange, Operation, Status};
 use style::Face;
 
-use crate::command::CommandSpec;
+use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
-use crate::commands::panels::git_actions::{Asked, Running, TRUST_COMMAND};
+use crate::commands::panels::git_actions::{self, Asked, Running, TRUST_COMMAND};
 use crate::commands::panels::panel::{self, PanelSpec};
 use crate::editor::Editor;
 use crate::event::{Reply, Task};
 use crate::input::keymap::Layer;
-use crate::model::buffer::BufferId;
-use crate::model::listing::{GitItem, More, Page, Target};
+use crate::model::listing::{More, Page, Target, Thing};
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
 use crate::outside::paths;
@@ -37,13 +36,57 @@ pub(crate) struct Git {
     files: Lookup<Answer<Vec<FileChange>>, (PathBuf, String)>,
     /// 走っている、保管庫を変える操作。
     pub(super) running: Option<Running>,
-    /// 書いているコミットの説明と、その保管庫。
-    pub(super) message: Option<(BufferId, PathBuf)>,
     /// 待っている差分。
     pub(super) diff: Option<Asked>,
     /// 選んでおく項目の番号。
     at: Option<usize>,
     pub(super) version: u64,
+}
+
+/// 1 行。どの保管庫のものかを持つので、後から見ている保管庫が替わっても、別のものに手を付けない。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GitRow {
+    pub root: PathBuf,
+    pub item: GitItem,
+}
+
+/// パスは `root` からの、`/` 区切りのもの。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum GitItem {
+    /// 今のブランチの行。
+    Repository,
+    Changes,
+    History,
+    Commit(String),
+    File {
+        /// 無ければ、まだ記録していない変更。
+        commit: Option<String>,
+        path: String,
+        change: Change,
+        /// 名前を変える前のもの。
+        from: Option<String>,
+    },
+}
+
+impl GitRow {
+    /// OS の書き方のパスにする。
+    pub fn full(&self, path: &str) -> PathBuf {
+        paths::clean(&self.root.join(path))
+    }
+}
+
+impl Thing for GitRow {
+    fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult {
+        git_actions::choose(c, self, stay)
+    }
+
+    fn path(&self) -> Option<PathBuf> {
+        match &self.item {
+            GitItem::Repository => Some(self.root.clone()),
+            GitItem::File { commit: None, path, .. } => Some(self.full(path)),
+            _ => None,
+        }
+    }
 }
 
 pub(in crate::commands) const GIT: PanelSpec = PanelSpec {
@@ -102,7 +145,7 @@ struct Builder<'a> {
 
 impl Builder<'_> {
     fn target(&self, item: GitItem) -> Target {
-        Target::Git { root: self.root.clone(), item }
+        Target::own(GitRow { root: self.root.clone(), item })
     }
 
     fn branch(&mut self, status: &Status) {
@@ -247,7 +290,12 @@ impl Editor {
     pub(super) fn repository(&self) -> Option<(&Path, Option<&Status>)> {
         let git = &self.features.git;
         let root = git.root.as_deref()?;
-        Some((root, git.status.get(root).and_then(|s| s.as_ref().ok())))
+        Some((root, self.status_of(root)))
+    }
+
+    /// 調べてあれば、その保管庫の様子。
+    pub(super) fn status_of(&self, root: &Path) -> Option<&Status> {
+        self.features.git.status.get(root)?.as_ref().ok()
     }
 
     /// 使う人が信頼した保管庫か。

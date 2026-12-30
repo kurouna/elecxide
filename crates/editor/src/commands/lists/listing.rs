@@ -1,7 +1,6 @@
 //! 一覧のバッファを見せる、行を選ぶ、結果を順に訪ねる。何の一覧かは知らない。
 
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Traits};
-use crate::commands::panels::{git_actions, settings_panel};
 use crate::commands::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
@@ -161,12 +160,8 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
-        Target::Run { .. }
-        | Target::Folder(_)
-        | Target::Symbol { .. }
-        | Target::Git { .. }
-        | Target::Section(_)
-        | Target::Setting(_) => {}
+        Target::Run { .. } | Target::Folder(_) | Target::Symbol { .. } | Target::Section(_) => {}
+        Target::Own(thing) => return thing.choose(c, stay),
     }
     Ok(())
 }
@@ -177,11 +172,8 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
         c.editor.toggle_fold();
         return Ok(());
     }
-    if let Target::Setting(key) = target {
-        return settings_panel::change(c, key);
-    }
-    if let Target::Git { root, item } = target {
-        return git_actions::choose(c, &root, item, stay);
+    if let Target::Own(thing) = target {
+        return thing.choose(c, stay);
     }
     let target = c.editor.symbol_place(&target).unwrap_or(target);
     let pane = if stay { Pane::Peek } else { Pane::Here };
@@ -195,11 +187,7 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
         Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
-        Target::Folder(_)
-        | Target::Symbol { .. }
-        | Target::Git { .. }
-        | Target::Section(_)
-        | Target::Setting(_) => {}
+        Target::Folder(_) | Target::Symbol { .. } | Target::Own(_) | Target::Section(_) => {}
         Target::Command { name, .. } => run_named(c, name, Vec::new())?,
         Target::Run { name, arg } => run_named(c, name, vec![arg])?,
     }
@@ -210,11 +198,6 @@ fn run_named(c: &mut Context<'_>, name: &str, args: Vec<String>) -> CommandResul
     let spec = c.editor.catalog.get(name).ok_or(format!("No such command: {name}"))?;
     c.editor.run(spec, None, args, c.host);
     Ok(())
-}
-
-/// カーソルのある行の行き先。
-pub(in crate::commands) fn item_here(editor: &Editor) -> Option<Target> {
-    editor.item_here().map(|item| item.target.clone())
 }
 
 impl Editor {

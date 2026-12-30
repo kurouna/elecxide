@@ -86,7 +86,6 @@ impl Features {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
-        self.git.forget(id);
         self.results.take_if(|r| *r == id);
     }
 }

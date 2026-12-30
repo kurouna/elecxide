@@ -4,15 +4,17 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use constants::git::{OUTPUT_MAX, POLL, READ_TIMEOUT, REMOTE_TIMEOUT};
+use constants::git::{OUTPUT_MAX, PIPE_GRACE, POLL, READ_CHUNK, READ_TIMEOUT};
 use editor::is_network;
 use git::{Operation, Step, reason, safety};
-use platform::hide_console;
+use platform::{Tree, hide_console};
 
+use crate::repository;
 use crate::search::Stop;
 
 /// 呼んだ側の環境にあると、別の保管庫を触ってしまうもの。
@@ -27,7 +29,11 @@ pub fn run(root: &Path, is_trusted: bool, operation: &Operation, stop: &Stop) ->
     if !is_trusted && !operation.is_read() {
         return Err(safety::NOT_TRUSTED.into());
     }
-    let limit = if operation.is_remote() { REMOTE_TIMEOUT } else { READ_TIMEOUT };
+    if !is_trusted && !repository::is_self_contained(root) {
+        return Err(safety::ELSEWHERE.into());
+    }
+    // 書き込みを途中で止めると、保管庫が中途半端に残る。長すぎるかは、使う人が決める
+    let limit = operation.is_read().then_some(READ_TIMEOUT);
     let mut output = String::new();
     for step in operation.steps() {
         if !is_trusted && safety::needs_check(&step.args) {
@@ -42,12 +48,19 @@ pub fn run(root: &Path, is_trusted: bool, operation: &Operation, stop: &Stop) ->
 fn check(root: &Path, stop: &Stop) -> Result<(), String> {
     let args = safety::LIST_CONFIG.iter().map(|&s| s.to_owned()).collect();
     let step = Step { args, input: None, tells_differences: false };
-    let config = one(root, false, &step, READ_TIMEOUT, stop).map_err(|_| safety::UNREADABLE.to_owned())?;
-    let risky = safety::risky_keys(&config);
+    let config =
+        one(root, false, &step, Some(READ_TIMEOUT), stop).map_err(|_| safety::UNREADABLE.to_owned())?;
+    let risky = safety::risky_keys(&config, is_network);
     if risky.is_empty() { Ok(()) } else { Err(safety::refusal(&risky)) }
 }
 
-fn one(root: &Path, is_trusted: bool, step: &Step, limit: Duration, stop: &Stop) -> Result<String, String> {
+fn one(
+    root: &Path,
+    is_trusted: bool,
+    step: &Step,
+    limit: Option<Duration>,
+    stop: &Stop,
+) -> Result<String, String> {
     let mut command = Command::new("git");
     command.args(safety::arguments(&step.args, is_trusted)).current_dir(root);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -62,12 +75,12 @@ fn one(root: &Path, is_trusted: bool, step: &Step, limit: Duration, stop: &Stop)
         command.env(safety::NO_FETCH.0, safety::NO_FETCH.1);
     }
     hide_console(&mut command);
-    let mut child = command.spawn().map_err(|e| format!("Cannot run git: {e}"))?;
+    let (mut child, tree) = Tree::spawn(&mut command).map_err(|e| format!("Cannot run git: {e}"))?;
     if let Some(mut input) = child.stdin.take() {
         // 途中で終わった git は、読まずに閉じる。その理由は後で分かる
         let _ = input.write_all(step.input.as_deref().unwrap_or_default().as_bytes());
     }
-    let (output, errors) = collect(&mut child, limit, stop)?;
+    let (output, errors) = collect(&mut child, &tree, limit, stop)?;
     let status = child.wait().map_err(|e| format!("Cannot run git: {e}"))?;
     if status.success() || step.tells_differences && status.code() == Some(1) {
         Ok(output)
@@ -76,45 +89,62 @@ fn one(root: &Path, is_trusted: bool, step: &Step, limit: Duration, stop: &Stop)
     }
 }
 
-/// 2 つの出力を終わりまで読む。長すぎるか、多すぎるか、止められたら、git を終わらせる。
-fn collect(child: &mut Child, limit: Duration, stop: &Stop) -> Result<(String, String), String> {
-    let (sender, done) = channel();
-    let pipes: [Option<Box<dyn Read + Send>>; 2] = [
-        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-    ];
-    for (index, pipe) in pipes.into_iter().enumerate() {
-        let sender = sender.clone();
-        thread::spawn(move || {
-            let mut bytes = Vec::new();
-            // 途中で切れても、読めた所までを使う。失敗は終わり方で分かる
-            let _ = pipe.map(|pipe| pipe.take(OUTPUT_MAX + 1).read_to_end(&mut bytes));
-            // 待つのをやめた後なら、受け取る人がいない
-            let _ = sender.send((index, bytes));
-        });
-    }
-    let started = Instant::now();
-    let mut read = [String::new(), String::new()];
-    let mut left = read.len();
-    let problem = loop {
-        match done.recv_timeout(POLL) {
-            Ok((_, bytes)) if bytes.len() as u64 > OUTPUT_MAX => break "Too much output from git",
-            Ok((index, bytes)) => {
-                read[index] = String::from_utf8_lossy(&bytes).into_owned();
-                left -= 1;
+/// 1 つの出力を裏で読み続ける。終わりまで読んだら `done` に知らせる。
+fn read_on(pipe: Option<impl Read + Send + 'static>, done: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    let shared = bytes.clone();
+    thread::spawn(move || {
+        let mut chunk = vec![0; READ_CHUNK];
+        let mut pipe = pipe;
+        // 途中で切れても、読めた所までを使う。失敗は終わり方で分かる
+        while let Some(Ok(n @ 1..)) = pipe.as_mut().map(|p| p.read(&mut chunk)) {
+            let mut bytes = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            bytes.extend(&chunk[..n]);
+            if bytes.len() > OUTPUT_MAX {
+                return;
             }
-            Err(RecvTimeoutError::Timeout) if stop.load(Relaxed) => break "Stopped",
-            Err(RecvTimeoutError::Timeout) if started.elapsed() > limit => break "git did not answer in time",
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break "git stopped answering",
         }
-        if left == 0 {
-            let [output, errors] = read;
-            return Ok((output, errors));
+        // 待つのをやめた後なら、受け取る人がいない
+        let _ = done.send(());
+    });
+    bytes
+}
+
+/// 2 つの出力を読み終えるまで待つ。長すぎるか、多すぎるか、止められたら、git とその子を終わらせる。
+///
+/// 裏に残るプログラムをフックが起こすと、git が終わっても出力は閉じない。だから、git の終わりも見る。
+fn collect(
+    child: &mut Child,
+    tree: &Tree,
+    limit: Option<Duration>,
+    stop: &Stop,
+) -> Result<(String, String), String> {
+    let (sender, done) = channel();
+    let output = read_on(child.stdout.take(), sender.clone());
+    let errors = read_on(child.stderr.take(), sender);
+    let (started, mut ended) = (Instant::now(), None);
+    let mut left = 2;
+    let problem = loop {
+        if left == 0 || ended.is_some_and(|at: Instant| at.elapsed() > PIPE_GRACE) {
+            let text = |bytes: &Mutex<Vec<u8>>| {
+                String::from_utf8_lossy(&bytes.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+            };
+            return Ok((text(&output), text(&errors)));
+        }
+        match done.recv_timeout(POLL) {
+            Ok(()) => left -= 1,
+            Err(RecvTimeoutError::Disconnected) => break "Too much output from git",
+            Err(RecvTimeoutError::Timeout) if stop.load(Relaxed) => break "Stopped",
+            Err(RecvTimeoutError::Timeout) if limit.is_some_and(|limit| started.elapsed() > limit) => {
+                break "git did not answer in time";
+            }
+            Err(RecvTimeoutError::Timeout) if ended.is_none() && matches!(child.try_wait(), Ok(Some(_))) => {
+                ended = Some(Instant::now());
+            }
+            Err(RecvTimeoutError::Timeout) => {}
         }
     };
-    // もう終わっていれば、することが無い
-    let _ = child.kill();
+    tree.kill(child);
     let _ = child.wait();
     Err(problem.into())
 }

@@ -162,3 +162,19 @@ proptest! {
         prop_assert_eq!(h.editor.windows().ids().len(), 3);
     }
 }
+
+#[test]
+fn a_file_out_of_reach_is_tried_again_next_time() {
+    let mut h = Harness::default();
+    start(&mut h, &Value::Null);
+    h.open("a.txt", "|a");
+    let state = quit(&mut h).expect("state");
+    let mut next = Harness::default();
+    next.files.clone_from(&h.files);
+    next.unreadable.insert(root().join("a.txt"));
+    start(&mut next, &state);
+    assert_eq!(tabs(&next), []);
+    next.open("b.txt", "|b");
+    let state = quit(&mut next).expect("state");
+    assert_eq!(tabs(&again(&next, &state)), [("b.txt".to_owned(), false), ("a.txt".to_owned(), true)]);
+}

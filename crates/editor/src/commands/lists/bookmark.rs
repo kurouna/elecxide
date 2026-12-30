@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use style::Face;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Context, Picker, Source};
-use crate::commands::lists::listing::item_here;
 use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT};
 use crate::input::completion;
@@ -51,7 +50,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         panel::toggle(c, &RECENT)
     }),
     CommandSpec::new("panel-toggle-bookmark", "Add or remove a bookmark for this file", INTERNAL, |c| {
-        let Some(Target::File { path, .. }) = item_here(c.editor) else {
+        let Some(Target::File { path, .. }) = c.subject.clone() else {
             return Err("No file here".into());
         };
         let on = !c.editor.is_bookmarked(&path);

@@ -41,9 +41,9 @@ impl Change {
     /// git の書く 1 文字から。
     pub(crate) fn of(letter: char) -> Self {
         match letter {
-            'A' => Self::Added,
+            'A' | 'C' => Self::Added,
             'D' => Self::Deleted,
-            'R' | 'C' => Self::Renamed,
+            'R' => Self::Renamed,
             'U' => Self::Conflicted,
             _ => Self::Modified,
         }
@@ -92,8 +92,11 @@ impl Status {
                 "1" => path(7).map(|p| (p, Self::ordinary(rest))),
                 "2" => {
                     // 元の名前は、次の記録として続く
-                    from = records.next().map(str::to_owned);
-                    path(8).map(|p| (p, Change::Renamed))
+                    let source = records.next().map(str::to_owned);
+                    // 写しなら、元のファイルはそのままある
+                    let is_copy = rest.split(' ').nth(7).is_some_and(|score| score.starts_with('C'));
+                    from = source.filter(|_| !is_copy);
+                    path(8).map(|p| (p, if is_copy { Change::Added } else { Change::Renamed }))
                 }
                 "u" => path(9).map(|p| (p, Change::Conflicted)),
                 "?" => Some((rest.to_owned(), Change::Untracked)),

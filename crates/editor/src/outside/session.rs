@@ -21,6 +21,8 @@ pub(crate) struct SavedSession {
     is_kept: bool,
     /// 最後に書き残したもの。
     written: Value,
+    /// 読めなかったファイル。つながっていないだけかもしれないので、次も試す。
+    unreached: Vec<String>,
 }
 
 impl Editor {
@@ -52,7 +54,9 @@ impl Editor {
             return;
         }
         let tabs = self.buffers.tabs().iter().map(|id| &self.buffers[*id]);
-        let files: Vec<_> = tabs.filter_map(kept_path).collect();
+        let mut files: Vec<_> = tabs.filter_map(kept_path).collect();
+        let unreached = self.session.unreached.iter().filter(|path| !files.contains(path));
+        files.extend(unreached.cloned().collect::<Vec<_>>());
         let focus = self.windows.ids().iter().position(|w| *w == self.windows.target());
         let layout = self.layout_value(self.windows.layout());
         let session = json!({ "files": files, "layout": layout, "focus": focus });
@@ -121,6 +125,9 @@ impl Editor {
             Ok(loaded) => self.read_into(id, Some(loaded), false),
             Err(error) => {
                 let path = self.buffers[id].path.clone().unwrap_or_default();
+                if let OpenError::Other(_) = error {
+                    self.session.unreached.push(path.to_string_lossy().into_owned());
+                }
                 self.remove_buffer(id);
                 self.echo(match error {
                     OpenError::NotFound => format!("{} is no longer on disk", path.display()),

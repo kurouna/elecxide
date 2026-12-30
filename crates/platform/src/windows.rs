@@ -3,16 +3,20 @@ use std::fs::FileType;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::FileTypeExt;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject,
+};
 use windows_sys::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
     ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmReleaseContext,
@@ -45,6 +49,36 @@ pub(crate) fn config_root() -> PathBuf {
 
 pub fn hide_console(command: &mut Command) {
     command.creation_flags(CREATE_NO_WINDOW);
+}
+
+/// 子プロセスと、それが起こしたものすべて。手放しても、動いているものは終わらない。
+pub struct Tree(HANDLE);
+
+impl Tree {
+    pub fn spawn(command: &mut Command) -> io::Result<(Child, Self)> {
+        let child = command.spawn()?;
+        // SAFETY: 名前も権限も指定しない。失敗すれば NULL が返り、下の呼び出しは何もせずに失敗する。
+        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        // SAFETY: どちらのハンドルも、この間は生きている。入れられなければ、`kill` が子だけを終わらせる。
+        unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) };
+        Ok((child, Self(job)))
+    }
+
+    pub fn kill(&self, child: &mut Child) {
+        // SAFETY: ハンドルは手放すまで生きている。
+        unsafe { TerminateJobObject(self.0, 1) };
+        // もう終わっていれば、することが無い
+        let _ = child.kill();
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: `spawn` が作ったハンドルで、手放すのは 1 度だけ。
+            unsafe { CloseHandle(self.0) };
+        }
+    }
 }
 
 /// フォルダへのリンクか。リンクの先には触らない (先がネットワークなら、触るだけで認証情報が送られる)。

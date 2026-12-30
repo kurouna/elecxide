@@ -326,6 +326,7 @@
     "c": "git-commit",
     "P": "git-push",
     "F": "git-pull",
+    "C-c C-k": "git-stop",
     "x": "git-discard",
     "t": "git-tag",
     "T": "git-push-tags",

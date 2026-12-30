@@ -124,7 +124,14 @@ impl Operation {
             Self::Restore { path } => vec![restore(path)],
             Self::Forget { path, from } => {
                 let forget = step(["rm", "--cached", "--force", "--quiet", "--", &exact(path)]);
-                from.iter().map(|from| restore(from)).chain([forget]).collect()
+                // 元の名前で別のファイルを作っていれば、`checkout-index` は上書きせずに失敗する
+                let back = from.iter().flat_map(|from| {
+                    [
+                        step(["restore", "--source=HEAD", "--staged", "--", &exact(from)]),
+                        step(["checkout-index", "--", from]),
+                    ]
+                });
+                std::iter::once(forget).chain(back).collect()
             }
             Self::Tag { name } => vec![step(["tag", "--", name])],
             Self::PushTags => vec![step(["push", "--tags"])],
@@ -134,11 +141,6 @@ impl Operation {
     /// 保管庫を変えないか。変えるものは、信頼した保管庫でだけ行う。
     pub fn is_read(&self) -> bool {
         matches!(self, Self::Status | Self::Log { .. } | Self::Files { .. } | Self::Diff { .. })
-    }
-
-    /// ほかの計算機とやり取りするので、長くかかりうる。
-    pub fn is_remote(&self) -> bool {
-        matches!(self, Self::Push { .. } | Self::Pull | Self::PushTags)
     }
 }
 

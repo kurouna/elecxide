@@ -6,8 +6,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use constants::files::RECHECK;
+
 use crate::editor::Editor;
-use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Task};
+use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Request, Task};
 use crate::model::buffer::{BufferId, FileStamp, Outside};
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
@@ -20,13 +22,16 @@ pub(crate) struct Changes {
     checking: Option<Vec<(BufferId, FileStamp)>>,
     /// 調べている間に、また変わったかもしれない。
     again: bool,
+    /// 後で調べるのを待っている。
+    later: Option<Request>,
 }
 
 impl Editor {
     /// 見張るフォルダを、今開いているものに合わせる。
     pub(crate) fn keep_watch(&mut self) {
         let files = self.buffers.iter().filter(|(_, b)| b.path.is_some()).filter_map(|(_, b)| b.dir());
-        let repositories = self.projects.answers().filter_map(|p| p.git_dir.as_deref());
+        let used = self.buffers.iter().filter_map(|(_, b)| self.projects.get(b.dir()?));
+        let repositories = used.filter_map(|p| p.git_dir.as_deref());
         let dirs = files
             .chain(repositories)
             .chain(self.tree_dirs())
@@ -75,10 +80,16 @@ impl Editor {
             FileState::Present(_) => Outside::Changed,
         };
         let Some(path) = buffer.path.clone() else { return };
-        if outside == Outside::Changed && self.settings().auto_revert_clean && !buffer.is_modified() {
-            self.load(id, path, |e, answer, _| e.loaded_again(answer));
-        } else {
-            self.mark_outside(id, outside);
+        let is_wanted = self.settings().auto_revert_clean && !buffer.is_modified();
+        match state {
+            // 1 度読めなかったものは、また変わるまで読まない
+            FileState::Present(now)
+                if outside == Outside::Changed && is_wanted && buffer.tried != Some(now) =>
+            {
+                self.buffers.get_mut(id).into_iter().for_each(|b| b.tried = Some(now));
+                self.load(id, path, |e, answer, _| e.loaded_again(answer));
+            }
+            _ => self.mark_outside(id, outside),
         }
     }
 
@@ -90,8 +101,18 @@ impl Editor {
             Err(OpenError::NotFound) => self.mark_outside(id, Outside::Gone),
             Ok(_) | Err(_) => self.mark_outside(id, Outside::Changed),
         }
-        // 読んでいる間に、また変わったかもしれない
-        self.check_files();
+        self.check_later();
+    }
+
+    /// 読んでいる間にまた変わったかもしれないので、少し後で見る。
+    fn check_later(&mut self) {
+        if self.changes.later.is_none() {
+            let later = self.wait(RECHECK, |e, _, _| {
+                e.changes.later = None;
+                e.check_files();
+            });
+            self.changes.later = Some(later);
+        }
     }
 
     fn take_in(&mut self, id: BufferId, loaded: LoadedFile) {
@@ -102,7 +123,6 @@ impl Editor {
         }
     }
 
-    /// 印を付ける。変わったときだけ知らせる。
     /// 自分で消した。知っていることなので、知らせない。
     pub(crate) fn mark_thrown_away(&mut self, path: &Path) {
         for buffer in self.buffers.iter_mut() {
@@ -112,6 +132,7 @@ impl Editor {
         }
     }
 
+    /// 印を付ける。変わったときだけ知らせる。
     pub(crate) fn mark_outside(&mut self, id: BufferId, outside: Outside) {
         let Some(buffer) = self.buffers.get_mut(id).filter(|b| b.outside != outside) else { return };
         buffer.outside = outside;

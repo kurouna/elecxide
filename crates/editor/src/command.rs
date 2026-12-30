@@ -14,6 +14,7 @@ use crate::editor::Editor;
 use crate::event::Request;
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillSide;
+use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::outside::host::{Host, TextMeasure};
 
@@ -163,6 +164,8 @@ pub(crate) struct Ask<'a> {
     pub prefix: Option<Prefix>,
     /// これまでに集まった引数。
     pub args: &'a [String],
+    /// 始めたときに一覧で選んでいた行き先。尋ねている間に一覧が変わっても、別の行のものに替わらない。
+    pub subject: Option<&'a Target>,
 }
 
 pub struct ArgSpec {
@@ -288,6 +291,8 @@ pub(crate) struct Context<'a> {
     pub command: &'static str,
     /// 直前のコマンド。
     pub previous: Option<&'static CommandSpec>,
+    /// 始めたときに一覧で選んでいた行き先。
+    pub subject: Option<Target>,
 }
 
 impl Context<'_> {

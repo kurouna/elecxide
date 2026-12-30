@@ -11,6 +11,7 @@ use crate::input::completion;
 use crate::input::key::{Chord, Key};
 use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
+use crate::model::listing::Target;
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
@@ -38,13 +39,20 @@ fn refusal(choices: &str) -> String {
 }
 
 impl Editor {
-    pub(crate) fn ask(&mut self, spec: &'static CommandSpec, prefix: Option<Prefix>, args: Vec<String>) {
+    pub(crate) fn ask(
+        &mut self,
+        subject: Option<Target>,
+        spec: &'static CommandSpec,
+        prefix: Option<Prefix>,
+        args: Vec<String>,
+    ) {
         let arg = &spec.args[args.len()];
-        let asking = Ask { editor: self, command: spec, prefix, args: &args };
+        let asking = Ask { editor: self, command: spec, prefix, args: &args, subject: subject.as_ref() };
         let (label, initial) = ((arg.label)(&asking), (arg.initial)(&asking));
         let task = arg.prepare.and_then(|prepare| prepare(self));
         self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
+            subject,
             task,
             previous: self.keyboard.last_command,
             recorded_at: self.keyboard.macros.sequence_start(),
@@ -59,11 +67,12 @@ impl Editor {
         prefix: Option<Prefix>,
         given: Vec<String>,
     ) -> Result<Vec<String>, String> {
+        let subject = self.subject();
         let mut args = Vec::with_capacity(given.len());
         for value in given {
             let arg = command.args.get(args.len());
             let arg = arg.ok_or_else(|| format!("Too many arguments for {}", command.name))?;
-            let ask = Ask { editor: self, command, prefix, args: &args };
+            let ask = Ask { editor: self, command, prefix, args: &args, subject: subject.as_ref() };
             let value = match arg.source {
                 _ if !(arg.needed)(&ask) => String::new(),
                 Source::Choice(choices) if value.chars().count() != 1 || !choices.contains(&value) => {
@@ -77,7 +86,13 @@ impl Editor {
     }
 
     fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
-        Ask { editor: self, command: mb.command, prefix: mb.prefix, args: &mb.args }
+        Ask {
+            editor: self,
+            command: mb.command,
+            prefix: mb.prefix,
+            args: &mb.args,
+            subject: mb.subject.as_ref(),
+        }
     }
 
     pub(crate) fn notice(&mut self, message: impl Into<String>) {
@@ -181,9 +196,9 @@ impl Editor {
         if !kind.is_empty() && !value.is_empty() {
             self.prompts.add(kind, value.clone());
         }
-        let Minibuffer { command, prefix, mut args, .. } = mb;
+        let Minibuffer { command, prefix, mut args, subject, .. } = mb;
         args.push(value);
-        self.run(command, prefix, args, host);
+        self.run_on(subject, command, prefix, args, host);
     }
 
     /// 履歴をたどる。`older` なら古い方へ。

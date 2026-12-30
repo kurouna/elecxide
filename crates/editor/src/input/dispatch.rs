@@ -11,6 +11,7 @@ use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
 use crate::model::buffer::{BufferId, BufferKind};
+use crate::model::listing::Target;
 use crate::model::view::View;
 use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
@@ -424,31 +425,50 @@ impl Editor {
         args: Vec<String>,
         host: &mut dyn Host,
     ) {
+        let subject = self.subject();
+        self.run_on(subject, spec, prefix, args, host);
+    }
+
+    /// カーソルのある行の行き先。
+    pub(crate) fn subject(&self) -> Option<Target> {
+        self.item_here().map(|item| item.target.clone())
+    }
+
+    /// `subject` について実行する。
+    pub(crate) fn run_on(
+        &mut self,
+        subject: Option<Target>,
+        spec: &'static CommandSpec,
+        prefix: Option<Prefix>,
+        args: Vec<String>,
+        host: &mut dyn Host,
+    ) {
         if spec.traits.contains(Traits::TEXT) {
             self.windows.focus_target();
         }
         if let Err(message) = self.ready(spec) {
             return self.fail(message);
         }
-        match self.fill(spec, prefix, args) {
+        match self.fill(subject.as_ref(), spec, prefix, args) {
             Ok(args) => {
-                if let Err(message) = self.perform(spec, prefix, &args, host) {
+                if let Err(message) = self.perform(subject, spec, prefix, &args, host) {
                     self.fail(message);
                 }
             }
-            Err(args) => self.ask(spec, prefix, args),
+            Err(args) => self.ask(subject, spec, prefix, args),
         }
     }
 
     /// 要らない引数を空で埋める。尋ねるものが残れば、そこまでを `Err` で返す。
     pub(crate) fn fill(
         &self,
+        subject: Option<&Target>,
         spec: &'static CommandSpec,
         prefix: Option<Prefix>,
         mut args: Vec<String>,
     ) -> Result<Vec<String>, Vec<String>> {
         while let Some(arg) = spec.args.get(args.len()) {
-            if (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args }) {
+            if (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args, subject }) {
                 return Err(args);
             }
             args.push(String::new());
@@ -470,6 +490,7 @@ impl Editor {
 
     pub(crate) fn perform(
         &mut self,
+        subject: Option<Target>,
         spec: &'static CommandSpec,
         prefix: Option<Prefix>,
         args: &[String],
@@ -482,8 +503,15 @@ impl Editor {
         }
         let before = spec.traits.contains(Traits::WINDOWS).then(|| self.windows.configuration());
         let previous = self.keyboard.last_command;
-        let result =
-            (spec.run)(&mut Context { editor: self, host, prefix, args, command: spec.name, previous });
+        let result = (spec.run)(&mut Context {
+            editor: self,
+            host,
+            prefix,
+            args,
+            command: spec.name,
+            previous,
+            subject,
+        });
         if let Some(before) = before {
             self.windows.record(before);
         }

@@ -2,7 +2,7 @@
 //!
 //! 本文は `あ|い` のように書く。`|` がカーソル、`¦` が選択のもう一方の端。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -93,6 +93,13 @@ pub struct Harness {
     pub head: Option<git::Head>,
     /// git の代わり。頼まれたことと、信頼した保管庫かを受け取る。
     pub git: Option<Box<FakeGit>>,
+    /// `root()` の中にある、別の作業ツリー。
+    pub inner_tree: Option<PathBuf>,
+    /// 保管庫を変える操作を頼まれた作業ツリー。
+    pub git_wrote: Vec<PathBuf>,
+    /// 読めないファイルと、書き込めないファイル。
+    pub unreadable: BTreeSet<PathBuf>,
+    pub locked: BTreeSet<PathBuf>,
     clock: u64,
 }
 
@@ -129,6 +136,10 @@ impl Harness {
             effects: Vec::new(),
             head: None,
             git: None,
+            inner_tree: None,
+            git_wrote: Vec::new(),
+            unreadable: BTreeSet::new(),
+            locked: BTreeSet::new(),
             clock: 0,
         }
     }
@@ -269,11 +280,10 @@ impl Harness {
                     Effect::Open { .. }
                     | Effect::Save(..)
                     | Effect::Rename { .. }
-                    | Effect::Start(_, Task::ListDir { .. } | Task::Stat(_) | Task::Load { .. })
-                        if self.hold =>
-                    {
-                        self.held.push(effect)
-                    }
+                    | Effect::Start(
+                        _,
+                        Task::ListDir { .. } | Task::Stat(_) | Task::Load { .. } | Task::Git { .. },
+                    ) if self.hold => self.held.push(effect),
                     Effect::Open { .. }
                     | Effect::Save(..)
                     | Effect::Rename { .. }
@@ -374,13 +384,18 @@ impl Harness {
                 let reply = Reply::Loaded(self.load(&path));
                 HostEvent::Reply { request, reply, done: true }
             }
-            Effect::Start(request, Task::Git { is_trusted, operation, .. }) => {
+            Effect::Start(request, Task::Git { root, is_trusted, operation }) => {
+                if !operation.is_read() {
+                    self.git_wrote.push(root);
+                }
                 let reply = self.git.as_mut().map_or(Err("No git".into()), |git| git(&operation, is_trusted));
                 HostEvent::Reply { request, reply: Reply::Git(reply), done: true }
             }
-            Effect::Start(request, Task::Project { .. }) => {
-                let git_dir = self.git.as_ref().map(|_| root().join(".git"));
-                let project = Project { root: root(), git_dir, head: self.head.clone() };
+            Effect::Start(request, Task::Project { dir }) => {
+                let inner = self.inner_tree.clone().filter(|inner| dir.starts_with(inner));
+                let root = inner.unwrap_or_else(root);
+                let git_dir = self.git.as_ref().map(|_| root.join(".git"));
+                let project = Project { root, git_dir, head: self.head.clone() };
                 HostEvent::Reply { request, reply: Reply::Project(project), done: true }
             }
             _ => return,
@@ -389,6 +404,9 @@ impl Harness {
     }
 
     fn load(&self, path: &Path) -> Result<LoadedFile, OpenError> {
+        if self.unreadable.contains(path) {
+            return Err(OpenError::Other("in use".into()));
+        }
         let is_dir = || self.files.keys().any(|p| p.starts_with(path));
         let file = self.files.get(path);
         let file = file.ok_or_else(|| if is_dir() { OpenError::IsDirectory } else { OpenError::NotFound })?;
@@ -397,7 +415,7 @@ impl Harness {
             encoding: "utf-8".into(),
             stamp: file.stamp,
             lossy: false,
-            read_only: false,
+            read_only: self.locked.contains(path),
         })
     }
 

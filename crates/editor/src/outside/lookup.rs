@@ -37,10 +37,6 @@ impl<T: PartialEq, K: Ord> Lookup<T, K> {
         self.all.get(key)?.answer.as_ref()
     }
 
-    pub fn answers(&self) -> impl Iterator<Item = &T> {
-        self.all.values().filter_map(|k| k.answer.as_ref())
-    }
-
     /// まだ知らないか、古くなっていて、頼んでもいない。
     pub fn wants<Q: Ord + ?Sized>(&self, key: &Q) -> bool
     where
@@ -62,7 +58,8 @@ impl<T: PartialEq, K: Ord> Lookup<T, K> {
     pub fn answered(&mut self, request: Request, answer: T) {
         if let Some(known) = self.all.values_mut().find(|k| k.asked == Some(request)) {
             known.asked = None;
-            self.version += u64::from(known.answer.as_ref() != Some(&answer));
+            // 古い答えなら、同じでも知らせる。知らせないと、調べ直すきっかけが無くなる
+            self.version += u64::from(known.is_stale || known.answer.as_ref() != Some(&answer));
             known.answer = Some(answer);
         }
     }

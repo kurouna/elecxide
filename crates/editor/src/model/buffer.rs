@@ -89,6 +89,10 @@ pub struct Buffer {
     pub read_only: bool,
     pub stamp: Option<FileStamp>,
     pub outside: Outside,
+    /// 外での変更を取り込もうとしたときの、ファイルの様子。
+    pub(crate) tried: Option<FileStamp>,
+    /// ファイルの方の都合で、書き換えずに見せているか。使う人が決める `read_only` とは別に覚える。
+    pub(crate) is_locked: bool,
     /// 名前だけで、まだ読んでいない。
     pub is_unread: bool,
     /// このバッファだけの折り返しの指定。無ければ設定に従う。
@@ -138,6 +142,8 @@ impl Buffer {
             line_ending,
             language: Language::plain(),
             read_only: false,
+            tried: None,
+            is_locked: false,
             stamp: None,
             outside: Outside::Same,
             is_unread: false,

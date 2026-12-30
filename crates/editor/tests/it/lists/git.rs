@@ -293,3 +293,99 @@ fn nothing_runs_while_hidden() {
     h.keys("C-c g");
     assert_eq!(lines(&h), ["Not in a Git repository"]);
 }
+
+/// 記録した後に見ている所が替わっても、送るのは記録した保管庫。
+#[test]
+fn a_commit_goes_to_the_repository_it_was_written_for() {
+    let (mut h, repository) = harness(true);
+    let inner = root().join("inner");
+    h.inner_tree = Some(inner.clone());
+    h.keys("c");
+    h.type_text("one");
+    h.keys("C-x o");
+    h.open("inner/x.txt", "|");
+    assert_eq!(h.editor.buffer().name, "x.txt");
+    h.keys("C-x b").type_text("*Git Commit*").keys("Enter C-c C-p");
+    let expected = [Operation::Commit { message: "one".into() }, Operation::Push { publish: None }];
+    assert_eq!(repository.borrow().written, expected);
+    assert_eq!(h.git_wrote, [root(), root()]);
+}
+
+#[test]
+fn each_repository_has_its_own_message() {
+    let (mut h, repository) = harness(true);
+    let inner = root().join("inner");
+    h.inner_tree = Some(inner.clone());
+    h.keys("c");
+    h.type_text("one");
+    h.open("inner/x.txt", "|");
+    touch(&mut h);
+    if panel(&h).is_some() {
+        h.command("toggle-git-sidebar");
+    }
+    h.command("toggle-git-sidebar");
+    h.keys("c y");
+    assert_ne!(h.text(), "one", "前の保管庫の説明ではない");
+    h.keys("C-x b").type_text("*Git Commit*").keys("Enter C-c C-k");
+    assert!(repository.borrow().written.is_empty());
+}
+
+/// 尋ねている間に一覧が変わっても、尋ねたファイルに手を付ける。
+#[test]
+fn an_answer_is_about_the_file_that_was_asked() {
+    let (mut h, repository) = harness(true);
+    go_to(&mut h, "one.rs");
+    h.keys("x");
+    let changed = "1 .M N... 1 1 1 a a aaa.rs\u{0}1 .M N... 1 1 1 a a bbb.rs\0";
+    repository.borrow_mut().status = [CLEAN, changed].concat();
+    touch(&mut h);
+    assert_eq!(bottom(&h), "Discard the changes of src/one.rs? (y or n) ");
+    assert_eq!(line(&h).split(' ').next(), Some("bbb.rs"));
+    h.keys("y");
+    assert_eq!(repository.borrow().written, [Operation::Restore { path: "src/one.rs".into() }]);
+}
+
+#[test]
+fn taking_back_a_rename_names_both_files() {
+    let (mut h, repository) = harness(true);
+    let renamed = "2 R. N... 1 1 1 a a R100 new.rs\0old.rs\0";
+    repository.borrow_mut().status = [CLEAN, renamed].concat();
+    touch(&mut h);
+    go_to(&mut h, "new.rs");
+    h.keys("x");
+    assert_eq!(bottom(&h), "Put old.rs back and move new.rs to the trash? (y or n) ");
+    h.keys("y");
+    let forget = Operation::Forget { path: "new.rs".into(), from: Some("old.rs".into()) };
+    assert_eq!(repository.borrow().written, [forget]);
+}
+
+/// 差分を待つ間に打ったキーが、見ていたファイルに入らない。
+#[test]
+fn keys_typed_before_a_diff_arrives_stay_out_of_the_text() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "one.rs");
+    h.hold = true;
+    h.keys("Enter k z");
+    assert!(panel(&h).expect("panel").is_active);
+    h.reply();
+    assert_eq!(buffer_name(&h), "*Git Diff*");
+    assert!(h.editor.buffers().all(|(_, b)| !b.is_modified()));
+}
+
+#[test]
+fn quitting_waits_for_git() {
+    let (mut h, repository) = harness(true);
+    h.hold = true;
+    h.keys("P C-x C-c");
+    assert!(!h.has_quit() && repository.borrow().written.is_empty());
+    assert_eq!(bottom(&h), "Waiting for Git to finish… (M-x git-stop to stop it)");
+    let is_stop = |e: &editor::Effect| matches!(e, editor::Effect::Cancel(_));
+    h.effects.retain(|e| !is_stop(e));
+    h.command("git-stop");
+    assert_eq!(h.effects.iter().filter(|e| is_stop(e)).count(), 1);
+    assert!(!h.has_quit(), "終わったと分かるまで待つ");
+    h.reply();
+    assert!(h.has_quit());
+    h.command("git-stop");
+    assert_eq!(bottom(&h), "Git is not running");
+}

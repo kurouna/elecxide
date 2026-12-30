@@ -56,9 +56,9 @@ impl Editor {
         self.windows.focus_target();
         let filled = self.checked(spec, None, args).and_then(|args| {
             let missing = |n: usize| format!("{name} needs {} arguments; got {n}", spec.args.len());
-            self.fill(spec, None, args).map_err(|args| missing(args.len()))
+            self.fill(None, spec, None, args).map_err(|args| missing(args.len()))
         });
-        let result = filled.and_then(|args| self.perform(spec, None, &args, host));
+        let result = filled.and_then(|args| self.perform(None, spec, None, &args, host));
         let is_done = self.mode.is_edit();
         self.close_minibuffer();
         self.finish_mode();
@@ -116,6 +116,9 @@ impl Editor {
     pub fn apply_edits(&mut self, edits: Edits) -> CommandResult {
         let Edits { buffer: id, seq, mut edits, .. } = edits;
         let buffer = self.buffers.get_mut(id).ok_or("The buffer is gone")?;
+        if buffer.is_unread {
+            return Err("The file is not read yet".into());
+        }
         if buffer.read_only {
             return Err(crate::commands::READ_ONLY.into());
         }

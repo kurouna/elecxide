@@ -4,7 +4,6 @@
 //! 選んでいた行は行き先で見つけ直す。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -19,7 +18,7 @@ use crate::editor::Editor;
 use crate::event::Effect;
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::listing::{GitItem, Listing, Page, Target};
+use crate::model::listing::{Listing, Page, Target};
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 use crate::window::windows::Edge;
@@ -127,7 +126,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("panel-reveal", "Show this file in the file manager", INTERNAL, |c| {
-        let path = path_here(c.editor).ok_or("No file here")?;
+        let path = c.subject.as_ref().and_then(Target::path).ok_or("No file here")?;
         c.editor.effects.push(Effect::Reveal(path));
         Ok(())
     }),
@@ -154,17 +153,6 @@ fn go(c: &mut Context<'_>, index: usize) -> CommandResult {
 fn run(c: &mut Context<'_>, name: &str) -> CommandResult {
     let spec = c.editor.catalog.get(name).ok_or("No such command")?;
     (spec.run)(c)
-}
-
-/// カーソルのある行のファイルかフォルダ。
-pub(in crate::commands) fn path_here(editor: &Editor) -> Option<PathBuf> {
-    match &editor.item_here()?.target {
-        Target::File { path, .. } => Some(path.clone()),
-        Target::Folder(path) => Some(path.clone()),
-        Target::Git { root, item: GitItem::File { commit: None, path, .. } } => Some(root.join(path)),
-        Target::Git { root, item: GitItem::Repository } => Some(root.clone()),
-        _ => None,
-    }
 }
 
 /// 隠れていれば出して選び、出ていれば選び、選んでいれば隠す。
