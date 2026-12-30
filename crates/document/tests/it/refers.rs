@@ -160,14 +160,14 @@ fn what_a_copy_inherits_is_counted() {
     let fill = "<pattern id='a@'><use href='#x' fill='url(#a$)'/></pattern>";
     let mask = "<mask id='a@'><use href='#x' mask='url(#a$)'/></mask>";
     let mid = format!("<marker id='a@'><path d='{corners}' marker-mid='url(#a$)'/></marker>");
-    let copied = format!("<marker id='a@'><use href='#x' style='marker:url(#a$)'/></marker>");
+    let copied = "<marker id='a@'><use href='#x' style='marker:url(#a$)'/></marker>";
     let context = "<pattern id='a@'><path fill='url(#a$)' marker-start='url(#x)'/></pattern>";
     let line = format!("<path id='x' d='{corners}'/>");
     for (shape, one, few, many) in [
         (two.as_str(), fill, 8, 30),
         (named, mask, 8, 30),
         ("", mid.as_str(), 2, 4),
-        (line.as_str(), copied.as_str(), 2, 4),
+        (line.as_str(), copied, 2, 4),
         (lent, context, 6, 30),
         // 1 段ごとに 100 個の入れ子を通る
         (deep.as_str(), fill, 100, MAX_DRAWING_LEVELS / 50),
