@@ -16,6 +16,8 @@ pub(crate) struct Keyboard {
     pub keymaps: Keymaps,
     /// 使う人の入力の数。間に何か打ったかを見分ける。
     pub typed: u64,
+    /// まだ届いていない打鍵があるか。
+    pub is_held: bool,
     /// キー列の途中。
     pub pending: Vec<Chord>,
     pub argument: Option<Argument>,
@@ -32,7 +34,7 @@ pub(crate) struct Keyboard {
 
 impl Keyboard {
     pub fn is_running_macro(&self) -> bool {
-        self.steps.iter().any(|s| matches!(s, Step::MacroEnd { .. }))
+        self.steps.iter().any(|s| matches!(s, Step::MacroEnd(_)))
     }
 
     /// コマンドに渡す前置引数。渡したら消える。

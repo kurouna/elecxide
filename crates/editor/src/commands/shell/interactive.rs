@@ -209,7 +209,10 @@ impl Editor {
         let end = buffer.protected_end();
         if end > KEEP_BYTES * 2 {
             let text = buffer.text();
-            let old = text.line_range(text.line_of(end - KEEP_BYTES)).start;
+            let cut = text.floor(end - KEEP_BYTES);
+            let line = text.line_range(text.line_of(cut)).start;
+            // 長い行の頭まで残すと、改行の無い出力がいつまでも減らない
+            let old = if end - line > KEEP_BYTES * 2 { cut } else { line };
             buffer.write_as_owner(&[(0..old, "")]);
         }
     }

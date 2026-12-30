@@ -3,10 +3,12 @@
 //! UI が持つのは [`Session`] だけ。
 
 mod analyst;
+pub mod backlog;
 pub mod clipboard;
 mod clock;
 mod disk;
 pub mod input_method;
+pub mod placement;
 pub mod plugins;
 pub mod process;
 pub mod repository;

@@ -43,6 +43,8 @@ pub struct Dialect {
     pub(super) raw_strings: RawStrings,
     /// `'` が文字だけでなくライフタイム `'a` にもなる。
     pub(super) lifetimes: bool,
+    /// 数字のすぐ後の `'` は、文字列の始まりではなく桁区切り (C と C++ の `1'000`)。
+    pub(super) digit_separators: bool,
     /// `/…/` の正規表現がある。
     pub(super) regex: bool,
     /// 引用符の無い `url(http://…)` がある。
@@ -57,6 +59,8 @@ impl Dialect {
         backticks: Backticks::None,
         raw_strings: RawStrings::None,
         lifetimes: false,
+        // C のほかの言語にも、数字にすぐ文字列が続く書き方は無い
+        digit_separators: true,
         regex: false,
         bare_urls: false,
     };
@@ -71,5 +75,11 @@ impl Dialect {
     pub const PHP: Self =
         Self { hash_comments: HashComments::ExceptAttributes, backticks: Backticks::Escaped, ..Self::C };
     /// `#` から行末までがコメントの言語 (Python、YAML、シェルなど)。
-    pub const HASH: Self = Self { slash_comments: false, hash_comments: HashComments::All, ..Self::C };
+    pub const HASH: Self = Self {
+        slash_comments: false,
+        hash_comments: HashComments::All,
+        // シェルの `1'a b'`
+        digit_separators: false,
+        ..Self::C
+    };
 }

@@ -1,7 +1,6 @@
 //! 編集器と、裏の仕事と、変換エンジンをつなぐ。UI の種類によらない進行の規則はここにだけある。
 
 use std::collections::VecDeque;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -17,6 +16,7 @@ use text::LineEnding;
 use crate::analyst::Analyst;
 use crate::disk::store;
 use crate::input_method::conversion::{self, ChooseEngine, Conversion, Said};
+use crate::placement::Placement;
 use crate::process::control::Control;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
@@ -50,6 +50,9 @@ pub enum Request {
 const JAPANESE: &str = "あ";
 const LATIN: &str = "A";
 
+/// `state.json` の中の、ウィンドウの場所の名前。
+const WINDOW: &str = "window";
+
 /// 待たせているもの。
 enum Held {
     Input(Input),
@@ -63,6 +66,8 @@ pub struct Session {
     conversion: Conversion,
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
     held: VecDeque<Held>,
+    /// 続いて届く文字の後に出す知らせ。
+    late: Option<String>,
     jobs: Worker,
     timers: Timers,
     watcher: Watcher,
@@ -71,6 +76,8 @@ pub struct Session {
     requests: Vec<Request>,
     /// OS の IME で日本語が打てる状態か。IME が無ければ `None`。
     os_input_method: Option<bool>,
+    /// 前に覚えた、ウィンドウの場所。
+    placement: Option<Placement>,
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
     /// 走っている仕事と、それに伝える口。
@@ -100,19 +107,23 @@ impl Session {
             Keymaps::default()
         });
         let mut editor = Editor::new(settings.clone(), env, keymaps.clone());
-        if let Ok(json) = fs::read_to_string(paths.config.join("keybinds.json")) {
-            let mut keymaps = keymaps;
-            problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
-            // プラグインを読むなら、足すコマンドが分かってから編集器が知らせる
-            if !settings.enable_plugins {
-                problems.extend(keymaps.unknown());
+        match store::written_by_user(&paths.config.join("keybinds.json")) {
+            Ok(None) => {}
+            Ok(Some(json)) => {
+                let mut keymaps = keymaps;
+                problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
+                // プラグインを読むなら、足すコマンドが分かってから編集器が知らせる
+                if !settings.enable_plugins {
+                    problems.extend(keymaps.unknown());
+                }
+                editor.set_keymaps(keymaps);
             }
-            editor.set_keymaps(keymaps);
+            Err(problem) => problems.push(problem),
         }
 
         let state_file = paths.config.join("state.json");
-        let state = fs::read_to_string(&state_file).ok().and_then(|json| serde_json::from_str(&json).ok());
-        let state = state.unwrap_or_default();
+        let (state, problem) = store::state(&state_file);
+        problems.extend(problem);
         editor.restore(&state);
         if files.is_empty() {
             editor.restore_session(&state);
@@ -145,7 +156,9 @@ impl Session {
             config_file,
             state_file,
             conversion,
+            placement: state.get(WINDOW).and_then(Placement::read),
             held: VecDeque::new(),
+            late: None,
             events,
             requests: Vec::new(),
             os_input_method: None,
@@ -196,6 +209,18 @@ impl Session {
         }
     }
 
+    pub fn placement(&self) -> Option<&Placement> {
+        self.placement.as_ref()
+    }
+
+    /// ウィンドウの場所を、変わっていれば覚える。
+    pub fn remember_placement(&mut self, placement: Placement) {
+        if self.placement.as_ref() != Some(&placement) {
+            self.run_effect(Effect::Remember { store: Store::State, key: WINDOW, value: placement.write() });
+            self.placement = Some(placement);
+        }
+    }
+
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
     }
@@ -223,14 +248,17 @@ impl Session {
             Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
                 return Handled::No;
             }
-            input => self.held.push_back(Held::Input(input)),
+            input => self.hold(Held::Input(input)),
         }
         Handled::Yes
     }
 
     /// 名前でコマンドを実行する。
     pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
-        self.held.push_back(Held::Command(name.to_owned()));
+        if self.is_waiting() && !self.is_answering() {
+            return self.hold(Held::Command(name.to_owned()));
+        }
+        self.run_command(name, host);
         self.release(host);
     }
 
@@ -264,13 +292,25 @@ impl Session {
             // 打った文字があれば、それを入れてから未保存かを確かめる
             Input::Host(HostEvent::CloseRequested) => self.held.is_empty(),
             Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => true,
-            _ => false,
+            _ => self.is_answering(),
         }
+    }
+
+    /// 開き終わるのを待つ間に出た問いに、答えているところか。問いを見て打ったものなので、開き終わるのとは関係が無い。
+    /// 先に打って待っているものは、その問いを見ずに打ったものなので、答えにしない。
+    fn is_answering(&self) -> bool {
+        self.held.is_empty() && self.editor.prompt().is_some() && !self.conversion.is_awaited()
+    }
+
+    fn hold(&mut self, held: Held) {
+        self.held.push_back(held);
+        self.editor.note_held(true);
     }
 
     /// 待つのをやめ、待たせていた分を捨てる。
     fn give_up(&mut self, host: &mut dyn Host) {
         self.held.clear();
+        self.editor.note_held(false);
         self.conversion.give_up();
         self.editor.stop_waiting();
         self.finish(host);
@@ -281,14 +321,17 @@ impl Session {
         while !self.is_waiting()
             && let Some(held) = self.held.pop_front()
         {
+            self.editor.note_held(!self.held.is_empty());
             match held {
                 Held::Input(input) => self.type_again(input, host),
-                Held::Command(name) => {
-                    self.editor.execute(&name, None, Vec::new(), host);
-                    self.finish(host);
-                }
+                Held::Command(name) => self.run_command(&name, host),
             }
         }
+    }
+
+    fn run_command(&mut self, name: &str, host: &mut dyn Host) {
+        self.editor.execute(name, None, Vec::new(), host);
+        self.finish(host);
     }
 
     /// 文字は、打った時と同じにキーとして扱う。待つ間に OS が文字にしていても、割り当てのあるキーかもしれない。
@@ -313,14 +356,16 @@ impl Session {
 
     fn process(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let (mut said, pass) = self.conversion.compose(&input, self.editor.accepts_text());
-        // 知らせは、元の入力に消されないよう後で出す
-        let message = said.message.take();
+        // 知らせは、元の入力と、それに続く文字に消されないよう、後で出す
+        let message = said.message.take().or(self.late.take());
         self.apply(said, host);
         let handled = if pass { self.editor.handle(input, host) } else { Handled::Yes };
-        self.apply(Said { message, ..Said::default() }, host);
         // 使わなかったキーの後には文字が続く。後始末は、その 1 度で済ませる
         if handled == Handled::Yes {
+            self.apply(Said { message, ..Said::default() }, host);
             self.finish(host);
+        } else {
+            self.late = message;
         }
         handled
     }
@@ -351,6 +396,10 @@ impl Session {
                     let said = self.conversion.toggle();
                     self.apply(said, host);
                 }
+                Effect::RestartInputMethod => {
+                    let said = self.conversion.restart();
+                    self.apply(said, host);
+                }
                 effect => self.run_effect(effect),
             }
         }
@@ -371,7 +420,7 @@ impl Session {
                     Store::Settings => &self.config_file,
                     Store::State => &self.state_file,
                 };
-                Job::Remember { path: path.clone(), key, value }
+                Job::Remember { path: path.clone(), store, key, value }
             }
             Effect::Start(request, task) => {
                 let control = Arc::new(Control::default());
@@ -405,7 +454,7 @@ impl Session {
             // 編集を頼んだ部品が、できたら自分で聞く
             Effect::Edited(..) => return,
             // `run_effects` が受ける
-            Effect::ToggleInputMethod => return,
+            Effect::ToggleInputMethod | Effect::RestartInputMethod => return,
         };
         self.jobs.send(job);
     }

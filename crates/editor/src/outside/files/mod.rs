@@ -194,6 +194,8 @@ impl Editor {
                 if is_active {
                     self.touched();
                 } else {
+                    // ほかのウィンドウに移られると、ボタンを離したことが届かない
+                    self.keyboard.grab = None;
                     self.note_session();
                 }
             }

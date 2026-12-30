@@ -5,10 +5,10 @@ mod scan;
 
 use std::ops::Range;
 
-use constants::editing::INDENT_SCAN_MAX_BYTES;
+use constants::editing::{INDENT_LOOK_BACK_MAX_BYTES, INDENT_SCAN_MAX_BYTES};
 use text::{SPACES, Text, char_width, display_width};
 
-use self::scan::Scanner;
+use self::scan::{Levels, Scanner};
 use crate::{Edits, is_blank_line};
 
 pub use self::dialect::Dialect;
@@ -30,19 +30,26 @@ fn make(columns: i64, tab_width: usize, with_tabs: bool) -> String {
 
 /// 行を括弧の段に揃える。文字列とコメントの続きには触らず、空白だけの行は空にする。
 ///
-/// 範囲の途中から始めても、全体を揃えたときと同じになる。
+/// 範囲の途中から始めても、全体を揃えたときと同じになる。`INDENT_LOOK_BACK_MAX_BYTES` より前で始まった文字列と
+/// コメントには気付けない。巨大なファイルで Tab を押すたびに、先頭から読み直さないため。
 pub fn reindent(text: &Text, lines: Range<usize>, dialect: &'static Dialect, tab_width: usize) -> Edits {
     let tab = tab_width as i64;
     let mut scanner = Scanner::new(dialect);
-    for line in 0..lines.start {
-        scanner.line(&text.line(line));
+    let near = text.line_start(lines.start).saturating_sub(INDENT_LOOK_BACK_MAX_BYTES);
+    for line in text.line_of(text.floor(near))..lines.start {
+        // 遡れる所が行の途中なら、その行は読まない
+        if text.line_start(line) >= near {
+            scanner.line(&text.line(line));
+        }
     }
     // 段の基準は、直前の行の字下げから取る
     scanner.forget_brackets();
     let context = (0..lines.start).rev().find(|l| !is_blank_line(text, *l));
     let mut columns = context.map_or(0, |line| {
         let line = text.line(line);
-        let levels = Scanner::new(dialect).line(&line);
+        // 巨大な行は、改行したときと同じく、字下げを写すだけにする
+        let is_huge = line.len() > INDENT_SCAN_MAX_BYTES;
+        let levels = if is_huge { Levels::default() } else { Scanner::new(dialect).line(&line) };
         // 行頭の閉じ括弧の分は、もう字下げに出ている
         (columns_of(indentation(&line), tab_width) + (levels.net - levels.lowest) * tab).max(0)
     });

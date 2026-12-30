@@ -45,8 +45,22 @@ pub(crate) struct Markers(Vec<(Weak<AtomicUsize>, Bias)>);
 impl Markers {
     pub fn marker(&mut self, at: usize, bias: Bias) -> Marker {
         let at = Arc::new(AtomicUsize::new(at));
+        self.make_room();
         self.0.push((Arc::downgrade(&at), bias));
         Marker(at)
+    }
+
+    /// 広げる前に、持ち主の捨てたものを片付ける。編集しない本文でも、探すたびに増え続けない。
+    fn make_room(&mut self) {
+        if self.0.len() == self.0.capacity() {
+            self.0.retain(|(at, _)| at.strong_count() > 0);
+            // 残った数と同じだけ空けるので、片付ける手間は、足した数に比例する
+            self.0.reserve(self.0.len() + 1);
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
     }
 
     pub fn span(&mut self, range: Range<usize>) -> Span {

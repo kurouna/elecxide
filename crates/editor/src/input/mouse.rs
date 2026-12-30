@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use constants::editing::DRAG_SCROLL_TICK;
 use serde_json::json;
 use text::Text;
 
@@ -10,7 +11,7 @@ use crate::commands::PANEL_WIDTHS;
 
 use crate::display::Rows;
 use crate::editor::{Editor, Place};
-use crate::event::Action;
+use crate::event::{Action, Request};
 use crate::input::dispatch::Step;
 use crate::model::marker::Span;
 use crate::outside::files::OpenPlan;
@@ -52,6 +53,16 @@ pub(crate) struct Grab {
     window: WindowId,
     origin: Span,
     unit: Unit,
+    /// ペインの外で止めている間、選択を続ける時計。
+    tick: Option<Request>,
+    /// 最後に引いた点。
+    point: (f32, f32),
+}
+
+impl Grab {
+    fn new(window: WindowId, origin: Span, unit: Unit) -> Self {
+        Self { window, origin, unit, tick: None, point: (0., 0.) }
+    }
 }
 
 impl Editor {
@@ -154,7 +165,7 @@ impl Editor {
         if extend {
             let from = doc.view.mark().filter(|_| doc.view.is_mark_active()).unwrap_or(doc.cursor());
             let origin = doc.buffer.span(from..from);
-            self.keyboard.grab = Some(Grab { window, origin, unit: Unit::Char });
+            self.keyboard.grab = Some(Grab::new(window, origin, Unit::Char));
             return self.drag(window, point, host);
         }
         let unit = Unit::of(clicks);
@@ -165,12 +176,46 @@ impl Editor {
         }
         doc.set_cursor(origin.end);
         let origin = doc.buffer.span(origin);
-        self.keyboard.grab = Some(Grab { window, origin, unit });
+        self.keyboard.grab = Some(Grab::new(window, origin, unit));
     }
 
     /// 押したまま動かした。ペインの外なら、その向きへ画面も動く。
     pub(crate) fn drag(&mut self, window: WindowId, point: (f32, f32), measure: &dyn TextMeasure) {
-        let Some(grab) = self.keyboard.grab.clone().filter(|g| g.window == window) else { return };
+        self.select_to(window, point, measure);
+        let body = self.body(window);
+        let is_inside = (body.x..body.x + body.width).contains(&point.0)
+            && (body.y..body.y + body.height).contains(&point.1);
+        let last = self.keyboard.grab.as_mut().and_then(|grab| grab.tick.take());
+        last.into_iter().for_each(|request| self.cancel(request));
+        if !is_inside {
+            self.keep_dragging(point);
+        }
+    }
+
+    /// 動かさずに押し続けている間も、選択を続ける。端まで来て変わらなくなったら、次に動かすまで休む。
+    fn keep_dragging(&mut self, point: (f32, f32)) {
+        if self.keyboard.grab.is_none() {
+            return;
+        }
+        let tick = self.wait(DRAG_SCROLL_TICK, |e, answer, host| {
+            // 離したか、別の所を押した
+            let is_current = |grab: &&mut Grab| grab.tick == Some(answer.request);
+            let Some(grab) = e.keyboard.grab.as_mut().filter(is_current) else { return };
+            grab.tick = None;
+            let (window, point) = (grab.window, grab.point);
+            let before = e.view().cursor;
+            e.select_to(window, point, host);
+            if e.view().cursor != before {
+                e.display.reveal = true;
+                e.keep_dragging(point);
+            }
+        });
+        self.keyboard.grab.iter_mut().for_each(|grab| (grab.tick, grab.point) = (Some(tick), point));
+    }
+
+    fn select_to(&mut self, window: WindowId, point: (f32, f32), measure: &dyn TextMeasure) {
+        let is_held = |g: &Grab| g.window == window && window == self.windows.focus();
+        let Some(grab) = self.keyboard.grab.clone().filter(is_held) else { return };
         let Some(at) = self.text_at(window, point, measure) else { return };
         // 押している間に裏から問いが開いても、動くのは押したペイン
         let Some(mut doc) = self.doc_of(window) else { return };

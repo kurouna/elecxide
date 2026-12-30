@@ -83,3 +83,41 @@ fn a_long_macro_is_undone_at_once() {
     h.keys("C-/");
     assert_eq!(h.text(), "a\n");
 }
+
+/// どのバッファを編集しても、再生した分は、それぞれ 1 回で戻る。
+#[test]
+fn a_macro_over_two_buffers_is_undone_at_once_in_each() {
+    let mut h = Harness::new("|");
+    h.open("b.txt", "|");
+    let hop = |h: &mut Harness, name: &str| _ = h.keys("C-x b").type_text(name).keys("Enter");
+    h.keys("C-x (").type_text("(b ");
+    hop(&mut h, "test.txt");
+    h.type_text("(a ");
+    hop(&mut h, "b.txt");
+    h.keys("C-x ) C-u 2 C-x e");
+    assert_eq!(h.text(), "(b (b (b ");
+    h.keys("C-/");
+    assert_eq!(h.text(), "(b ");
+    hop(&mut h, "test.txt");
+    assert_eq!(h.text(), "(a (a (a ");
+    h.keys("C-/");
+    assert_eq!(h.text(), "(a ");
+}
+
+/// ファイルを開くのを待つ間にやめても、そこまでの分は 1 回で戻る。
+#[test]
+fn a_macro_given_up_while_opening_is_undone_at_once() {
+    let mut h = Harness::new("|");
+    h.write("b.txt", "");
+    h.keys("C-x (").type_text("a (b) c").keys("C-x C-f").type_text("b.txt").keys("Enter C-x )");
+    h.keys("C-x k b . t x t Enter C-e");
+    h.hold = true;
+    h.keys("C-x e");
+    assert_eq!((h.text().as_str(), h.editor.is_opening()), ("a (b) ca (b) c", true));
+    h.editor.stop_waiting();
+    h.hold = false;
+    h.keys("C-/");
+    assert_eq!(h.text(), "a (b) c");
+    h.keys("C-u 2 C-x e");
+    assert!(!h.message().contains("cannot run itself"), "再生は終わっている");
+}

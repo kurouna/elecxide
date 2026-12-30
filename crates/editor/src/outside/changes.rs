@@ -122,7 +122,7 @@ impl Editor {
 
     /// 自分で消した。知っていることなので、知らせない。
     pub(crate) fn mark_thrown_away(&mut self, path: &Path) {
-        for buffer in self.buffers.iter_mut() {
+        for (_, buffer) in self.buffers.iter_mut() {
             if buffer.path.as_deref().is_some_and(|p| paths::below(p, path, &self.env).is_some()) {
                 buffer.outside = Outside::Gone;
             }

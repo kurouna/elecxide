@@ -53,23 +53,42 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
 /// 仕事が途中で落ちても、頼んだ側は、来ない返事を待ち続けない。
 #[test]
 fn a_task_that_falls_over_still_answers() {
-    fn last(work: impl FnOnce(&dyn Fn(Reply, bool))) -> Vec<(Reply, bool)> {
+    fn last_of(task: &Task, work: impl FnOnce(&dyn Fn(Reply, bool))) -> Vec<(Reply, bool)> {
         let said = RefCell::new(Vec::new());
-        tasks::to_the_end(|reply, done| said.borrow_mut().push((reply, done)), work);
+        tasks::to_the_end(task, |reply, done| said.borrow_mut().push((reply, done)), work);
         said.into_inner()
     }
+    let task = typeset_task("# a");
     let entries = || Reply::Entries(Vec::new());
-    let fell = last(|send| {
+    let fell = last_of(&task, |send| {
         send(entries(), false);
         panic!("on purpose");
     });
-    assert!(matches!(&fell[..], [(Reply::Entries(_), false), (Reply::Ended(Err(_)), true)]), "{fell:?}");
-    let fell_late = last(|send| {
+    assert!(matches!(&fell[..], [(Reply::Entries(_), false), (Reply::Typeset { .. }, true)]), "{fell:?}");
+    let fell_late = last_of(&task, |send| {
         send(entries(), true);
         panic!("on purpose");
     });
     assert!(matches!(&fell_late[..], [(Reply::Entries(_), true)]), "返事は 1 度だけ: {fell_late:?}");
-    assert!(matches!(&last(|send| send(entries(), true))[..], [(Reply::Entries(_), true)]));
+    assert!(matches!(&last_of(&task, |send| send(entries(), true))[..], [(Reply::Entries(_), true)]));
+
+    // 受け手がいつも待っている形で返す。知らない形だと、捨てられて待ち続ける
+    let root = PathBuf::from("/a");
+    let compare = Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() };
+    let fallen = |task| last_of(&task, |_| panic!("on purpose")).pop().expect("a reply").0;
+    assert!(matches!(fallen(compare), Reply::Compared(Err(_))));
+    assert!(matches!(fallen(Task::Load { path: root.clone() }), Reply::Loaded(Err(_))));
+    assert!(
+        matches!(fallen(Task::Stat(vec![root.clone(), root])), Reply::States(states) if states.len() == 2)
+    );
+}
+
+/// ファイルを読み書きする列は、1 つ落ちても、答えを返して続ける。
+#[test]
+fn a_job_that_falls_over_becomes_a_failure() {
+    assert_eq!(tasks::answer_of(|| Ok(1), Err), Ok(1));
+    let fell = tasks::answer_of(|| panic!("on purpose"), Err::<i32, String>);
+    assert_eq!(fell, Err("Something went wrong inside the editor".into()));
 }
 
 fn typeset_task(source: &str) -> Task {

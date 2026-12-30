@@ -118,6 +118,28 @@ fn a_late_list_does_not_take_the_screen() {
     assert_eq!(files(&h)[1], "=   came.txt", "一覧は新しくなっている");
 }
 
+/// 別のバッファを見ている間に比べ終わっても、そのカーソルを一覧のものとして読まない。
+#[test]
+fn a_late_list_keeps_its_own_cursor() {
+    for in_another_pane in [false, true] {
+        let mut h = listed();
+        h.open("b.txt", "b\nb\nb\nb\nb\nb\nb\nb|");
+        h.execute("switch-to-buffer", &["*Dir Diff*"]).keys("n n");
+        assert_eq!(line(&h), "<   gone.txt");
+        if in_another_pane {
+            h.keys("C-x 2");
+        }
+        h.hold = true;
+        h.keys("g").execute("switch-to-buffer", &["b.txt"]);
+        h.reply();
+        if in_another_pane {
+            h.keys("C-x o");
+        }
+        h.execute("switch-to-buffer", &["*Dir Diff*"]);
+        assert_eq!(line(&h), "<   gone.txt", "{in_another_pane}");
+    }
+}
+
 /// 次に比べている間も失敗した後も、見えている一覧は前のもののまま使える。
 #[test]
 fn the_list_shown_stays_usable_while_others_are_compared() {

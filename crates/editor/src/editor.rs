@@ -316,7 +316,7 @@ impl Editor {
     /// 編集に、表示していないものも含めてすべてのビューを追い付かせる。
     pub(crate) fn follow_edits(&mut self) {
         self.windows.catch_up(&self.buffers);
-        self.buffers.iter_mut().for_each(Buffer::settle);
+        self.buffers.iter_mut().for_each(|(_, buffer)| buffer.settle());
     }
 
     pub(crate) fn step_windows(&mut self, back: bool) -> bool {

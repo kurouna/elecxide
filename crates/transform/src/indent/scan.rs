@@ -124,6 +124,7 @@ impl Scanner {
             i += match c {
                 b'/' if self.dialect.regex => regex_len(line, i).unwrap_or(1),
                 b'\'' if self.dialect.lifetimes => char_literal_len(&line[i..]).unwrap_or(1),
+                b'\'' if self.dialect.digit_separators && separates_digits(bytes, i) => 1,
                 b'"' | b'\'' => {
                     self.place = Place::Quoted(c);
                     1
@@ -134,8 +135,9 @@ impl Scanner {
                 }
                 b'{' | b'[' | b'(' => {
                     if c == b'{' {
-                        let same_line = self.open.iter_mut().rev().take_while(|o| o.line == self.line);
-                        for open in same_line.filter(|o| o.bracket != b'{') {
+                        // 同じ行の `{` より前のものは、もう譲っている。毎回たどると、括弧ばかりの長い行で固まる
+                        let is_first = |o: &&mut Open| o.line == self.line && o.bracket != b'{';
+                        for open in self.open.iter_mut().rev().take_while(is_first) {
                             levels.net -= std::mem::take(&mut open.levels);
                         }
                     }
@@ -218,6 +220,15 @@ impl RawEnd {
 
 fn is_word(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_'
+}
+
+/// `i` の `'` が、`1'000` や `0xFF'FF` の桁区切りか。`u8'a'` は、数字の後でも文字の始まり。
+fn separates_digits(bytes: &[u8], i: usize) -> bool {
+    /// 数を遡る長さ。どんな数でも、これより短い。
+    const NUMBER_MAX: usize = 128;
+    let is_part = |c: &&u8| is_word(**c) || matches!(c, b'\'' | b'.');
+    let first = bytes[..i].iter().rev().take(NUMBER_MAX).take_while(is_part).last();
+    first.is_some_and(u8::is_ascii_digit) && bytes.get(i + 1).is_some_and(u8::is_ascii_alphanumeric)
 }
 
 fn run_len(s: &str, c: char) -> usize {

@@ -3,7 +3,7 @@
 use editor::{Action, Axis, Border, BufferId, Input, Rect, WindowId};
 use gpui::{
     Context, CursorStyle, ExternalPaths, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ScrollDelta, ScrollEvent, Window,
+    ScrollDelta, ScrollEvent, TouchPhase, Window,
 };
 
 use crate::layout::geometry::{Hit, contains};
@@ -65,9 +65,10 @@ impl EditorView {
             self.show_layers(window, cx);
             cx.notify();
         }
-        if e.dragging() {
-            self.drag_to(e.position.x.into(), e.position.y.into(), false, window, cx);
-        } else {
+        // 離したことが届いていなくても、押していなければ、そこで終わり
+        let is_done = !e.dragging();
+        self.drag_to(e.position.x.into(), e.position.y.into(), is_done, window, cx);
+        if is_done {
             self.drag = None;
         }
     }
@@ -80,6 +81,7 @@ impl EditorView {
                 let at = if border.axis == Axis::Row { x } else { y };
                 Input::DragBorder { border: border.id.clone(), at, is_done }
             }
+            Some(Drag::Select(_)) if is_done => Input::Release,
             // 残りは、動かしたときに済んでいる
             _ if is_done => return,
             Some(Drag::Select(id)) => Input::Drag { window: *id, x, y },
@@ -110,11 +112,18 @@ impl EditorView {
             ScrollDelta::Lines(lines) => -lines.y,
             ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / self.metrics.line_height,
         };
+        if !e.modifiers.control || matches!(e.touch_phase, TouchPhase::Started | TouchPhase::Ended) {
+            self.notches.rest();
+        }
         if rows == 0. {
             return;
         }
         if e.modifiers.control {
-            let command = if rows < 0. { "text-scale-increase" } else { "text-scale-decrease" };
+            let command = match self.notches.turn(rows) {
+                0 => return,
+                ..0 => "text-scale-increase",
+                _ => "text-scale-decrease",
+            };
             let press = Input::Press { window: None, action: Action::Command(command) };
             let _ = self.input(press, window, cx);
             return;

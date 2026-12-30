@@ -367,13 +367,20 @@ impl Windows {
         }
     }
 
+    /// バッファの中のカーソル。選んでいるペインのものを先に見て、どのペインも覚えていなければ、最後に離れた所。
+    pub(crate) fn cursor_in(&self, id: BufferId, buffer: &Buffer) -> usize {
+        let mut views =
+            self.windows.get(&self.target).into_iter().chain(self.windows.values()).map(|w| &w.views);
+        views.find_map(|views| views.get(&id)).map_or(buffer.last_point, |view| view.cursor)
+    }
+
     /// 読み直した本文にする。違う所だけを 1 回の編集として加えるので、undo で戻れ、見ている所も変わらない。
     pub(crate) fn reload(&mut self, id: BufferId, buffer: &mut Buffer, content: String, encoding: String) {
         for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
             view.catch_up(buffer);
         }
         // undo で戻ったときのカーソル
-        let cursor = self.windows[&self.target].views.get(&id).map_or(buffer.last_point, |v| v.cursor);
+        let cursor = self.cursor_in(id, buffer);
         let Some(changed) = buffer.reload(content, encoding, cursor) else { return };
         for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
             let kept = changed.place(buffer.text(), view.cursor);

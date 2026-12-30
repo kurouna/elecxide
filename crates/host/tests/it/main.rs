@@ -3,6 +3,7 @@ mod clipboard;
 mod disk;
 mod figures;
 mod input_method;
+mod placement;
 mod plugins;
 mod preview;
 mod process;

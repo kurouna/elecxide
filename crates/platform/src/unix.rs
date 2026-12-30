@@ -33,6 +33,10 @@ pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
     fs::rename(new, target)
 }
 
+pub fn is_minimized(_window: &impl HasWindowHandle) -> bool {
+    false
+}
+
 pub fn request_redraw(_window: &impl HasWindowHandle) {}
 
 pub fn set_composition_area(_window: &impl HasWindowHandle, _area: Area) {}

@@ -1,0 +1,108 @@
+//! 設定と状態のファイルの、書き方の違いと傷み。
+
+use std::fs;
+
+use crate::session::{Running, start, start_in};
+
+/// メモ帳や PowerShell が付ける BOM と、PowerShell 5 の標準の UTF-16。
+fn as_other_tools_write(json: &str) -> [Vec<u8>; 3] {
+    let utf16 = |to_bytes: fn(u16) -> [u8; 2]| json.encode_utf16().flat_map(to_bytes);
+    [
+        [b"\xEF\xBB\xBF", json.as_bytes()].concat(),
+        b"\xFF\xFE".iter().copied().chain(utf16(u16::to_le_bytes)).collect(),
+        b"\xFE\xFF".iter().copied().chain(utf16(u16::to_be_bytes)).collect(),
+    ]
+}
+
+fn start_with_bytes(files: &[(&str, &[u8])]) -> Running {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, content) in files {
+        fs::write(dir.path().join(name), content).expect("write");
+    }
+    start_in(dir, &[], Box::new(host::engine_of))
+}
+
+fn says(r: &mut Running, words: &str) {
+    r.until(words, |s| s.editor().message().is_some_and(|m| m.contains(words)));
+}
+
+/// 頼んだ書き込みがすべて済んだ後の中身。
+fn kept(r: &mut Running, name: &str) -> String {
+    r.session.shut_down();
+    fs::read_to_string(r.dir.path().join(name)).expect("read")
+}
+
+#[test]
+fn files_written_by_other_tools_are_read() {
+    let config = as_other_tools_write(r#"{"tabWidth": 3, "mine": "日本"}"#);
+    let keys = as_other_tools_write(r#"{"C-t": "mark-whole-buffer"}"#);
+    for (config, keys) in config.iter().zip(&keys) {
+        let mut r = start_with_bytes(&[("config.json", config), ("keybinds.json", keys)]);
+        assert_eq!(r.session.editor().settings().tab_width, 3);
+        r.keys("a b C-t C-w");
+        assert_eq!(r.text(), "");
+        r.session.handle_command("line-number-mode", &mut r.host);
+        let kept: serde_json::Value = serde_json::from_str(&kept(&mut r, "config.json")).expect("json");
+        assert_eq!((&kept["mine"], &kept["lineNumberMode"]), (&"日本".into(), &true.into()));
+    }
+}
+
+/// 利用者の書いたものは、直せるように残す。読めなかったことは、黙っていない。
+#[test]
+fn a_config_that_cannot_be_read_is_reported_and_kept() {
+    let mut r = start(&[("config.json", "{ oops")], &[]);
+    says(&mut r, "config.json: invalid JSON");
+    r.session.handle_command("line-number-mode", &mut r.host);
+    says(&mut r, "not saved");
+    assert_eq!(kept(&mut r, "config.json"), "{ oops");
+
+    let japanese = b"{\"theme\": \"\x93\xFA\x96\x7B\x8C\xEA\"}";
+    for name in ["config.json", "color-config.json", "keybinds.json"] {
+        let mut r = start_with_bytes(&[(name, japanese)]);
+        says(&mut r, &format!("{name}: not UTF-8"));
+        r.session.shut_down();
+        assert_eq!(fs::read(r.dir.path().join(name)).expect("read"), japanese);
+    }
+
+    let dir = tempfile::tempdir().expect("dir");
+    fs::create_dir(dir.path().join("keybinds.json")).expect("a folder in its place");
+    let mut r = start_in(dir, &[], Box::new(host::engine_of));
+    says(&mut r, "keybinds.json: ");
+}
+
+/// 状態は編集器だけが書く。傷んでいたら退けて、覚え直す。
+#[test]
+fn damaged_state_is_put_aside_once() {
+    for damaged in [&b"[\"old\"]"[..], b"{\"recentFiles\": ", b"{\"a\": \"\xFF\xFF\"}", b"\0\0\0\0"] {
+        let mut r = start_with_bytes(&[("state.json", damaged), ("a.txt", b"one\ntwo\n")]);
+        says(&mut r, "state.json was damaged");
+        assert_eq!(fs::read(r.dir.path().join("state.damaged.json")).expect("kept"), damaged);
+        r.keys("C-x C-f a . t x t Enter");
+        r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+        r.keys("C-x r m");
+        assert!(kept(&mut r, "state.json").contains("a.txt"), "また覚えられる");
+
+        let Running { dir, .. } = r;
+        let mut r = start_in(dir, &[], Box::new(host::engine_of));
+        r.session.poll(&mut r.host);
+        assert!(!r.session.editor().message().is_some_and(|m| m.contains("damaged")), "2 度は言わない");
+    }
+}
+
+/// 動いている間に傷んでも、覚え続ける。
+#[test]
+fn state_damaged_while_running_is_put_aside_too() {
+    let mut r = start(&[("a.txt", "one")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    // 開いたことを書き終えるまで待つ。追い越すと、傷を上書きされる
+    let state = r.dir.path().join("state.json");
+    let limit = std::time::Instant::now() + crate::LIMIT;
+    while !state.exists() {
+        assert!(std::time::Instant::now() < limit, "書かれない");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    fs::write(&state, "{ oops").expect("write");
+    r.keys("C-x r m");
+    says(&mut r, "state.json was damaged");
+    assert!(kept(&mut r, "state.json").contains("a.txt"));
+}

@@ -54,7 +54,15 @@ impl Editor {
         let Some((_, seqs)) = session.running.take_if(|(request, _)| *request == answer.request) else {
             return;
         };
-        let Reply::Compared(Some(Comparison { hunks, sides })) = answer.reply else { return };
+        let Reply::Compared(found) = answer.reply else { return };
+        let Comparison { hunks, sides } = match found {
+            Ok(found) => found,
+            Err(reason) => {
+                // 同じものを頼み直しても、またできない
+                self.end_diff();
+                return self.echo(format!("Cannot compare: {reason}"));
+            }
+        };
         let (windows, buffers) = (session.windows, session.buffers);
         // 比べている間に変わったのなら、`keep_diff` がもう一度頼む
         if buffers.map(|id| self.buffers[id].log().seq()) != seqs {

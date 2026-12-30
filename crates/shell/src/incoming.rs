@@ -2,6 +2,8 @@
 //!
 //! 画面を持たないので、色や位置の指示は捨てる。行の頭に戻って書き直す進み具合の表示だけは、同じ行に重ねる。
 
+use constants::shell::LINE_MAX_BYTES;
+
 /// 本文の終わりへの編集。終わりから `back` バイトを消し、`text` を足す。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Added {
@@ -57,6 +59,7 @@ impl Incoming {
     }
 
     pub fn take(&mut self, chunk: &str) -> Added {
+        self.settle_long_line();
         let mut edit =
             Edit { before: self.line.len(), kept: self.line.len(), done: String::new(), is_past: false };
         let mut rest = chunk;
@@ -79,6 +82,16 @@ impl Incoming {
         let start = if edit.is_past { 0 } else { edit.kept };
         edit.done.push_str(&self.line[start..]);
         Added { back: edit.before - edit.kept, text: edit.done }
+    }
+
+    /// 改行の来ない行を、際限なく覚えない。
+    fn settle_long_line(&mut self) {
+        let excess = self.line.len().saturating_sub(LINE_MAX_BYTES);
+        if excess > 0 {
+            let settled = self.line.ceil_char_boundary(excess);
+            self.line.drain(..settled);
+            self.at = self.at.saturating_sub(settled);
+        }
     }
 
     fn one(&mut self, c: char, edit: &mut Edit) {

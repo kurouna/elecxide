@@ -6,8 +6,9 @@ use editor::{Frame, Handled, HostEvent, Input, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
-    Context, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton, Pixels, Render,
-    RenderImage, Role, Size, StyleRefinement, Window, canvas, div, prelude::*, size,
+    Context, DispatchPhase, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton,
+    MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderImage, Role, Size, StyleRefinement, Window,
+    WindowBounds, canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
 use settings::Settings;
@@ -19,8 +20,10 @@ use crate::draw::paint::{Painter, bounds};
 use crate::draw::pictures;
 use crate::input::keys;
 use crate::input::mouse::Drag;
+use crate::input::wheel::Notches;
 use crate::layout::geometry::Geometry;
 use crate::layout::rasters::{Rasters, Wanted};
+use crate::place;
 use crate::speech::{Notice, Speech};
 
 /// 描く所。広さが同じでも、画面の倍率が変われば、絵の画素の数が変わる。
@@ -54,9 +57,13 @@ pub(crate) struct EditorView {
     pub(crate) drag: Option<Drag>,
     /// タブの並びを左へずらす幅。
     pub(crate) tab_scroll: f32,
+    /// 文字の大きさを変えるために回した、ホイールの量。
+    pub(crate) notches: Notches,
     /// ポインタのある所。
     pub(crate) pointer: (f32, f32),
     pictures: Rasters<Arc<RenderImage>>,
+    /// 最小化していないときの、ウィンドウの場所。
+    place: WindowBounds,
 }
 
 impl EditorView {
@@ -94,11 +101,16 @@ impl EditorView {
             asked.is_err()
         });
         cx.observe_window_activation(window, |view, window, cx| {
-            let event = HostEvent::Activated(window.is_window_active());
+            let is_active = window.is_window_active();
+            if !is_active {
+                view.keep_place(window, cx);
+            }
+            let event = HostEvent::Activated(is_active);
             let _ = view.session.handle(Input::Host(event), &mut UiHost { metrics: &view.metrics, cx });
             view.changed(window, cx);
         })
         .detach();
+        cx.observe_window_bounds(window, |view, window, _| view.note_place(window)).detach();
         let (switched, mut switches) = unbounded();
         let _ = switched.unbounded_send(());
         platform::on_ime_change(window, move || _ = switched.unbounded_send(()));
@@ -134,9 +146,24 @@ impl EditorView {
             title: String::new(),
             drag: None,
             tab_scroll: 0.,
+            notches: Notches::default(),
             pointer: (-1., -1.),
             pictures: Rasters::new(SPARE_PIXELS),
+            place: window.window_bounds(),
         }
+    }
+
+    /// 最小化している間は読まない。最大化していたことが分からなくなる。
+    fn note_place(&mut self, window: &Window) {
+        if !platform::is_minimized(window) {
+            self.place = window.window_bounds();
+        }
+    }
+
+    /// ウィンドウの場所を覚える。動かすたびではなく、離れるときと終えるときに。
+    fn keep_place(&mut self, window: &Window, cx: &Context<Self>) {
+        self.note_place(window);
+        self.session.remember_placement(place::current(self.place, window, cx));
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
@@ -164,6 +191,7 @@ impl EditorView {
                 Request::ToggleOsInputMethod => platform::toggle_ime(window),
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Quit => {
+                    self.keep_place(window, cx);
                     self.session.shut_down();
                     cx.quit();
                 }
@@ -312,8 +340,6 @@ impl Render for EditorView {
             .on_key_down(cx.listener(Self::key))
             .on_any_mouse_down(cx.listener(Self::mouse_down))
             .on_drop(cx.listener(Self::dropped))
-            .on_mouse_move(cx.listener(Self::mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_scroll(cx.listener(Self::wheel))
             .child(
                 canvas(
@@ -328,6 +354,18 @@ impl Render for EditorView {
                         for (hitbox, style) in &pointers {
                             window.set_cursor_style(*style, hitbox);
                         }
+                        // `on_mouse_move` と `on_mouse_up` は、ウィンドウの外へ引いたときに呼ばれない
+                        let (moving, released) = (view.clone(), view.clone());
+                        window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                moving.update(cx, |view, cx| view.mouse_move(e, window, cx));
+                            }
+                        });
+                        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
+                                released.update(cx, |view, cx| view.mouse_up(e, window, cx));
+                            }
+                        });
                         window.handle_input(&focus, gpui::ElementInputHandler::new(bounds, view), cx);
                     },
                 )

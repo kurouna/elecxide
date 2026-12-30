@@ -207,6 +207,14 @@ fn a_sign_in_that_runs_out_is_asked_for_again() {
         &peer.events[peer.events.len() - 2..],
         [Event::Rested(Rest::CutShort(_)), Event::SignIn(_)]
     ));
+    // 同じ会話の続きから話す
+    peer.tell(Order::SignIn("web".into()));
+    peer.reply(json!({}));
+    assert_eq!(
+        (peer.last()["method"].as_str(), peer.events.last()),
+        (Some("authenticate"), Some(&Event::Ready))
+    );
+    assert_eq!(peer.tell(Order::Say("x".into()))["params"]["sessionId"], "s1");
 }
 
 /// 読めない頼みごとも、ほかの会話のものも、使う人には見せずに断る。

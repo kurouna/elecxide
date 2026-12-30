@@ -123,7 +123,7 @@ impl Editor {
 
     /// 失敗を知らせる。マクロの途中なら残りをやめる。
     pub(crate) fn fail(&mut self, message: String) {
-        if let Some(end) = self.keyboard.steps.iter().position(|s| matches!(s, Step::MacroEnd { .. })) {
+        if let Some(end) = self.keyboard.steps.iter().position(|s| matches!(s, Step::MacroEnd(_))) {
             self.keyboard.steps.drain(..end);
         }
         self.notes.failure = Some(message.clone());

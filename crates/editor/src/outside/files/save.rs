@@ -72,10 +72,14 @@ impl Editor {
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
-                if self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path)) {
+                let is_renamed = self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path));
+                if is_renamed {
                     self.set_path(id, path.clone());
                 }
                 if let Some(buffer) = self.buffers.get_mut(id) {
+                    // 書けたのだから、前のファイルの都合は残らない。今の中身は、書いたとおりに読める
+                    buffer.is_locked = false;
+                    buffer.read_only &= !is_renamed;
                     buffer.stamp = Some(file.stamp);
                     buffer.outside = Outside::Same;
                     buffer.mark_saved(point);
@@ -117,6 +121,11 @@ impl Editor {
     /// 上書きしてよいか尋ねる。打っている間は、打ちかけの文字が答えにならないよう、止まるまで待つ。
     pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
         let k = &self.keyboard;
+        if k.is_held {
+            // 待たされている打鍵は、問いを見ずに打ったもの。届き終えてから、止まるのを待ち直す
+            self.files.quiet_at = None;
+            return;
+        }
         let (typed, is_free) = (k.typed, self.mode.is_edit() && k.pending.is_empty() && k.steps.is_empty());
         if !is_free || self.files.conflicts.is_empty() {
             return;

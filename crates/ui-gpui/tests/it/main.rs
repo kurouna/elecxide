@@ -9,3 +9,4 @@ mod rasters;
 mod shrink;
 mod speech;
 mod typing;
+mod wheel;

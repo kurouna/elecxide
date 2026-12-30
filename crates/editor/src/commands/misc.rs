@@ -44,6 +44,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.effects.push(Effect::ToggleInputMethod);
         Ok(())
     }),
+    CommandSpec::new("mozc-restart", "Restart the Japanese input after it failed", TRANSPARENT, |c| {
+        c.editor.effects.push(Effect::RestartInputMethod);
+        Ok(())
+    }),
     CommandSpec::new("next-tab", "Show the next file in the order of the tabs", TEXT, |c| tab(c, 1)),
     CommandSpec::new("previous-tab", "Show the previous file in the order of the tabs", TEXT, |c| tab(c, -1)),
     CommandSpec::new("text-scale-increase", "Make the text larger", NONE, |c| scale(c, 1)),

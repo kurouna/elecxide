@@ -17,17 +17,29 @@ use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
 use crate::{files, folders, plugins, search, translation};
 
-/// `work` が途中で落ちても、最後の返事を 1 つ返す。頼んだ側が、来ない返事を待ち続けない。
-pub fn to_the_end(send: impl Fn(Reply, bool), work: impl FnOnce(&dyn Fn(Reply, bool))) {
+const FELL: &str = "Something went wrong inside the editor";
+
+/// `work` の答え。途中で落ちたら、訳を `fell` に渡して作る。落ちた仕事のものは、もう誰も使わない。
+pub fn answer_of<R>(work: impl FnOnce() -> R, fell: impl FnOnce(String) -> R) -> R {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| fell(FELL.into()))
+}
+
+/// `task` を行う `work` が途中で落ちても、最後の返事を 1 つ返す。頼んだ側が、来ない返事を待ち続けない。
+pub fn to_the_end(task: &Task, send: impl Fn(Reply, bool), work: impl FnOnce(&dyn Fn(Reply, bool))) {
     let is_answered = Cell::new(false);
     let tell = |reply, done| {
         is_answered.set(done);
         send(reply, done);
     };
-    // 落ちた仕事のものは、もう誰も使わない
-    if catch_unwind(AssertUnwindSafe(|| work(&tell))).is_err() && !is_answered.get() {
-        send(Reply::Ended(Err("Something went wrong inside the editor".into())), true);
-    }
+    let fell = |reason| (!is_answered.get()).then(|| task.broken(reason));
+    let left = answer_of(
+        || {
+            work(&tell);
+            None
+        },
+        fell,
+    );
+    left.into_iter().for_each(|reply| send(reply, true));
 }
 
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
@@ -54,7 +66,7 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
         Task::Compare { old, new, options } => {
             let found = Comparison::new(old, new, *options, &|| control.is_stopped());
-            send(Reply::Compared(found), true);
+            send(Reply::Compared(found.ok_or("stopped".into())), true);
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
         // 新しいつなぎ方は、ここで、つなぎ役と通り道を選ぶ

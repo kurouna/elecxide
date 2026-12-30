@@ -1,3 +1,4 @@
+use constants::compare::MAX_BYTES;
 use editor::{Bottom, Effect, Input};
 use proptest::prelude::*;
 use testkit::{Harness, root};
@@ -26,6 +27,38 @@ fn files_that_are_the_same_say_so() {
     assert_eq!(h.message(), "No differences (n / p to move, RET to edit, q to quit)");
     assert_eq!(h.keys("n").message(), "No differences");
     assert_eq!(h.keys("a").message(), "No difference here; n and p move to one");
+}
+
+/// 比べる仕事が落ちたら、訳を見せて終える。同じものを頼み直しても、また落ちる。
+#[test]
+fn a_comparison_that_falls_over_is_not_asked_again() {
+    let mut h = compared(OLD, NEW);
+    h.hold = true;
+    h.keys("Enter").type_text("n");
+    let Some(Effect::Start(request, task)) = h.held.pop() else { panic!("not compared again") };
+    h.answer_to(request, task.broken("it fell".into()), true);
+    assert!(h.held.is_empty(), "{:?}", h.held);
+    assert_eq!(h.message(), "Cannot compare: it fell");
+    h.keys("C-f");
+    assert!(h.held.is_empty(), "{:?}", h.held);
+    assert_eq!((texts(&h)[0].as_str(), label(&h).as_str()), (OLD, ""), "2 つのファイルは、並べたまま");
+}
+
+/// 大きすぎるものは、裏の仕事を頼まずに断る。
+#[test]
+fn files_too_large_to_compare_are_refused() {
+    let big = "x".repeat(MAX_BYTES + 1);
+    for (a, b) in [(big.as_str(), "a"), ("a", big.as_str())] {
+        let h = compared(a, b);
+        assert_eq!((h.message(), label(&h).as_str()), ("Too large to compare", ""));
+    }
+    let h = compared(&big[1..], "a");
+    assert_eq!(label(&h), "Diff 1/1", "ちょうどまでは比べる");
+    // 比べている間に大きくなっても、同じ
+    let mut h = compared("a", "b");
+    h.keys("Enter");
+    let _ = h.send(Input::Text(big));
+    assert_eq!((h.message(), label(&h).as_str()), ("Too large to compare", ""));
 }
 
 #[test]
