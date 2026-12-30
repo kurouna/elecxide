@@ -1,0 +1,3 @@
+# 図を描く道具は、書体の写しをホームに書き出す。試験で使う人のホームを汚さない
+[env]
+XDG_CACHE_HOME = { value = "target/cache", relative = true, force = true }

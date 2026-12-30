@@ -20,6 +20,7 @@ editor = { path = "crates/editor" }
 git = { path = "crates/git" }
 host = { path = "crates/host" }
 markdown = { path = "crates/markdown" }
+mermaid = { path = "crates/mermaid" }
 platform = { path = "crates/platform" }
 settings = { path = "crates/settings" }
 style = { path = "crates/style" }
@@ -42,6 +43,7 @@ ignore = "0.4"
 imara-diff = { version = "0.2", default-features = false }
 jiff = "0.2"
 memchr = "2"
+mermaid-rs-renderer = { version = "=0.3.1", default-features = false }
 notify = "9"
 proptest = "1.12"
 pulldown-cmark = { version = "0.13", default-features = false }

@@ -1,5 +1,6 @@
 //! 書式のある本文を読み、見せる行に並べる。書式ごとの読み手は、ここだけが選ぶ。
 
+pub mod apart;
 pub mod engines;
 
 use std::sync::Arc;

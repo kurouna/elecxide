@@ -409,6 +409,9 @@ pub mod preview {
     pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
+    /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。
+    pub const DIAGRAM_TIMEOUT: Duration = Duration::from_secs(10);
+    pub const DIAGRAM_STACK: usize = 16 * 1024 * 1024;
     /// 図を描けなかった理由を見せる文字数。
     pub const MAX_NOTICE: usize = 300;
     /// コードを写した印を見せておく間。

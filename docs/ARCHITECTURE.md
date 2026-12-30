@@ -41,6 +41,7 @@ crates/
   compare/              2 つの本文の違い
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
   markdown/             Markdown を文書の木にする。pulldown-cmark を知るのはここだけ
+  mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
   platform/             OS 依存のすべて。cfg(target_os) と unsafe はここだけ
@@ -54,8 +55,8 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown }
-markdown → document → { style, text }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, mermaid }
+{ markdown, mermaid } → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document }            settings → { style, effects }
 syntax → { text, style }    effects → style    transform → text → constants
 calc → constants
@@ -343,6 +344,9 @@ gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさ
 - **図も差し替えられる。** `document::Draw` (言葉と書かれたものを渡すと絵が返る) が口で、道具の表は `host::worker::preview::engines` の
   `ENGINES`。描く間はコードを先に見せ、終わったら絵に替える。書き誤りの間は、前の絵に理由を添える。描いた図はプレビューごとに持ち、
   変わった図だけを描く。道具が落ちても、文書は見せる。
+- **図は、自分の写しの中で描く** (`preview::apart`、`--draw-diagram`)。描く道具は、入れ子の深いものでスタックが溢れてプロセスごと落ち、線が数百本の
+  ものでは何十秒も終わらない。どちらもスレッドの中では止められないので、別のプロセスにして `DIAGRAM_TIMEOUT` で終わらせる。打ち直せばすぐ止まる。
+  mermaid-rs-renderer を知っているのは `mermaid` クレートだけ。
 - 絵は `Form::pictures` に行の番号と一緒に入る。段の高さは変えず、要る数だけ「足した段」(5.8) を下に置く。画素にするのは UI の裏の仕事で、
   何を作り何を捨てるかは `layout/rasters.rs` が決める。
 - **SVG は `Picture::read` だけが作る。** 描く側 (usvg) は `href` に書かれた場所をそのまま読むので、文書の中と埋め込んだ絵のほかを指すものを

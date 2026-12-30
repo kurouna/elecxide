@@ -49,7 +49,7 @@ impl Worker {
     }
 }
 
-/// `program` は、子に `Ctrl+C` を送るのに使う自分の写し。
+/// `program` は、子に `Ctrl+C` を送るのと、図を描くのに使う自分の写し。
 pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathBuf>) -> Worker {
     let (jobs, inbox): (_, Receiver<Job>) = channel();
     let (running, finished) = channel();

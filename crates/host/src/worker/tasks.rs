@@ -7,7 +7,7 @@ use editor::{FileList, Reply, Task};
 
 use crate::process::{control::Control, gather, live};
 use crate::repository::{self, git_process};
-use crate::worker::preview::engines::{ENGINES, Engines};
+use crate::worker::preview::apart::Apart;
 use crate::worker::preview::{self, Source};
 use crate::{files, folders, search};
 
@@ -36,7 +36,7 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
         Task::Typeset { text, format, ink, diagrams } => {
             let source = Source { text, format: *format, ink, diagrams };
-            preview::typeset(&source, &Engines(ENGINES), control, send);
+            preview::typeset(&source, &Apart { program, control }, control, send);
         }
         Task::ListFiles { dir } => {
             let root = repository::root(dir);

@@ -11,7 +11,7 @@ pub type Engine = fn(&str, &Ink) -> Result<String, Fault>;
 /// 言葉と、描く道具。
 ///
 /// 道具を替えるときは、クレートを足してここの 1 行を替える。
-pub const ENGINES: &[(&str, Engine)] = &[];
+pub const ENGINES: &[(&str, Engine)] = &[("mermaid", mermaid::draw)];
 
 /// 道具がどう失敗しても、文書は見せられるようにする。
 pub struct Engines<'a>(pub &'a [(&'a str, Engine)]);

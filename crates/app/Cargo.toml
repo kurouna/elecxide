@@ -16,7 +16,10 @@ platform.workspace = true
 ui-gpui.workspace = true
 
 [dev-dependencies]
+constants.workspace = true
+document.workspace = true
 editor.workspace = true
+style.workspace = true
 tempfile.workspace = true
 
 [lints]
