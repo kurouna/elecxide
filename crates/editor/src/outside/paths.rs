@@ -17,6 +17,14 @@ pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
     clean(&joined)
 }
 
+/// 打ち込んだフォルダ。ネットワークの上のものなら `None`。
+///
+/// 打った文字でも確かめる。書きかけの `\\host` は、絶対パスにするとこの計算機の中に見える。
+pub(crate) fn resolve_nearby(input: &str, base: &Path, env: &Environment) -> Option<PathBuf> {
+    let is_near = |path: &Path| !is_network(path);
+    is_near(Path::new(input.trim())).then(|| resolve(input, base, env)).filter(|dir| is_near(dir))
+}
+
 /// 区切りを OS のものにそろえ、`.` と `..` を畳む。
 pub(crate) fn clean(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -86,7 +94,6 @@ pub(crate) fn split_name(input: &str) -> (&str, &str) {
 }
 
 /// `\\host\share` の形。Windows は触るだけで相手に認証情報を送るので、自動では触らない。
-pub fn is_network(path: &str) -> bool {
-    let mut chars = path.chars();
-    matches!((chars.next(), chars.next()), (Some('\\' | '/'), Some('\\' | '/')))
+pub fn is_network(path: impl AsRef<Path>) -> bool {
+    matches!(path.as_ref().as_os_str().as_encoded_bytes(), [b'\\' | b'/', b'\\' | b'/', ..])
 }

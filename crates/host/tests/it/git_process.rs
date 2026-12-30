@@ -78,6 +78,25 @@ fn changes_are_seen_recorded_and_taken_back() {
     assert!(text.ends_with("+one\n+two\n"), "最初のコミットも見られる: {text}");
 }
 
+/// コミットや名前が、git への指図として読まれない。
+#[test]
+fn names_are_never_taken_for_options() {
+    let dir = repository();
+    let root = dir.path();
+    let orders = ["--output=made", "-Omade"];
+    for id in orders {
+        assert!(run(root, false, Operation::Files { commit: id.into() }).is_err(), "{id}");
+        assert!(run(root, false, diff("a.txt", Some(id), false)).is_err(), "{id}");
+    }
+    assert!(!root.join("made").exists());
+    // git は `-` を標準入力と読む
+    for name in ["-", "--output=made"] {
+        fs::write(root.join(name), "new\n").expect("write");
+        let text = run(root, false, diff(name, None, true)).expect("diff");
+        assert!(text.ends_with("@@ -0,0 +1 @@\n+new\n"), "{name}: {text}");
+    }
+}
+
 #[test]
 fn a_new_file_can_be_forgotten() {
     let dir = repository();
@@ -173,6 +192,50 @@ fn a_program_left_behind_does_not_hold_the_answer() {
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let started = Instant::now();
     run(dir.path(), true, Operation::Commit { message: "x".into() }).expect("commit");
+    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+}
+
+/// 片方の出力だけが多すぎても、もう片方が閉じるのを待たない。
+#[test]
+fn too_much_output_ends_even_a_write() {
+    let dir = repository();
+    hook(dir.path(), "pre-commit", "head -c 20000000 /dev/zero; sleep 30");
+    fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let stop = Stop::new(false);
+    let commit = Operation::Commit { message: "x".into() };
+    let (finished, watched) = std::sync::mpsc::channel::<()>();
+    let result = thread::scope(|scope| {
+        let stop = &stop;
+        scope.spawn(move || {
+            // 終わらなければ、試験のほうから止める
+            if watched.recv_timeout(Duration::from_secs(15)).is_err() {
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        let result = git_process::run(dir.path(), true, &commit, stop);
+        let _ = finished.send(());
+        result
+    });
+    assert_eq!(result, Err("Too much output from git".into()));
+}
+
+/// フックが説明を読まなくても、止められる。
+#[test]
+fn a_long_message_nobody_reads_does_not_block_stopping() {
+    let dir = repository();
+    hook(dir.path(), "pre-commit", "echo x > begun; sleep 30");
+    fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let stop = Stop::new(false);
+    let commit = Operation::Commit { message: "x".repeat(1_000_000) };
+    let started = Instant::now();
+    thread::scope(|scope| {
+        let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
+        while !dir.path().join("begun").exists() && started.elapsed() < Duration::from_secs(10) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
+    });
     assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
 }
 

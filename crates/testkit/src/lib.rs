@@ -107,6 +107,8 @@ pub struct Harness {
     pub held: Vec<Effect>,
     /// ファイル以外の頼みごと。
     pub effects: Vec<Effect>,
+    /// ネットワークの上のパスに触る頼みごと。
+    pub shares: Vec<String>,
     /// どのフォルダも、ここにいる作業ツリーとする。
     pub head: Option<git::Head>,
     /// git の代わり。頼まれたことと、信頼した保管庫かを受け取る。
@@ -152,6 +154,7 @@ impl Harness {
             hold: false,
             held: Vec::new(),
             effects: Vec::new(),
+            shares: Vec::new(),
             head: None,
             git: None,
             inner_tree: None,
@@ -294,6 +297,7 @@ impl Harness {
                 return;
             }
             for effect in effects {
+                self.note_share(&effect);
                 match effect {
                     Effect::Open { .. }
                     | Effect::Save(..)
@@ -324,6 +328,14 @@ impl Harness {
                     other => self.effects.push(other),
                 }
             }
+        }
+    }
+
+    fn note_share(&mut self, effect: &Effect) {
+        let shown = format!("{effect:?}");
+        let names_share = shown.contains("\"//") || shown.contains(r#""\\\\"#);
+        if names_share && !matches!(effect, Effect::Remember { .. }) {
+            self.shares.push(shown);
         }
     }
 

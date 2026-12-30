@@ -3,6 +3,7 @@
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use editor::{
     DirEntry, FileStamp, FileState, LoadedFile, OpenError, Renamed, SaveError, SaveGuard, SaveRequest,
@@ -94,15 +95,31 @@ fn follow_link(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+/// `target` と同じフォルダの、まだ無い一時ファイル。書いている間のものとも、前に残ったものとも重ならない。
+///
+/// 名前に元の名前を入れると、いちばん長い名前のファイルを書けなくなる。
+fn temporary_beside(target: &Path) -> io::Result<(PathBuf, File)> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    loop {
+        let n = NEXT.fetch_add(1, Relaxed);
+        let path = target.with_file_name(format!(".gpuixzy-{}-{n}.tmp", std::process::id()));
+        match File::create_new(&path) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            made => return made.map(|file| (path, file)),
+        }
+    }
+}
+
 /// 同じフォルダの一時ファイルに書き、ディスクに届いてから置き換える。
 pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io::Result<Metadata> {
     if old.is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
     }
-    let name = target.file_name().ok_or(ErrorKind::InvalidInput)?.to_string_lossy();
-    let temporary = target.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    if target.file_name().is_none() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let (temporary, mut file) = temporary_beside(target)?;
     let written = (|| {
-        let mut file = File::create(&temporary)?;
         file.write_all(bytes)?;
         if let Some(old) = old {
             file.set_permissions(old.permissions())?;
@@ -135,6 +152,17 @@ pub fn create(path: &Path, is_dir: bool) -> Result<PathBuf, String> {
     }
 }
 
+/// どちらも同じ 1 つのファイルを指す、違う書き方か。大文字と小文字だけを変えるときに、そうなる。
+///
+/// `from` が `to` へのリンクでも、たどった先は同じになる。そのときは、`to` という名前のものが別にある。
+fn is_another_spelling(from: &Path, to: &Path) -> bool {
+    let is_same = fs::canonicalize(to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|from| from == to));
+    let is_listed = |dir: &Path| {
+        fs::read_dir(dir).is_ok_and(|names| names.flatten().any(|e| Some(&*e.file_name()) == to.file_name()))
+    };
+    is_same && !to.parent().is_some_and(is_listed)
+}
+
 /// 名前を変える。行き先に別のファイルがあれば断る。
 pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
     let mut to = to.to_owned();
@@ -144,10 +172,7 @@ pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
         to.push(name);
     }
     let moved = fs::symlink_metadata(from).is_ok();
-    // 大文字と小文字だけを変えるときは、行き先が自分自身に見える
-    let is_itself =
-        moved && fs::canonicalize(&to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|f| f == to));
-    if !is_itself && fs::symlink_metadata(&to).is_ok() {
+    if fs::symlink_metadata(&to).is_ok() && !(moved && is_another_spelling(from, &to)) {
         return Err(format!("File already exists: {}", to.display()));
     }
     if moved {

@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::FileType;
 use std::io;
@@ -7,6 +9,7 @@ use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::rc::Rc;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -65,8 +68,10 @@ impl Tree {
     }
 
     pub fn kill(&self, child: &mut Child) {
-        // SAFETY: ハンドルは手放すまで生きている。
-        unsafe { TerminateJobObject(self.0, 1) };
+        if !self.0.is_null() {
+            // SAFETY: `spawn` が作ったハンドルで、手放すまで生きている。
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
         // もう終わっていれば、することが無い
         let _ = child.kill();
     }
@@ -165,16 +170,33 @@ pub fn ime_writes_japanese(window: &impl HasWindowHandle) -> Option<bool> {
     has_ime.then_some(writes)
 }
 
-type Notify = Box<dyn Fn()>;
+type Notify = Rc<dyn Fn()>;
 
-/// IME が切り替わるたびに `notify` を呼ぶ。ウィンドウが閉じるまで続く。
+thread_local! {
+    /// IME の切り替わりを知らせる相手。ウィンドウの番号で引く。
+    ///
+    /// OS に渡すのは番号だけにする。渡した先でいつ使われるかを、こちらでは決められない。
+    static LISTENERS: RefCell<HashMap<usize, Notify>> = RefCell::default();
+}
+
+/// IME が切り替わるたびに `notify` を呼ぶ。ウィンドウが閉じるまで続く。もう一度呼ぶと、前の分と替わる。
 ///
 /// メッセージの途中で呼ぶので、`notify` は知らせを置くだけにする。
 pub fn on_ime_change(window: &impl HasWindowHandle, notify: impl Fn() + 'static) {
     let Some(hwnd) = hwnd(window) else { return };
-    let notify: *mut Notify = Box::into_raw(Box::new(Box::new(notify)));
-    // SAFETY: `hwnd` は生きているウィンドウ。`notify` は `watch_ime` が、ウィンドウの消えるときに片付ける。
-    unsafe { SetWindowSubclass(hwnd, Some(watch_ime), 1, notify as usize) };
+    // SAFETY: `watch_ime` は渡した数を使わず、ウィンドウが消えるときに自分を外す。消えたウィンドウなら失敗する。
+    if unsafe { SetWindowSubclass(hwnd, Some(watch_ime), 1, 0) } != 0 {
+        listen(hwnd, Some(Rc::new(notify)));
+    }
+}
+
+fn listen(hwnd: HWND, notify: Option<Notify>) {
+    let old = LISTENERS.with_borrow_mut(|all| match notify {
+        Some(notify) => all.insert(hwnd as usize, notify),
+        None => all.remove(&(hwnd as usize)),
+    });
+    // 前の相手の片付けがまたここを呼んでも、もう借りていない
+    drop(old);
 }
 
 /// SAFETY: `on_ime_change` が登録したものだけが、OS から呼ばれる。
@@ -184,23 +206,23 @@ unsafe extern "system" fn watch_ime(
     w: WPARAM,
     l: LPARAM,
     id: usize,
-    notify: usize,
+    _: usize,
 ) -> LRESULT {
-    let notify = notify as *mut Notify;
     // SAFETY: 引数はそのまま次へ渡す。
     let result = unsafe { DefSubclassProc(hwnd, message, w, l) };
     let is_switch =
         message == WM_IME_NOTIFY && matches!(u32::try_from(w), Ok(IMN_SETOPENSTATUS | IMN_SETCONVERSIONMODE));
     if is_switch || message == WM_INPUTLANGCHANGE {
-        // SAFETY: `notify` は下で片付けるまで生きている。
-        unsafe { (*notify)() };
+        // 呼んでいる間にウィンドウが消えてもよいように、自分でも持っておく
+        let notify = LISTENERS.with_borrow(|all| all.get(&(hwnd as usize)).cloned());
+        if let Some(notify) = notify {
+            notify();
+        }
     }
     if message == WM_NCDESTROY {
-        // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。`notify` は `on_ime_change` が作ったもの。
-        unsafe {
-            RemoveWindowSubclass(hwnd, Some(watch_ime), id);
-            drop(Box::from_raw(notify));
-        }
+        // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。
+        unsafe { RemoveWindowSubclass(hwnd, Some(watch_ime), id) };
+        listen(hwnd, None);
     }
     result
 }

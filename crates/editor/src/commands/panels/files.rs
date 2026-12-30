@@ -223,7 +223,9 @@ impl Builder<'_> {
         if steps > 0 {
             e.features.panels.set_open(target.clone(), true);
         }
-        let is_open = e.features.panels.is_open(&target, depth == 0);
+        // ネットワークの上のものは、使う人が開くまで調べない
+        let opens_itself = depth == 0 && !paths::is_network(dir);
+        let is_open = e.features.panels.is_open(&target, opens_itself);
         let face = if depth == 0 { Face::Heading } else { Face::Function };
         self.node(dir, name, Some(face), target, More { depth, is_open: Some(is_open), ..More::default() });
         if !is_open {
@@ -298,6 +300,10 @@ impl Editor {
     }
 
     fn add_folder(&mut self, dir: PathBuf) {
+        if paths::is_network(&dir) {
+            // 今、使う人が選んだものは調べてよい
+            self.features.panels.set_open(Target::Folder(dir.clone()), true);
+        }
         let mut folders = self.features.tree.folders.clone();
         if !folders.contains(&dir) {
             folders.push(dir.clone());

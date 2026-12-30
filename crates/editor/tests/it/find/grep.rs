@@ -241,5 +241,5 @@ fn network_folders_are_not_searched() {
     let mut h = Harness::new("|");
     let args = ["x", "", r"\\server\share"].map(String::from).to_vec();
     let outcome = h.editor.execute("grep", None, args, &mut h.host);
-    assert_eq!(outcome, Outcome::Failed("Network folders are not searched".into()));
+    assert_eq!(outcome, Outcome::Failed("Network folders are not listed".into()));
 }

@@ -27,6 +27,7 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
+raw-window-handle.workspace = true
 tempfile.workspace = true
 
 # unsafe を許すのはこのクレートだけなので、共通の設定を使わない

@@ -43,6 +43,27 @@ fn what_an_operation_does_and_what_it_runs_agree() {
     }
 }
 
+/// 名前は、どれも指図の終わりの印より後ろに置く。
+#[test]
+fn names_come_after_the_end_of_options() {
+    let name = "--output=x".to_owned();
+    let named = [
+        Operation::Files { commit: name.clone() },
+        Operation::Diff { commit: Some(name.clone()), path: name.clone(), is_new: false },
+        Operation::Diff { commit: None, path: name.clone(), is_new: false },
+        Operation::Diff { commit: None, path: name.clone(), is_new: true },
+        Operation::Push { publish: Some(name.clone()) },
+        Operation::Restore { path: name.clone() },
+        Operation::Forget { path: name.clone(), from: Some(name.clone()) },
+        Operation::Tag { name },
+    ];
+    for step in named.iter().flat_map(Operation::steps) {
+        let end = step.args.iter().position(|a| a == "--" || a == "--end-of-options");
+        let options = &step.args[..end.unwrap_or(step.args.len())];
+        assert!(!options.iter().any(|a| a.starts_with("--output")), "{:?}", step.args);
+    }
+}
+
 #[test]
 fn an_untrusted_repository_cannot_run_anything_while_it_is_read() {
     let of =

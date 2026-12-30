@@ -23,7 +23,7 @@ const FOREIGN: &[&str] =
 
 /// 標準出力か、1 行で伝える失敗の理由。
 pub fn run(root: &Path, is_trusted: bool, operation: &Operation, stop: &Stop) -> Result<String, String> {
-    if is_network(&root.to_string_lossy()) || !root.is_dir() {
+    if is_network(root) || !root.is_dir() {
         return Err("Not a folder of this computer".into());
     }
     if !is_trusted && !operation.is_read() {
@@ -50,7 +50,7 @@ fn check(root: &Path, stop: &Stop) -> Result<(), String> {
     let step = Step { args, input: None, tells_differences: false };
     let config =
         one(root, false, &step, Some(READ_TIMEOUT), stop).map_err(|_| safety::UNREADABLE.to_owned())?;
-    let risky = safety::risky_keys(&config, is_network);
+    let risky = safety::risky_keys(&config, |path| is_network(path));
     if risky.is_empty() { Ok(()) } else { Err(safety::refusal(&risky)) }
 }
 
@@ -76,9 +76,9 @@ fn one(
     }
     hide_console(&mut command);
     let (mut child, tree) = Tree::spawn(&mut command).map_err(|e| format!("Cannot run git: {e}"))?;
-    if let Some(mut input) = child.stdin.take() {
-        // 途中で終わった git は、読まずに閉じる。その理由は後で分かる
-        let _ = input.write_all(step.input.as_deref().unwrap_or_default().as_bytes());
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), step.input.clone()) {
+        // 読まれるのをここで待つと、止められなくなる。途中で終わった git は読まずに閉じるが、理由は後で分かる
+        thread::spawn(move || pipe.write_all(input.as_bytes()));
     }
     let (output, errors) = collect(&mut child, &tree, limit, stop)?;
     let status = child.wait().map_err(|e| format!("Cannot run git: {e}"))?;
@@ -89,8 +89,14 @@ fn one(
     }
 }
 
-/// 1 つの出力を裏で読み続ける。終わりまで読んだら `done` に知らせる。
-fn read_on(pipe: Option<impl Read + Send + 'static>, done: Sender<()>) -> Arc<Mutex<Vec<u8>>> {
+/// 1 つの出力を読むのをやめた訳。
+enum Pipe {
+    Ended,
+    TooMuch,
+}
+
+/// 1 つの出力を裏で読み続け、読み終えたら `done` に知らせる。
+fn read_on(pipe: Option<impl Read + Send + 'static>, done: Sender<Pipe>) -> Arc<Mutex<Vec<u8>>> {
     let bytes = Arc::new(Mutex::new(Vec::new()));
     let shared = bytes.clone();
     thread::spawn(move || {
@@ -101,11 +107,12 @@ fn read_on(pipe: Option<impl Read + Send + 'static>, done: Sender<()>) -> Arc<Mu
             let mut bytes = shared.lock().unwrap_or_else(PoisonError::into_inner);
             bytes.extend(&chunk[..n]);
             if bytes.len() > OUTPUT_MAX {
+                let _ = done.send(Pipe::TooMuch);
                 return;
             }
         }
         // 待つのをやめた後なら、受け取る人がいない
-        let _ = done.send(());
+        let _ = done.send(Pipe::Ended);
     });
     bytes
 }
@@ -132,8 +139,9 @@ fn collect(
             return Ok((text(&output), text(&errors)));
         }
         match done.recv_timeout(POLL) {
-            Ok(()) => left -= 1,
-            Err(RecvTimeoutError::Disconnected) => break "Too much output from git",
+            Ok(Pipe::Ended) => left -= 1,
+            Ok(Pipe::TooMuch) => break "Too much output from git",
+            Err(RecvTimeoutError::Disconnected) => break "Cannot read what git says",
             Err(RecvTimeoutError::Timeout) if stop.load(Relaxed) => break "Stopped",
             Err(RecvTimeoutError::Timeout) if limit.is_some_and(|limit| started.elapsed() > limit) => {
                 break "git did not answer in time";

@@ -53,3 +53,34 @@ fn watched_folders_can_still_be_renamed() {
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");
     assert_eq!(told.recv_timeout(LIMIT), Ok(()));
 }
+
+#[test]
+fn letting_go_ends_the_watch() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (watcher, told) = start();
+    watcher.watch(vec![dir.path().to_owned()]);
+    drop(watcher);
+    assert_eq!(told.recv_timeout(LIMIT), Err(RecvTimeoutError::Disconnected), "裏のスレッドも終わる");
+}
+
+/// 打ち込んだ大文字と小文字は、ディスクの上のものと違うことがある。
+#[test]
+fn a_folder_is_watched_however_it_is_written() {
+    if !platform::IGNORE_PATH_CASE {
+        return;
+    }
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::create_dir(dir.path().join("Sub")).expect("dir");
+    let (watcher, told) = start();
+    watcher.watch(vec![dir.path().to_owned(), dir.path().join("sub")]);
+    let ready = dir.path().join("a.txt");
+    while told.recv_timeout(Duration::from_millis(300)).is_err() {
+        fs::write(&ready, "x").expect("write");
+    }
+    while told.recv_timeout(QUIET).is_ok() {}
+    fs::write(dir.path().join("Sub").join("x.txt"), "x").expect("write");
+    // 中のフォルダの時刻が変わった知らせだけでは、足りない OS がある
+    while told.recv_timeout(QUIET).is_ok() {}
+    fs::write(dir.path().join("Sub").join("x.txt"), "xyz").expect("write");
+    assert_eq!(told.recv_timeout(LIMIT), Ok(()));
+}

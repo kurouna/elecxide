@@ -14,9 +14,11 @@ const DOT_GIT: &str = ".git";
 
 /// `dir` を含む作業ツリーのいちばん上。無ければ `dir`。
 pub fn root(dir: &Path) -> PathBuf {
+    if is_network(dir) {
+        return dir.to_owned();
+    }
     let is_tree = |dir: &&Path| fs::symlink_metadata(dir.join(DOT_GIT)).is_ok();
-    let found = dir.ancestors().find(is_tree).filter(|_| !is_network(&dir.to_string_lossy()));
-    found.unwrap_or(dir).to_owned()
+    dir.ancestors().find(is_tree).unwrap_or(dir).to_owned()
 }
 
 pub fn project(dir: &Path) -> Project {
@@ -39,7 +41,7 @@ fn git_dir(root: &Path) -> Option<PathBuf> {
 }
 
 fn is_plain_dir(path: &Path) -> bool {
-    !is_network(&path.to_string_lossy()) && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+    !is_network(path) && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
 }
 
 /// git に読ませても、この保管庫の中か、この計算機の中のフォルダだけで済むか。

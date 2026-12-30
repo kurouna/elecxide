@@ -30,10 +30,8 @@ pub(super) const fn directory(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(
         |ask, typed| {
             let e = ask.editor;
-            if paths::is_network(typed.trim()) {
-                return Err("Network folders are not searched".into());
-            }
-            Ok(paths::resolve(&typed, &e.base_dir(), &e.env).to_string_lossy().into_owned())
+            let dir = paths::resolve_nearby(&typed, &e.base_dir(), &e.env);
+            Ok(dir.ok_or("Network folders are not listed")?.to_string_lossy().into_owned())
         },
     )
 }

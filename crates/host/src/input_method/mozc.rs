@@ -116,7 +116,9 @@ fn to_reply(output: &Sexp) -> Reply {
 impl Drop for Mozc {
     /// セッションを閉じると学習が保存される。書き終えて終わるのを待ち、終わらなければ止める。
     fn drop(&mut self) {
-        let _ = self.ask(&format!("DeleteSession {}", self.session), KEY_TIMEOUT);
+        if !self.session.is_empty() {
+            let _ = self.ask(&format!("DeleteSession {}", self.session), KEY_TIMEOUT);
+        }
         self.stdin = None;
         let deadline = Instant::now() + EXIT_TIMEOUT;
         while Instant::now() < deadline {

@@ -261,10 +261,9 @@ impl Editor {
 
     fn file_candidates(&mut self, typed: &str) -> Vec<Candidate> {
         let (dir, name) = paths::split_name(typed);
-        if paths::is_network(dir) {
+        let Some(dir) = paths::resolve_nearby(dir, &self.base_dir(), &self.env) else {
             return Vec::new();
-        }
-        let dir = paths::resolve(dir, &self.base_dir(), &self.env);
+        };
         let Some(mb) = self.mode.prompt() else { return Vec::new() };
         if mb.listing.as_ref().is_none_or(|l| l.dir != dir) {
             if let Some(old) = mb.listing.as_ref().map(|l| l.request) {

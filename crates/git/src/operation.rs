@@ -89,6 +89,7 @@ impl Operation {
                 "-M",
                 "-m",
                 "--first-parent",
+                "--end-of-options",
                 commit,
                 "--",
             ])],
@@ -99,12 +100,14 @@ impl Operation {
                 "--first-parent",
                 "--no-color",
                 &format!("-U{DIFF_CONTEXT}"),
+                "--end-of-options",
                 commit,
                 "--",
                 &exact(path),
             ])],
             Self::Diff { commit: None, path, is_new: true, .. } => {
-                let args = ["diff", "--no-color", "--no-index", "--", "/dev/null", path];
+                // `-` という名前のファイルを、標準入力と読ませない
+                let args = ["diff", "--no-color", "--no-index", "--", "/dev/null", &format!("./{path}")];
                 vec![Step { tells_differences: true, ..step(args) }]
             }
             Self::Diff { commit: None, path, .. } => {

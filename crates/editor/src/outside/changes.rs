@@ -32,10 +32,7 @@ impl Editor {
         let files = self.buffers.iter().filter(|(_, b)| b.path.is_some()).filter_map(|(_, b)| b.dir());
         let used = self.buffers.iter().filter_map(|(_, b)| self.projects.get(b.dir()?));
         let repositories = used.filter_map(|p| p.git_dir.as_deref());
-        let dirs = files
-            .chain(repositories)
-            .chain(self.tree_dirs())
-            .filter(|dir| !paths::is_network(&dir.to_string_lossy()));
+        let dirs = files.chain(repositories).chain(self.tree_dirs()).filter(|dir| !paths::is_network(dir));
         let dirs: BTreeSet<&Path> = dirs.collect();
         if !dirs.iter().copied().eq(self.changes.watched.iter().map(PathBuf::as_path)) {
             self.changes.watched = dirs.into_iter().map(Path::to_owned).collect();
@@ -50,7 +47,7 @@ impl Editor {
             return;
         }
         let known = self.buffers.iter().filter_map(|(id, b)| Some((id, b.path.clone()?, b.stamp?)));
-        let known = known.filter(|(_, path, _)| !paths::is_network(&path.to_string_lossy()));
+        let known = known.filter(|(_, path, _)| !paths::is_network(path));
         let (asked, paths): (Vec<_>, Vec<_>) = known.map(|(id, path, stamp)| ((id, stamp), path)).unzip();
         if asked.is_empty() {
             return;

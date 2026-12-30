@@ -68,6 +68,35 @@ fn a_failed_save_leaves_the_file_alone() {
     assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1);
 }
 
+/// 同じファイルを同時に書いても、どれか 1 つの内容になる。前に残った一時ファイルにも邪魔されない。
+#[test]
+fn saving_at_the_same_time_never_mixes() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    let texts: Vec<String> = (0..8).map(|n| n.to_string().repeat(200_000)).collect();
+    for _ in 0..5 {
+        std::thread::scope(|scope| {
+            for text in &texts {
+                scope.spawn(|| {
+                    // 置き換える瞬間が重なると、OS が断ることはある
+                    let _ = save(&request(&path, text, SaveGuard::Overwrite));
+                });
+            }
+        });
+        let written = fs::read_to_string(&path).expect("read");
+        assert!(texts.contains(&written), "{} bytes", written.len());
+        assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1);
+    }
+}
+
+#[test]
+fn a_file_with_the_longest_name_can_be_saved() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a".repeat(250));
+    save(&request(&path, "x", SaveGuard::Absent)).expect("saved");
+    assert_eq!(fs::read_to_string(&path).expect("read"), "x");
+}
+
 #[test]
 fn folders_come_first() {
     let dir = tempfile::tempdir().expect("dir");
@@ -108,4 +137,24 @@ fn files_and_folders_are_made_but_never_over_others() {
     let folder = dir.path().join("c");
     assert_eq!(create(&folder, true), Ok(folder.clone()));
     assert!(folder.is_dir());
+}
+
+/// `from` が `to` へのリンクだと、どちらも同じファイルに見える。
+#[test]
+fn renaming_a_link_does_not_replace_its_target() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (file, link) = (dir.path().join("a.txt"), dir.path().join("link.txt"));
+    fs::write(&file, "a").expect("write");
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(&file, &link);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&file, &link);
+    if made.is_err() {
+        // Windows は、開発者モードでなければリンクを作らせない
+        eprintln!("skipped: links cannot be made here");
+        return;
+    }
+    assert!(rename(&link, &file).is_err());
+    assert_eq!(fs::read_to_string(&file).expect("read"), "a");
+    assert!(fs::symlink_metadata(&file).expect("metadata").is_file(), "リンクに置き換わらない");
 }

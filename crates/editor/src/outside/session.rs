@@ -11,6 +11,7 @@ use crate::editor::Editor;
 use crate::event::{OpenError, Reply};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::outside::jobs::Answer;
+use crate::outside::paths;
 use crate::window::layout::{Axis, Content, Layout, WindowId};
 
 const SESSION: &str = "session";
@@ -90,7 +91,9 @@ impl Editor {
                 return Some(Layout { weight, content: Content::Split(axis, children) });
             }
         }
-        let file = value.get("file")?.as_str().and_then(|path| self.buffer_visiting(Path::new(path)));
+        // ネットワークの上のファイルは名前だけを出しておき、使う人が選んだときに読む
+        let file = value.get("file")?.as_str().filter(|path| !paths::is_network(path));
+        let file = file.and_then(|path| self.buffer_visiting(Path::new(path)));
         shown.push(file.unwrap_or_else(|| self.scratch()));
         Some(Layout { weight, content: Content::Window(WindowId(shown.len() as u32 - 1)) })
     }
