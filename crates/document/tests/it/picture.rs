@@ -210,6 +210,7 @@ fn a_photo_inside_a_drawing_has_the_same_limits() {
         assert!(kept(&format!("{start}{turn}{end}")), "折り返して書いたもの: {turn:?}");
     }
     assert!(!kept(&format!("{start}&#65;{end}")));
+    assert!(kept(&small.replace("data:image/png;base64", "DATA:Image/PNG;Base64")));
     // 頭だけを確かめる。後ろがどれだけ長くてもよい
     let long = format!("{small}{}", ("A".repeat(75) + "&#10;").repeat(40_000));
     assert!(kept(&long));

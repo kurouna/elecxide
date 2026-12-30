@@ -490,6 +490,8 @@ pub mod preview {
     pub const BAR_COLUMNS: f32 = 0.3;
     /// 引用や並びの入れ子の上限。これより深いものは、ここの深さに並べる。
     pub const MAX_DEPTH: usize = 32;
+    /// SVG の入れ子の上限。描く側は再帰でたどるので、これより深いものは `DRAWING_STACK` を使い切りうる。
+    pub const MAX_DRAWING_DEPTH: usize = 256;
 }
 
 /// 色分け。

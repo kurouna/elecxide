@@ -5,11 +5,29 @@ use constants::preview::PICTURE_HEAD_BYTES;
 use super::{Picture, raster};
 
 impl Picture {
-    /// `data:` の後ろ。
-    pub fn embedded(data: &str) -> Option<Self> {
-        let (_, text) = data.split_once(";base64,")?;
-        Self::read(&base64(text)?)
+    /// 画像のある所に、画像そのものが書いてあるか。
+    pub fn is_embedded(source: &str) -> bool {
+        without_case(source, "data:").is_some()
     }
+
+    /// `is_embedded` のもの。
+    pub fn embedded(source: &str) -> Option<Self> {
+        Self::read(&base64(parts(source)?.1)?)
+    }
+}
+
+/// 種類と、base64 で書かれた中身。
+fn parts(url: &str) -> Option<(&str, &str)> {
+    const MARK: &str = ";base64";
+    let (kind, text) = without_case(url, "data:")?.split_once(',')?;
+    let (kind, mark) = kind.split_at_checked(kind.len().checked_sub(MARK.len())?)?;
+    mark.eq_ignore_ascii_case(MARK).then_some((kind, text))
+}
+
+/// 大文字と小文字を区別せずに、頭を除く。
+fn without_case<'a>(text: &'a str, head: &str) -> Option<&'a str> {
+    let (found, rest) = text.split_at_checked(head.len())?;
+    found.eq_ignore_ascii_case(head).then_some(rest)
 }
 
 /// SVG の中に書き込まれた、画素に開いてよい写真か。
@@ -23,10 +41,12 @@ fn head(url: &str) -> Option<Vec<u8>> {
     /// 折り返しを、文字参照で書く道具がある。
     const BREAKS: [&str; 6] = ["&#10;", "&#xA;", "&#xa;", "&#13;", "&#xD;", "&#xd;"];
     const MOST: usize = PICTURE_HEAD_BYTES / 3 * 4;
-    let (kind, text) = url.strip_prefix("data:image/")?.split_once(";base64,")?;
-    let is_photo = matches!(kind.split(';').next(), Some("png" | "jpeg" | "jpg" | "gif" | "webp"));
+    let (kind, text) = parts(url)?;
+    let kind = kind.to_ascii_lowercase();
+    let is_photo =
+        ["png", "jpeg", "jpg", "gif", "webp"].contains(&kind.split(';').next()?.strip_prefix("image/")?);
     // 文字参照や `#` があると、描く側では、区切りの所が違ってくる
-    if !is_photo || kind.contains(['&', '#', ',']) {
+    if !is_photo || kind.contains(['&', '#']) {
         return None;
     }
     let head = if text.len() > MOST {
@@ -39,11 +59,17 @@ fn head(url: &str) -> Option<Vec<u8>> {
     base64(&BREAKS.iter().fold(head.to_owned(), |head, mark| head.replace(mark, "")))
 }
 
+/// 途中の空白は読み飛ばす。終わりの `=` の後ろには、空白のほかは書けない。
 fn base64(text: &str) -> Option<Vec<u8>> {
     let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
-    let (mut held, mut bits) = (0u32, 0);
-    for c in text.trim_end_matches('=').bytes().filter(|c| !c.is_ascii_whitespace()) {
+    let (mut held, mut bits, mut has_ended) = (0u32, 0, false);
+    for c in text.bytes().filter(|c| !c.is_ascii_whitespace()) {
         let value = match c {
+            b'=' => {
+                has_ended = true;
+                continue;
+            }
+            _ if has_ended => return None,
             b'A'..=b'Z' => c - b'A',
             b'a'..=b'z' => c - b'a' + 26,
             b'0'..=b'9' => c - b'0' + 52,

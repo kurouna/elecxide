@@ -1,6 +1,6 @@
 //! 1 つの段落か見出しか欄の中の、飾りとリンクと画像のある文字。
 
-use document::{Content, Rich};
+use document::{Content, Picture, Rich};
 use style::Face;
 
 /// 組み立てている途中の文字。
@@ -234,7 +234,7 @@ pub fn is_space(c: char) -> bool {
 }
 
 fn name_of(source: &str) -> String {
-    if source.starts_with("data:") {
+    if Picture::is_embedded(source) {
         return "image".into();
     }
     source.rsplit(['/', '\\']).find(|s| !s.trim().is_empty()).unwrap_or("image").to_owned()

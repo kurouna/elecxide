@@ -16,10 +16,10 @@ pub struct Folder<'a>(pub Option<&'a Path>);
 
 impl Fetch for Folder<'_> {
     fn fetch(&self, source: &str, known: Option<&Figure>) -> Figure {
-        if let Some(data) = source.strip_prefix("data:") {
+        if Picture::is_embedded(source) {
             // 書かれたものがそのまま中身なので、変わらない
             let shown = || {
-                let picture = Picture::embedded(data).map(Arc::new);
+                let picture = Picture::embedded(source).map(Arc::new);
                 picture.ok_or_else(|| Unseen::Broken("Cannot show the embedded picture".into()))
             };
             return known.cloned().unwrap_or_else(|| Figure { file: None, shown: shown() });
@@ -45,11 +45,11 @@ impl Fetch for Folder<'_> {
 }
 
 fn open(file: &File, mark: &FileMark) -> Option<Picture> {
-    let start = head(file, PICTURE_HEAD_BYTES)?;
+    let start = read_to(file, Vec::new(), PICTURE_HEAD_BYTES)?;
     let is_small = mark.len <= MAX_PICTURE_BYTES as u64;
     match Picture::in_file(&mark.place, &start) {
         Some(picture) => Some(picture).filter(|picture| is_small || picture.format == PictureFormat::Gif),
-        None if is_small => Picture::read(&[start, head(file, MAX_PICTURE_BYTES)?].concat()),
+        None if is_small => Picture::read(&whole(file, start)?),
         None => None,
     }
 }
@@ -58,27 +58,29 @@ fn open(file: &File, mark: &FileMark) -> Option<Picture> {
 ///
 /// 並べてから画面に出るまでに、ファイルも、そこへの道も替わりうるので、見つけたときと同じことを確かめ直す。
 pub fn load(picture: &Picture) -> Option<Vec<u8>> {
-    let read = |limit: usize| match &picture.source {
-        PictureSource::Bytes(bytes) => Some(bytes.to_vec()),
-        PictureSource::File(place) => {
-            let (file, _) = local::open_at(&place.base, &place.path)?;
-            let bytes = head(&file, limit)?;
-            Picture::in_file(place, &bytes).filter(|now| now.format == picture.format)?;
-            Some(bytes)
-        }
+    let place = match &picture.source {
+        PictureSource::Bytes(bytes) if picture.format == PictureFormat::Gif => return first_frame(bytes),
+        PictureSource::Bytes(bytes) => return Some(bytes.to_vec()),
+        PictureSource::File(place) => place,
     };
-    if picture.format == PictureFormat::Gif {
-        // 動く絵は大きいが、要るのは最初のコマだけ
-        return [PICTURE_HEAD_BYTES, MAX_PICTURE_BYTES]
-            .into_iter()
-            .find_map(|limit| first_frame(&read(limit)?));
+    let (file, _) = local::open_at(&place.base, &place.path)?;
+    let start = read_to(&file, Vec::new(), PICTURE_HEAD_BYTES)?;
+    Picture::in_file(place, &start).filter(|now| now.format == picture.format)?;
+    if picture.format != PictureFormat::Gif {
+        return whole(&file, start);
     }
-    read(MAX_PICTURE_BYTES)
+    // 動く絵は大きいが、要るのは最初のコマだけ
+    first_frame(&start).or_else(|| first_frame(&read_to(&file, start, MAX_PICTURE_BYTES)?))
 }
 
-/// 続きから `limit` バイトまで。
-fn head(file: &File, limit: usize) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    file.take(limit as u64).read_to_end(&mut bytes).ok()?;
+/// 読んだ `start` と、その続きのすべて。大きすぎれば、途中まででは見せずに `None`。
+fn whole(file: &File, start: Vec<u8>) -> Option<Vec<u8>> {
+    read_to(file, start, MAX_PICTURE_BYTES + 1).filter(|bytes| bytes.len() <= MAX_PICTURE_BYTES)
+}
+
+/// 読んだ `bytes` に続けて、合わせて `most` バイトまで。
+fn read_to(mut file: &File, mut bytes: Vec<u8>, most: usize) -> Option<Vec<u8>> {
+    let rest = most.saturating_sub(bytes.len());
+    file.by_ref().take(rest as u64).read_to_end(&mut bytes).ok()?;
     Some(bytes)
 }

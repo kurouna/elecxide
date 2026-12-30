@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use constants::preview::MAX_PICTURE_BYTES;
 use document::{Fetch, Figure, Picture, PictureFormat, PictureSource, Unseen};
 use host::local;
 use host::worker::preview::figures::{Folder, load};
@@ -61,6 +62,20 @@ fn a_picture_written_in_the_document_is_read() {
     let gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
     let picture = fetch(Path::new("C:/none"), gif).expect("a picture");
     assert_eq!((picture.format, picture.width), (PictureFormat::Gif, 1.));
+    // 大文字でも、折り返してあっても、同じもの
+    let (kind, text) = gif.split_once(',').expect("data");
+    let folded = text.replace("AAAA", "AA\n  AA");
+    for source in [
+        format!("DATA:Image/GIF;BASE64,{text}"),
+        format!("{kind},{folded}\n"),
+        // 1 バイトの余りには `==` が付く
+        format!("{kind},{text}Ow==\n"),
+        format!("{kind},{text}Ow= = "),
+        format!("{kind},{text}Ow"),
+    ] {
+        assert_eq!(fetch(Path::new("C:/none"), &source).expect(&source).format, PictureFormat::Gif);
+    }
+    assert!(fetch(Path::new("C:/none"), &format!("{kind},Ow=={text}")).is_err());
     for source in ["data:image/png;base64,AAAA", "data:image/png,x", "data:;base64,!!", "data:"] {
         assert!(matches!(fetch(Path::new("C:/none"), source), Err(Unseen::Broken(_))), "{source}");
     }
@@ -159,6 +174,14 @@ fn a_file_that_changed_is_measured_again() {
         fs::write(docs.join("a.png"), bytes).expect("write");
         assert_eq!(load(&picture), None);
     }
+    // 上限を超えたら、途中まで読んだものを渡さない
+    let grown = fs::File::create(docs.join("a.png")).expect("create");
+    std::io::Write::write_all(&mut &grown, &png(1)).expect("write");
+    for (len, is_shown) in [(MAX_PICTURE_BYTES as u64, true), (MAX_PICTURE_BYTES as u64 + 1, false)] {
+        grown.set_len(len).expect("len");
+        assert_eq!(load(&picture).map(|bytes| bytes.len() as u64), is_shown.then_some(len));
+    }
+    drop(grown);
     fs::remove_file(docs.join("a.png")).expect("remove");
     assert_eq!(load(&picture), None);
 }

@@ -1,10 +1,9 @@
 //! SVG を、描くだけで外に触らないものにし、大きさを読む。
 
+use constants::preview::MAX_DRAWING_DEPTH;
+
 use super::embedded;
 use super::markup::{Attribute, Tag, each_tag};
-
-/// 描く側は再帰でたどる。これより深いものは、スタックを使い切って編集器ごと落とす。
-const MAX_NESTING: usize = 256;
 
 /// 描くだけで外のファイルに触らない SVG と、その大きさ。
 ///
@@ -25,7 +24,7 @@ pub(super) fn read(svg: &str) -> Option<(String, (f32, f32))> {
         root.get_or_insert_with(|| size(&tag));
     })?;
     kept.push_str(&svg[from..]);
-    let size = root.flatten().filter(|_| deepest <= MAX_NESTING)?;
+    let size = root.flatten().filter(|_| deepest <= MAX_DRAWING_DEPTH)?;
     Some((kept, size))
 }
 
