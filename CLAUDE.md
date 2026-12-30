@@ -37,7 +37,8 @@ cargo test --workspace
 - 向きは `crates/testkit/tests/it/main.rs` の `MAY_USE` が決める。クレートを足すときは、ここにも足す。
 - `gpui` は `ui-gpui` と `app`、`unsafe` と OS の分岐は `platform` だけ。
 - ファイル・子プロセス・スレッド・時計に触るのは `host` と `platform`、`ui-gpui`、`app` だけ。`editor` は `Effect` で頼む。
-- 機能の状態は、その機能のファイルだけが触る。ほかの機能を直接呼ばず、共通の口 (`Listing`、`PanelSpec`、`Picker`) を使う。
+- 機能の状態は、その機能のファイルだけが触る。ほかの機能を直接呼ばず、共通の口 (`Listing`、`PanelSpec`、`Picker`、`Thing`) を使う。
+- **何について頼まれたかを持ち運ぶ。** 問いの答えや裏の返事が届いた時に「今の行」「今の保管庫」を読み直さない。`subject`、行の `Thing`、返事の番号を使う。
 - Zed の `editor`、`rope`、`text`、`markdown`、`settings_ui` などは GPL-3.0。読み写さず、依存もしない。
 
 ## 速さとメモリ
@@ -50,6 +51,6 @@ cargo test --workspace
 ## 注意
 
 - `mozc_emacs_helper.exe` は、必ず `--profile_dir` に専用のフォルダを渡して起動する。渡さないと、利用者の Emacs の学習と辞書を使ってしまう。
-- UNC パス (`\\host\…`) を、利用者が開くと言う前に触らない。Windows が認証情報を送る。
+- UNC パス (`\\host\…`) を、利用者が開くと言う前に触らない。Windows が認証情報を送る。設定やリンクがそこを指していることもある。
 
 上の「ファイルとフォルダ」と「依存」は、行数・個数・置き場所まで `crates/testkit` の試験が見張る。
