@@ -15,9 +15,9 @@ use editor::{
 use text::LineEnding;
 
 use crate::analyst::Analyst;
-use crate::conversion::{self, ChooseEngine, Conversion, Said};
+use crate::disk::store;
+use crate::input_method::conversion::{self, ChooseEngine, Conversion, Said};
 use crate::process::control::Control;
-use crate::store;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
 use crate::worker::{self, Job, Worker};

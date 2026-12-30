@@ -5,22 +5,16 @@
 mod analyst;
 pub mod clipboard;
 mod clock;
-pub mod codec;
-mod conversion;
-pub mod files;
-pub mod folders;
+mod disk;
 pub mod input_method;
-pub mod local;
 pub mod process;
 pub mod repository;
-pub mod search;
 mod session;
 pub mod shelf;
-mod store;
 pub mod timers;
-pub mod watcher;
 pub mod worker;
 
 pub use clock::{now, seed};
-pub use conversion::{ChooseEngine, engine_of};
+pub use disk::{codec, files, folders, local, search, watcher};
+pub use input_method::conversion::{ChooseEngine, engine_of};
 pub use session::{Paths, Request, Session, Wake};

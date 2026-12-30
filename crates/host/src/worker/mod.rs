@@ -15,10 +15,9 @@ use constants::files::EXIT_TIMEOUT;
 use editor::{HostEvent, Request, SaveRequest, Task};
 use serde_json::Value;
 
-use crate::files;
+use crate::disk::{files, store};
 use crate::process::control::Control;
 use crate::session::Wake;
-use crate::store;
 
 pub(crate) enum Job {
     Open(Request, PathBuf),
