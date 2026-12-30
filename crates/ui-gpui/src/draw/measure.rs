@@ -236,4 +236,8 @@ impl Host for UiHost<'_> {
     fn now(&self) -> DateTime {
         host::now()
     }
+
+    fn seed(&self) -> u64 {
+        host::seed()
+    }
 }

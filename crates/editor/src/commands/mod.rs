@@ -1,5 +1,6 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod calc;
 mod diff;
 mod files;
 mod find;
@@ -57,6 +58,7 @@ const LAYOUT: Traits = WINDOWS.union(TEXT);
 
 const BUILT_IN: &[&[&[CommandSpec]]] = &[
     text::COMMANDS,
+    calc::COMMANDS,
     diff::COMMANDS,
     find::COMMANDS,
     lists::COMMANDS,
@@ -69,6 +71,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
+    calc: calc::Calc,
     dabbrev: Option<completion::Dabbrev>,
     pub(crate) diff: diff::Diff,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
@@ -109,6 +112,7 @@ pub const LAYERS: &[Layer] = &[
     Layer::REPLACE,
     Layer::JUMP,
     apropos::LAYER,
+    calc::LAYER,
     diff::LAYER,
     diff::EDIT_LAYER,
     diff::FOLDERS_LAYER,

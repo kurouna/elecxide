@@ -20,6 +20,6 @@ pub mod timers;
 pub mod watcher;
 mod worker;
 
-pub use clock::now;
+pub use clock::{now, seed};
 pub use conversion::{ChooseEngine, engine_of};
 pub use session::{Paths, Request, Session, Wake};

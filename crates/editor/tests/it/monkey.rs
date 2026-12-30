@@ -134,6 +134,11 @@ const KEYS: &[&str] = &[
     "M-n",
     "C-u M-! x Enter",
     "C-u M-| x Enter",
+    "C-x * q",
+    "C-x * e",
+    "C-x * t",
+    "C-x * x",
+    "C-u C-x * s",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。

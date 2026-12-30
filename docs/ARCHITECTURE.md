@@ -33,6 +33,7 @@ crates/
   text/                 本文: 永続ピース木、行と桁、文字・単語・文の境界、表示幅、検索、変更の記録
   style/                意味で表した色 (Face) と、配色
   transform/            本文を受けて編集の列を返すだけの計算: 字下げ、段落整形、矩形、整列、行の並べ替え、日時
+  calc/                 電卓: 数式、文章の中の数の読み取りと書き換え、統計、金融、整数論
   effects/              カーソルの点滅と演出の動き。渡された時刻から、描く図形を返す
   settings/             全設定の型と、その表
   syntax/               tree-sitter による色分けと、見出しの抜き出し
@@ -52,8 +53,9 @@ docs/  .github/workflows/
 
 ```
 app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform }
-editor → { transform, settings, git, compare, shell }            settings → { style, effects }
+editor → { transform, settings, git, compare, shell, calc }            settings → { style, effects }
 syntax → { text, style }    effects → style    transform → text → constants
+calc → constants
 ```
 
 `editor/src` と `ui-gpui/src` の中は役割で分ける。
@@ -62,7 +64,7 @@ syntax → { text, style }    effects → style    transform → text → consta
 |:---|:---|
 | `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
 | `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`diff/`、`files/`。1 分野 1 ファイル |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`files/`。1 分野 1 ファイル |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
@@ -415,7 +417,7 @@ elecxzy と意図して変えた挙動と、まだ採っていないテストは
    project-find-file、設定、最近のファイルと前の位置
 3. (済) 骨組みの作り直し: 状態の分割、設定の表、差し込み、サイドバー、タブ、押せる所、演出の層
 4. (済) 自動保存と外での変更の取り込み、セッション復元、サイドバーの中身 (ファイルツリー、アウトライン、Git、undo)、設定画面
-5. diff (済)、シェルと AI エージェントの CLI (済)、電卓、プレビュー、AI コーディングエージェントのサイドバー (11 章)、翻訳、プラグイン
+5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー、AI コーディングエージェントのサイドバー (11 章)、翻訳、プラグイン
 
 ## 11. 後の機能が載る所
 
@@ -427,7 +429,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | 段落整形、整列、字下げ、矩形 (済) | `transform` の関数 | `commands` の表に 1 行 |
 | 折り返し (済) | `text::wrap` (行 → 段の切れ目) | `display` だけ |
 | grep、occur、一覧 (済) | `host::search`、`Page` | `Listing` + `Layer` を 1 つ |
-| 電卓 | 独立したクレート | `commands` の表に 1 行 |
+| 電卓 (済) | `calc` の関数。書き換えは変わる所だけを編集の列で返す | `commands/calc/` の表に 1 行 |
 | diff (済) | `compare`、`host::folders` | 2 つのペイン、`Block`、`LineMarks`。Git の変更もここで見せる |
 | サイドバー (済) | 行の並びを作る関数 | `PANELS` に 1 行、自分だけの項目があれば `Thing` |
 | 設定 (済) | (表から作る) | `SECTIONS` に 1 行 |

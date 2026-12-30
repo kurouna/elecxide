@@ -583,6 +583,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "calc"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "serde_json",
+]
+
+[[package]]
 name = "calloop"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1060,6 +1069,7 @@ name = "editor"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "calc",
  "compare",
  "constants",
  "git",

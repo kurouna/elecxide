@@ -57,6 +57,8 @@ pub trait Host: TextMeasure {
     fn set_clipboard(&mut self, text: &str);
     /// その土地の今の時刻。
     fn now(&self) -> DateTime;
+    /// 乱数の種。呼ぶたびに違う。
+    fn seed(&self) -> u64;
 }
 
 /// 半角 1・全角 2 の升目で数える。画面の無いところで使う。

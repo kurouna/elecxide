@@ -1,0 +1,169 @@
+//! 元: elecxzy `utils/calc/rational.test.ts`。
+
+use calc::{Natural, Rational, rationals};
+use proptest::prelude::*;
+
+fn read(text: &str) -> Vec<String> {
+    rationals(text).expect(text).iter().map(ToString::to_string).collect()
+}
+
+fn sum(text: &str) -> Rational {
+    Rational::sum(&rationals(text).expect(text))
+}
+
+fn ratio(is_negative: bool, n: Natural, d: Natural) -> f64 {
+    Rational::new(is_negative, n, d).expect("denominator").to_f64()
+}
+
+#[test]
+fn fractions_and_decimals_are_read_exactly() {
+    for (text, expected) in [
+        ("42 -7", &["42", "-7"][..]),
+        ("1/2 -3/6 4/2", &["1/2", "-1/2", "2"]),
+        ("0.1 0.25 -1.5 .5 1.000", &["1/10", "1/4", "-3/2", "1/2", "1"]),
+        ("1,234 １／２", &["1234", "1/2"]),
+        ("0/5 -0", &["0", "0"]),
+        ("123456789012345678901234567890", &["123456789012345678901234567890"]),
+        ("1/2 1/3", &["1/2", "1/3"]),
+        ("1 0.5 3/4", &["1", "1/2", "3/4"]),
+        ("10/2", &["5"]),
+        ("a 1/2\nb 1/3（c 1/6）", &["1/2", "1/3", "1/6"]),
+        ("5万 3百万 .5万 1/2万 3万/4", &["50000", "3000000", "5000", "1/20000", "7500"]),
+        ("0x2c -0b101 0o17", &["44", "-5", "15"]),
+        ("1e3 25e-1 -1E+2 1.5e1万", &["1000", "5/2", "-100", "150000"]),
+        // 文の終わりの点は、数の続きではない
+        ("合計は 5.", &["5"]),
+    ] {
+        assert_eq!(read(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn what_is_not_one_number_is_passed_over() {
+    for text in [
+        "",
+        "hello",
+        "1/0",
+        "1..6",
+        "1...",
+        "2026/09/06",
+        "1/2/3",
+        "1.2.3",
+        "v2",
+        "1.5/2",
+        "1e3/2",
+        "1/0万",
+        "641x1",
+        "138a",
+        "236,641x1",
+        "0b12",
+        "0xFF/2",
+    ] {
+        assert_eq!(read(text), Vec::<String>::new(), "{text}");
+    }
+}
+
+#[test]
+fn a_number_with_too_many_digits_is_refused() {
+    let long = "3".repeat(10_001);
+    for text in [&long, &format!("0x{long}"), &format!("0.{long}"), &format!("1/{long}")] {
+        assert_eq!(rationals(text), Err("a number is too long to add exactly".into()));
+    }
+    assert!(rationals(&long[1..]).is_ok());
+}
+
+#[test]
+fn an_exponent_that_is_too_large_is_refused_before_it_is_written_out() {
+    for text in ["1e10000", "1e-10001", "1e999999999", "1e-999999999", "2e99999999999999999999", "1e9999万"]
+    {
+        assert_eq!(rationals(text), Err("a number is too long to add exactly".into()), "{text}");
+    }
+    assert_eq!(sum("1e+300 -1e300 1e-9999 -1e-9999").to_string(), "0");
+}
+
+#[test]
+fn japanese_amounts_have_the_same_sum_as_in_the_plain_sum() {
+    // elecxzy は位を落として 208 とする
+    let text = "売上 3百万円、経費 5千円、雑費 200円";
+    assert_eq!(sum(text).to_string(), "3005200");
+    assert_eq!(calc::numbers(text).iter().map(|n| n.value).sum::<f64>(), 3_005_200.);
+}
+
+#[test]
+fn sums_are_never_rounded() {
+    assert_eq!(sum("1/2 1/3 1/6").to_string(), "1");
+    assert_eq!(sum("a 1/2\nb 1/3\nc 1/6").to_string(), "1");
+    assert_eq!(sum("1/3 1/3 1/3").to_string(), "1");
+    assert_eq!(sum("0.1 0.2").to_string(), "3/10");
+    assert_eq!(sum("").to_string(), "0");
+    let harmonic: Vec<_> = (1..=10).map(|n| format!("1/{n}")).collect();
+    assert_eq!(sum(&harmonic.join(" ")).to_string(), "7381/2520");
+}
+
+#[test]
+fn a_zero_denominator_is_impossible() {
+    assert_eq!(Rational::new(false, Natural::from(1), Natural::default()), None);
+}
+
+#[test]
+fn parts_beyond_a_double_still_have_a_ratio() {
+    let ten = Natural::power_of_ten;
+    let one = || Natural::from(1);
+    let times = |n: u64, by: &Natural| Natural::from(n).times(by);
+    assert!(ratio(false, ten(40), Natural::from(3)) > 1e39);
+    assert_eq!(ratio(false, times(3, &ten(400)).plus(&one()), times(2, &ten(400))), 1.5);
+    assert_eq!(ratio(false, one(), ten(400)), 0.);
+    assert_eq!(ratio(false, one(), ten(400).plus(&Natural::from(7))), 0.);
+    let (n, d) = (times(7, &ten(400)).plus(&one()), times(4, &ten(400)).plus(&Natural::from(3)));
+    assert_eq!(ratio(true, n, d), -1.75);
+    assert_eq!(ratio(true, one(), one().raised(1025)), -(2f64.powi(-1025)));
+    assert_eq!(ratio(true, Natural::from(3), one().raised(1030)), -3. * 2f64.powi(-1030));
+    assert_eq!(ratio(false, times(5, &ten(307)), times(18, &ten(307)).plus(&one())), 5. / 18.);
+}
+
+#[test]
+fn a_large_selection_ends_soon() {
+    let text = "coffee 1/3 and 250 yen plus some prose here\n".repeat(10_000);
+    let found = rationals(&text).expect("rational");
+    assert_eq!(found.len(), 20_000);
+    assert_eq!(Rational::sum(&found).to_string(), "7510000/3");
+}
+
+proptest! {
+    #[test]
+    fn the_order_does_not_change_the_sum(
+        pairs in prop::collection::vec((-1000i64..1000, 1u64..1000), 1..20),
+    ) {
+        let one = |(n, d): &(i64, u64)| {
+            Rational::new(*n < 0, Natural::from(n.unsigned_abs()), Natural::from(*d)).expect("rational")
+        };
+        let forward: Vec<_> = pairs.iter().map(one).collect();
+        let backward: Vec<_> = pairs.iter().rev().map(one).collect();
+        prop_assert_eq!(Rational::sum(&forward), Rational::sum(&backward));
+        let negated: Vec<_> = pairs.iter().map(|(n, d)| one(&(-n, *d))).chain(forward.clone()).collect();
+        prop_assert_eq!(Rational::sum(&negated).to_string(), "0");
+        let near: f64 = pairs.iter().map(|(n, d)| *n as f64 / *d as f64).sum();
+        prop_assert!((Rational::sum(&forward).to_f64() - near).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_ratio_does_not_depend_on_a_common_scale(a in 1u64.., b in 1u64.., digits in 0usize..700) {
+        let scale = Natural::power_of_ten(digits);
+        let part = |n: u64| Natural::from(n).times(&scale);
+        let expected = a as f64 / b as f64;
+        let near = ratio(false, part(a).plus(&Natural::from(1)), part(b));
+        if digits > 20 {
+            prop_assert!((near - expected).abs() <= expected * 1e-12);
+        }
+        // 符号だけを替えたら、値も符号だけが替わる
+        let (small, negative) = (ratio(false, Natural::from(a), part(b)), ratio(true, Natural::from(a), part(b)));
+        prop_assert_eq!(negative, -small);
+    }
+
+    #[test]
+    fn any_text_can_be_read(text in prop_oneof![".{0,120}", "[0-9０９/,.+ a-]{0,60}"]) {
+        for value in rationals(&text).expect("rational") {
+            prop_assert!(value.to_f64().is_finite());
+        }
+    }
+}

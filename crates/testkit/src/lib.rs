@@ -24,12 +24,13 @@ const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 
 pub struct FakeHost {
     pub clipboard: Option<String>,
     pub now: DateTime,
+    pub seed: u64,
     measure: Cells,
 }
 
 impl Default for FakeHost {
     fn default() -> Self {
-        Self { clipboard: None, now: NOW, measure: Cells { tab_width: 4 } }
+        Self { clipboard: None, now: NOW, seed: 0, measure: Cells { tab_width: 4 } }
     }
 }
 
@@ -91,6 +92,10 @@ impl Host for FakeHost {
     fn now(&self) -> DateTime {
         self.now
     }
+
+    fn seed(&self) -> u64 {
+        self.seed
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -150,7 +155,7 @@ impl Harness {
         let measure = Cells { tab_width: settings.tab_width };
         Self {
             editor: Editor::new(settings, env, keymaps),
-            host: FakeHost { clipboard: None, now: NOW, measure },
+            host: FakeHost { clipboard: None, now: NOW, seed: 0, measure },
             files: BTreeMap::new(),
             hold: false,
             held: Vec::new(),

@@ -183,6 +183,41 @@ pub mod compare {
     pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 }
 
+/// 電卓。
+pub mod calc {
+    /// 式の長さと、括弧の深さの上限。貼り付けた文章や、括弧だけの列で固まらないため。
+    pub const EXPRESSION_MAX_CHARS: usize = 500;
+    pub const MAX_NESTING: usize = 64;
+    /// カーソルの所の式を探す範囲 (前後それぞれの文字の数) と、その中の語の上限。
+    pub const EXTRACT_CHARS: usize = 120;
+    pub const EXTRACT_MAX_WORDS: usize = 24;
+    /// 素因数を探す数の上限。2^21 までで割るので、すぐ終わる。
+    pub const MAX_FACTORIZED: i64 = 1 << 42;
+    /// 二項係数を掛けて求める回数の上限。
+    pub const BINOMIAL_MAX_STEPS: i64 = 20_000;
+    /// 正確に足す 1 つの数の桁の上限。約分の手間が、桁の数の 2 乗で増えるため。
+    pub const EXACT_MAX_DIGITS: usize = 10_000;
+    /// 小数を分数に書き直すときの、分母の上限。
+    pub const FRACTION_MAX_DENOMINATOR: f64 = 100_000.;
+    /// 連分数に開く項の数。これより先は、倍精度の誤差しか出ない。
+    pub const CONTINUED_TERMS: usize = 12;
+    /// 閉じた形を探すときの、分母の上限、許すずれ、見せる数。
+    pub const CLOSED_FORM_MAX_DENOMINATOR: f64 = 60.;
+    pub const CLOSED_FORM_TOLERANCE: f64 = 1e-9;
+    pub const CLOSED_FORMS_SHOWN: usize = 3;
+    /// 1 度に作る乱数の数と、小数の桁の上限。
+    pub const MAX_RANDOM_COUNT: i64 = 1000;
+    pub const RANDOM_MAX_DECIMALS: usize = 10;
+    /// 初めに尋ねるときの乱数の範囲。
+    pub const RANDOM_RANGE: &str = "1..100";
+    /// 原稿用紙 1 枚の字数と、1 分に読む量。
+    pub const CHARS_PER_SHEET: usize = 400;
+    pub const CHARS_PER_MINUTE: usize = 400;
+    pub const WORDS_PER_MINUTE: usize = 200;
+    /// 消費税の率 (%)。
+    pub const TAX_PERCENT: f64 = 10.;
+}
+
 /// 配色。
 pub mod style {
     /// 本文の文字と地の明るさの比の下限。これより埋もれる色は使わない。

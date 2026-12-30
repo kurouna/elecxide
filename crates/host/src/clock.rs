@@ -1,3 +1,5 @@
+use std::hash::{BuildHasher, RandomState};
+
 use editor::DateTime;
 
 /// その土地の今の時刻。
@@ -12,4 +14,9 @@ pub fn now() -> DateTime {
         minute: small(now.minute()),
         second: small(now.second()),
     }
+}
+
+/// 乱数の種。`RandomState` は作るたびに鍵が変わるので、何も渡さなくても違う値になる。
+pub fn seed() -> u64 {
+    RandomState::new().hash_one(())
 }

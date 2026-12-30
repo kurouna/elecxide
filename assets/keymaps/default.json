@@ -185,6 +185,18 @@
     "C-x )": "end-kbd-macro",
     "C-x e": "call-last-kbd-macro",
 
+    "C-x * q": "calc",
+    "C-x * e": "calc-eval-region",
+    "C-x * s": "calc-sum-region",
+    "C-x * a": "calc-average-region",
+    "C-x * m": "calc-median-region",
+    "C-x * d": "calc-stddev-region",
+    "C-x * t": "calc-stats-region",
+    "C-x * x": "calc-hex-region",
+    "C-x * b": "calc-binary-region",
+    "C-x * o": "calc-octal-region",
+    "C-x * n": "calc-decimal-region",
+
     "M-x": "execute-extended-command",
     "C-u": "universal-argument",
     "C-=": "expand-region",
@@ -413,6 +425,9 @@
     "n": "next-line",
     "p": "previous-line",
     "g": "list-buffers",
+    "q": "quit-window"
+  },
+  "calc": {
     "q": "quit-window"
   }
 }

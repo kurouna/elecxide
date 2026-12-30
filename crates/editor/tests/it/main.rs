@@ -1,3 +1,4 @@
+mod calc;
 mod diff;
 mod display;
 mod extension;
