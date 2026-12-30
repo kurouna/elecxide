@@ -1,6 +1,6 @@
 //! 画面分割の木。中身を知らず、形だけを扱う。更新はどれも新しい木を返す。
 
-use constants::display::MIN_WINDOW_WEIGHT;
+use constants::display::{MAX_WINDOW_WEIGHT, MIN_WINDOW_WEIGHT};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WindowId(pub u32);
@@ -33,10 +33,35 @@ pub enum Content {
     Split(Axis, Vec<Layout>),
 }
 
-/// 木の節。`weight` は兄弟の中での大きさの比。
+/// 兄弟の中での大きさの比。0 や、足すと溢れる値があると、大きさが数でなくなるので、この型の外では作れない。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Weight(f32);
+
+impl Default for Weight {
+    fn default() -> Self {
+        Self(1.)
+    }
+}
+
+impl Weight {
+    /// 正の数でなければ、標準の大きさ。
+    pub fn new(value: f32) -> Self {
+        if value.is_finite() && value > 0. {
+            Self(value.clamp(MIN_WINDOW_WEIGHT, MAX_WINDOW_WEIGHT))
+        } else {
+            Self::default()
+        }
+    }
+
+    pub fn get(self) -> f32 {
+        self.0
+    }
+}
+
+/// 木の節。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
-    pub weight: f32,
+    pub weight: Weight,
     pub content: Content,
 }
 
@@ -49,7 +74,7 @@ pub(crate) struct Rearrange {
 
 impl Layout {
     pub fn window(id: WindowId) -> Self {
-        Self { weight: 1., content: Content::Window(id) }
+        Self { weight: Weight::default(), content: Content::Window(id) }
     }
 
     /// 左上から順のペイン。`C-x o` の巡る順。
@@ -99,7 +124,7 @@ impl Layout {
             content => vec![Self { content, ..self }],
         };
         children.push(new);
-        Self { weight: 1., content: Content::Split(axis, children) }
+        Self { weight: Weight::default(), content: Content::Split(axis, children) }
     }
 
     /// `id` を取り除く。1 つだけ残った分割は畳む。全部無くなれば `None`。
@@ -129,13 +154,13 @@ impl Layout {
             if *a != axis {
                 return None;
             }
-            let room = |w: f32| (w - MIN_WINDOW_WEIGHT).max(0.);
-            let delta = delta.clamp(-room(children[at].weight), room(children[neighbor].weight));
+            let (own, next) = (children[at].weight.get(), children[neighbor].weight.get());
+            let delta = delta.clamp(MIN_WINDOW_WEIGHT - own, next - MIN_WINDOW_WEIGHT);
             if delta.abs() < 1e-3 {
                 return None;
             }
-            children[at].weight += delta;
-            children[neighbor].weight -= delta;
+            children[at].weight = Weight::new(own + delta);
+            children[neighbor].weight = Weight::new(next - delta);
         }
         Some(self.with(Content::Split(*a, children)))
     }
@@ -173,25 +198,24 @@ impl Layout {
             children[n] = children[n].with_border(inner, areas[n], at);
             return self.with(Content::Split(*axis, children));
         }
-        let both = children[n].weight + children[n + 1].weight;
+        let both = children[n].weight.get() + children[n + 1].weight.get();
         let (start, extent) = match axis {
             Axis::Row => (areas[n].x, areas[n].width + areas[n + 1].width),
             Axis::Column => (areas[n].y, areas[n].height + areas[n + 1].height),
         };
-        let least = MIN_WINDOW_WEIGHT.min(both / 2.);
         let before = at.map_or(both / 2., |at| (at - start) / extent.max(1.) * both);
-        let before = before.clamp(least, both - least);
-        (children[n].weight, children[n + 1].weight) = (before, both - before);
+        let before = before.clamp(MIN_WINDOW_WEIGHT, both - MIN_WINDOW_WEIGHT);
+        (children[n].weight, children[n + 1].weight) = (Weight::new(before), Weight::new(both - before));
         self.with(Content::Split(*axis, children))
     }
 
     /// 子それぞれの範囲。
     fn shares(axis: Axis, children: &[Self], area: Rect) -> Vec<Rect> {
-        let total: f32 = children.iter().map(|c| c.weight).sum();
+        let total: f32 = children.iter().map(|c| c.weight.get()).sum();
         let mut before = 0.;
         let share = |child: &Self| {
-            let (from, size) = (before / total, child.weight / total);
-            before += child.weight;
+            let (from, size) = (before / total, child.weight.get() / total);
+            before += child.weight.get();
             match axis {
                 Axis::Row => Rect { x: area.x + area.width * from, width: area.width * size, ..area },
                 Axis::Column => Rect { y: area.y + area.height * from, height: area.height * size, ..area },
@@ -208,7 +232,7 @@ impl Layout {
                 Content::Split(*axis, children.iter().map(Self::balanced).collect())
             }
         };
-        Self { weight: 1., content }
+        Self { weight: Weight::default(), content }
     }
 
     pub(crate) fn rearranged(&self, rule: Rearrange) -> Self {

@@ -23,7 +23,8 @@ fn columns_of(indentation: &str, tab_width: usize) -> i64 {
 
 fn make(columns: i64, tab_width: usize, with_tabs: bool) -> String {
     let columns = usize::try_from(columns).unwrap_or(0);
-    let tabs = if with_tabs { columns / tab_width } else { 0 };
+    // 幅の無いタブでは、桁を作れない
+    let tabs = columns.checked_div(tab_width).filter(|_| with_tabs).unwrap_or(0);
     "\t".repeat(tabs) + &" ".repeat(columns - tabs * tab_width)
 }
 

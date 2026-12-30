@@ -1,6 +1,6 @@
 //! 終えたときの状態に戻す。
 
-use editor::{Axis, Content, Effect, HostEvent, Input, Layout, Store, Task};
+use editor::{Axis, Content, Effect, HostEvent, Input, Layout, Store, Task, Weight};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use settings::Settings;
@@ -64,7 +64,7 @@ fn files_and_panes_come_back() {
 
 fn two_panes(h: &Harness) -> Layout {
     let panes = h.editor.windows().ids().into_iter().map(Layout::window).collect();
-    Layout { weight: 1., content: Content::Split(Axis::Row, panes) }
+    Layout { weight: Weight::default(), content: Content::Split(Axis::Row, panes) }
 }
 
 #[test]
@@ -160,6 +160,30 @@ proptest! {
         start(&mut h, &json!({ "files": [1, "x"], "focus": focus, "layout": { "row": [leaf, { "column": [leaf, leaf] }] } }));
         h.keys("a C-x o b");
         prop_assert_eq!(h.editor.windows().ids().len(), 3);
+    }
+}
+
+/// 重みが大きすぎても小さすぎても、ペインはつぶれず、境目も動かせる。
+#[test]
+fn panes_with_odd_weights_can_be_resized() {
+    for weight in [f64::from(f32::MAX), 1e30, 1e-45, 1e-30, 1.] {
+        let mut h = Harness::default();
+        let leaf = json!({ "file": null, "weight": weight });
+        let layout = json!({ "row": [leaf, { "column": [leaf, leaf], "weight": weight }] });
+        start(&mut h, &json!({ "files": [], "layout": layout }));
+        let check = |h: &Harness, what: &str| {
+            let sizes: Vec<_> = h.frame().windows.iter().map(|w| w.rect.width * w.rect.height).collect();
+            assert!(sizes.iter().all(|s| s.is_finite() && *s > 0.), "{weight} {what}: {sizes:?}");
+        };
+        check(&h, "opened");
+        for _ in 0..2 {
+            for border in h.frame().borders {
+                let _ = h.send(Input::ResetBorder { border: border.id.clone() });
+                check(&h, "reset");
+                let _ = h.send(Input::DragBorder { border: border.id, at: 5., is_done: true });
+                check(&h, "dragged");
+            }
+        }
     }
 }
 

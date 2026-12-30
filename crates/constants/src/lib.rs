@@ -109,6 +109,8 @@ pub mod display {
     pub const WINNER_RING_MAX: usize = 50;
     /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。
     pub const MIN_WINDOW_WEIGHT: f32 = 0.1;
+    /// これより大きい重みにもしない。兄弟の分を足しても、割合が求まるようにする。
+    pub const MAX_WINDOW_WEIGHT: f32 = 1000.;
     /// 画面送りで、前の画面から残す行数。
     pub const PAGE_OVERLAP_ROWS: usize = 2;
     /// 1 段に載せる本文のバイト数。これより長い行は、カーソルのある付近だけを出す。
