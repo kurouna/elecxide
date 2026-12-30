@@ -42,12 +42,19 @@ impl Editor {
         self.show_listing(BUFFER, answer::LAYER, page);
     }
 
+    pub(super) fn report_reading(&mut self) {
+        let mut page = self.head();
+        page.line("Reading…", [], None);
+        self.show_listing(BUFFER, answer::LAYER, page);
+    }
+
+    /// 開いてある一覧を埋める。閉じられていれば、もう用は無い。
     pub(super) fn report_plugins(&mut self, entries: &[Entry], failure: Option<&str>) {
         let mut page = self.head();
         if let Some(reason) = failure {
             page.line(reason, [(0..reason.len(), Face::Removed)], None);
         } else if entries.is_empty() {
-            page.line("No .wasm or .wat files here. docs/PLUGINS.md tells how to write one.", [], None);
+            page.line("No plugins here. docs/PLUGINS.md tells how to write one.", [], None);
         }
         for entry in entries {
             match &entry.result {
@@ -75,7 +82,9 @@ impl Editor {
         if let Some(unknown) = self.keyboard.keymaps.unknown() {
             page.line(&unknown, [], None);
         }
-        self.show_listing(BUFFER, answer::LAYER, page);
+        if self.output(BUFFER).is_some() {
+            self.fill_listing(BUFFER, answer::LAYER, page);
+        }
     }
 
     fn head(&self) -> Page {

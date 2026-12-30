@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use constants::plugin::{MAX_INPUT_BYTES, NOTICE};
+use constants::plugin::MAX_INPUT_BYTES;
 use plugin::{Change, Input, Order};
 
 use crate::command::{CommandResult, Context};
@@ -26,12 +26,15 @@ pub(super) struct Run {
     /// 頼んだときの、本文の版とカーソル。どちらも変わっていなければ、カーソルを動かしてよい。
     seq: u64,
     cursor: usize,
-    /// 長く掛かっていると知らせるのを待っている。
-    notice: Request,
+    /// マクロの 1 打が動かした。
+    is_in_macro: bool,
 }
 
 pub(super) fn run(c: &mut Context<'_>) -> CommandResult {
     let command = c.command;
+    if let Some(run) = &c.editor.features.plugins.run {
+        return Err(format!("{} is still running (C-g to cancel)", run.command));
+    }
     let program = c.editor.features.plugins.added.get(command).ok_or("The plugin is gone")?.clone();
     let window = c.editor.windows.focus();
     let doc = c.doc();
@@ -53,35 +56,21 @@ pub(super) fn run(c: &mut Context<'_>) -> CommandResult {
     let task = Task::Plugin(Order::Run { program, input: Box::new(input), limit });
     let request = e.start_awaited(task, |e, answer, _| e.plugin_ran(answer), Editor::quit_run);
     e.belongs_to(request, buffer);
-    let notice = e.wait(NOTICE, |e, answer, _| {
-        let run = e.features.plugins.runs.iter().find(|run| run.notice == answer.request);
-        if let Some(shown) = run.map(Run::label) {
-            e.echo(shown);
-        }
-    });
-    e.features.plugins.runs.push(Run { request, command, window, buffer, seq, cursor, notice });
+    e.begin_quick_waiting(request, format!("Running {command}"));
+    let is_in_macro = e.keyboard.is_running_macro();
+    e.features.plugins.run = Some(Run { request, command, window, buffer, seq, cursor, is_in_macro });
     Ok(())
 }
 
-impl Run {
-    fn label(&self) -> String {
-        format!("Running {}… (C-g to cancel)", self.command)
-    }
-}
-
 impl Editor {
-    pub(crate) fn is_running_plugin(&self) -> bool {
-        !self.features.plugins.runs.is_empty()
-    }
-
-    /// マクロが、プラグインの終わるのを待っている。
+    /// マクロが、自分の動かしたプラグインの終わるのを待っている。
     pub(crate) fn is_macro_waiting(&self) -> bool {
-        self.keyboard.is_running_macro() && self.is_running_plugin()
+        self.keyboard.is_running_macro() && self.features.plugins.run.as_ref().is_some_and(|r| r.is_in_macro)
     }
 
-    /// 動いているものをすべてやめる。
-    pub(crate) fn quit_plugins(&mut self) {
-        while let Some(run) = self.features.plugins.runs.first() {
+    /// 動いているものをやめる。
+    pub(crate) fn quit_plugin(&mut self) {
+        if let Some(run) = &self.features.plugins.run {
             self.quit_run(run.request);
         }
     }
@@ -92,12 +81,8 @@ impl Editor {
     }
 
     fn take_plugin_run(&mut self, request: Request) -> Option<Run> {
-        let runs = &mut self.features.plugins.runs;
-        let run = runs.remove(runs.iter().position(|run| run.request == request)?);
-        self.cancel(run.notice);
-        if self.message() == Some(&run.label()) {
-            self.notes.echo = None;
-        }
+        let run = self.features.plugins.run.take_if(|run| run.request == request)?;
+        self.end_waiting(request);
         Some(run)
     }
 

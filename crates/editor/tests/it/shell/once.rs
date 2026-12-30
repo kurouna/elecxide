@@ -244,3 +244,15 @@ fn one_runs_at_a_time_unless_the_user_says_so() {
     h.keys("M-!").type_text("three").keys("Enter");
     assert_eq!(count(&h), 3, "終わった後は確かめない");
 }
+
+/// 見えている選択だけを送り、間の文字は入れ替えない。
+#[test]
+fn a_rectangle_is_sent_as_its_rows_and_never_replaced() {
+    let mut h = Harness::new("|abc\ndef\nghi");
+    h.keys("C-x Space C-f C-f C-n");
+    h.execute("shell-command-on-region", &["sort"]);
+    assert_eq!(asked(&h).1.input.as_deref(), Some("ab\nde"));
+    let mut h = Harness::new("|abc\ndef\nghi");
+    h.keys("C-x Space C-f C-f C-n C-u M-|").type_text("sort").keys("Enter");
+    assert_eq!((h.message(), count(&h)), ("Not available for a rectangle", 0));
+}

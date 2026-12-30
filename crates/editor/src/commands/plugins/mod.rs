@@ -27,12 +27,13 @@ pub(crate) struct Plugins {
     loading: Option<(Request, Telling)>,
     /// 足したコマンドと、それを動かすもの。手放せば、使っていたメモリはすべて返る。
     added: BTreeMap<&'static str, Arc<dyn Program>>,
-    runs: Vec<Run>,
+    /// 動いているもの。1 度に 1 つ。使えるメモリの上限は 1 回ごとなので、重ねると PC のメモリを使い切れる。
+    run: Option<Run>,
 }
 
 impl Plugins {
     pub fn forget(&mut self, id: BufferId) {
-        self.runs.retain(|run| run.buffer != id);
+        self.run.take_if(|run| run.buffer == id);
     }
 }
 
@@ -46,6 +47,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("debug-plugins", "Read the plugins again and show how each file went", LISTS, |c| {
         if c.editor.has_plugins() {
+            // 読むのは裏なので、先に一覧へ移る。終わったときに移ると、打っている途中の人の行き先が変わる
+            c.editor.report_reading();
             c.editor.load_plugins(Telling::Report);
         } else {
             c.editor.report_disabled();

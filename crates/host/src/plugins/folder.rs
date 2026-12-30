@@ -1,6 +1,7 @@
 //! プラグインのフォルダ。
 
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,6 +30,7 @@ pub fn load(dir: &Path, control: &Control) -> Result<Vec<Found>, String> {
     if local::is_absent(dir) {
         make(dir).map_err(|e| format!("Cannot create {}: {e}", dir.display()))?;
     }
+    let dir = &real(dir)?;
     let runtime = Arc::new(runtime()?);
     let reads = |name: &String| {
         Path::new(name).extension().and_then(|e| e.to_str()).is_some_and(|extension| runtime.reads(extension))
@@ -68,9 +70,17 @@ fn read(
         return Err(format!("It is larger than {} MB", MAX_FILE_BYTES >> 20));
     }
     let runtime = runtime.clone();
-    let program = or_leave(COMPILE_TIMEOUT, control, move || runtime.load(&bytes))?;
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let program = or_leave(COMPILE_TIMEOUT, control, hasher.finish(), move || runtime.load(&bytes))?;
     let manifest = within(DESCRIBE_TIMEOUT, control, |brake| program.describe(brake))?;
     Ok((manifest, program))
+}
+
+/// フォルダがリンクなら、その先。設定をまとめて別の所に置く人がいる。先がネットワークの上なら使わない。
+fn real(dir: &Path) -> Result<PathBuf, String> {
+    let real = local::followed(dir).filter(|dir| local::is_dir(dir));
+    real.ok_or_else(|| format!("{} is not a folder on this PC", dir.display()))
 }
 
 /// 初めて使うときに、見本を入れて作る。消した見本は、作り直さない。
@@ -86,6 +96,10 @@ pub fn locate(dir: &Path) -> Result<PathBuf, String> {
     }
     let missing =
         "The plugins folder does not exist yet: it is made the first time plugins load (M-x enable-plugins)";
-    let mut entries = fs::read_dir(dir).map_err(|_| missing)?;
+    if local::is_absent(dir) {
+        return Err(missing.into());
+    }
+    let dir = &real(dir)?;
+    let mut entries = fs::read_dir(dir).map_err(|e| format!("Cannot read {}: {e}", dir.display()))?;
     Ok(entries.find_map(Result::ok).map_or_else(|| dir.to_owned(), |entry| entry.path()))
 }

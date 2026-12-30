@@ -79,6 +79,24 @@ fn an_engine_is_kept_until_the_choice_changes() {
     assert_eq!(run.stopped(), [true, false]);
 }
 
+/// 止めたエンジンの終わった知らせを、使う人のサーバーのものと取り違えない。
+#[test]
+fn the_choice_can_change_to_a_server_of_the_user() {
+    let mut run = Run::new(&[]);
+    run.translate("One.").expect("translated");
+    external(&run, None);
+    assert_eq!(run.translate("Two."), Ok("[Two.]".into()));
+    assert_eq!(run.stopped(), [true]);
+}
+
+/// 訳の途中の失敗は、理由を伝える。欠けたものを訳文にしない。
+#[test]
+fn a_failure_in_the_middle_is_told() {
+    let mut run = Run::new(&[]);
+    let failed = run.translate("BROKEN");
+    assert_eq!(failed, Err("elecdex TRANSLATE server returned out of memory".into()));
+}
+
 #[test]
 fn a_dead_engine_is_replaced() {
     let mut run = Run::new(&[]);

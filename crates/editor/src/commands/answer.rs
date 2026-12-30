@@ -37,6 +37,8 @@ struct Wait {
     /// 秒数の前に添えること。
     detail: String,
     waited: u64,
+    /// たいていは一瞬で終わる。長く掛かるまで出さない。
+    is_quick: bool,
 }
 
 /// 待っているものと、それを伝える文。
@@ -54,8 +56,17 @@ impl Editor {
 
     /// `request` を待っていることと、経った秒数を、終わるまで伝える。
     pub(in crate::commands) fn begin_waiting(&mut self, request: Request, label: String) {
-        self.features.waits.all.push(Wait { request, label, detail: String::new(), waited: 0 });
+        self.add_wait(Wait { request, label, detail: String::new(), waited: 0, is_quick: false });
         self.show_waiting();
+    }
+
+    /// `begin_waiting` と同じ。ただし、一瞬で終わるなら何も出さない。
+    pub(in crate::commands) fn begin_quick_waiting(&mut self, request: Request, label: String) {
+        self.add_wait(Wait { request, label, detail: String::new(), waited: 0, is_quick: true });
+    }
+
+    fn add_wait(&mut self, wait: Wait) {
+        self.features.waits.all.push(wait);
         self.tick();
     }
 
@@ -66,17 +77,19 @@ impl Editor {
         self.keep_waiting_shown();
     }
 
-    /// もう待たない。待つものが無くなれば、秒数を出し直すのもやめる。
+    /// もう待たない。待つものが無くなれば、秒数を出し直すのもやめ、出していた文も消す。
     pub(in crate::commands) fn end_waiting(&mut self, request: Request) {
         let waits = &mut self.features.waits;
         waits.all.retain(|w| w.request != request);
         if let Some(tick) = waits.tick.take_if(|_| waits.all.is_empty()) {
             self.cancel(tick);
+            self.notes.echo.take_if(|echo| *echo == self.features.waits.shown);
         }
     }
 
     fn show_waiting(&mut self) {
-        let Some(wait) = self.features.waits.all.last() else { return };
+        let is_shown = |wait: &&Wait| !wait.is_quick || wait.waited > 0;
+        let Some(wait) = self.features.waits.all.iter().rfind(is_shown) else { return };
         let seconds = if wait.waited > 0 { format!("{}s", wait.waited) } else { String::new() };
         let mut shown = format!("{}…", wait.label);
         for (told, before) in

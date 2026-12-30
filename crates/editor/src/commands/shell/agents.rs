@@ -60,10 +60,9 @@ fn agent_of(command: &str) -> &'static Agent {
     AGENTS.iter().find(|a| a.command == command).unwrap_or(&AGENTS[0])
 }
 
-/// 選んでいる文字。無ければ空。
+/// 送る文字。無ければ空。
 fn region(editor: &Editor) -> String {
-    let text = editor.buffer().text();
-    editor.view().region(text).map(|range| text.slice(range).into_owned()).unwrap_or_default()
+    editor.chosen(editor.view()).unwrap_or_default()
 }
 
 const ARGS: &[ArgSpec] = &[
@@ -101,7 +100,7 @@ fn ask(c: &mut Context<'_>) -> CommandResult {
         return Ok(());
     }
     let agent = agent_of(c.command);
-    let text = region(c.editor);
+    let text = c.editor.chosen(c.editor.view())?;
     let doc = c.editor.pane();
     let range = doc.region().unwrap_or(doc.cursor()..doc.cursor());
     let input = prompt(c.arg(0), &text, c.editor.buffer().language.name);

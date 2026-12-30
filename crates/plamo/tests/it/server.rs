@@ -7,7 +7,7 @@ use proptest::prelude::*;
 use crate::{cut, cuts};
 
 const STREAM: &str = "data: {\"index\":0,\"content\":\"素早い\",\"stop\":false}\r\n\n\
-    data: {\"content\":\"キツネ\"}\n: comment\nevent: x\ndata: {broken\ndata: [DONE]\ndata: null\n\
+    data: {\"content\":\"キツネ\"}\n: comment\nevent: x\ndata: [DONE]\ndata: null\n\
     data: {\"content\":5}\ndata: {\"content\":\"\",\"stop\":true,\"stop_type\":\"limit\"}";
 
 fn read(parts: &[&[u8]]) -> Vec<Part> {
@@ -29,6 +29,22 @@ fn a_stream_is_read_line_by_line() {
         read(&[b"data:{\"content\":\"a\",\"stop\":true,\"stop_type\":\"eos\"}\n"]),
         [part("a", Some(End::Whole))]
     );
+}
+
+/// 途中が欠けた訳を、できたものとして渡さない。elecxzy は、壊れた行を黙って飛ばす。
+#[test]
+fn a_stream_that_went_wrong_ends_with_the_reason() {
+    let failed = |why: &str| part("", Some(End::Failed(why.into())));
+    let long = [b"data: ".as_slice(), &vec![b'x'; 2 << 20], b"\n"].concat();
+    for (line, why) in [
+        (&b"data: {\"error\":{\"code\":500,\"message\":\"out of\\nmemory\"}}\n"[..], "out of memory"),
+        (b"data: {\"error\":\"x\"}\n", "an error"),
+        (b"data: {\"content\":\n", "a broken line"),
+        (&long, "a line that is too long"),
+    ] {
+        assert_eq!(read(&[line])[0], failed(why), "{why}");
+    }
+    assert_eq!(read(&[b"data: {\"content\":\"a\",\"error\":null}\n"]), [part("a", None)]);
 }
 
 #[test]

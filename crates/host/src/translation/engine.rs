@@ -158,6 +158,8 @@ impl<'a> Desk<'a> {
     /// 使っていたサーバーから離れる。自分で起こしたものは止まる。
     fn let_go(&mut self) {
         (self.server, self.own, self.wanted) = (None, None, None);
+        // 止めたものが終わった知らせを、次に使うサーバーのものと取り違えない
+        self.starts += 1;
     }
 
     /// 次に起きること。やめるように言われたら `Err`。
@@ -392,7 +394,7 @@ impl Engine for Desk<'_> {
         self.ask_to_work(&request, &mut |bytes| {
             for part in completion.take(bytes) {
                 add(&reader.take(&part.text));
-                end = end.or(part.end);
+                end = end.take().or(part.end);
             }
             end.is_some()
         })?;
@@ -402,11 +404,14 @@ impl Engine for Desk<'_> {
         }
         add(&reader.finish());
         // 終わりの印が無ければ、途中までしか届いていない。それを訳文にしない
-        let end = end.ok_or_else(|| {
-            let why = "elecdex TRANSLATE server closed the connection before the translation finished";
-            Halt::Failed(why.into())
-        })?;
-        Ok(Answer { text, is_cut: end == End::Cut })
+        match end {
+            Some(End::Failed(why)) => Err(Halt::Failed(format!("elecdex TRANSLATE server returned {why}"))),
+            Some(end) => Ok(Answer { text, is_cut: matches!(end, End::Cut) }),
+            None => {
+                let why = "elecdex TRANSLATE server closed the connection before the translation finished";
+                Err(Halt::Failed(why.into()))
+            }
+        }
     }
 }
 

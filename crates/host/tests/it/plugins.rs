@@ -2,6 +2,8 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
 use constants::plugin::{MAX_FILE_BYTES, MAX_FILES, POLL};
@@ -12,6 +14,7 @@ use host::worker::tasks;
 use plugin::{Answer, Found, Input, Order};
 use tempfile::TempDir;
 
+use crate::repository::link_folder;
 use crate::session::{Running, start};
 
 const ON: (&str, &str) = ("config.json", r#"{"enablePlugins": true, "pluginTimeout": 1}"#);
@@ -187,7 +190,7 @@ fn bad_plugins_are_told_and_the_editor_goes_on() {
     r.told("good");
     assert_eq!(r.text(), "ok text");
     r.run("debug-plugins");
-    r.until("一覧", |s| s.editor().buffer().name == "*Plugin Report*");
+    r.until("一覧", |s| s.editor().buffer().text().to_string().contains("[loaded]"));
     let report = r.text();
     assert!(report.contains("[loaded] good.wat") && report.contains("[error] broken.wat"), "{report}");
     assert!(report.contains("env.open"), "{report}");
@@ -195,16 +198,23 @@ fn bad_plugins_are_told_and_the_editor_goes_on() {
 
 #[test]
 fn c_g_stops_an_endless_plugin_and_a_macro_waiting_for_it() {
-    let endless = wat("endless", "", "(loop (br 0)) (i64.const 0)");
-    let quick = wat("quick", r#"{"edits":[{"text":"q"}]}"#, "ANSWER");
-    let mut r = with(&[("a.wat", &endless), ("b.wat", &quick)], "");
-    r.keys("C-x (");
-    r.run("quick");
-    r.until("終わる", |s| s.editor().buffer().text().len() == 1);
+    // 2 度目は、受け取る本文が長いので終わらない
+    let grown = "q".repeat(900);
+    let output = format!(r#"{{"edits":[{{"text":"{grown}"}}]}}"#);
+    let body = "(if (i32.gt_u (local.get 1) (i32.const 800)) (then (loop (br 0)))) ANSWER";
+    let mut r = with(&[("a.wat", &wat("grow", &output, body))], "");
+    r.keys("C-x ( M-x g r o w Enter");
+    r.until("終わる", |s| s.editor().buffer().text().len() == 900);
     r.keys("- C-x )");
-    r.run("endless");
+    r.run("grow");
     r.keys("C-g");
     assert_eq!(r.message(), "Canceled");
+    r.keys("C-u 3 C-x e x");
+    assert!(r.session.editor().is_waiting());
+    r.keys("C-g");
+    assert_eq!((r.message().as_str(), r.session.editor().is_waiting()), ("Quit", false));
+    r.keys("y");
+    assert_eq!(r.text(), grown + "-y", "マクロの残りも、待たせていた打鍵も捨てる");
 }
 
 /// マクロの中のプラグインを待つ間に打った文字は、終わってから入る。
@@ -286,6 +296,23 @@ fn a_folder_on_a_network_is_not_touched() {
     assert!(start.elapsed() < Duration::from_secs(1));
 }
 
+/// 設定をまとめて別の所に置く人がいる。確かめられるのは 1 つ先までなので、その先のリンクまではたどらない。
+#[test]
+fn a_linked_folder_is_followed_once() {
+    let real = folder(&[("a.wat", &wat("a", "{}", "ANSWER"))]);
+    let home = tempfile::tempdir().expect("temp dir");
+    let (link, again) = (home.path().join("plugins"), home.path().join("again"));
+    link_folder(&link, real.path());
+    link_folder(&again, &link);
+    assert_eq!(load(&link).len(), 1);
+    for (order, answer) in
+        [(Order::Load { dir: again.clone() }, "Loaded"), (Order::Locate { dir: again.clone() }, "Located")]
+    {
+        let said = format!("{:?}", ask(order, &Control::default()));
+        assert!(said.starts_with(answer) && said.contains("not a folder on this PC"), "{said}");
+    }
+}
+
 #[test]
 fn locating_points_into_the_folder() {
     let dir = folder(&[]);
@@ -321,21 +348,27 @@ fn stopping_does_not_wait_for_the_limit() {
 /// 機械語に直すのは途中で止められない。終わらないものは置いて、先へ進む。
 #[test]
 fn what_cannot_be_stopped_is_left_behind() {
+    let started = Arc::<AtomicUsize>::default();
     let (release, wait) = std::sync::mpsc::channel::<()>();
+    let count = started.clone();
     let stuck = move || {
+        count.fetch_add(1, SeqCst);
         _ = wait.recv();
-        Ok(())
+        Ok(0)
     };
-    let said = or_leave(POLL, &Control::default(), stuck).expect_err("too long");
+    let said = or_leave(POLL, &Control::default(), 1, stuck).expect_err("too long");
     assert!(said.contains("to compile"), "{said}");
+    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 2, || Ok(1)), Ok(1));
+    // 読み直しても、同じものがもう 1 つ動き出すことは無い
+    let count = started.clone();
+    let again = move || Ok(count.fetch_add(1, SeqCst));
+    assert_eq!(or_leave(POLL, &Control::default(), 1, again.clone()), Err(said));
+    assert!(started.load(SeqCst) <= 1);
     drop(release);
-    assert_eq!(or_leave(crate::LIMIT, &Control::default(), || Ok(1)), Ok(1));
-    let broken: Result<(), _> = or_leave(crate::LIMIT, &Control::default(), || panic!("on purpose"));
+    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 1, again), Ok(1), "終われば、また始められる");
+
+    let broken: Result<(), _> = or_leave(crate::LIMIT, &Control::default(), 3, || panic!("on purpose"));
     assert!(broken.is_err(), "落ちても、編集器は続く");
-    let (_release, wait) = std::sync::mpsc::channel::<()>();
-    let stopped = or_leave(crate::LIMIT, &crate::stopped(), move || {
-        _ = wait.recv();
-        Ok(())
-    });
-    assert_eq!(stopped, Err("Canceled".into()));
+    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 3, || Ok(1)), Ok(1), "落ちたものは、場所を空ける");
+    assert_eq!(or_leave(crate::LIMIT, &crate::stopped(), 4, || Ok(1)), Err("Canceled".into()));
 }

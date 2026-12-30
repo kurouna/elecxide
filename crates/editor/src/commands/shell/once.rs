@@ -8,6 +8,7 @@ use settings::Settings;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::answer::Place;
+use crate::commands::text::rectangle;
 use crate::commands::{PREFIX_EDITS, REGION, prompt};
 use crate::editor::Editor;
 use crate::event::{Reply, Request, RunRequest, Task};
@@ -96,7 +97,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 
 fn shell_command(c: &mut Context<'_>, range: Range<usize>, sends: bool) -> CommandResult {
     let line = checked(c.arg(0))?;
-    let input = sends.then(|| c.editor.buffer().text().slice(range.clone()).into_owned());
+    let input = if sends { Some(c.editor.chosen(c.editor.view())?) } else { None };
     let label = format!("Running: {line}");
     run(c, &SHELL, Asked { line, input, label, restarts: c.arg(1) == "y", range })
 }
@@ -128,7 +129,11 @@ pub(super) struct Asked {
 }
 
 pub(super) fn run(c: &mut Context<'_>, program: &'static Program, asked: Asked) -> CommandResult {
+    let replaces = c.prefix.is_some();
     let e = &mut *c.editor;
+    if replaces {
+        rectangle::refuse(e.view())?;
+    }
     if let Some(old) = e.features.runs.find(program).map(|run| run.request) {
         if !asked.restarts {
             return Ok(());
@@ -138,7 +143,7 @@ pub(super) fn run(c: &mut Context<'_>, program: &'static Program, asked: Asked) 
     let line = checked(&asked.line)?;
     let dir = e.base_dir();
     let seconds = (program.seconds)(e.settings());
-    let target = if c.prefix.is_some() { e.place(asked.range, false) } else { None };
+    let target = if replaces { e.place(asked.range, false) } else { None };
     let is_from_path = program.setting.is_some();
     let task = Task::Run(RunRequest { line, dir, input: asked.input, seconds, is_from_path });
     let request = e.start_awaited(task, |e, answer, _| e.ran(answer), Editor::run_quit);

@@ -83,6 +83,11 @@ fn the_plugin_engine_is_known_to_one_crate() {
 }
 
 #[test]
+fn the_translation_engine_is_known_to_one_place() {
+    only_in(&["plamo", "host/src/translation"], &["plamo::"]);
+}
+
+#[test]
 fn the_editor_does_not_touch_the_outside_world() {
     only_in(
         &["platform", "host", "ui-gpui", "app", "testkit"],

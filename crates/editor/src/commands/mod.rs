@@ -115,7 +115,6 @@ impl Features {
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
         self.previews.forget(id);
-        self.plugins.forget(id);
         self.release(id);
     }
 
@@ -123,6 +122,7 @@ impl Features {
     pub fn release(&mut self, id: BufferId) {
         self.diff.forget(id);
         self.previews.release(id);
+        self.plugins.forget(id);
         self.results.take_if(|r| *r == id);
         self.shell.take_if(|shell| shell.is_of(id));
         self.agent.take_if(|agent| agent.is_of(id));

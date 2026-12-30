@@ -83,3 +83,13 @@ pub fn has_no_links(dir: &Path) -> bool {
         }
     })
 }
+
+/// リンクなら、その先。使う人が場所を決めたフォルダのためのもの。別のドライブに置く人や、リンクを置くパッケージ管理がある。
+///
+/// 先がネットワークの上なら、ここのほかの入口が断る。リンクの先のリンクまでは、たどらない。
+pub fn followed(path: &Path) -> Option<PathBuf> {
+    if !metadata(path)?.is_symlink() {
+        return Some(path.to_owned());
+    }
+    Some(path.parent()?.join(fs::read_link(path).ok()?))
+}

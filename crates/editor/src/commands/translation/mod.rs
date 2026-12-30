@@ -11,6 +11,7 @@ use crate::command::{
     Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, NOTHING, Picker, Source,
 };
 use crate::commands::prompt::{ask_restart, matching, yes_or_no};
+use crate::commands::text::rectangle;
 use crate::commands::{EDITS, NONE};
 use crate::editor::Editor;
 
@@ -133,6 +134,7 @@ fn source<'e>(e: &'e Editor, command: &str) -> Cow<'e, str> {
 }
 
 fn has_region(e: &Editor) -> CommandResult {
+    rectangle::refuse(e.view())?;
     let region = region(e).ok_or("No region: use translate-buffer for the whole buffer")?;
     can_translate(e, region)
 }

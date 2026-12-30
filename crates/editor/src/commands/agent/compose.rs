@@ -93,7 +93,7 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
             };
             let lines = [region.start, last.max(region.start)].map(|at| text.line_of(at) + 1);
             let name = name.unwrap_or_else(|| buffer.name.clone());
-            let chosen = text.slice(region);
+            let chosen = e.chosen(view)?;
             // 中身に同じ囲みがあっても、終わりと読まれない長さにする
             let ticks = chosen.split(|c| c != '`').map(str::len).max().unwrap_or(0).max(2) + 1;
             let fence = "`".repeat(ticks);

@@ -61,13 +61,17 @@ pub fn context_of(body: &[u8]) -> Option<u32> {
 
 /// うまくいかなかったことの、1 行の説明。
 pub fn failure(status: u16, body: &[u8]) -> String {
-    let body = serde_json::from_slice::<Value>(body).ok();
-    let reason = body.as_ref().and_then(|b| b.pointer("/error/message")?.as_str()).unwrap_or_default();
-    // 改行などは、1 行の知らせを崩す
-    let one_line = |c: char| if c.is_control() { ' ' } else { c };
-    let reason: String = reason.chars().map(one_line).take(REASON_CHARS).collect();
+    let body = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    let reason = reason(&body);
     let reason = if reason.is_empty() { reason } else { format!(": {reason}") };
     format!("HTTP {status}{reason}")
+}
+
+fn reason(body: &Value) -> String {
+    let reason = body.pointer("/error/message").and_then(Value::as_str).unwrap_or_default();
+    // 改行などは、1 行の知らせを崩す
+    let one_line = |c: char| if c.is_control() { ' ' } else { c };
+    reason.chars().map(one_line).take(REASON_CHARS).collect()
 }
 
 /// 続きの 1 つ。
@@ -77,11 +81,13 @@ pub struct Part {
     pub end: Option<End>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum End {
     Whole,
     /// 長さの上限で切れた。
     Cut,
+    /// 続けられなくなった。欠けた訳を、できたものとして渡さない。
+    Failed(String),
 }
 
 /// `complete` の答えを、届いた順に読む。どこで切れて届いてもよい。
@@ -97,6 +103,7 @@ impl Completion {
             // 行にならないものを、溜め続けない
             if self.held.len() + part.len() > HEAD_BYTES * 16 {
                 self.held.clear();
+                out.push(Part::failed("a line that is too long".into()));
                 continue;
             }
             self.held.extend(part);
@@ -113,10 +120,25 @@ impl Completion {
     }
 }
 
-/// `data:` の行。ほかの行と、壊れた行は飛ばす。
+impl Part {
+    fn failed(why: String) -> Self {
+        Self { text: String::new(), end: Some(End::Failed(why)) }
+    }
+}
+
+/// `data:` の行。ほかの行と、中身の無い知らせ (`[DONE]` など) は飛ばす。
 fn read(line: &[u8]) -> Option<Part> {
-    let data: Value = serde_json::from_slice(line.trim_ascii().strip_prefix(b"data:")?).ok()?;
-    let data = data.as_object()?;
+    let data = line.trim_ascii().strip_prefix(b"data:")?.trim_ascii();
+    if !data.starts_with(b"{") {
+        return None;
+    }
+    let Ok(data) = serde_json::from_slice::<Value>(data) else {
+        return Some(Part::failed("a broken line".into()));
+    };
+    if data.get("error").is_some_and(|error| !error.is_null()) {
+        let reason = reason(&data);
+        return Some(Part::failed(if reason.is_empty() { "an error".into() } else { reason }));
+    }
     let text = data.get("content").and_then(Value::as_str).unwrap_or_default().to_owned();
     let is_cut = data.get("stop_type").and_then(Value::as_str) == Some("limit");
     let is_end = data.get("stop") == Some(&Value::Bool(true));

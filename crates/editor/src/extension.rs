@@ -53,7 +53,7 @@ impl Editor {
         match result {
             Err(reason) => Outcome::Failed(reason),
             Ok(()) if !is_done => Outcome::Failed(format!("{name} needs the keyboard")),
-            Ok(()) if self.is_opening() || self.is_running_plugin() => Outcome::Working,
+            Ok(()) if self.is_opening() || self.is_awaited() => Outcome::Working,
             Ok(()) => Outcome::Done(said),
         }
     }

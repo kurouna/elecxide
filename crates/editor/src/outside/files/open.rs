@@ -60,9 +60,9 @@ impl Editor {
     /// 待っていることをすべてやめ、残りのマクロも捨てる。
     pub fn stop_waiting(&mut self) {
         self.files.opening = None;
-        self.quit_plugins();
+        self.quit_plugin();
         self.stop_reading();
-        self.keyboard.steps.clear();
+        self.drop_steps();
         self.keyboard.cancel();
         self.echo("Quit");
     }

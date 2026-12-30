@@ -487,3 +487,11 @@ fn an_engine_that_falls_over_is_told_once() {
         assert_eq!(h.message(), why);
     }
 }
+
+#[test]
+fn a_rectangle_is_refused() {
+    let mut h = Harness::new("|abc\ndef");
+    h.keys("C-x Space C-f C-n");
+    ask(&mut h, "translate-region-replace");
+    assert_eq!((h.message(), count(&h)), ("Not available for a rectangle", 0));
+}

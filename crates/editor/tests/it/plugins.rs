@@ -218,7 +218,7 @@ fn c_g_stops_a_running_plugin() {
     h.command("shout");
     let (request, input) = asked(&mut h);
     h.elapse();
-    assert_eq!(h.message(), "Running shout… (C-g to cancel)");
+    assert_eq!(h.message(), "Running shout… 1s (C-g to cancel)");
     h.keys("C-g");
     assert_eq!(h.message(), "Canceled");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == request)));
@@ -270,6 +270,22 @@ fn a_macro_waits_for_the_plugin() {
     assert_eq!(h.state(), "X-X-X-|a b c");
     h.keys("C-/");
     assert_eq!(h.text(), "X-a b c");
+}
+
+#[test]
+fn c_g_leaves_what_the_macro_did_as_one_step() {
+    let mut h = harness("|a");
+    h.keys("C-x (").type_text("-").keys("M-x").type_text("shout").keys("Enter C-x )");
+    let first = asked(&mut h);
+    say(&mut h, first, r#"{"edits":[{"text":"X"}]}"#);
+    h.keys("C-u 3 C-x e");
+    let next = asked(&mut h);
+    say(&mut h, next, r#"{"edits":[{"text":"X"}]}"#);
+    assert_eq!(h.text(), "-X-X-a");
+    h.editor.stop_waiting();
+    h.settle();
+    h.keys("C-/");
+    assert_eq!(h.text(), "-Xa");
 }
 
 #[test]
@@ -364,6 +380,8 @@ fn reading_again_replaces_the_reading_before() {
 fn the_report_tells_how_each_file_went() {
     let mut h = harness("|");
     h.command("debug-plugins");
+    assert_eq!(h.editor.buffer().name, "*Plugin Report*");
+    assert!(h.text().contains("Reading…"), "{}", h.text());
     let broken = Found { file: "b.wat".into(), plugin: Err("expected `(`\n --> 1:2".into()) };
     load(&mut h, vec![found("a.wasm", &["shout", "undo"]), broken]);
     assert_eq!(h.editor.buffer().name, "*Plugin Report*");
@@ -405,4 +423,55 @@ fn the_time_limit_comes_from_the_settings() {
     h.command("shout");
     let Some((_, Order::Run { limit, .. })) = orders(&mut h).pop() else { panic!("no order") };
     assert_eq!(limit, Duration::from_secs(7));
+}
+
+/// 上限のメモリは 1 回ごとなので、重ねて動かさない。
+#[test]
+fn only_one_plugin_runs_at_a_time() {
+    let mut h = harness("|a");
+    h.command("shout");
+    let first = asked(&mut h);
+    h.command("whisper");
+    assert_eq!(h.message(), "shout is still running (C-g to cancel)");
+    assert_eq!(orders(&mut h).len(), 0);
+    say(&mut h, first, r#"{"edits":[{"text":"X"}]}"#);
+    h.command("whisper");
+    assert_eq!((h.text().as_str(), asked(&mut h).1.command.as_str()), ("Xa", "whisper"));
+}
+
+/// 待つのは、マクロが自分で動かしたものだけ。
+#[test]
+fn a_macro_does_not_wait_for_a_plugin_started_by_hand() {
+    let mut h = harness("|a");
+    h.keys("C-x (").type_text("-").keys("C-x )").command("shout");
+    h.keys("C-x e");
+    assert_eq!((h.state().as_str(), h.editor.is_waiting()), ("--|a", false));
+}
+
+/// 一覧に移るのは頼んだときだけ。読み終わるまでに別のことを始めた人の、行き先を変えない。
+#[test]
+fn the_report_never_takes_the_keys_later() {
+    let mut h = harness("|a");
+    h.command("debug-plugins").keys("C-x o").type_text("b");
+    load(&mut h, vec![found("a.wasm", &["shout"])]);
+    h.type_text("c");
+    assert_eq!(h.state(), "bc|a");
+    assert!(h.editor.buffers().any(|(_, b)| b.text().to_string().contains("[loaded] a.wasm")));
+    h.command("debug-plugins").keys("C-x k Enter");
+    load(&mut h, vec![found("a.wasm", &["shout"])]);
+    assert!(h.editor.buffers().all(|(_, b)| b.name != "*Plugin Report*"), "閉じたものは、戻さない");
+}
+
+/// シェルを書き出すと、ただのファイルになり、していた仕事はやめになる。待ちも残らない。
+#[test]
+fn writing_a_shell_to_a_file_forgets_its_plugin() {
+    let mut h = harness("a|");
+    h.command("shell").command("shout");
+    let _ = asked(&mut h);
+    assert_eq!(h.editor.call("end-of-buffer", Vec::new(), &mut h.host), Outcome::Working);
+    h.keys("C-x C-w").type_text("list.txt").keys("Enter");
+    assert_eq!(h.editor.buffer().name, "list.txt");
+    assert_ne!(h.editor.call("end-of-buffer", Vec::new(), &mut h.host), Outcome::Working);
+    h.command("shout");
+    asked(&mut h);
 }

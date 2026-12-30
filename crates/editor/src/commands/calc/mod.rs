@@ -12,7 +12,6 @@ use ::calc::{RandomRange, counted, describe, evaluate, extract_at, grouped, numb
 use constants::calc::{MAX_RANDOM_COUNT, RANDOM_RANGE};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits};
-use crate::commands::text::rectangle;
 use crate::commands::{EDITS, LAYOUT, NO_REGION, PREFIX_EDITS, REGION};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
@@ -146,12 +145,8 @@ fn target(c: &mut Context<'_>) -> Range<usize> {
 
 /// 選んだ文字。矩形なら、表の 1 列として行ごとに切り出す。
 fn selected(c: &mut Context<'_>) -> Result<String, String> {
-    if c.doc().view.is_rectangle() {
-        let rectangle = rectangle::current(c)?;
-        return Ok(rectangle.rows(c.doc().text())?.join("\n"));
-    }
-    let doc = c.doc();
-    Ok(doc.text().slice(doc.region().ok_or(NO_REGION)?).into_owned())
+    let e = &*c.editor;
+    if e.view().is_mark_active() { e.chosen(e.view()) } else { Err(NO_REGION.into()) }
 }
 
 /// 選んだ文字の中の数。1 つも無ければ断る。

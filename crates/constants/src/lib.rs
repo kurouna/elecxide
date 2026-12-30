@@ -481,8 +481,6 @@ pub mod plugin {
     pub const TIMEOUT_MAX: usize = 60;
     /// 動いている間、時間切れと取りやめを見る間隔。
     pub const POLL: Duration = Duration::from_millis(10);
-    /// これより長く掛かったら、動いていることと、やめ方を知らせる。たいていは一瞬なので、始めからは出さない。
-    pub const NOTICE: Duration = Duration::from_secs(1);
     /// エコー行に出す、読めなかったわけの長さ。全文は一覧で見せる。
     pub const MAX_ECHO: usize = 160;
 }

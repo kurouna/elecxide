@@ -38,7 +38,7 @@ impl Editor {
         if let Some((request, _)) = self.features.plugins.loading.take() {
             self.cancel(request);
         }
-        self.quit_plugins();
+        self.quit_plugin();
         self.replace_plugins(Vec::new());
     }
 

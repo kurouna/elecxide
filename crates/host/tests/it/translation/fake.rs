@@ -36,10 +36,22 @@ pub enum Start {
     Drips,
 }
 
+/// 終わったことを、1 度だけ知らせる。
+#[derive(Clone)]
+struct Ending(Arc<Mutex<Option<Ended>>>);
+
+impl Ending {
+    fn tell(&self, code: Option<i32>) {
+        if let Some(ended) = self.0.lock().expect("ended").take() {
+            ended(code);
+        }
+    }
+}
+
 /// 起こされたもの。
 pub struct Started {
     pub launch: Launch,
-    ended: Option<Ended>,
+    ended: Ending,
     is_stopped: Arc<AtomicBool>,
 }
 
@@ -49,8 +61,8 @@ impl Started {
     }
 
     /// 勝手に終わる。
-    pub fn exit(&mut self, code: i32) {
-        self.ended.take().into_iter().for_each(|ended| ended(Some(code)));
+    pub fn exit(&self, code: i32) {
+        self.ended.tell(Some(code));
     }
 
     pub fn is_cpu_only(&self) -> bool {
@@ -77,13 +89,15 @@ pub struct Stage {
 
 struct Fake(Arc<Stage>);
 
-struct Alive(Arc<AtomicBool>);
+struct Alive(Arc<AtomicBool>, Ending);
 
 impl Process for Alive {}
 
 impl Drop for Alive {
     fn drop(&mut self) {
         self.0.store(true, SeqCst);
+        // 止めたものも、本物と同じに、終わったと知らせてくる
+        self.1.tell(None);
     }
 }
 
@@ -92,10 +106,10 @@ impl Launcher for Fake {
         let mut started = self.0.started.lock().expect("started");
         let start = self.0.starts.lock().expect("starts").get(started.len()).copied().unwrap_or(Start::Works);
         let is_stopped = Arc::new(AtomicBool::new(false));
-        let mut ended = Some(ended);
+        let ended = Ending(Arc::new(Mutex::new(Some(ended))));
         match start {
             Start::Missing => {}
-            Start::Exits(code) => ended.take().into_iter().for_each(|ended| ended(Some(code))),
+            Start::Exits(code) => ended.tell(Some(code)),
             start => {
                 let at = launch.args.iter().position(|arg| arg == "--port").expect("--port");
                 let port: u16 = launch.args[at + 1].to_string_lossy().parse().expect("port");
@@ -105,11 +119,12 @@ impl Launcher for Fake {
                 listen(&self.0, listener, Some(key), start);
             }
         }
+        let ending = ended.clone();
         started.push(Started { launch: launch.clone(), ended, is_stopped: is_stopped.clone() });
         if start == Start::Missing {
             return Err(io::Error::other("no such file"));
         }
-        Ok(Box::new(Alive(is_stopped)))
+        Ok(Box::new(Alive(is_stopped, ending)))
     }
 }
 
@@ -219,13 +234,15 @@ fn complete(stage: &Stage, stream: &mut TcpStream, prompt: &str) -> io::Result<(
     if text.contains("SNAP") {
         return Ok(());
     }
+    if text.contains("BROKEN") {
+        say(serde_json::json!({ "error": { "message": "out of memory" } }))?;
+        return say(serde_json::json!({ "content": "", "stop": true, "stop_type": "eos" }));
+    }
     if text.contains("QUIET") {
         return write!(stream, "0\r\n\r\n");
     }
     if text.contains("DIE") {
-        let mut started = stage.started.lock().expect("started");
-        let ended = started.last_mut().and_then(|s| s.ended.take()).expect("running");
-        ended(Some(3));
+        stage.started.lock().expect("started").last().expect("running").exit(3);
         thread::sleep(Duration::from_millis(200));
         return Ok(());
     }

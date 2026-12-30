@@ -85,7 +85,7 @@ impl Editor {
         }
         match self.mode.prompt() {
             Some(mb) => Outcome::Asking(mb.label.clone()),
-            None if self.is_opening() || self.is_running_plugin() => Outcome::Working,
+            None if self.is_opening() || self.is_awaited() => Outcome::Working,
             None => Outcome::Done(self.notes.echo.clone()),
         }
     }
@@ -110,14 +110,26 @@ impl Editor {
                 Step::Input(input) => self.replay(input, host),
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
-                Step::MacroEnd { buffer, first } => {
-                    if let Some(buffer) = self.buffers.get_mut(buffer) {
-                        buffer.history.merge_since(first);
-                    }
-                }
+                Step::MacroEnd { buffer, first } => self.end_macro(buffer, first),
             }
             // 溜めずに追い付く。続けて多く編集しても、離れたペインが位置を失わない
             self.follow_edits();
+        }
+    }
+
+    /// 再生した編集を、1 回の undo にまとめる。
+    fn end_macro(&mut self, buffer: BufferId, first: u64) {
+        if let Some(buffer) = self.buffers.get_mut(buffer) {
+            buffer.history.merge_since(first);
+        }
+    }
+
+    /// 残りの仕事を捨てる。途中までのマクロも、1 回の undo で戻る。
+    pub(crate) fn drop_steps(&mut self) {
+        for step in std::mem::take(&mut self.keyboard.steps) {
+            if let Step::MacroEnd { buffer, first } = step {
+                self.end_macro(buffer, first);
+            }
         }
     }
 

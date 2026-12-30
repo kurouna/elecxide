@@ -89,6 +89,11 @@ impl Editor {
         self.jobs.running.entry(request).and_modify(|job| job.quit = quit);
     }
 
+    /// 使う人が、何かの終わるのを待っている。
+    pub(crate) fn is_awaited(&self) -> bool {
+        self.jobs.running.values().any(|job| job.quit.is_some())
+    }
+
     /// 使う人が待っているものをすべてやめる。無ければ `false`。
     pub(crate) fn quit_awaited(&mut self) -> bool {
         let awaited = self.jobs.running.iter().filter_map(|(request, job)| Some((*request, job.quit?)));
