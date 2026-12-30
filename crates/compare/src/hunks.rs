@@ -3,8 +3,6 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use imara_diff::{Algorithm, Diff, InternedInput};
-
 /// 違いと見なさないもの。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
@@ -51,12 +49,5 @@ fn borrowed(keys: &[String]) -> Vec<&str> {
 }
 
 fn differences(old: &[&str], new: &[&str]) -> Vec<Hunk> {
-    let mut input = InternedInput::default();
-    input.update_before(old.iter().copied());
-    input.update_after(new.iter().copied());
-    // Histogram は、違いの多さの 2 乗で遅くなる
-    let mut diff = Diff::compute(Algorithm::Myers, &input);
-    diff.postprocess_lines(&input);
-    let lines = |r: Range<u32>| r.start as usize..r.end as usize;
-    diff.hunks().map(|h| Hunk { old: lines(h.before), new: lines(h.after) }).collect()
+    diff::lines(old, new).into_iter().map(|c| Hunk { old: c.old, new: c.new }).collect()
 }

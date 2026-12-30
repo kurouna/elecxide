@@ -124,8 +124,9 @@ fn no_folder_grows_crowded() {
 /// クレートごとの、使ってよいこのリポジトリのクレート。
 const MAY_USE: &[(&str, &[&str])] = &[
     ("constants", &[]),
-    ("text", &["constants"]),
-    ("compare", &["constants", "text"]),
+    ("diff", &[]),
+    ("text", &["constants", "diff"]),
+    ("compare", &["constants", "diff", "text"]),
     ("shell", &["constants"]),
     ("style", &["constants"]),
     ("document", &["constants", "style", "text"]),

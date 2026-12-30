@@ -16,6 +16,7 @@ agent = { path = "crates/agent" }
 calc = { path = "crates/calc" }
 compare = { path = "crates/compare" }
 constants = { path = "crates/constants" }
+diff = { path = "crates/diff" }
 document = { path = "crates/document" }
 effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
@@ -47,7 +48,6 @@ gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 icu_segmenter = "2.4"
 ignore = "0.4"
-imara-diff = { version = "0.2", default-features = false }
 jiff = "0.2"
 memchr = "2"
 mermaid-rs-renderer = { version = "=0.3.1", default-features = false }

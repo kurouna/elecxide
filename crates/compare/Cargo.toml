@@ -11,7 +11,7 @@ doctest = false
 
 [dependencies]
 constants.workspace = true
-imara-diff.workspace = true
+diff.workspace = true
 text.workspace = true
 
 [dev-dependencies]

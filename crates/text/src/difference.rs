@@ -2,9 +2,6 @@
 
 use std::ops::Range;
 
-use imara_diff::sources::lines;
-use imara_diff::{Algorithm, Diff, InternedInput};
-
 use crate::Text;
 
 /// 書き換える 1 か所。`old` は今の本文、`new` は新しい内容での範囲。
@@ -26,13 +23,12 @@ impl Text {
         let tail = self.same_tail(new, self.len().min(new.len()) - head);
         let tail = self.len() - self.next_line_start(self.len() - tail);
         let old = self.slice(head..self.len() - tail);
-        let input = InternedInput::new(lines(&old), lines(&new[head..new.len() - tail]));
-        let mut diff = Diff::compute(Algorithm::Myers, &input);
-        diff.postprocess_lines(&input);
-        let (old, new) = (starts(&old), starts(&new[head..new.len() - tail]));
-        let range =
-            |starts: &[usize], r: Range<u32>| head + starts[r.start as usize]..head + starts[r.end as usize];
-        diff.hunks().map(|h| Difference { old: range(&old, h.before), new: range(&new, h.after) }).collect()
+        let [old, new] =
+            [&*old, &new[head..new.len() - tail]].map(|s| s.split_inclusive('\n').collect::<Vec<_>>());
+        let [a, b] = [starts(&old, head), starts(&new, head)];
+        let range = |starts: &[usize], r: Range<usize>| starts[r.start]..starts[r.end];
+        let changes = diff::lines(&old, &new).into_iter();
+        changes.map(|c| Difference { old: range(&a, c.old), new: range(&b, c.new) }).collect()
     }
 
     fn same_head(&self, new: &str) -> usize {
@@ -74,12 +70,11 @@ impl Text {
     }
 }
 
-/// 行の頭と、最後に全体の長さ。
-fn starts(s: &str) -> Vec<usize> {
-    let mut starts: Vec<_> =
-        std::iter::once(0).chain(memchr::memchr_iter(b'\n', s.as_bytes()).map(|i| i + 1)).collect();
-    if starts.last() != Some(&s.len()) {
-        starts.push(s.len());
-    }
-    starts
+/// `from` から並ぶ行の頭と、最後に終わり。
+fn starts(lines: &[&str], from: usize) -> Vec<usize> {
+    let ends = lines.iter().scan(from, |at, line| {
+        *at += line.len();
+        Some(*at)
+    });
+    std::iter::once(from).chain(ends).collect()
 }
