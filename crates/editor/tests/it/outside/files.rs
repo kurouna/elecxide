@@ -506,3 +506,14 @@ fn a_question_follows_the_new_name() {
     h.keys("y").reply();
     assert_eq!((h.disk("new.txt"), h.editor.buffer().name.as_str()), ("abc", "new.txt"));
 }
+
+#[test]
+fn a_file_can_be_opened_only_to_read() {
+    let mut h = Harness::new("|");
+    h.write("b.txt", "bee");
+    let path = root().join("b.txt");
+    h.execute("find-file-read-only", &[&path.to_string_lossy()]);
+    assert!(h.editor.buffer().read_only);
+    h.type_text("x");
+    assert_eq!((h.text().as_str(), h.message()), ("bee", "Buffer is read-only"));
+}

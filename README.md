@@ -23,6 +23,13 @@ cargo test --workspace
 Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。
 学習データを汚さないよう、必ず一時フォルダを渡して起動する。
 
+## 設定と状態
+
+設定は `config.json`、キーは `keybinds.json`、配色の上書きは `color-config.json` に書く。編集器が覚えるもの (前に開いていたファイル、ウィンドウの場所など) は
+`state.json` にある。傷んでいたら `state.damaged.json` に退けて始め直す。別のフォルダを使うには `--config-dir <フォルダ>` を付ける。
+
+日本語入力が止まったら `M-x mozc-restart` で起動し直せる。
+
 ## 翻訳 (Built with PLaMo)
 
 `M-x translate-region` と `translate-buffer` で訳文を隣に出し、`-replace` の付くものは元の文と入れ替える。文はこの PC の外へ出ない。

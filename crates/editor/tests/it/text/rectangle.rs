@@ -154,3 +154,22 @@ fn lines_do_not_wrap_while_selecting_a_rectangle() {
 fn region_commands_use_the_lines_of_a_rectangle() {
     check("|b\na\nc", "C-x Space C-n C-e M-x s o r t - l i n e s Enter", "a\nb|\nc");
 }
+
+/// 写すだけなら本文は変わらず、消すだけならキルリングは変わらない。
+#[test]
+fn copying_and_deleting_touch_only_one_side() {
+    let mut h = selected();
+    let before = h.text();
+    h.command("copy-rectangle-as-kill");
+    assert_eq!((h.text(), top(&h).1), (before.clone(), Shape::Rectangle));
+    let copied = top(&h).0.to_owned();
+
+    let mut h = selected();
+    h.command("delete-rectangle");
+    assert_ne!(h.text(), before);
+    assert_eq!(h.editor.kill_ring().iter().count(), 0, "写していない");
+    let deleted = h.text();
+    let mut h = selected();
+    h.command("kill-rectangle");
+    assert_eq!((h.text(), top(&h).0), (deleted, copied.as_str()));
+}

@@ -194,3 +194,10 @@ fn a_buffer_can_have_its_own_font() {
     h.command("set-font").keys("Enter");
     assert_eq!(h.message(), "Buffer font reset to default");
 }
+
+#[test]
+fn the_version_is_told() {
+    let mut h = Harness::default();
+    h.command("version");
+    assert!(h.message().ends_with(env!("CARGO_PKG_VERSION")), "{}", h.message());
+}

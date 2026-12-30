@@ -204,3 +204,40 @@ fn a_change_while_listing_is_not_missed() {
     let _ = h.send(Input::Host(HostEvent::Reply { request, reply: old, done: true }));
     assert!(lines(&h).iter().any(|l| l.contains("b.txt")), "{:?}", lines(&h));
 }
+
+#[test]
+fn a_folder_is_made_and_shown() {
+    let mut h = project();
+    h.keys("k C");
+    assert!(prompt(&h).starts_with("New folder in "), "{}", prompt(&h));
+    h.type_text("docs").keys("Enter");
+    assert!(h.files.keys().any(|p| p.starts_with(root().join("src").join("docs"))));
+    assert_eq!(line(&h), "▸ docs");
+}
+
+#[test]
+fn the_folders_are_read_again_when_asked() {
+    let mut h = project();
+    h.write("b.txt", "");
+    assert!(!lines(&h).iter().any(|l| l.contains("b.txt")));
+    h.keys("g");
+    assert!(lines(&h).iter().any(|l| l.contains("b.txt")), "{:?}", lines(&h));
+}
+
+#[test]
+fn a_file_is_shown_beside_or_in_the_file_manager() {
+    let mut h = project();
+    h.keys("e");
+    assert!(h.effects.iter().any(|e| matches!(e, Effect::Reveal(path) if *path == root().join("a.txt"))));
+    let panel = h.window();
+    h.keys("j l");
+    assert_eq!((shown(&h).as_str(), h.window()), ("test.txt", panel), "一覧を選んだまま見せる");
+}
+
+#[test]
+fn dired_shows_the_folder_in_the_tree() {
+    let mut h = project();
+    h.command("toggle-workspace-sidebar");
+    h.execute("dired", &[&root().join("src").to_string_lossy()]);
+    assert_eq!(line(&h), "▾ src");
+}

@@ -243,3 +243,13 @@ fn network_folders_are_not_searched() {
     let outcome = h.editor.execute("grep", None, args, &mut h.host);
     assert_eq!(outcome, Outcome::Failed("Network folders are not listed".into()));
 }
+
+#[test]
+fn rgrep_is_the_same_search() {
+    let mut h = Harness::new("foo|");
+    h.command("rgrep").keys("Enter Enter Enter");
+    let (_, query) = grep_task(&h);
+    let mut h = Harness::new("foo|");
+    h.command("grep").keys("Enter Enter Enter");
+    assert_eq!(format!("{query:?}"), format!("{:?}", grep_task(&h).1));
+}

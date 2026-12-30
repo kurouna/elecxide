@@ -56,3 +56,10 @@ fn trailing_whitespace() {
     let mut h = Harness::new("¦a \nb |\nc ");
     assert_eq!(h.command("delete-trailing-whitespace-region").text(), "a\nb\nc ");
 }
+
+#[test]
+fn a_line_is_duplicated_even_with_a_selection() {
+    let mut h = Harness::new("one\nt|wo¦\nthree");
+    h.command("duplicate-line");
+    assert_eq!(h.text(), "one\ntwo\ntwo\nthree");
+}

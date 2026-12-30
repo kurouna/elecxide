@@ -102,3 +102,14 @@ fn commenting_the_region_either_way() {
     let mut h = file("a.rs", "¦// a\nb|");
     assert_eq!(h.command("uncomment-region").text(), "a\nb");
 }
+
+#[test]
+fn lines_shift_back_by_a_tab_at_a_time() {
+    let mut h = Harness::new("¦          a\n     b\nc|");
+    h.keys("C-x Tab S-ArrowLeft");
+    assert_eq!(h.text(), "      a\n b\nc");
+    h.keys("S-ArrowLeft");
+    assert_eq!(h.text(), "  a\nb\nc");
+    h.keys("S-ArrowRight");
+    assert_eq!(h.text(), "      a\n    b\n    c");
+}

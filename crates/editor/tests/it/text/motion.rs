@@ -123,3 +123,37 @@ fn going_to_a_column() {
     assert_eq!((go("1"), go("3")), ("xx\n|日本a".into(), "xx\n日|本a".into()));
     assert_eq!((go("99"), go("0")), ("xx\n日本a|".into(), "xx\n|日本a".into()));
 }
+
+#[test]
+fn sentences_are_walked_both_ways() {
+    let mut h = Harness::new("One. Two is here. 三つ目。四つ目|");
+    for state in [
+        "One. Two is here. 三つ目。|四つ目",
+        "One. Two is here. |三つ目。四つ目",
+        "One. |Two is here. 三つ目。四つ目",
+        "|One. Two is here. 三つ目。四つ目",
+    ] {
+        h.keys("M-a");
+        assert_eq!(h.state(), state);
+    }
+}
+
+/// 隣のペインだけが動き、カーソルと選んでいるペインは変わらない。
+#[test]
+fn the_other_pane_scrolls_without_being_chosen() {
+    let mut h = Harness::new(&(0..400).fold("|".to_owned(), |text, i| format!("{text}{i}\n")));
+    h.keys("C-x 2");
+    let here = h.window();
+    let tops = |h: &Harness| -> Vec<(bool, String)> {
+        h.frame().windows.iter().map(|w| (w.id == here, w.rows[0].text.clone())).collect()
+    };
+    let before = tops(&h);
+    h.keys("C-M-v");
+    let after = tops(&h);
+    for ((is_here, old), (_, new)) in before.iter().zip(&after) {
+        assert_eq!(*is_here, old == new, "{before:?} {after:?}");
+    }
+    assert_eq!((h.window(), h.editor.view().cursor()), (here, 0));
+    h.keys("C-M-V");
+    assert_eq!(tops(&h), before);
+}

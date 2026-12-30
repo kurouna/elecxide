@@ -204,3 +204,44 @@ fn winner_undo_comes_back_to_the_same_text_after_many_edits() {
     let other = h.keys("C-x o").state();
     assert!(state.contains("|here") || other.contains("|here"), "{}", &state[..40]);
 }
+
+/// `C-x 4` は、今のペインの中身を変えずに、隣で見せる。
+#[test]
+fn the_other_pane_shows_what_is_asked() {
+    let mut h = Harness::new("|test");
+    h.write("b.txt", "bee");
+    h.keys("C-x 4 f C-a C-k").type_text(&editor_path("b.txt")).keys("Enter");
+    let names = |h: &Harness| {
+        let mut names: Vec<_> = h.frame().windows.iter().map(|w| w.mode_line.name.clone()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!((names(&h), h.text().as_str()), (vec!["b.txt".to_owned(), "test.txt".into()], "bee"));
+    h.keys("C-x 4 b").type_text("test.txt").keys("Enter");
+    assert_eq!((names(&h), h.text().as_str()), (vec!["b.txt".to_owned(), "test.txt".into()], "test"));
+    h.keys("C-x b").type_text("b.txt").keys("Enter C-x 4 0");
+    assert_eq!(names(&h), ["test.txt"], "バッファもペインも閉じる");
+    assert!(h.editor.buffers().all(|(_, b)| b.name != "b.txt"));
+}
+
+#[test]
+fn a_pane_grows_and_shrinks_by_the_same_step() {
+    for (split, shrink, grow) in [("C-x 2", "C-x -", "C-x ^"), ("C-x 3", "C-x {", "C-x }")] {
+        let mut h = Harness::new("|");
+        h.keys(split);
+        let size = |h: &Harness| {
+            let frame = h.frame();
+            let here = frame.windows.iter().find(|w| w.id == h.window()).expect("pane").body;
+            here.width * here.height
+        };
+        let before = size(&h);
+        h.keys(shrink);
+        assert!(size(&h) < before, "{shrink}");
+        h.keys(grow);
+        assert!((size(&h) - before).abs() < 1., "{grow}");
+    }
+}
+
+fn editor_path(name: &str) -> String {
+    testkit::root().join(name).to_string_lossy().into_owned()
+}

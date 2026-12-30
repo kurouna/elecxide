@@ -218,3 +218,13 @@ fn positions_no_longer_used_are_forgotten_without_an_edit() {
     h.type_text("zz").keys("M-> C-x r j x");
     assert_eq!(h.editor.view().cursor(), 4, "使っている位置は、編集に付いて動く");
 }
+
+#[test]
+fn the_whole_buffer_is_counted_whatever_is_selected() {
+    let mut h = Harness::new("one ¦two|\nthree four\n");
+    h.command("count-words-region");
+    let region = h.message().to_owned();
+    h.command("count-words-buffer");
+    assert_ne!(h.message(), region);
+    assert!(h.message().contains("2 lines, 4 words, and 19 characters"), "{}", h.message());
+}

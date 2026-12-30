@@ -48,8 +48,14 @@ fn every_mode_of_the_list_can_be_called() {
         fsharp go groovy haskell java julia kotlin lisp lua nim objc ocaml perl php python r ruby rust scala swift \
         javascript typescript bash bat powershell vim markdown adoc asciidoc html latex svg xml css less sass scss json yaml \
         toml ini conf properties graphql protobuf sql diff cmake makefile dockerfile nix nginx apache glsl verilog vhdl";
-    let h = Harness::new("|");
+    let mut reached = std::collections::BTreeSet::new();
     for name in names.split_whitespace() {
-        assert!(h.editor.commands().get(&format!("{name}-mode")).is_some(), "{name}");
+        let mut h = Harness::new("|");
+        h.command(&format!("{name}-mode"));
+        let mode = h.editor.buffer().language.name;
+        assert_eq!(h.message(), format!("Mode: {mode}"), "{name}");
+        reached.insert(mode);
     }
+    // 別名は `coffee` と `coffeescript` のように、同じモードになる
+    assert!(reached.len() + 8 > names.split_whitespace().count(), "{reached:?}");
 }

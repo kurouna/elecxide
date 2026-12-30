@@ -63,6 +63,8 @@ fn showing_a_match_keeps_the_list_active() {
     assert_eq!(h.message(), "No more matches");
     h.keys("p p p");
     assert_eq!((h.message(), source(&h)), ("Moved back before first match", 1));
+    h.keys("C-n C-n C-o");
+    assert_eq!((shown(&h), source(&h)), (("*Occur*", 3), 4), "カーソルの行を、隣で見せる");
 }
 
 #[test]

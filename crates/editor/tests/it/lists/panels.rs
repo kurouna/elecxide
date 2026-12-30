@@ -327,3 +327,14 @@ fn quitting_the_window_closes_the_panel_itself() {
     h.command("quit-window");
     assert_eq!(h.frame().windows.len(), 1);
 }
+
+#[test]
+fn a_bookmark_is_added_and_removed_by_one_command() {
+    let mut h = Harness::new("|test");
+    h.command("bookmark-toggle").command("browse-bookmarks");
+    assert!(line(&h, "Bookmarks").starts_with("test.txt"));
+    h.command("browse-bookmarks");
+    assert!(panels(&h).is_empty(), "もう 1 度で隠れる");
+    h.command("bookmark-toggle").command("browse-bookmarks");
+    assert_eq!(lines(&h, "Bookmarks"), ["No bookmarks yet (C-x r m to add one)"]);
+}

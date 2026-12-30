@@ -165,3 +165,12 @@ fn the_list_shown_stays_usable_while_others_are_compared() {
     h.reply();
     assert_eq!(files(&h), ["!=  a.txt", "<   gone.txt", "<   same.txt", "<   sub/z.txt"]);
 }
+
+#[test]
+fn moving_goes_back_and_stops_at_the_first() {
+    let mut h = listed();
+    h.keys("n n p");
+    assert_eq!(line(&h), " >  came.txt");
+    h.keys("p p p");
+    assert_eq!(line(&h), "!=  a.txt");
+}

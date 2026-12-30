@@ -153,3 +153,13 @@ fn turning_back_after_the_last_match_goes_to_that_match() {
     h.keys("C-s");
     assert_eq!(h.state(), "x| x x x");
 }
+
+#[test]
+fn a_regexp_is_searched_backward() {
+    let mut h = Harness::new("a1 b22 c333|");
+    h.keys("C-M-r").type_text("[0-9]+");
+    h.keys("Enter");
+    assert!(h.state().starts_with("a1 b22 c33|3"), "{}", h.state());
+    h.command("beginning-of-buffer").keys("C-M-r").type_text("b2+");
+    assert!(h.message().is_empty() || h.state().starts_with('|'), "前には無い: {}", h.state());
+}

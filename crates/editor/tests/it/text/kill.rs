@@ -158,3 +158,13 @@ fn yank_pop_keeps_the_text_when_the_next_kill_does_not_fit() {
     assert!(h.message().starts_with("Too long"), "{}", h.message());
     assert!(h.text() == before);
 }
+
+#[test]
+fn the_rest_of_a_line_is_copied_and_stays() {
+    let mut h = Harness::new("one t|wo\nthree");
+    h.keys("C-c C-k");
+    assert_eq!(
+        (h.state().as_str(), h.editor.kill_ring().iter().next().map(|k| k.text.as_str())),
+        ("one t|wo\nthree", Some("wo"))
+    );
+}
