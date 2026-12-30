@@ -10,6 +10,7 @@ use constants::display::{DOCK_SHARE_RANGE, DOCK_SHARES, WINNER_RING_MAX};
 
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::buffers::Buffers;
+use crate::model::revision::Revision;
 use crate::model::view::View;
 use crate::window::layout::{Axis, Layout, Rearrange, Rect, Weight, WindowId};
 
@@ -375,17 +376,22 @@ impl Windows {
     }
 
     /// 読み直した本文にする。違う所だけを 1 回の編集として加えるので、undo で戻れ、見ている所も変わらない。
-    pub(crate) fn reload(&mut self, id: BufferId, buffer: &mut Buffer, content: String, encoding: String) {
+    pub(crate) fn reload(&mut self, id: BufferId, buffer: &mut Buffer, revision: Revision, encoding: String) {
+        // undo で戻ったときのカーソル
+        let cursor = self.cursor_in(id, buffer);
+        let mut kept = Vec::new();
+        for (window, view) in
+            self.windows.iter_mut().filter_map(|(w, state)| Some((*w, state.views.get_mut(&id)?)))
+        {
+            view.catch_up(buffer);
+            kept.extend(revision.place(view.cursor).map(|at| (window, at)));
+        }
+        buffer.reload(revision, encoding, cursor);
         for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
             view.catch_up(buffer);
         }
-        // undo で戻ったときのカーソル
-        let cursor = self.cursor_in(id, buffer);
-        let Some(changed) = buffer.reload(content, encoding, cursor) else { return };
-        for view in self.windows.values_mut().filter_map(|w| w.views.get_mut(&id)) {
-            let kept = changed.place(buffer.text(), view.cursor);
-            view.catch_up(buffer);
-            view.cursor = kept.unwrap_or(view.cursor);
+        for (window, at) in kept {
+            self.view_of(window, id).into_iter().for_each(|view| view.cursor = at);
         }
     }
 

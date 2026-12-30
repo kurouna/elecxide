@@ -445,6 +445,39 @@ fn reverting_changes_only_what_differs() {
     assert!(h.editor.buffer().is_modified(), "戻せば、ディスクとは違う");
 }
 
+/// 待つのをやめたら、後から届いた内容にしない。
+#[test]
+fn reverting_can_be_quit() {
+    let mut h = Harness::new("a|");
+    h.write("test.txt", "b");
+    h.hold = true;
+    h.keys("C-x x g");
+    assert!(h.editor.is_waiting());
+    h.editor.stop_waiting();
+    h.reply();
+    assert_eq!((h.text().as_str(), h.editor.is_waiting()), ("a", false));
+}
+
+/// 待つ間にバッファが消えても、待ち続けない。
+#[test]
+fn reverting_a_closed_buffer_ends() {
+    let mut h = Harness::new("a|");
+    h.hold = true;
+    h.keys("C-x x g");
+    h.execute("kill-buffer", &["test.txt"]);
+    h.reply();
+    assert!(!h.editor.is_waiting());
+}
+
+#[test]
+fn reverting_says_why_it_failed() {
+    let mut h = Harness::new("a|");
+    h.files.clear();
+    h.keys("C-x x g");
+    assert!(h.message().starts_with("File not found: "), "{}", h.message());
+    assert!(!h.editor.is_waiting());
+}
+
 #[test]
 fn undo_of_all_buffers_stays_within_the_limit() {
     let mut h = Harness::new("|");

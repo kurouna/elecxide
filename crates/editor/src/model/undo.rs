@@ -22,7 +22,7 @@ pub enum EditKind {
 }
 
 /// 1 回の編集。`before` / `after` はカーソルの位置。
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Op {
     /// 前から順。
     places: Vec<Place>,

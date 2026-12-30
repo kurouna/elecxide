@@ -11,6 +11,7 @@ use constants::files::RECHECK;
 use crate::editor::Editor;
 use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Request, Task};
 use crate::model::buffer::{BufferId, FileStamp, Outside};
+use crate::model::revision::Revision;
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
 
@@ -76,7 +77,6 @@ impl Editor {
             FileState::Present(now) if now == asked => Outside::Same,
             FileState::Present(_) => Outside::Changed,
         };
-        let Some(path) = buffer.path.clone() else { return };
         let is_wanted = self.settings().auto_revert_clean && !buffer.is_modified();
         match state {
             // 1 度読めなかったものは、また変わるまで読まない
@@ -84,16 +84,26 @@ impl Editor {
                 if outside == Outside::Changed && is_wanted && buffer.tried != Some(now) =>
             {
                 self.buffers.get_mut(id).into_iter().for_each(|b| b.tried = Some(now));
-                self.load(id, path, |e, answer, _| e.loaded_again(answer));
+                self.load_again(id);
             }
             _ => self.mark_outside(id, outside),
         }
     }
 
+    fn load_again(&mut self, id: BufferId) {
+        let Some(buffer) = self.buffers.get(id) else { return };
+        if let Some(path) = buffer.path.clone() {
+            let task = Task::Reload { path, basis: buffer.basis() };
+            self.read_for(id, task, |e, answer, _| e.loaded_again(answer));
+        }
+    }
+
     fn loaded_again(&mut self, answer: Answer) {
-        let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
+        let (Some(id), Reply::Reloaded(result)) = (answer.owner, answer.reply) else { return };
         let is_clean = self.buffers.get(id).is_some_and(|b| !b.is_modified()) && !self.is_saving(id);
         match result {
+            // 読んでいる間に編集して、戻すか保存していた
+            Ok(loaded) if is_clean && !self.fits(id, &loaded) => return self.load_again(id),
             Ok(loaded) if is_clean => self.take_in(id, loaded),
             Err(OpenError::NotFound) => self.mark_outside(id, Outside::Gone),
             Ok(_) | Err(_) => self.mark_outside(id, Outside::Changed),
@@ -112,7 +122,7 @@ impl Editor {
         }
     }
 
-    fn take_in(&mut self, id: BufferId, loaded: LoadedFile) {
+    fn take_in(&mut self, id: BufferId, loaded: LoadedFile<Box<Revision>>) {
         self.replace_with(id, loaded);
         if self.notes.echo.is_none() {
             let name = self.buffers[id].name.clone();

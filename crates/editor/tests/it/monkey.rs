@@ -5,8 +5,9 @@ use std::sync::Arc;
 use agent::{Event, Question, Speaker, ToolChange};
 use compare::Comparison;
 use editor::{
-    Action, Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
-    OpenError, Order, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
+    Action, Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, FileStamp, HostEvent, Input,
+    LoadedFile, MatchedLine, OpenError, Order, Project, Reply, Request, Revision, SearchSummary, Sheet, Side,
+    Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -151,6 +152,7 @@ const KEYS: &[&str] = &[
     "M-x t r a n s l a t e - r e g i o n - r e p l a c e Enter",
     "M-x s h o u t Enter",
     "M-x r e l o a d - p l u g i n s Enter",
+    "C-x x g y",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。
@@ -181,6 +183,14 @@ fn answer_tasks(h: &mut Harness) {
             Task::Stat(_) => [false, true].map(|is_last| (Reply::States(Vec::new()), is_last)),
             Task::Load { .. } => {
                 [false, true].map(|is_last| (Reply::Loaded(Err(OpenError::NotFound)), is_last))
+            }
+            // 2 つめの返事は、もう古い本文に当てるものになる
+            Task::Reload { basis, .. } => {
+                let content = Revision::new(basis.clone(), format!("外\n{}y", basis.text)).into();
+                let stamp = FileStamp { modified: None, len: 1 };
+                let file =
+                    LoadedFile { content, encoding: "utf-8".into(), stamp, lossy: false, read_only: false };
+                [false, true].map(|is_last| (Reply::Reloaded(Ok(file.clone())), is_last))
             }
             Task::Compare { old, new, options } => {
                 let found = Comparison::new(&old, &new, options, &|| false).ok_or("no".to_owned());

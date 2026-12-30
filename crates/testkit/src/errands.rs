@@ -8,7 +8,7 @@ use compare::Comparison;
 use document::{Tools, typeset_with_drawings};
 use editor::{
     DirEntry, Effect, FileState, FolderComparison, Format, HostEvent, Input, Likeness, LoadedFile,
-    Manuscript, OpenError, Project, Renamed, Reply, SaveError, SaveGuard, SavedFile, Sheet, Task,
+    Manuscript, OpenError, Project, Renamed, Reply, Revision, SaveError, SaveGuard, SavedFile, Sheet, Task,
 };
 
 use crate::drawn::{Boxes, Shelf};
@@ -33,6 +33,7 @@ impl Harness {
                         | Task::Project { .. }
                         | Task::Stat(_)
                         | Task::Load { .. }
+                        | Task::Reload { .. }
                         | Task::Git { .. }
                         | Task::Compare { .. }
                         | Task::CompareFolders { .. }
@@ -50,6 +51,7 @@ impl Harness {
                         | Task::Trash(_)
                         | Task::Stat(_)
                         | Task::Load { .. }
+                        | Task::Reload { .. }
                         | Task::Compare { .. }
                         | Task::CompareFolders { .. }
                         | Task::Typeset { .. },
@@ -191,6 +193,11 @@ impl Harness {
             Effect::Start(request, Task::Load { path }) => {
                 let reply = Reply::Loaded(self.load(&path));
                 HostEvent::Reply { request, reply, done: true }
+            }
+            Effect::Start(request, Task::Reload { path, basis }) => {
+                let read =
+                    self.load(&path).map(|file| file.map(|content| Revision::new(basis, content).into()));
+                HostEvent::Reply { request, reply: Reply::Reloaded(read), done: true }
             }
             Effect::Start(request, Task::Git { root, is_trusted, operation }) => {
                 if !operation.is_read() {

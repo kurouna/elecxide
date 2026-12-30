@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use document::{Draw, Fault};
-use editor::{Format, GrepQuery, Ink, Manuscript, Reply, Task};
+use editor::{Basis, Format, GrepQuery, Ink, Manuscript, OpenError, Reply, Task};
 use git::Operation;
 use host::process::control::Control;
 use host::worker::preview::engines::Engines;
@@ -50,6 +50,26 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
     }
 }
 
+/// 読み直しは、文字コードも改行もほどいた、ファイルの今の内容にする編集を返す。
+#[test]
+fn a_file_is_read_again_with_its_encoding() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, b"a\r\n\x82\xa0\r\n").expect("write");
+    let reload = |path: PathBuf| {
+        let said = RefCell::new(Vec::new());
+        let task = Task::Reload { path, basis: Basis { text: "a\nb\n".into(), seq: 1 } };
+        tasks::run(&task, None, &Control::default(), |reply, done| said.borrow_mut().push((reply, done)));
+        let mut said = said.into_inner();
+        assert_eq!(said.iter().map(|(_, done)| *done).collect::<Vec<_>>(), [true]);
+        let Some((Reply::Reloaded(read), _)) = said.pop() else { panic!("no reply") };
+        read
+    };
+    let file = reload(path).expect("read");
+    assert_eq!((file.content.text().to_string().as_str(), file.encoding.as_str()), ("a\nあ\n", "shift_jis"));
+    assert!(matches!(reload(dir.path().join("none.txt")), Err(OpenError::NotFound)));
+}
+
 /// 仕事が途中で落ちても、頼んだ側は、来ない返事を待ち続けない。
 #[test]
 fn a_task_that_falls_over_still_answers() {
@@ -78,6 +98,8 @@ fn a_task_that_falls_over_still_answers() {
     let fallen = |task| last_of(&task, |_| panic!("on purpose")).pop().expect("a reply").0;
     assert!(matches!(fallen(compare), Reply::Compared(Err(_))));
     assert!(matches!(fallen(Task::Load { path: root.clone() }), Reply::Loaded(Err(_))));
+    let basis = Basis { text: "a".into(), seq: 1 };
+    assert!(matches!(fallen(Task::Reload { path: root.clone(), basis }), Reply::Reloaded(Err(_))));
     assert!(
         matches!(fallen(Task::Stat(vec![root.clone(), root])), Reply::States(states) if states.len() == 2)
     );

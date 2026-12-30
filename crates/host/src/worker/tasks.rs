@@ -8,7 +8,7 @@ use ::agent::Connection;
 use compare::Comparison;
 use constants::APP_NAME;
 use document::Tools;
-use editor::{FileList, Reply, Task};
+use editor::{FileList, Reply, Revision, Task};
 
 use crate::process::{agent, control::Control, gather, live};
 use crate::repository::{self, git_process};
@@ -64,6 +64,11 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         }
         Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
         Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
+        Task::Reload { path, basis } => {
+            let read = files::load(path)
+                .map(|file| file.map(|content| Revision::new(basis.clone(), content).into()));
+            send(Reply::Reloaded(read), true);
+        }
         Task::Compare { old, new, options } => {
             let found = Comparison::new(old, new, *options, &|| control.is_stopped());
             send(Reply::Compared(found.ok_or("stopped".into())), true);

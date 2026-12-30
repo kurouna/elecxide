@@ -17,6 +17,7 @@ use text::{LineEnding, Pattern, Text};
 use crate::extension::Edits;
 use crate::input::key::Chord;
 use crate::model::buffer::{BufferId, FileStamp};
+use crate::model::revision::{Basis, Revision};
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 
@@ -248,6 +249,11 @@ pub enum Task {
     Load {
         path: PathBuf,
     },
+    /// 開いているファイルを読み直し、`basis` をその内容にする編集まで求める。
+    Reload {
+        path: PathBuf,
+        basis: Basis,
+    },
     /// 2 つの本文を比べる。
     Compare {
         old: Text,
@@ -299,6 +305,7 @@ impl Task {
             Self::Git { .. } => Reply::Git(Err(reason)),
             Self::Stat(paths) => Reply::States(vec![FileState::Unknown; paths.len()]),
             Self::Load { .. } => Reply::Loaded(Err(OpenError::Other(reason))),
+            Self::Reload { .. } => Reply::Reloaded(Err(OpenError::Other(reason))),
             Self::Compare { .. } => Reply::Compared(Err(reason)),
             Self::CompareFolders { .. } => Reply::Folders(Err(reason)),
             // 見せる所に、訳を見せる
@@ -454,14 +461,21 @@ pub enum SaveGuard {
 }
 
 #[derive(Clone, Debug)]
-pub struct LoadedFile {
-    pub content: String,
+pub struct LoadedFile<T = String> {
+    pub content: T,
     pub encoding: String,
     pub stamp: FileStamp,
     /// 保存すると元のバイト列に戻らない読み方をした。
     pub lossy: bool,
     /// ファイルに書き込めない。
     pub read_only: bool,
+}
+
+impl<T> LoadedFile<T> {
+    pub fn map<U>(self, with: impl FnOnce(T) -> U) -> LoadedFile<U> {
+        let Self { content, encoding, stamp, lossy, read_only } = self;
+        LoadedFile { content: with(content), encoding, stamp, lossy, read_only }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -538,6 +552,8 @@ pub enum Reply {
     Git(Result<String, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
+    /// `Task::Reload` の返事。
+    Reloaded(Result<LoadedFile<Box<Revision>>, OpenError>),
     /// `Task::Compare` の返事。途中でやめたか、できなかったなら、その理由。
     Compared(Result<Comparison, String>),
     /// `Task::CompareFolders` の返事。

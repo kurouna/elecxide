@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use editor::{Effect, HostEvent, Input, LoadedFile, Outside, Reply, Task};
+use editor::{Effect, HostEvent, Input, LoadedFile, Outside, Reply, Revision, Task};
 use settings::Settings;
 use testkit::{Harness, root};
 
@@ -207,20 +207,56 @@ fn saving_drops_what_was_being_read() {
     let Effect::Start(request, _) = check else { panic!("{check:?}") };
     let state = editor::FileState::Present(h.files[&root().join("test.txt")].stamp);
     let _ = h.send(Input::Host(HostEvent::Reply { request, reply: Reply::States(vec![state]), done: true }));
-    let is_load = |e: &mut Effect| matches!(e, Effect::Start(_, Task::Load { .. }));
+    let is_load = |e: &mut Effect| matches!(e, Effect::Start(_, Task::Reload { .. }));
     let load: Vec<_> = h.held.extract_if(.., is_load).collect();
-    let [Effect::Start(request, _)] = load[..] else { panic!("{load:?}") };
+    let [Effect::Start(request, Task::Reload { basis, .. })] = &load[..] else { panic!("{load:?}") };
     h.execute("write-file", &[&root().join("new.txt").to_string_lossy()]);
     h.reply();
     let old = LoadedFile {
-        content: "b".into(),
+        content: Revision::new(basis.clone(), "b".into()).into(),
         encoding: "utf-8".into(),
         stamp: h.files[&root().join("test.txt")].stamp,
         lossy: false,
         read_only: false,
     };
-    let _ = h.send(Input::Host(HostEvent::Reply { request, reply: Reply::Loaded(Ok(old)), done: true }));
+    let _ = h.send(Input::Host(HostEvent::Reply {
+        request: *request,
+        reply: Reply::Reloaded(Ok(old)),
+        done: true,
+    }));
     assert_eq!((h.text().as_str(), h.disk("new.txt"), h.disk("test.txt")), ("a", "a", "b"));
+}
+
+/// 返事を待たせて、外で変わったファイルの読み直しを頼んだところまで進める。
+fn start_reading(h: &mut Harness, content: &str) {
+    h.write("test.txt", content);
+    h.hold = true;
+    touch(h);
+    h.reply_once();
+    let [Effect::Start(_, Task::Reload { .. })] = &h.held[..] else { panic!("{:?}", h.held) };
+}
+
+/// 読んで違いを求める間も打てる。打ったものは消えない。
+#[test]
+fn typing_while_reading_again_is_kept() {
+    let mut h = Harness::new("a|");
+    start_reading(&mut h, "other");
+    h.type_text("b");
+    h.reply();
+    assert_eq!((h.text().as_str(), outside(&h)), ("ab", Outside::Changed));
+}
+
+/// 求めた編集は、頼んだときの本文に当てるもの。本文が進んでいたら、今の本文から求め直す。
+#[test]
+fn a_reload_of_an_older_text_is_asked_again() {
+    let mut h = Harness::new("one\ntwo|");
+    start_reading(&mut h, "one\nTWO\nthree");
+    h.keys("M-<").type_text("zero").keys("C-/");
+    assert!(!h.editor.buffer().is_modified());
+    h.reply();
+    assert_eq!((h.text().as_str(), outside(&h)), ("one\nTWO\nthree", Outside::Same));
+    h.keys("C-/");
+    assert_eq!(h.text(), "one\ntwo");
 }
 
 #[test]

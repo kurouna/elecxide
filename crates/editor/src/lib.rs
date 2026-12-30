@@ -38,6 +38,7 @@ pub use model::buffer::{Buffer, BufferId, BufferKind, FileStamp, Outside, SavePo
 pub use model::doc::{Doc, Point};
 pub use model::kill_ring::{Kill, KillRing, KillSide};
 pub use model::language::Language;
+pub use model::revision::{Basis, Revision};
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
 pub use outside::environment::Environment;

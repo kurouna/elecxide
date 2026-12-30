@@ -111,8 +111,13 @@ impl Editor {
 
     /// バッファのファイルを裏で読む。読んでいる途中なら、重ねては頼まない。
     pub(crate) fn load(&mut self, id: BufferId, path: PathBuf, receiver: Receiver) {
+        self.read_for(id, Task::Load { path }, receiver);
+    }
+
+    /// バッファのためにファイルを読む仕事を頼む。
+    pub(crate) fn read_for(&mut self, id: BufferId, task: Task, receiver: Receiver) {
         if !self.is_loading(id) {
-            let request = self.start(Task::Load { path }, Some(id), receiver);
+            let request = self.start(task, Some(id), receiver);
             self.jobs.loading.insert(id, request);
         }
     }

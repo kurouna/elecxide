@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use document::{Form, Sheet};
-use text::{Bias, ChangeLog, Difference, LineEnding, Patch, Text, normalize_newlines};
+use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
 
@@ -13,7 +13,8 @@ use crate::model::highlight::Highlights;
 use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
-use crate::model::undo::{EditKind, History, Moment, Op, Version};
+use crate::model::revision::{Basis, Revision};
+use crate::model::undo::{EditKind, History, Moment, Version};
 use crate::outside::paths;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -49,24 +50,6 @@ pub enum BufferKind {
     Listing,
     /// サイドバーの中身。バッファの一覧にも、使った順にも、外からも見えない。
     Panel,
-}
-
-/// 読み直して変わった所。
-pub(crate) struct Reloaded {
-    pub before: Text,
-    pub changes: Vec<Difference>,
-}
-
-impl Reloaded {
-    /// 書き換わった中にあった位置を、同じ行と桁に置く。外なら `None`。
-    pub fn place(&self, now: &Text, at: usize) -> Option<usize> {
-        let change = self.changes.iter().find(|c| c.old.contains(&at))?;
-        let (from, line) = (self.before.line_of(change.old.start), self.before.line_of(at));
-        let last = now.line_of(change.new.end.max(change.new.start + 1) - 1);
-        let line = now.line_range((now.line_of(change.new.start) + line - from).min(last));
-        let column = at - self.before.line_start(self.before.line_of(at));
-        Some(now.floor((line.start + column).min(line.end)))
-    }
 }
 
 /// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
@@ -370,23 +353,32 @@ impl Buffer {
         self.saved = self.save_point();
     }
 
-    /// 読み直した本文にし、保存済みにする。違う所だけを 1 回の編集にする。変わらなければ `None`。
-    pub(crate) fn reload(&mut self, content: String, encoding: String, cursor: usize) -> Option<Reloaded> {
+    /// 読み直しの元にする、今の本文。
+    pub(crate) fn basis(&self) -> Basis {
+        Basis { text: self.text.clone(), seq: self.log.seq() }
+    }
+
+    /// 読み直しを頼んだときから、本文が変わっていないか。
+    pub(crate) fn is_at(&self, basis: &Basis) -> bool {
+        self.log.seq() == basis.seq
+    }
+
+    /// 読み直した本文にし、保存済みにする。違う所だけを 1 回の編集にする。
+    pub(crate) fn reload(&mut self, revision: Revision, encoding: String, cursor: usize) {
+        debug_assert!(self.is_at(&revision.basis));
         self.encoding = encoding;
-        self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
-        let content = normalize_newlines(content);
-        let before = self.text.clone();
-        let changes = before.difference(&content);
-        if !changes.is_empty() {
-            let edits: Vec<_> = changes.iter().map(|c| (c.old.clone(), &content[c.new.clone()])).collect();
+        self.line_ending = revision.line_ending.unwrap_or(self.line_ending);
+        if !revision.is_empty() {
             self.history.finish_group();
-            self.history.record(EditKind::Paste, Op::new(&self.text, &edits, cursor));
+            self.text = revision.text().clone();
+            let mut op = revision.op;
+            (op.before, op.after) = (cursor, cursor);
+            self.history.record(EditKind::Paste, op);
             self.history.finish_group();
-            self.apply(&edits);
+            self.follow(revision.patch);
         }
         let now = self.save_point();
         self.mark_saved(now);
-        (!changes.is_empty()).then_some(Reloaded { before, changes })
     }
 
     /// 範囲を書き換えられなくする。頭に入れることも断り、終わりに続けて打つことは断らない。
@@ -437,9 +429,14 @@ impl Buffer {
         std::mem::take(&mut self.refused)
     }
 
-    /// 本文を変えるただ 1 つの入口。必ず記録を残し、印を動かす。
+    /// 本文を変える入口。ほかに `reload` だけが、裏で編集し終えた本文と入れ替える。必ず記録を残し、印を動かす。
     pub(crate) fn apply<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) -> &Patch {
         let patch = self.text.edit(edits);
+        self.follow(patch)
+    }
+
+    /// 本文が変わったことを記録し、印を動かす。
+    fn follow(&mut self, patch: Patch) -> &Patch {
         self.last_point = patch.shift(self.last_point, self.cursor_bias());
         self.markers.follow(|at, bias| patch.shift(at, bias));
         self.log.push(patch)

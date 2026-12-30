@@ -6,10 +6,12 @@ use text::LineEnding;
 
 use super::{OpenPlan, OpenUse, Opening, Pane, Spot};
 use crate::editor::Editor;
-use crate::event::{Effect, LoadedFile, OpenError};
+use crate::event::{Effect, LoadedFile, OpenError, Reply, Task};
 use crate::input::dispatch::Step;
 use crate::model::buffer::{BufferId, Outside};
+use crate::model::revision::Revision;
 use crate::model::undo::EditKind;
+use crate::outside::jobs::Answer;
 use crate::outside::paths;
 use crate::window::layout::{Axis, WindowId};
 
@@ -41,9 +43,19 @@ impl Editor {
             }
             return self.visit(id, pane, spot.as_ref());
         }
-        let request = self.request();
+        let path = plan.path.clone();
+        let request = if let OpenUse::Revert(id) = plan.usage {
+            let Some(buffer) = self.buffers.get(id) else { return };
+            // 持ち主を付けない。待つ間にバッファが消えても、返事が来て待ち終わる
+            self.start(Task::Reload { path, basis: buffer.basis() }, None, |e, answer, _| {
+                e.read_again(answer)
+            })
+        } else {
+            let request = self.request();
+            self.effects.push(Effect::Open { request, path });
+            request
+        };
         self.echo(format!("Opening {}…", plan.path.display()));
-        self.effects.push(Effect::Open { request, path: plan.path.clone() });
         self.files.opening = Some(Opening { request, plan });
     }
 
@@ -64,7 +76,9 @@ impl Editor {
 
     /// 待っていることをすべてやめ、残りのマクロも捨てる。
     pub fn stop_waiting(&mut self) {
-        self.files.opening = None;
+        if let Some(opening) = self.files.opening.take() {
+            self.cancel(opening.request);
+        }
         self.quit_plugin();
         self.stop_reading();
         self.drop_steps();
@@ -146,14 +160,11 @@ impl Editor {
 
     pub(super) fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
         self.notes.echo = None;
-        let shown = plan.path.display().to_string();
         let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),
             (Err(OpenError::NotFound), OpenUse::Visit { .. }) => None,
-            (Err(OpenError::NotFound), _) => return self.fail(format!("File not found: {shown}")),
             (Err(OpenError::IsDirectory), OpenUse::Visit { .. }) => return self.visit_dir(plan.path),
-            (Err(OpenError::IsDirectory), _) => return self.fail(format!("{shown} is a directory")),
-            (Err(OpenError::Other(reason)), _) => return self.fail(format!("Cannot open {shown}: {reason}")),
+            (Err(error), _) => return self.fail(failure(&plan.path, &error)),
         };
         match (plan.usage, loaded) {
             (OpenUse::Visit { read_only, pane, spot }, loaded) => {
@@ -167,8 +178,8 @@ impl Editor {
                 doc.push_mark();
                 doc.replace_to(at..at, &loaded.content, EditKind::Paste, at);
             }
-            (OpenUse::Revert(id), Some(loaded)) => self.reverted(id, loaded),
-            (_, None) => {}
+            // 読み直しの返事は `read_again` に届く
+            (OpenUse::Revert(_), _) | (OpenUse::Insert, None) => {}
         }
     }
 
@@ -210,18 +221,37 @@ impl Editor {
         message.into_iter().for_each(|m| self.echo(m));
     }
 
-    fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
-        let is_mixed = LineEnding::is_mixed(&loaded.content);
+    /// 使う人が頼んだ読み直しの返事。
+    fn read_again(&mut self, answer: Answer) {
+        let Reply::Reloaded(result) = answer.reply else { return };
+        let Some(opening) = self.files.opening.take_if(|o| o.request == answer.request) else { return };
+        let OpenUse::Revert(id) = opening.plan.usage else { return };
+        self.notes.echo = None;
+        self.display.reveal = true;
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(error) => return self.fail(failure(&opening.plan.path, &error)),
+        };
+        if self.buffers.get(id).is_some() && !self.fits(id, &loaded) {
+            // 待つ間に、外から編集された
+            return self.start_opening(opening.plan);
+        }
+        let is_mixed = loaded.content.is_mixed;
         self.replace_with(id, loaded);
         let Some(buffer) = self.buffers.get(id) else { return };
         let ending = buffer.line_ending;
         self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
     }
 
-    /// 読んだ内容にする。
-    pub(crate) fn replace_with(&mut self, id: BufferId, loaded: LoadedFile) {
+    /// 読み直しを頼んだときから、本文が変わっていないか。変わっていれば、頼み直す。
+    pub(crate) fn fits(&self, id: BufferId, loaded: &LoadedFile<Box<Revision>>) -> bool {
+        self.buffers.get(id).is_some_and(|b| b.is_at(&loaded.content.basis))
+    }
+
+    /// 読み直した内容にする。
+    pub(crate) fn replace_with(&mut self, id: BufferId, loaded: LoadedFile<Box<Revision>>) {
         let Some(buffer) = self.buffers.get_mut(id) else { return };
-        self.windows.reload(id, buffer, loaded.content, loaded.encoding);
+        self.windows.reload(id, buffer, *loaded.content, loaded.encoding);
         (buffer.stamp, buffer.outside) = (Some(loaded.stamp), Outside::Same);
         // ファイルの都合が変わらなければ、使う人が決めたままにする
         let is_locked = loaded.read_only || loaded.lossy;
@@ -232,6 +262,15 @@ impl Editor {
 
     pub(crate) fn is_saving(&self, id: BufferId) -> bool {
         self.files.saving.iter().any(|s| s.buffer == id)
+    }
+}
+
+fn failure(path: &Path, error: &OpenError) -> String {
+    let shown = path.display();
+    match error {
+        OpenError::NotFound => format!("File not found: {shown}"),
+        OpenError::IsDirectory => format!("{shown} is a directory"),
+        OpenError::Other(reason) => format!("Cannot open {shown}: {reason}"),
     }
 }
 
