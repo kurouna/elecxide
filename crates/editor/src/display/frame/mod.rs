@@ -186,6 +186,8 @@ pub struct Popup {
     pub notes: Vec<[String; 2]>,
     /// `items` の中で選ばれているもの。
     pub selected: Option<usize>,
+    /// `items` の先頭が、全体の何番目か。
+    pub first: usize,
     pub total: usize,
 }
 
@@ -195,7 +197,7 @@ impl Popup {
         let total = all.len();
         let page = selected.unwrap_or(0) / CANDIDATE_ROWS * CANDIDATE_ROWS;
         let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
-        Self { items, notes: Vec::new(), selected: selected.map(|s| s - page), total }
+        Self { items, notes: Vec::new(), selected: selected.map(|s| s - page), first: page, total }
     }
 }
 
@@ -418,7 +420,8 @@ impl Editor {
             input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
             let mut popup = Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected);
             if let Some(about) = mb.spec().about {
-                popup.notes = popup.items.iter().map(|item| about(self, item)).collect();
+                let shown = mb.candidates.iter().skip(popup.first).take(popup.items.len());
+                popup.notes = shown.map(|c| about(&self.asking(mb), &c.value)).collect();
             }
             if let Some(details) = mb.spec().details {
                 popup = Popup::new(details(&self.asking(mb)).iter().map(String::as_str), None);

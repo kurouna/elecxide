@@ -38,12 +38,33 @@ mod rank {
     pub const FOLDER: u8 = 7;
 }
 
+/// 文字の代わりに描く絵。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Icon {
+    /// 出したままにできる。
+    Pin,
+    /// 出したままにしている。
+    Pinned,
+}
+
+/// ここで選べる設定の、今の値。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    /// 選ぶコマンド。
+    pub command: &'static str,
+    pub text: String,
+    /// 狭くても、最後まで残す。
+    pub is_vital: bool,
+}
+
 /// 並べて出す文字のひとまとまり。`action` があれば押せる。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
     /// 前のものとの間に置く文字。並びの先頭に来たら出さない。
     pub joint: &'static str,
     pub text: String,
+    /// あれば、`text` の代わりに描く。
+    pub icon: Option<Icon>,
     pub tone: Tone,
     pub action: Option<Action>,
     /// 狭いときに省く順 (`rank`)。0 は省かない。
@@ -52,7 +73,7 @@ pub struct Segment {
 
 impl Segment {
     fn new(rank: u8, tone: Tone, text: impl Into<String>) -> Self {
-        Self { joint: SPACE, text: text.into(), tone, action: None, rank }
+        Self { joint: SPACE, text: text.into(), icon: None, tone, action: None, rank }
     }
 
     fn plain(rank: u8, text: impl Into<String>) -> Self {
@@ -95,8 +116,8 @@ pub struct ModeLine {
     pub is_panel: bool,
     /// 出したままにするか。サイドバーのいちばん上のペインだけが持つ。
     pub pinned: Option<bool>,
-    /// ここで選べる設定の、今の値と、選ぶコマンド。狭ければ、最後のものを残して、`actions` より先に省く。
-    pub choices: Vec<(&'static str, String)>,
+    /// 狭ければ、`actions` より先に省く。
+    pub choices: Vec<Choice>,
     /// 作って見せる一覧。文字コードや言語は意味が無いので出さない。
     pub is_list: bool,
     /// ここで使うコマンドと、そのキーと名前。
@@ -139,17 +160,17 @@ impl ModeLine {
     }
 
     fn panel(&self) -> [Vec<Segment>; 2] {
-        let segment = |rank: u8, (command, text): &(&'static str, String)| {
+        let segment = |rank: u8, command: &'static str, text: &str| {
             Segment::new(rank, Tone::Quiet, text).after("  ").runs(command)
         };
-        let last = self.choices.len().saturating_sub(1);
-        let rank_of = |i: usize| if i == last { rank::PLACE } else { rank::CONTEXT };
-        let mut right: Vec<_> =
-            self.choices.iter().enumerate().map(|(i, c)| segment(rank_of(i), c)).collect();
-        right.extend(self.actions.iter().map(|a| segment(rank::MODE, a)));
+        let choice =
+            |c: &Choice| segment(if c.is_vital { rank::PLACE } else { rank::CONTEXT }, c.command, &c.text);
+        let mut right: Vec<_> = self.choices.iter().map(choice).collect();
+        right.extend(self.actions.iter().map(|(command, text)| segment(rank::MODE, command, text)));
         if let Some(is_pinned) = self.pinned {
-            let (pin, tone) = if is_pinned { ("pinned", Tone::Plain) } else { ("pin", Tone::Quiet) };
-            right.push(Segment::new(rank::PLACE, tone, pin).after("  ").runs("panel-toggle-pin"));
+            let (icon, tone) = if is_pinned { (Icon::Pinned, Tone::Plain) } else { (Icon::Pin, Tone::Quiet) };
+            let pin = Segment { icon: Some(icon), ..Segment::new(rank::PLACE, tone, "") };
+            right.push(pin.after("  ").runs("panel-toggle-pin"));
             right.push(Segment::new(rank::ALWAYS, Tone::Quiet, "×").after("  ").runs("delete-window"));
         }
         [vec![Segment::new(rank::ALWAYS, Tone::Strong, &self.name)], right]

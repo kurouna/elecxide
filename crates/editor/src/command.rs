@@ -45,6 +45,8 @@ bitflags! {
         const TEXT = 1 << 8;
         /// 前置引数を付けたときだけ、本文を変える。そのときは `EDITS` と同じに断る。
         const PREFIX_EDITS = 1 << 9;
+        /// 検索や問い合わせの途中でも使え、それを終わらせない。
+        const ASIDE = 1 << 10;
     }
 }
 
@@ -190,12 +192,14 @@ pub struct ArgSpec {
     pub(crate) prepare: Option<fn(&mut Editor) -> Option<Request>>,
     /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
     pub(crate) preview: Option<fn(&mut Editor, &str)>,
-    /// 候補の横に添える、説明と、右端に寄せる文字。見えている候補についてだけ求める。
-    pub(crate) about: Option<fn(&Editor, &str) -> [String; 2]>,
+    /// 候補の値の横に添える、説明と、右端に寄せる文字。見えている候補についてだけ求める。
+    pub(crate) about: Option<fn(&Ask<'_>, &str) -> [String; 2]>,
     /// 答える前に読んでほしいこと。問いは 1 行なので、長いものは上に並べる。
     pub(crate) details: Option<fn(&Ask<'_>) -> Vec<String>>,
     /// 打つのがこれだけ止まったら確定する。
     pub(crate) pause: Option<Duration>,
+    /// 日本語の無い名前を尋ねる。変換を通さずに打つ。
+    pub(crate) is_latin: bool,
 }
 
 impl Source {
@@ -228,6 +232,7 @@ impl ArgSpec {
             about: None,
             details: None,
             pause: None,
+            is_latin: false,
         }
     }
 
@@ -256,13 +261,18 @@ impl ArgSpec {
         self
     }
 
-    pub(crate) const fn about(mut self, about: fn(&Editor, &str) -> [String; 2]) -> Self {
+    pub(crate) const fn about(mut self, about: fn(&Ask<'_>, &str) -> [String; 2]) -> Self {
         self.about = Some(about);
         self
     }
 
     pub(crate) const fn details(mut self, details: fn(&Ask<'_>) -> Vec<String>) -> Self {
         self.details = Some(details);
+        self
+    }
+
+    pub(crate) const fn latin(mut self) -> Self {
+        self.is_latin = true;
         self
     }
 

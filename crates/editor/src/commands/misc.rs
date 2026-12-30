@@ -2,7 +2,9 @@ use constants::editing::{FONT_SIZE_MAX, FONT_SIZE_MIN};
 use constants::ui::WINDOW_TITLE;
 use settings::Setting;
 
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
+use crate::command::{
+    Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source, Traits,
+};
 use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::event::Effect;
@@ -10,7 +12,8 @@ use crate::input::argument::Argument;
 use crate::input::keymap::Layer;
 use crate::model::language::Language;
 
-const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).about(|e, name| {
+const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).latin().about(|ask, name| {
+    let e = ask.editor;
     let doc = e.catalog.get(name).map(|spec| spec.doc.to_owned()).unwrap_or_default();
     let keys = e.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(name);
     [doc, keys.into_iter().next().unwrap_or_default()]
@@ -38,7 +41,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.echo(format!("{WINDOW_TITLE} {}", env!("CARGO_PKG_VERSION")));
         Ok(())
     }),
-    CommandSpec::new("toggle-input-method", "Toggle Japanese input", TRANSPARENT, |c| {
+    CommandSpec::new("toggle-input-method", "Toggle Japanese input", TRANSPARENT.union(Traits::ASIDE), |c| {
         c.editor.effects.push(Effect::ToggleInputMethod);
         Ok(())
     }),

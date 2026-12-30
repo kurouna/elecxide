@@ -1,5 +1,8 @@
 //! 会話を見せる。並べるのは裏の仕事で、前の返事が来てから、次を頼む。
 
+use ::agent::Talk;
+
+use super::session::Drawing;
 use crate::commands::preview::looks::{Looks, ink};
 use crate::display;
 use crate::editor::Editor;
@@ -25,8 +28,9 @@ impl Editor {
             dir: None,
             drawings: agent.drawings.clone(),
         };
-        let request = self.start(task, Some(shown), |e, answer, host| e.agent_drawn(answer, host));
-        self.features.agent.iter_mut().for_each(|a| a.drawing = Some((request, version, looks.clone())));
+        self.start(task, Some(shown), |e, answer, host| e.agent_drawn(answer, host));
+        let drawing = |talk: &Talk| Drawing { version, looks: looks.clone(), talk: talk.clone() };
+        self.features.agent.iter_mut().for_each(|a| a.drawing = Some(drawing(&a.talk)));
     }
 
     /// 終わりを見ていれば、続きを見せる。読み返していれば、動かさない。
@@ -34,8 +38,11 @@ impl Editor {
         let Some(agent) = &mut self.features.agent else { return };
         let Reply::Typeset { sheet, drawings } = answer.reply else { return };
         agent.drawings = drawings;
+        if let Some(drawing) = &agent.drawing {
+            agent.seen = drawing.talk.clone();
+        }
         if answer.is_last {
-            agent.drawn = agent.drawing.take().map(|(_, version, looks)| (version, looks));
+            agent.drawn = agent.drawing.take().map(|done| (done.version, done.looks));
         }
         let shown = agent.shown;
         let window = self.features.panels.pane_of(shown);

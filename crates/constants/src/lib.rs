@@ -117,6 +117,8 @@ pub mod display {
     pub const WRAP_SEGMENT_BYTES: usize = 8 * 1024;
     /// 本文がこの桁に満たないペインでは折り返さない。
     pub const MIN_WRAP_COLUMNS: f32 = 20.;
+    /// 読むための文書 (プレビュー、会話) は、切れると読めないので、もっと狭くても折り返す。
+    pub const MIN_FORM_COLUMNS: f32 = 8.;
     /// カーソルが横にはみ出したとき、右側に残す幅 (ペインの幅に対する割合)。
     pub const HORIZONTAL_SCROLL_MARGIN: f32 = 0.25;
     /// 行頭からこれより離れた所では、桁を数えない。

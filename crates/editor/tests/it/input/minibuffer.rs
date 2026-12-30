@@ -1,6 +1,6 @@
 //! 元: elecxzy `utils/{minibufferCandidateUtils,commandFilter,minibufferEditUtils}.test.ts`、`hooks/useMinibuffer.dom.test.ts`
 
-use editor::{Bottom, Popup, common_prefix, filter_candidates, resolve_candidate};
+use editor::{Bottom, Effect, Popup, common_prefix, filter_candidates, resolve_candidate};
 use testkit::{Harness, root};
 
 const COMMANDS: &[&str] = &["find-file", "find-file-read-only", "kill-buffer", "write-file"];
@@ -141,4 +141,57 @@ fn commands_are_offered_with_what_they_do() {
     let at = p.items.iter().position(|item| item == "save-buffer").expect("save-buffer");
     assert_eq!(p.notes.len(), p.items.len());
     assert_eq!(p.notes[at], ["Save the current buffer", "C-x C-s"]);
+}
+
+/// 何かの途中でも、それを終わらせずに日本語入力を切り替えられる。
+#[test]
+fn the_input_method_is_switched_without_ending_what_is_going_on() {
+    let toggles = |h: &Harness| h.effects.iter().filter(|e| matches!(e, Effect::ToggleInputMethod)).count();
+    for key in ["C-\\", "C-¥"] {
+        let mut h = Harness::new("ab|c");
+        h.keys("C-x C-f").type_text("x").keys(key).type_text("y");
+        assert!(input(&h).ends_with("xy"), "{:?}", h.editor.prompt());
+        assert_eq!((toggles(&h), h.message()), (1, ""));
+    }
+    let mut h = Harness::new("|abc abd");
+    h.keys("C-s").type_text("ab").keys("C-\\").type_text("d");
+    assert_eq!(h.state(), "abc abd|", "検索の続き");
+    assert_eq!(toggles(&h), 1);
+    h.keys("Enter M-< M-%").type_text("a").keys("Enter").type_text("x").keys("Enter C-\\ y y");
+    assert_eq!((h.text().as_str(), toggles(&h)), ("xbc xbd", 2));
+}
+
+/// コマンドの名前に日本語は無いので、入れたままでも、そのまま打てる。
+#[test]
+fn names_of_commands_are_typed_without_conversion() {
+    for command in ["execute-extended-command", "where-is"] {
+        let mut h = Harness::new("|");
+        h.command(command);
+        assert!(!h.editor.accepts_text(), "{command}");
+        h.type_text("kill-l");
+        assert_eq!(input(&h), "kill-l");
+    }
+    let mut h = Harness::new("|");
+    assert!(h.keys("C-x C-f").editor.accepts_text());
+}
+
+#[test]
+fn candidates_are_turned_by_the_page() {
+    let mut h = Harness::new("|");
+    let at = |h: &Harness| match h.frame().bottom {
+        Bottom::Prompt { popup, .. } => popup.selected.map(|s| popup.items[s].clone()),
+        Bottom::Echo(e) => panic!("not prompting: {e}"),
+    };
+    h.keys("M-x");
+    let first = popup(&h).items;
+    h.keys("C-v");
+    let second = popup(&h).items;
+    assert!(!first.iter().any(|i| second.contains(i)), "{second:?}");
+    assert_eq!(at(&h).as_ref(), second.first());
+    h.keys("M-v");
+    assert_eq!((popup(&h).items, at(&h).as_ref()), (first.clone(), first.first()));
+    h.keys("PageUp");
+    assert_eq!(at(&h).as_ref(), first.first(), "端では止まる");
+    h.keys("C-x C-f C-g").keys("M-x").type_text("zzz").keys("C-v");
+    assert_eq!(at(&h), None);
 }

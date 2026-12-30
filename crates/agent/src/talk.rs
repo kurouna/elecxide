@@ -147,6 +147,13 @@ impl Talk {
         self.questions().next().is_some()
     }
 
+    /// 問いと、それが何についてのものかが、`seen` のときと同じか。
+    pub fn asks_as_in(&self, seen: &Self, question: u64) -> bool {
+        let is_of = |item: &&Arc<Item>| matches!(&item.entry, Entry::Tool(tool) if tool.questions.iter().any(|q| q.id == question));
+        let [now, before] = [self, seen].map(|talk| talk.entries.iter().find(is_of));
+        now.is_some() && now == before
+    }
+
     pub fn is_folded(&self, entry: usize) -> bool {
         !self.folds.contains(&entry)
     }
@@ -206,10 +213,13 @@ impl Talk {
         self.queue.remove(at).map(|queued| queued.text)
     }
 
-    /// 話せなくなった。待っていたものは、もう来ない。
+    /// 話せなくなった。待っていたものは、もう来ない。相手が教えたことも、もう当てはまらない。
     pub fn end(&mut self) {
         self.settle();
         self.sign_in.clear();
+        self.plan.clear();
+        self.knobs.clear();
+        self.usage = None;
         self.state = State::Over;
     }
 

@@ -27,7 +27,7 @@ fn options_are_chosen_by_name() {
     h.command("agent-set-option");
     assert_eq!(h.message(), "The agent has no options to choose");
     hear(&mut h, vec![Event::Knobs(vec![knob("model", "x"), knob("mode", "y")])]);
-    let shown: Vec<_> = panes(&h)[1].mode_line.choices.iter().map(|(_, text)| text.clone()).collect();
+    let shown: Vec<_> = panes(&h)[1].mode_line.choices.iter().map(|c| c.text.clone()).collect();
     assert_eq!(shown, ["The x", "The y"]);
     h.command("agent-set-option").type_text("MODEL");
     h.keys("Enter");
@@ -101,4 +101,34 @@ fn only_the_model_and_the_mode_are_shown_and_the_mode_stays_longest() {
     assert_eq!((shown(3).join(" "), shown(2).join(" ")), ("The y Enter send".into(), "The y".into()));
     h.command("agent-set-option").type_text("EFFORT").keys("Enter").type_text("The y").keys("Enter");
     assert_eq!(told(&h), [Wish::Turn { knob: "effort".into(), value: "y".into() }], "ほかのものも選べる");
+}
+
+/// 説明は、選んでいる設定のものを見せる。値は、設定ごとに同じ名前のことがある。
+#[test]
+fn choices_are_explained_for_the_option_being_chosen() {
+    let mut h = ready();
+    let told = |id: &str, about: &str| Knob {
+        choices: vec![Choice { id: "auto".into(), name: "Auto".into(), about: about.into() }],
+        ..knob(id, "auto")
+    };
+    hear(&mut h, vec![Event::Knobs(vec![told("model", "Picks a model"), told("mode", "Does not ask")])]);
+    h.command("agent-set-option").type_text("MODE:").keys("Enter");
+    let editor::Bottom::Prompt { popup, .. } = h.frame().bottom else { panic!() };
+    assert_eq!(popup.notes[0][0], "Does not ask");
+    // 会話からも選べる
+    h.keys("C-g C-x o C-x o");
+    let mut h = ready();
+    hear(&mut h, vec![Event::Knobs(vec![knob("model", "x")])]);
+    h.keys("C-c i C-c i").command("agent-set-option");
+    assert!(h.editor.prompt().is_some());
+}
+
+/// 残すのは、どこまで任せているかで、最後にあるものではない。
+#[test]
+fn a_model_alone_gives_way_to_what_can_be_done() {
+    let mut h = ready();
+    hear(&mut h, vec![Event::Knobs(vec![knob("model", "x")])]);
+    let [_, mut right] = panes(&h)[1].mode_line.segments();
+    editor::drop_segments(&mut right, 3);
+    assert_eq!(right.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["Enter send"]);
 }

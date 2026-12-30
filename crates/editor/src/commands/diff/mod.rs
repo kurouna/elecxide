@@ -95,6 +95,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
                 if let Some(asked) = c.editor.features.diff.asked.take() {
                     c.editor.cancel(asked.request);
                 }
+                // ほかの PC のファイルも、使う人が自分で名前を打ったのだから、`find-file` と同じく見に行く
                 let request = c.editor.start(Task::Stat(sides.to_vec()), None, |e, answer, _| {
                     let Some(asked) = Asked::answered(&mut e.features.diff.asked, &answer) else { return };
                     if let Reply::States(states) = answer.reply

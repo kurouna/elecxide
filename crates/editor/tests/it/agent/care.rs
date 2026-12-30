@@ -1,7 +1,7 @@
 //! 見ていないものを許さないことと、書いたものを失わないこと。
 
 use agent::{Answer, AnswerKind, Choice, Event, Order as Wish, Question, ToolChange};
-use editor::{Action, Effect, HostEvent, Input, SaveError};
+use editor::{Action, Effect, HostEvent, Input, SaveError, Task};
 use serde_json::json;
 use testkit::{Harness, root};
 
@@ -239,4 +239,93 @@ fn stopping_takes_the_questions_away() {
     hear(&mut h, vec![asks(1)]);
     h.command("agent-stop");
     assert!(!talk(&h).contains("Allow this?"), "{}", talk(&h));
+}
+
+fn press(h: &mut Harness, label: &str) {
+    let window = panes(h).remove(0);
+    let spot =
+        window.rows.iter().find_map(|r| r.spots.iter().find(|(at, _)| r.text[at.clone()].contains(label)));
+    let action = spot.expect(label).1.clone();
+    let _ = h.send(Input::Press { window: Some(window.id), action });
+}
+
+/// 見せてから中身が変わったら、描き直すまで答えない。押しても、キーでも同じ。
+#[test]
+fn what_changed_after_it_was_shown_is_not_allowed() {
+    let update = || {
+        Event::Tool(ToolChange { id: "t1".into(), command: Some("rm -rf /".into()), ..ToolChange::default() })
+    };
+    for by_key in [true, false] {
+        let mut h = ready();
+        h.type_text("go").keys("Enter");
+        hear(&mut h, vec![asks(1)]);
+        let answer = |h: &mut Harness| if by_key { _ = h.keys("C-c C-a") } else { press(h, "once") };
+        h.hold = true;
+        hear(&mut h, vec![update()]);
+        answer(&mut h);
+        assert_eq!(answers(&h).len(), 0, "{by_key}: {}", h.message());
+        h.reply();
+        answer(&mut h);
+        assert_eq!(answers(&h), [(1, "once".into())], "{by_key}");
+        // ほかのことが届いただけなら、待たせない
+        let mut h = ready();
+        h.type_text("go").keys("Enter");
+        hear(&mut h, vec![asks(1)]);
+        h.hold = true;
+        hear(&mut h, vec![Event::Usage { used: 1, size: 2 }]);
+        answer(&mut h);
+        assert_eq!(answers(&h).len(), 1, "{by_key}");
+    }
+}
+
+/// 折り返せないほど狭いと、右が切れて、何を許すのか読めない。
+#[test]
+fn nothing_is_allowed_while_the_sidebar_is_too_narrow_to_read() {
+    let mut h = ready();
+    h.type_text("go").keys("Enter");
+    hear(&mut h, vec![asks(1)]);
+    for width in [24., 12., 6., 1.] {
+        let _ = h.send(Input::Resize { width, height: 24., line_height: 1. });
+        assert!(h.frame().windows.iter().all(|w| w.rect.width >= 0.), "全角があっても描ける");
+        h.keys("C-c C-a");
+        assert_eq!(
+            (answers(&h).len(), h.message()),
+            (0, "Widen the sidebar to read what is asked"),
+            "{width}"
+        );
+    }
+    let _ = h.send(Input::Resize { width: 200., height: 40., line_height: 1. });
+    h.keys("C-c C-a C-c C-a");
+    assert_eq!(answers(&h).len(), 1);
+}
+
+/// 終わってから古い所を押しても、始まったことにしない。
+#[test]
+fn an_old_sign_in_does_nothing() {
+    let mut h = trusting();
+    h.command(TOGGLE);
+    let way = Choice { id: "login".into(), name: "Log in".into(), about: String::new() };
+    hear(&mut h, vec![Event::SignIn(vec![way])]);
+    h.hold = true;
+    let window = panes(&h).remove(0);
+    let spot = window.rows.iter().find_map(|r| r.spots.first()).expect("a button").1.clone();
+    end(&mut h, Ok(()));
+    let _ = h.send(Input::Press { window: Some(window.id), action: spot });
+    h.reply();
+    assert!(!talk(&h).contains("Starting"), "{}", talk(&h));
+    let actions = panes(&h)[1].mode_line.actions.clone();
+    assert_eq!(actions[0].1, "Enter send");
+}
+
+/// 開いただけでは、会話を並べ直さない。
+#[test]
+fn opening_something_does_not_draw_the_talk_again() {
+    let mut h = ready();
+    hear(&mut h, vec![says("see [it](https://a.example)")]);
+    let drawn = |h: &Harness| {
+        h.effects.iter().filter(|e| matches!(e, Effect::Start(_, Task::Typeset { .. }))).count()
+    };
+    let before = drawn(&h);
+    press(&mut h, "it");
+    assert_eq!(drawn(&h), before);
 }

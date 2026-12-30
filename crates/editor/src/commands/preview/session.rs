@@ -273,8 +273,9 @@ impl Editor {
         let Some(lines) = buffer.form().and_then(|f| f.codes.get(code)).map(|c| c.lines.clone()) else {
             return;
         };
+        let Some(last) = lines.clone().next_back() else { return };
         let text = buffer.text();
-        let range = text.line_start(lines.start)..text.line_range(lines.end - 1).end;
+        let range = text.line_start(lines.start)..text.line_range(last).end;
         let copied = text.slice(range).trim_end_matches('\n').to_owned();
         if copied.is_empty() {
             return;

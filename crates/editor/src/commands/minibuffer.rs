@@ -21,6 +21,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("minibuffer-previous-candidate", "Select the previous candidate", PROMPT, |c| {
         select(c, -1)
     }),
+    CommandSpec::new("minibuffer-next-page", "Show the next page of candidates", PROMPT, |c| page(c, 1)),
+    CommandSpec::new("minibuffer-previous-page", "Show the previous page of candidates", PROMPT, |c| {
+        page(c, -1)
+    }),
     CommandSpec::new("minibuffer-older", "Use an earlier input", PROMPT, |c| c.editor.recall(true)),
     CommandSpec::new("minibuffer-newer", "Use a later input", PROMPT, |c| c.editor.recall(false)),
 ];
@@ -29,6 +33,13 @@ fn select(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let steps = c.count() * direction;
     if let Some(mb) = c.editor.mode.prompt_mut() {
         mb.select(steps);
+    }
+    Ok(())
+}
+
+fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    if let Some(mb) = c.editor.mode.prompt_mut() {
+        mb.turn(direction);
     }
     Ok(())
 }

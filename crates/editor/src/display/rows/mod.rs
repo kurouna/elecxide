@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use constants::display::{MAX_ROW_BYTES, MIN_WRAP_COLUMNS, WRAP_SEGMENT_BYTES};
+use constants::display::{MAX_ROW_BYTES, MIN_FORM_COLUMNS, MIN_WRAP_COLUMNS, WRAP_SEGMENT_BYTES};
 use document::{Align, Form};
 use text::{Text, Wrap, wrap_breaks};
 
@@ -185,7 +185,8 @@ impl<'a> Rows<'a> {
         let cell = measure.advance(" ");
         // 行末のカーソルを置く 1 桁を残す。狭すぎるペインでは、折り返しても読めないので切る
         let width = screen.width - cell;
-        let wrap = screen.wrap.filter(|_| width >= cell * MIN_WRAP_COLUMNS).map(|wrap| (wrap, width));
+        let least = if form.is_some() { MIN_FORM_COLUMNS } else { MIN_WRAP_COLUMNS };
+        let wrap = screen.wrap.filter(|_| width >= cell * least).map(|wrap| (wrap, width));
         let form = form.map(|form| FittedForm::new(form, measure.advance("0"), width));
         let (segments, folds) = Default::default();
         Self {

@@ -111,8 +111,7 @@ impl Session {
             editor.restore_session(&state);
         }
 
-        let (conversion, said) = Conversion::start(choose_engine, &settings, paths, wake.clone());
-        problems.extend(said.message);
+        let conversion = Conversion::start(choose_engine, &settings, paths, wake.clone());
         let (sender, events) = channel();
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));

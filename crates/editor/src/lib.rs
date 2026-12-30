@@ -22,7 +22,7 @@ pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
     Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame,
 };
-pub use display::mode_line::{ModeLine, Segment, Selected, Tone, drop_segments};
+pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
 pub use editor::{Block, Editor};
 pub use event::{
     Action, DirEntry, Effect, FileList, FileMatches, FileState, FolderComparison, GrepQuery, Handled,

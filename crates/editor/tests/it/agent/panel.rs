@@ -91,7 +91,49 @@ fn an_agent_that_ends_can_be_started_again() {
 }
 
 #[test]
+fn what_is_written_twice_in_different_cases_is_one_agent() {
+    let mut h = trusting();
+    h.execute("set-agent-servers", &[r#"{"claude": "my-claude"}"#]).command("agent-select");
+    let editor::Bottom::Prompt { popup, .. } = h.frame().bottom else { panic!() };
+    assert_eq!(popup.items.iter().filter(|name| name.eq_ignore_ascii_case("claude")).count(), 1);
+    assert_eq!(popup.notes[0][0], "my-claude");
+    h.keys("C-g").command(TOGGLE);
+    assert_eq!(started(&h)[0].1, "my-claude");
+    // 使う人が 2 つ書いたら、書いたとおりのほうを選ぶ
+    let mut h = trusting();
+    h.execute("set-agent-servers", &[r#"{"claude": "small", "Claude": "large"}"#]);
+    h.execute("agent-select", &["Claude"]).command(TOGGLE);
+    assert_eq!(started(&h)[0].1, "large");
+}
+
+/// 終わった会話のものを、見せ続けない。
+#[test]
+fn what_belonged_to_an_ended_agent_is_gone() {
+    let mut h = ready();
+    let step = agent::Step { text: "PLANNED".into(), state: agent::StepState::Waiting };
+    let knob = agent::Knob {
+        id: "m".into(),
+        name: "Model".into(),
+        role: agent::Role::Model,
+        value: "a".into(),
+        choices: vec![agent::Choice { id: "a".into(), name: "A".into(), about: String::new() }],
+    };
+    let news = vec![Event::Knobs(vec![knob]), Event::Usage { used: 1, size: 2 }, Event::Plan(vec![step])];
+    hear(&mut h, news);
+    assert!(talk(&h).contains("PLANNED"));
+    end(&mut h, Ok(()));
+    let lines: Vec<_> = panes(&h).into_iter().map(|w| w.mode_line).collect();
+    assert_eq!((lines[0].name.as_str(), lines[1].choices.len()), ("Claude", 0));
+    assert!(!talk(&h).contains("PLANNED"));
+    assert_eq!(h.command("agent-set-option").message(), "The agent has no options to choose");
+}
+
+#[test]
 fn network_folders_and_unknown_agents_are_refused() {
+    let mut h = trusting();
+    h.open("//server/share/a.rs", "|");
+    h.command(TOGGLE);
+    assert_eq!((h.message(), started(&h).len()), ("Agents do not work in network folders", 0));
     let mut h = trusting();
     h.execute("agent-select", &["Codex"]).command(TOGGLE);
     assert!(started(&h)[0].1.contains("codex"));

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use constants::display::CANDIDATE_ROWS;
 use constants::files::UTF8;
 use settings::Settings;
 use text::LineEnding;
@@ -113,6 +114,14 @@ impl Minibuffer {
             let from = self.selected.map_or(if steps > 0 { -1 } else { 0 }, |s| s as i64);
             self.selected = Some((from + steps).rem_euclid(len) as usize);
         }
+    }
+
+    /// 1 画面分だけ送り、その頭を選ぶ。端では、端のものを選んで止まる。
+    pub fn turn(&mut self, direction: i64) {
+        let Some(last) = self.candidates.len().checked_sub(1) else { return };
+        let page = (self.selected.unwrap_or(0) / CANDIDATE_ROWS) as i64 + direction;
+        let top = usize::try_from(page).map_or(0, |page| page * CANDIDATE_ROWS);
+        self.selected = Some(top.min(last));
     }
 
     /// 選んでいる候補の値。

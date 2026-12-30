@@ -30,7 +30,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         });
         Ok(())
     })
-    .args(&[ArgSpec::new(prompt::COMMAND, |_| "Where is command: ".into())]),
+    .args(&[ArgSpec::new(prompt::COMMAND, |_| "Where is command: ".into()).latin()]),
 ];
 
 impl Editor {

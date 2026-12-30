@@ -205,6 +205,20 @@ fn keys_wait_for_a_slow_engine() {
     assert_eq!(r.text(), "CxAB");
 }
 
+/// ファイルの名前を打つ途中でも入れられ、変換した文字はミニバッファに入る。コマンドの名前は、入れたままでも変換しない。
+#[test]
+fn a_file_name_is_typed_with_the_engine() {
+    let (mut r, go) = with_slow_engine();
+    go.send(()).expect("go");
+    r.keys("C-x C-f a C-\\");
+    r.until("起動", |s| s.is_composer_on());
+    r.keys("b C-\\ c C-\\ d");
+    let typed = r.session.editor().prompt().expect("a prompt").1;
+    assert!(typed.ends_with("aBcD"), "{typed}");
+    r.keys("C-g M-x k i l");
+    assert_eq!(r.session.editor().prompt().map(|p| p.1).as_deref(), Some("kil"));
+}
+
 #[test]
 fn waiting_for_the_engine_can_be_given_up() {
     let (mut r, go) = with_slow_engine();
@@ -267,9 +281,18 @@ fn the_engine_follows_the_settings() {
 }
 
 #[test]
-fn mozc_without_its_helper_is_explained() {
-    let mut r = start(&[("config.json", r#"{"japaneseInputMethod": "mozc"}"#)], &[]);
+fn mozc_without_its_helper_is_explained_when_it_is_chosen() {
+    let mut r = start(&[], &[]);
+    r.keys("M-x s e t - j a p a n e s e - i n p u t - m e t h o d Enter m o z c Enter");
     r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("mozc-helper-path")));
+    // 起動のたびには言わない
+    let mut r = start(&[("a.txt", "x"), ("config.json", r#"{"japaneseInputMethod": "mozc"}"#)], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    assert!(
+        !r.session.editor().message().is_some_and(|m| m.contains("mozc")),
+        "{:?}",
+        r.session.editor().message()
+    );
     r.keys("C-\\");
     assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
 }

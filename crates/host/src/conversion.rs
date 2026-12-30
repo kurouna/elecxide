@@ -67,12 +67,12 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
 }
 
 impl Conversion {
-    /// 選んだエンジンを起動し始める。使えなければ、理由も返す。
-    pub fn start(choose: ChooseEngine, settings: &Settings, paths: &Paths, wake: Wake) -> (Self, Said) {
+    /// 選んだエンジンを起動し始める。使えない理由は、選んだときに知らせるので、起動のたびには言わない。
+    pub fn start(choose: ChooseEngine, settings: &Settings, paths: &Paths, wake: Wake) -> Self {
         let (chosen_by, paths) = (settings.clone(), paths.clone());
         let mut new = Self { state: State::Off, choose, chosen_by, paths, wake };
-        let said = new.start_engine();
-        (new, said)
+        let _ = new.start_engine();
+        new
     }
 
     /// 自前のエンジンで日本語を打っているか。

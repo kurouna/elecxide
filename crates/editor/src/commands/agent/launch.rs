@@ -79,7 +79,8 @@ pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
         let connection = Connection::Acp { line: line.clone().into() };
         (name.as_str(), connection)
     });
-    let known = PRESETS.iter().filter(|p| !settings.agents.contains_key(p.name));
+    let is_own = |name: &str| settings.agents.keys().any(|own| own.eq_ignore_ascii_case(name));
+    let known = PRESETS.iter().filter(|p| !is_own(p.name));
     own.chain(known.map(|p| (p.name, p.connection.clone()))).collect()
 }
 
@@ -96,9 +97,12 @@ impl Editor {
 
     fn launch(&self, is_new: bool) -> Result<Launch, String> {
         let wanted = &self.settings().agent;
-        let mut all = connections(self.settings()).into_iter();
-        let (name, connection) = all
-            .find(|(name, _)| name.eq_ignore_ascii_case(wanted))
+        let mut all = connections(self.settings());
+        // 書いたとおりの名前があれば、それ
+        let exact = all.iter().position(|(name, _)| name == wanted);
+        let at = exact.or_else(|| all.iter().position(|(name, _)| name.eq_ignore_ascii_case(wanted)));
+        let (name, connection) = at
+            .map(|at| all.swap_remove(at))
             .ok_or_else(|| format!("No agent is called {wanted}: choose one with M-x agent-select"))?;
         let dir = self.agent_dir(is_new);
         if paths::is_network(&dir) {

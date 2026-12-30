@@ -38,8 +38,18 @@ pub(in crate::commands) struct Agent {
     pub(super) saves: Option<u64>,
     /// 今見せている会話の版と、その見た目。
     pub(super) drawn: Option<(u64, Looks)>,
-    pub(super) drawing: Option<(Request, u64, Looks)>,
+    pub(super) drawing: Option<Drawing>,
+    /// 今見せている会話。
+    pub(super) seen: Talk,
     pub(super) drawings: Arc<Drawings>,
+}
+
+/// 裏で並べている会話。
+#[derive(Debug)]
+pub(super) struct Drawing {
+    pub version: u64,
+    pub looks: Looks,
+    pub talk: Talk,
 }
 
 impl Agent {
@@ -50,6 +60,7 @@ impl Agent {
 
 /// 書く所で押せるもの。
 type Actions = &'static [(&'static str, &'static str)];
+const CRAMPED: &str = "Widen the sidebar to read what is asked";
 const SENDS: Actions = &[(SEND, "send")];
 const STOPS: Actions = &[(STOP, "stop")];
 const ANSWERS: Actions = &[(ALLOW, "allow"), (REJECT, "deny")];
@@ -76,6 +87,7 @@ impl Editor {
                 saves: None,
                 drawn: None,
                 drawing: None,
+                seen: Talk::default(),
                 drawings: Arc::default(),
             });
         }
@@ -179,6 +191,9 @@ impl Editor {
         let agent = self.features.agent.as_ref().ok_or(NOT_RUNNING)?;
         let (shown, all): (_, Vec<_>) = (agent.shown, agent.talk.questions().cloned().collect());
         let first = all.first().ok_or("Nothing is asked")?;
+        if self.is_agent_cramped(host) {
+            return Err(CRAMPED.into());
+        }
         let Some(question) = all.iter().find(|q| self.shows_question(q.id, host)) else {
             self.open_panel(&PANEL);
             match self.place_of_question(first.id) {
@@ -193,7 +208,7 @@ impl Editor {
         // これからもずっと、の答えは、押して選ぶ
         let answer = question.answers.iter().find(|a| a.kind == kind);
         let answer = answer.ok_or("Choose one of the answers in the conversation")?;
-        self.reply_to_agent(question.id, answer.id.clone())?;
+        self.reply_to_agent(question.id, answer.id.clone(), host)?;
         self.show_end_of_talk();
         Ok(())
     }
@@ -206,15 +221,29 @@ impl Editor {
         form.links.iter().find(|(_, link)| is_of(link)).map(|(at, _)| at.start)
     }
 
-    /// 使う人に、その問いが見えているか。
-    fn shows_question(&mut self, id: u64, host: &dyn Host) -> bool {
+    /// 出ているが、折り返せないほど狭い。右が切れて、読めない。
+    fn is_agent_cramped(&mut self, host: &dyn Host) -> bool {
         let window = self.features.agent.as_ref().and_then(|a| self.features.panels.pane_of(a.shown));
+        window.is_some_and(|window| self.with_rows(window, host, |rows, _| rows.is_wrapping()) == Some(false))
+    }
+
+    /// 使う人に、その問いが、今のとおりに見えているか。
+    fn shows_question(&mut self, id: u64, host: &dyn Host) -> bool {
+        let agent = self.features.agent.as_ref().filter(|a| a.talk.asks_as_in(&a.seen, id));
+        let window = agent.and_then(|a| self.features.panels.pane_of(a.shown));
         let Some((window, at)) = window.zip(self.place_of_question(id)) else { return false };
         self.with_rows(window, host, |rows, view| display::is_visible(rows, view, at)) == Some(true)
     }
 
-    fn reply_to_agent(&mut self, question: u64, answer: String) -> CommandResult {
+    fn reply_to_agent(&mut self, question: u64, answer: String, host: &dyn Host) -> CommandResult {
+        if self.is_agent_cramped(host) {
+            return Err(CRAMPED.into());
+        }
         let agent = self.features.agent.as_mut().ok_or(NOT_RUNNING)?;
+        let is_asked = agent.talk.questions().any(|q| q.id == question);
+        if is_asked && !agent.talk.asks_as_in(&agent.seen, question) {
+            return Err("What is asked has just changed: read it, then answer again".into());
+        }
         if !agent.talk.answered(question, &answer) {
             return Err("That question is over".into());
         }
@@ -229,17 +258,24 @@ impl Editor {
     /// 会話の中の、押せる所を押す。
     pub(in crate::commands) fn press_talk(&mut self, link: &str, host: &mut dyn Host) -> CommandResult {
         let agent = self.features.agent.as_mut().ok_or(NOT_RUNNING)?;
-        agent.version += 1;
         match Press::parse(link).ok_or("Nothing to press here")? {
-            Press::Answer { question, answer } => return self.reply_to_agent(question, answer),
-            Press::Fold(entry) => agent.talk.fold(entry),
+            Press::Answer { question, answer } => return self.reply_to_agent(question, answer, host),
+            Press::Fold(entry) => {
+                agent.talk.fold(entry);
+                agent.version += 1;
+            }
             Press::Unqueue(id) => {
                 let text = agent.talk.unqueue(id).ok_or("Already sent")?;
+                agent.version += 1;
                 self.give_back(vec![text]);
             }
             Press::SignIn(method) => {
+                if agent.talk.state != State::SigningIn {
+                    return Err("The agent does not wait for a sign-in any more".into());
+                }
                 agent.talk.state = State::Starting;
                 agent.talk.sign_in.clear();
+                agent.version += 1;
                 return self.tell_agent(Wish::SignIn(method));
             }
             Press::Open { path, line } => return self.open_from_talk(&path, line),

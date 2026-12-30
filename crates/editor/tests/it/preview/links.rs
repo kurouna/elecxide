@@ -134,6 +134,18 @@ fn code_is_copied_as_it_is_shown() {
     assert_eq!(h.text(), "let a = 1;\n\n  b");
 }
 
+/// 中身の無いコードを写しても、何も起きない。
+#[test]
+fn empty_code_is_not_copied() {
+    for source in ["```\n```\n", "```\n", "a\n\n```rust\n```"] {
+        let mut h = preview(60, 20, source);
+        for code in 0..2 {
+            copy(&mut h, code);
+        }
+        assert_eq!(h.host.clipboard, None, "{source:?}");
+    }
+}
+
 /// 続けて押すと、最後に押してから数え直す。
 #[test]
 fn copying_again_keeps_the_mark() {

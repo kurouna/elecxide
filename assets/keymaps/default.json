@@ -219,6 +219,10 @@
     "ArrowDown": "minibuffer-next-candidate",
     "C-p": "minibuffer-previous-candidate",
     "ArrowUp": "minibuffer-previous-candidate",
+    "C-v": "minibuffer-next-page",
+    "PageDown": "minibuffer-next-page",
+    "M-v": "minibuffer-previous-page",
+    "PageUp": "minibuffer-previous-page",
     "M-p": "minibuffer-older",
     "M-n": "minibuffer-newer",
     "C-'": "consult-line-avy"
@@ -439,6 +443,7 @@
     "Escape": "panel-leave",
     "C-g": "panel-leave",
     "C-c C-c": "agent-stop",
+    "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation"
   },
   "git-diff": {

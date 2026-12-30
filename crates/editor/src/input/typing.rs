@@ -13,13 +13,16 @@ use crate::outside::host::Host;
 impl Editor {
     /// 文字の入力を受け付けるか。受け付けないとき、UI は IME を外す。
     pub fn accepts_text(&self) -> bool {
-        let asks_for_a_key =
-            self.mode.prompt().is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
+        let takes_keys = self
+            .mode
+            .prompt()
+            .map(|mb| mb.spec())
+            .is_some_and(|spec| spec.is_latin || matches!(spec.source, Source::Key | Source::Choice(_)));
         self.keyboard.pending.is_empty()
             && !matches!(self.mode, Mode::Replace(_) | Mode::Jump(_))
             && self.keyboard.argument.is_none()
             && self.keyboard.quoting.is_none()
-            && !asks_for_a_key
+            && !takes_keys
             // 一覧のキーは文字なので、変換を通すと効かなくなる
             && !(self.mode.is_edit() && self.buffer().is_driven_by_keys())
             && !self.refuses_text()
@@ -83,12 +86,12 @@ impl Editor {
             self.keyboard.argument = None;
             return self.echo(format!("Unknown command: {name}"));
         };
-        if layer == Layer::GLOBAL {
+        if layer == Layer::GLOBAL && !spec.traits.contains(Traits::ASIDE) {
             self.finish_mode();
-        }
-        if layer == Layer::GLOBAL && self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
-            self.keyboard.argument = None;
-            return self.notice(format!("{name} is not available in the minibuffer"));
+            if self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
+                self.keyboard.argument = None;
+                return self.notice(format!("{name} is not available in the minibuffer"));
+            }
         }
         let prefix = self.keyboard.take_prefix();
         self.run(spec, prefix, Vec::new(), host);

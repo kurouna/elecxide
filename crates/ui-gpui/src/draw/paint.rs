@@ -7,12 +7,12 @@ use std::sync::Arc;
 use constants::style::RECORDING;
 use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
 use editor::{
-    Bottom, CodeFrame, CursorShape, Frame, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, Tone,
-    WindowFrame, WindowId,
+    Bottom, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure,
+    Tone, WindowFrame, WindowId,
 };
 use gpui::{
-    App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign, Window, fill, point,
-    px, size,
+    App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
+    TransformationMatrix, Window, fill, point, px, size,
 };
 use style::{Color, Face, Part, Style, Theme, segments};
 
@@ -394,8 +394,23 @@ impl Painter {
                     background
                 }
             };
-            self.styled(&segment.text, style, at.x, y, color, window, cx);
+            match segment.icon {
+                Some(icon) => self.icon(icon, at, color, window, cx),
+                None => _ = self.styled(&segment.text, style, at.x, y, color, window, cx),
+            }
         }
+    }
+
+    /// 絵を、置き場所の真ん中に、幅いっぱいの真四角で描く。
+    fn icon(&self, icon: Icon, at: Rect, color: Color, window: &mut Window, cx: &App) {
+        let (name, data): (_, &[u8]) = match icon {
+            Icon::Pin => ("pin", include_bytes!("../../../../assets/icons/pin.svg")),
+            Icon::Pinned => ("pinned", include_bytes!("../../../../assets/icons/pinned.svg")),
+        };
+        let place = Rect { y: at.y + ((at.height - at.width) / 2.).round(), height: at.width, ..at };
+        let turned = TransformationMatrix::unit();
+        // 描けなくても、押すことはできる
+        let _ = window.paint_svg(bounds(place), name.into(), Some(data), turned, hsla(color), cx);
     }
 
     fn tabs(&self, bar: &TabBar, window: &mut Window, cx: &mut App) {

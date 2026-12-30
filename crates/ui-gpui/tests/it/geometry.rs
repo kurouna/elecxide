@@ -3,7 +3,7 @@
 use constants::ui::CURSOR_WIDTH;
 use editor::{
     Action, Arrangement, Axis, Border, BorderId, Bottom, BufferId, Cell, Cells, CodeFrame, Cursor,
-    CursorShape, Edge, Frame, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Rect, Row,
+    CursorShape, Edge, Frame, Icon, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Rect, Row,
     Stroke, StrokeKind, TabBar, TextMeasure, WindowFrame, WindowId,
 };
 use proptest::prelude::*;
@@ -123,6 +123,23 @@ fn parts_of_the_mode_line_can_be_pressed() {
     let mut narrow = w.clone();
     narrow.rect.width = 20.;
     assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, ..)| s.text != "Text"));
+}
+
+/// ピンは絵で描く。名前の長さによらず、いつも同じ幅で、押せる。
+#[test]
+fn a_pin_is_as_wide_as_a_picture() {
+    let f = frame(None);
+    let mut w = f.windows[0].clone();
+    w.mode_line = ModeLine { is_panel: true, name: "Git".into(), ..Default::default() };
+    let pin = |pinned: bool, w: &mut WindowFrame| {
+        w.mode_line.pinned = Some(pinned);
+        let placed = G.mode_line(w, 2., &CELLS);
+        let (segment, at, _) = placed.into_iter().find(|(s, ..)| s.icon.is_some()).expect("a pin");
+        (segment.icon, segment.action.is_some(), at.width)
+    };
+    let (off, on) = (pin(false, &mut w), pin(true, &mut w));
+    assert_eq!((off.0, on.0), (Some(Icon::Pin), Some(Icon::Pinned)));
+    assert!(off.1 && on.1 && off.2 == on.2 && off.2 > 0., "{off:?} {on:?}");
 }
 
 #[test]

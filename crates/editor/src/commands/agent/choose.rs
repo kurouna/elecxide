@@ -11,6 +11,7 @@ use crate::command::{
 };
 use crate::commands::NONE;
 use crate::commands::prompt::matching;
+use crate::display::mode_line::Choice;
 use crate::editor::Editor;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -37,8 +38,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         }),
         |ask| format!("Agent (now {}): ", ask.editor.settings().agent),
     )
-    .about(|e, name| {
-        let all = connections(e.settings());
+    .about(|ask, name| {
+        let all = connections(ask.editor.settings());
         let meant = all.iter().find(|(known, _)| *known == name);
         [meant.map(|(_, connection)| connection.about().to_owned()).unwrap_or_default(), String::new()]
     })]),
@@ -75,12 +76,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                 }),
                 |ask| format!("{}: ", chosen(ask).map_or("Value", |k| &k.name)),
             )
-            .about(|e, value| {
-                let choices = knobs(e).iter().flat_map(|k| &k.choices);
-                [
-                    choices.into_iter().find(|c| c.id == value).map(|c| c.about.clone()).unwrap_or_default(),
-                    String::new(),
-                ]
+            .about(|ask, value| {
+                let choice = chosen(ask).and_then(|k| k.choices.iter().find(|c| c.id == value));
+                [choice.map(|c| c.about.clone()).unwrap_or_default(), String::new()]
             }),
         ])
         .requires(|e| {
@@ -116,17 +114,19 @@ fn set(c: &mut Context<'_>) -> CommandResult {
 
 impl Editor {
     /// モードラインに出す、モデルと、どこまで尋ねずに働くか。値だけでは何か分からないものは、選ぶときに名前と一緒に見せる。
-    pub(crate) fn agent_choices(
-        &self,
-        buffer: crate::model::buffer::BufferId,
-    ) -> Vec<(&'static str, String)> {
+    pub(crate) fn agent_choices(&self, buffer: crate::model::buffer::BufferId) -> Vec<Choice> {
         // 答えを待っている間は、答え方のほうを見せる
         let agent = self.features.agent.as_ref();
         let agent = agent.filter(|a| a.composer == buffer && !a.talk.is_asking());
         let knobs = agent.map_or(&[][..], |a| &a.talk.knobs);
         let of = |role: Role| knobs.iter().find(move |k| k.role == role);
         let main = of(Role::Model).into_iter().chain(of(Role::Mode));
-        main.map(|k| (SET_OPTION, k.shown().to_owned())).collect()
+        main.map(|k| Choice {
+            command: SET_OPTION,
+            text: k.shown().to_owned(),
+            is_vital: k.role == Role::Mode,
+        })
+        .collect()
     }
 
     /// モードラインに出す、会話の名前。

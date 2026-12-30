@@ -153,7 +153,9 @@ impl Geometry {
         let line = self.mode_line_rect(w);
         let widths = |side: &[Segment]| -> Vec<[f32; 2]> {
             let joint = |i: usize, s: &Segment| if i == 0 { 0. } else { measure.width(s.joint) };
-            side.iter().enumerate().map(|(i, s)| [joint(i, s), measure.width(&s.text)]).collect()
+            // 絵は、字の高さと同じくらいの、真四角に描く
+            let own = |s: &Segment| measure.width(if s.icon.is_some() { "00" } else { &s.text });
+            side.iter().enumerate().map(|(i, s)| [joint(i, s), own(s)]).collect()
         };
         let all = |side: &[Segment]| widths(side).iter().flatten().sum::<f32>();
         let mut sides = w.mode_line.segments();
