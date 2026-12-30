@@ -2,17 +2,18 @@
 
 use std::ops::Range;
 
-use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS};
-use text::Text;
+use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
+use text::{Pattern, Text};
 
 use crate::buffer::{Buffer, BufferId};
-use crate::display;
+use crate::display::{self, Rows, VisualRow};
 use crate::editor::Editor;
 use crate::event::Preedit;
 use crate::face::Face;
 use crate::host::TextMeasure;
 use crate::layout::{Rect, WindowId};
-use crate::view::View;
+use crate::mode::Mode;
+use crate::view::{Anchor, View};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
@@ -40,12 +41,14 @@ pub struct WindowFrame {
 pub struct Row {
     /// 0 から始まる行の番号。
     pub line: usize,
-    /// 行の中で、この段が始まる位置。長い行は途中から始まる。
+    /// 行の中で、この段が始まる位置。折り返した段と長い行は、途中から始まる。
     pub start: usize,
     pub text: String,
     /// 後のものほど手前。背景と文字の色は別々に重なる。
     pub spans: Vec<(Range<usize>, Face)>,
-    /// 行番号。出さないなら `None`。
+    /// 同じ行が次の段へ続く。
+    pub wraps: bool,
+    /// 行番号。出さないときと、折り返した 2 段目以後は `None`。
     pub number: Option<usize>,
     /// 左へずらす幅。
     pub scroll_x: f32,
@@ -66,9 +69,9 @@ pub struct ModeLine {
     pub name: String,
     pub is_modified: bool,
     pub is_read_only: bool,
-    /// 1 から始まる行と桁。
+    /// 1 から始まる行と桁。桁は、行がとても長いと数えない。
     pub line: usize,
-    pub column: usize,
+    pub column: Option<usize>,
     /// 全体のどこを見ているか。`All`、`Top`、`Bot`、`42%`。
     pub place: String,
     pub encoding: String,
@@ -110,6 +113,18 @@ impl Popup {
     }
 }
 
+/// ペインに出す印。
+struct Marks<'a> {
+    is_active: bool,
+    /// 色を付ける行。
+    current_line: Option<usize>,
+    region: Option<Range<usize>>,
+    /// 一致をすべて示す。
+    pattern: Option<&'a Pattern>,
+    /// いちばん手前に出すもの。
+    over: Vec<(Range<usize>, Face)>,
+}
+
 impl Editor {
     /// いま表示する内容。見えている段だけを組むので、本文の大きさによらない。
     pub fn frame(&self, measure: &dyn TextMeasure) -> Frame {
@@ -119,16 +134,21 @@ impl Editor {
     }
 
     /// 見えている本文の範囲。色分けを頼む範囲になる。
-    pub fn visible_ranges(&self) -> Vec<(BufferId, Range<usize>)> {
+    pub fn visible_ranges(&self, measure: &dyn TextMeasure) -> Vec<(BufferId, Range<usize>)> {
         let ranges = self.windows.ids().into_iter().filter_map(|id| {
             let view = self.windows.view(id)?;
-            let text = self.buffers[&view.buffer].text();
-            let first = text.line_of(view.top.at);
-            let last = (first + self.rows_of(id).ceil() as usize).min(text.line_count() - 1);
-            let start = display::row_range(text, first, Some(view.cursor)).start;
-            Some((view.buffer, start..display::row_range(text, last, Some(view.cursor)).end))
+            let rows = Rows::new(self.buffers[&view.buffer].text(), self.screen(id, measure), measure);
+            let first = rows.row_at(view.top.at);
+            let (last, _) = rows.walk(&first, rows.screen.rows.ceil() as i64);
+            let start = rows.shown(&first, Some(view.cursor)).start;
+            Some((view.buffer, start..rows.shown(&last, Some(view.cursor)).end))
         });
         ranges.collect()
+    }
+
+    /// 選んでいるペインの本文に、いま差し込んで見せる変換中の文字。
+    pub(crate) fn composing(&self) -> &str {
+        if self.mode.prompt().is_some() { "" } else { &self.preedit.text }
     }
 
     /// 変換エンジンの候補。カーソルのそばに出す。
@@ -154,41 +174,9 @@ impl Editor {
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
         let view = self.windows.view(id)?;
         let buffer = &self.buffers[&view.buffer];
-        let text = buffer.text();
         let is_active = id == self.windows.active();
-        let visible = self.rows_of(id);
-        let first = text.line_of(view.top.at);
-        let last =
-            ((first as f64 + view.top.hidden + f64::from(visible)).ceil() as usize).min(text.line_count());
-        let current = text.line_of(view.cursor);
-
-        let mut cursor = None;
-        let mut rows = Vec::with_capacity(last - first);
-        for line in first..last {
-            let is_current = line == current;
-            let range = display::row_range(text, line, is_current.then_some(view.cursor));
-            let mut row = Row {
-                line,
-                start: range.start - text.line_start(line),
-                text: text.slice(range.clone()).into_owned(),
-                spans: Vec::new(),
-                number: self.options.line_numbers.then_some(line + 1),
-                scroll_x: if is_current { view.scroll_x } else { 0. },
-                is_current: is_current && is_active && self.options.highlight_line,
-                region_continues: view.region(text).is_some_and(|r| r.contains(&range.end)),
-            };
-            self.paint(&mut row, view, &range, is_active);
-            if is_current {
-                let mut byte = view.cursor - range.start;
-                if is_active && self.minibuffer.is_none() {
-                    byte = insert_preedit(&mut row, byte, &self.preedit);
-                }
-                cursor = Some(Cursor { row: rows.len(), byte });
-            }
-            rows.push(row);
-        }
-        let end = display::max_top(text, visible);
-        let top = display::top(text, view);
+        let visual = Rows::new(buffer.text(), self.screen(id, measure), measure);
+        let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
         Some(WindowFrame {
             id,
             is_active,
@@ -197,74 +185,152 @@ impl Editor {
             rows,
             hidden: view.top.hidden as f32,
             cursor,
-            mode_line: self.mode_line(buffer, view, visible),
-            scroll: (end > 0.)
-                .then(|| (f64::from(visible) / (end + f64::from(visible)), (top / end).min(1.))),
+            mode_line: self.mode_line(buffer, view, &visual),
+            scroll: display::scroll_state(&visual, view),
         })
     }
 
+    /// 見えている段と、その中のカーソル。
+    fn visible_rows(&self, visual: &Rows<'_>, view: &View, marks: &Marks<'_>) -> (Vec<Row>, Option<Cursor>) {
+        let count = (view.top.hidden + f64::from(visual.screen.rows)).ceil() as usize;
+        let at_cursor = visual.row_at(view.cursor);
+        let is_composing = marks.is_active && !self.composing().is_empty();
+        let mut rows: Vec<Row> = Vec::with_capacity(count);
+        let mut cursor = None;
+        let mut next = Some(visual.row_at(view.top.at));
+        while let Some(at) = next.take_if(|_| rows.len() < count) {
+            if at != at_cursor {
+                rows.push(self.row(&at, visual.shown(&at, Some(view.cursor)), view, marks));
+                next = visual.next(&at);
+                continue;
+            }
+            let shown = if is_composing && visual.is_wrapping() {
+                at.range.start..visual.segment_end(&at)
+            } else {
+                visual.shown(&at, Some(view.cursor))
+            };
+            let mut row = self.row(&at, shown.clone(), view, marks);
+            row.scroll_x = view.scroll_x;
+            let mut byte = view.cursor - shown.start;
+            if is_composing {
+                byte = insert_preedit(&mut row, byte, &self.preedit);
+            }
+            // 変換中の文字で溢れた分は、次の段へ送る
+            let breaks = if is_composing { visual.breaks(&row.text) } else { Vec::new() };
+            let index = breaks.partition_point(|b| *b <= byte);
+            let start = index.checked_sub(1).map_or(0, |i| breaks[i]);
+            cursor = Some(Cursor { row: rows.len() + index, byte: byte - start });
+            let last = if shown.end > at.range.end { visual.row_at(shown.end) } else { at };
+            next = if last.range.start == shown.end && last.range.end > shown.end {
+                Some(last)
+            } else {
+                visual.next(&last)
+            };
+            rows.extend(split(row, &breaks));
+        }
+        rows.truncate(count);
+        let cursor = cursor.filter(|c| c.row < rows.len());
+        (rows, cursor)
+    }
+
+    fn row(&self, at: &VisualRow, shown: Range<usize>, view: &View, marks: &Marks<'_>) -> Row {
+        let text = self.buffers[&view.buffer].text();
+        let mut row = Row {
+            line: at.line,
+            start: at.offset() + (shown.start - at.range.start),
+            text: text.slice(shown.clone()).into_owned(),
+            spans: Vec::new(),
+            wraps: at.wraps(),
+            number: (self.options.line_numbers && at.is_first()).then_some(at.line + 1),
+            scroll_x: 0.,
+            is_current: marks.current_line == Some(at.line),
+            region_continues: marks.region.as_ref().is_some_and(|r| r.contains(&shown.end)),
+        };
+        self.paint(&mut row, view.buffer, &shown, marks);
+        row
+    }
+
+    /// ペインに出す印。段ごとに探し直さないよう、画面につき 1 度だけ求める。
+    fn marks(&self, view: &View, is_active: bool) -> Marks<'_> {
+        let text = self.buffers[&view.buffer].text();
+        let mut marks = Marks {
+            is_active,
+            current_line: (is_active && self.options.highlight_line).then(|| text.line_of(view.cursor)),
+            region: view.region(text),
+            pattern: None,
+            over: Vec::new(),
+        };
+        if !is_active {
+            return marks;
+        }
+        match &self.mode {
+            Mode::Search(s) => {
+                marks.pattern = s.pattern.as_ref();
+                marks.over.extend(s.at().map(|at| (at, Face::CurrentMatch)));
+            }
+            Mode::Replace(r) => {
+                marks.pattern = Some(&r.pattern);
+                marks.over.push((r.at.range(), Face::CurrentMatch));
+            }
+            Mode::Edit | Mode::Prompt(_) => {}
+        }
+        if self.options.show_paren && marks.pattern.is_none() {
+            match matching_bracket(text, view.cursor) {
+                Some((at, Some(other))) => marks.over.extend([(at, Face::Paren), (other, Face::Paren)]),
+                Some((at, None)) => marks.over.push((at, Face::ParenMismatch)),
+                None => {}
+            }
+        }
+        marks
+    }
+
     /// 段に色を付ける。後に加えたものほど手前に出る。
-    fn paint(&self, row: &mut Row, view: &View, range: &Range<usize>, is_active: bool) {
+    fn paint(&self, row: &mut Row, buffer: BufferId, range: &Range<usize>, marks: &Marks<'_>) {
         let mut add = |at: Range<usize>, face: Face| {
             let at = at.start.max(range.start)..at.end.min(range.end);
             if at.start < at.end {
                 row.spans.push((at.start - range.start..at.end - range.start, face));
             }
         };
-        if let Some(highlights) = self.highlights.get(&view.buffer) {
+        if let Some(highlights) = self.highlights.get(&buffer) {
             highlights.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
         }
-        let text = self.buffers[&view.buffer].text();
-        if let Some(region) = view.region(text) {
-            add(region, Face::Region);
+        if let Some(region) = &marks.region {
+            add(region.clone(), Face::Region);
         }
-        if !is_active {
-            return;
-        }
-        let (pattern, current) = match (&self.search, &self.replacing) {
-            (Some(s), _) => (s.pattern.as_ref(), s.at.as_ref()),
-            (None, Some(r)) => (Some(&r.pattern), Some(&r.at)),
-            (None, None) => (None, None),
-        };
-        if let Some(pattern) = pattern {
-            let source = text.slice(range.clone());
+        if let Some(pattern) = marks.pattern {
+            let source = self.buffers[&buffer].text().slice(range.clone());
             for m in pattern.matches_in(&source) {
                 add(range.start + m.start..range.start + m.end, Face::Match);
             }
         }
-        if let Some(m) = current {
-            add(m.start..m.end, Face::CurrentMatch);
-        }
-        if self.options.show_paren && pattern.is_none() {
-            match matching_bracket(text, view.cursor) {
-                Some((at, Some(other))) => {
-                    add(at, Face::Paren);
-                    add(other, Face::Paren);
-                }
-                Some((at, None)) => add(at, Face::ParenMismatch),
-                None => {}
-            }
+        for (at, face) in &marks.over {
+            add(at.clone(), *face);
         }
     }
 
-    fn mode_line(&self, buffer: &Buffer, view: &View, visible: f32) -> ModeLine {
+    fn mode_line(&self, buffer: &Buffer, view: &View, rows: &Rows<'_>) -> ModeLine {
         let text = buffer.text();
         let at = text.line_col(view.cursor);
-        let line = text.slice(text.line_start(at.line)..view.cursor);
-        let top = display::top(text, view);
-        let end = text.line_count() as f64 - f64::from(visible);
-        let place = match (top <= 0., top >= end) {
+        let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
+            let line = text.slice(view.cursor - at.col..view.cursor);
+            text::display_width(&line, self.options.tab_width) + 1
+        });
+        let end = rows.bottom(0.);
+        let is_top = view.top == Anchor::default();
+        let is_bottom = (view.top.at, view.top.hidden) >= (end.at, end.hidden);
+        let place = match (is_top, is_bottom) {
             (true, true) => "All".into(),
             (true, false) => "Top".into(),
             (false, true) => "Bot".into(),
-            (false, false) => format!("{}%", (top / end * 100.) as u32),
+            (false, false) => format!("{}%", (rows.position(view.top) / rows.position(end) * 100.) as u32),
         };
         ModeLine {
             name: buffer.name.clone(),
             is_modified: buffer.is_modified(),
             is_read_only: buffer.read_only,
             line: at.line + 1,
-            column: text::display_width(&line, self.options.tab_width) + 1,
+            column,
             place,
             encoding: buffer.encoding.clone(),
             line_ending: buffer.line_ending.label(),
@@ -274,7 +340,7 @@ impl Editor {
     }
 
     fn bottom(&self) -> Bottom {
-        if let Some(mb) = &self.minibuffer {
+        if let Some(mb) = self.mode.prompt() {
             let mut input = Row { text: mb.input(), ..Row::default() };
             if let Some(region) = mb.view.region(mb.buffer.text()) {
                 input.spans.push((region, Face::Region));
@@ -291,12 +357,38 @@ impl Editor {
         if let Some(message) = &self.echo {
             return Bottom::Echo(message.clone());
         }
-        if let Some(search) = &self.search {
+        if let Some(search) = self.mode.search() {
             let error = search.error.as_ref().map(|e| format!("  [{e}]")).unwrap_or_default();
             return Bottom::Echo(format!("{}{}{error}", search.label(), search.query));
         }
-        Bottom::Echo(self.replacing.as_ref().map(|r| r.label.clone()).unwrap_or_default())
+        Bottom::Echo(self.mode.replace().map(|r| r.label.clone()).unwrap_or_default())
     }
+}
+
+/// 段を `breaks` の位置で分ける。行番号は最初の段にだけ残る。
+fn split(row: Row, breaks: &[usize]) -> Vec<Row> {
+    if breaks.is_empty() {
+        return vec![row];
+    }
+    let cuts: Vec<_> = [0].into_iter().chain(breaks.iter().copied()).chain([row.text.len()]).collect();
+    let last = cuts.len() - 2;
+    let part = |(i, cut): (usize, &[usize])| {
+        let (from, to) = (cut[0], cut[1]);
+        let clip = |(at, face): &(Range<usize>, Face)| {
+            let (start, end) = (at.start.max(from), at.end.min(to));
+            (start < end).then(|| (start - from..end - from, *face))
+        };
+        Row {
+            start: row.start + from,
+            text: row.text[from..to].to_owned(),
+            spans: row.spans.iter().filter_map(clip).collect(),
+            wraps: i < last || row.wraps,
+            number: row.number.filter(|_| i == 0),
+            region_continues: i == last && row.region_continues,
+            ..row
+        }
+    };
+    cuts.windows(2).enumerate().map(part).collect()
 }
 
 /// 変換中の文字を段に差し込む。返すのは、カーソルを置く位置 (変換の対象があればその頭)。

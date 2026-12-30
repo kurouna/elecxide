@@ -241,6 +241,7 @@ fn mode_line_text(m: &ModeLine) -> (String, String) {
         (false, false) => "--",
     };
     let overwrite = if m.is_overwrite { "  Ovwrt" } else { "" };
-    let left = format!("{state}  {}  L{}:C{}  {}{overwrite}", m.name, m.line, m.column, m.place);
+    let column = m.column.map_or("??".into(), |c| c.to_string());
+    let left = format!("{state}  {}  L{}:C{column}  {}{overwrite}", m.name, m.line, m.place);
     (left, format!("{}  {}  {}", m.language, m.encoding, m.line_ending))
 }

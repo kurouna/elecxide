@@ -28,3 +28,13 @@ fn text_without_cr_is_not_copied() {
     let normalized = normalize_newlines(s);
     assert_eq!(normalized.as_ptr(), ptr);
 }
+
+#[test]
+fn mixed_endings_are_noticed() {
+    for s in ["", "a", "a\nb\n", "a\r\nb\r\n", "a\rb\r"] {
+        assert!(!LineEnding::is_mixed(s), "{s:?}");
+    }
+    for s in ["a\r\nb\n", "a\nb\rc", "a\r\nb\rc"] {
+        assert!(LineEnding::is_mixed(s), "{s:?}");
+    }
+}

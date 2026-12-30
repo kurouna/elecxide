@@ -11,6 +11,8 @@ pub mod text {
     pub const SCAN_WINDOW_BYTES: usize = 64 * 1024;
     /// 単語の境界を探すときに、辞書へ一度に渡すバイト数。
     pub const WORD_WINDOW_BYTES: usize = 4 * 1024;
+    /// 1 度の編集がこの数以下なら 1 つずつ木に当てる。多ければつないで 1 つにし、木を細切れにしない。
+    pub const SPLICE_MAX_EDITS: usize = 256;
     /// 変更の記録の件数。超えると古い半分を捨てる。
     pub const CHANGE_LOG_MAX_ENTRIES: usize = 2000;
 }
@@ -19,6 +21,8 @@ pub mod text {
 pub mod editing {
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。
     pub const TYPING_GROUP_MAX_OPS: usize = 30;
+    /// 1 つのバッファの undo が持つ文字の量の上限。超えたら古い方から捨てる。
+    pub const UNDO_MAX_BYTES: usize = 256 * 1024 * 1024;
     pub const MARK_RING_MAX: usize = 16;
     /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
     pub const MAX_REPEAT: i64 = 10_000;
@@ -42,8 +46,14 @@ pub mod display {
     pub const PAGE_OVERLAP_ROWS: usize = 2;
     /// 1 段に載せる本文のバイト数。これより長い行は、カーソルのある付近だけを出す。
     pub const MAX_ROW_BYTES: usize = 4096;
+    /// 折り返す行を、このバイト数ごとに区切って折る。改行の無い巨大な行でも手間が変わらない。
+    pub const WRAP_SEGMENT_BYTES: usize = 8 * 1024;
+    /// 本文がこの桁に満たないペインでは折り返さない。
+    pub const MIN_WRAP_COLUMNS: f32 = 20.;
     /// カーソルが横にはみ出したとき、右側に残す幅 (ペインの幅に対する割合)。
     pub const HORIZONTAL_SCROLL_MARGIN: f32 = 0.25;
+    /// 行頭からこれより離れた所では、桁を数えない。
+    pub const COLUMN_SCAN_BYTES: usize = 256 * 1024;
     /// 対応する括弧を探す範囲。
     pub const BRACKET_SCAN_BYTES: usize = 256 * 1024;
     /// 末尾より下へ送れる量 (画面の高さに対する割合)。最後の行を見やすい高さまで上げられる。
@@ -57,6 +67,8 @@ pub mod display {
 
 /// 描画。長さはピクセル。
 pub mod ui {
+    /// 幅を覚えておく文字の数。日本語の文書でよく使う字が収まる。
+    pub const ADVANCE_CACHE_MAX: usize = 16 * 1024;
     pub const WINDOW_TITLE: &str = "gpuixzy";
     pub const WINDOW_SIZE: (f32, f32) = (1000., 750.);
     /// 文字の大きさに対する行の高さ。
@@ -75,9 +87,10 @@ pub mod ui {
 
 /// ファイル。
 pub mod files {
+    pub const UTF8: &str = "utf-8";
     /// 保存に選べる文字コード。
     pub const ENCODINGS: &[&str] = &[
-        "utf-8",
+        UTF8,
         "utf-8-with-signature",
         "utf-16le",
         "utf-16be",

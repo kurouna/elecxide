@@ -7,9 +7,9 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use constants::syntax::{MARGIN_BYTES, MAX_BYTES};
-use editor::{BufferId, Editor, HostEvent};
+use editor::{BufferId, Editor, HostEvent, TextMeasure};
 use syntax::Document;
-use text::{Change, Text};
+use text::{Change, Patch, Text};
 
 use crate::session::Wake;
 
@@ -63,9 +63,9 @@ impl Highlighter {
     }
 
     /// 見えている所の色が古ければ頼む。
-    pub fn refresh(&mut self, editor: &Editor) {
+    pub fn refresh(&mut self, editor: &Editor, measure: &dyn TextMeasure) {
         let mut visible: BTreeMap<BufferId, Vec<Range<usize>>> = BTreeMap::new();
-        for (id, range) in editor.visible_ranges() {
+        for (id, range) in editor.visible_ranges(measure) {
             visible.entry(id).or_default().push(range);
         }
         for (id, buffer) in editor.buffers() {
@@ -81,7 +81,8 @@ impl Highlighter {
             if before.is_some_and(|a| a.seq == seq && is_covered(a)) {
                 continue;
             }
-            let changes = before.and_then(|a| Some(buffer.log().since(a.seq)?.copied().collect()));
+            let changes = before
+                .and_then(|a| Some(buffer.log().since(a.seq)?.flat_map(Patch::changes).copied().collect()));
             let widen = |r: &Range<usize>| {
                 text.floor(r.start.saturating_sub(MARGIN_BYTES))
                     ..text.floor((r.end + MARGIN_BYTES).min(text.len()))
@@ -157,7 +158,10 @@ fn run(shared: &Shared, events: &Sender<HostEvent>, wake: &Wake) {
         };
         if document.update(job.text, job.changes.as_deref(), &is_stale) {
             let spans = job.ranges.into_iter().flat_map(|r| document.faces(r)).collect();
-            if events.send(HostEvent::Highlighted { buffer: id, seq: job.seq, spans }).is_err() {
+            if events
+                .send(HostEvent::Highlighted { buffer: id, seq: job.seq, language: job.language, spans })
+                .is_err()
+            {
                 return;
             }
             wake();

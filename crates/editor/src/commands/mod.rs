@@ -1,8 +1,10 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod dabbrev;
 mod edit;
 mod file;
 mod kill;
+mod lines;
 mod macros;
 mod mark;
 mod minibuffer;
@@ -20,11 +22,13 @@ use std::collections::BTreeMap;
 use crate::command::{CommandSpec, Traits};
 use crate::key::{Chord, Key};
 
-pub(crate) use edit::Dabbrev;
+pub(crate) use dabbrev::Dabbrev;
+pub(crate) use kill::Yank;
 pub(crate) use register::Register;
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
+const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 /// 途中の操作をやめるキー。開いている途中やキー列の途中など、割り当てを引けない所でも効く。
 pub(crate) const QUIT_KEY: Chord = Chord { ctrl: true, ..Chord::plain(Key::Char('g')) };
@@ -41,6 +45,8 @@ const WINDOWS: Traits = Traits::WINDOWS;
 const BUILT_IN: &[&[CommandSpec]] = &[
     motion::COMMANDS,
     edit::COMMANDS,
+    lines::COMMANDS,
+    dabbrev::COMMANDS,
     kill::COMMANDS,
     mark::COMMANDS,
     register::COMMANDS,

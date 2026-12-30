@@ -4,8 +4,10 @@
 mod boundary;
 mod change_log;
 mod newline;
+mod patch;
 mod piece_tree;
 mod search;
 mod sentence;
 mod width;
 mod word;
+mod wrap;

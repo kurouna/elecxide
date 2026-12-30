@@ -90,3 +90,15 @@ fn recentering() {
     h.keys("C-u - C-l");
     assert_eq!(first_line(&h), 99 - 23);
 }
+
+#[test]
+fn absurd_numbers_go_to_the_ends() {
+    for (number, end) in [(i64::MIN, "|a\nb"), (0, "|a\nb"), (i64::MAX, "a\n|b")] {
+        let mut h = Harness::new("a|\nb");
+        h.keys("M-g g").type_text(&number.to_string()).keys("Enter");
+        assert_eq!(h.state(), end, "{number}");
+    }
+    let mut h = Harness::new("ab|");
+    h.keys("M-x").type_text("goto-char").keys("Enter").type_text(&i64::MIN.to_string()).keys("Enter");
+    assert_eq!(h.state(), "|ab");
+}

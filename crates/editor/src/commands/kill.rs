@@ -1,14 +1,14 @@
 use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, normalize_newlines};
 
-use super::{EDITS_FIELD, KILLS};
+use super::{EDITS_FIELD, KILLS, NO_REGION};
+use crate::buffer::BufferId;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::kill_ring::KillSide;
-use crate::undo::EditKind;
+use crate::marker::Span;
 
 /// 本文は変えないが、続けて実行すると 1 つにつながる。
 const SAVES: Traits = Traits::FIELD.union(Traits::KILLS);
-const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("kill-line", "Kill to the end of the line", KILLS, kill_line),
@@ -32,8 +32,20 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 ];
 
 /// 引数なしは行末まで (行末なら改行を)、0 は行頭まで、`n` は `n` 行、負は後ろ向き。
+///
+/// `visual-line-mode` の引数なしは段の終わりまで。
 fn kill_line(c: &mut Context<'_>) -> CommandResult {
     let n = c.number();
+    if n.is_none() && c.doc().buffer.visual_line {
+        let row = c.on_screen(|rows, view| {
+            let row = rows.row_at(view.cursor);
+            row.wraps().then_some(view.cursor..row.range.end)
+        });
+        if let Some(range) = row {
+            c.kill(range, KillSide::After);
+            return Ok(());
+        }
+    }
     let doc = c.doc();
     let text = doc.text();
     let at = doc.cursor();
@@ -171,8 +183,17 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
+/// 最後に貼り付けた所。`M-y` がここを入れ替える。
+#[derive(Debug)]
+pub(crate) struct Yank {
+    buffer: BufferId,
+    at: Span,
+    /// 貼り付けの undo の番号。入れ替えも、この 1 回にまとめる。
+    group: u64,
+}
+
 fn insert_kill(c: &mut Context<'_>, kill: &str, stay: bool) {
-    let in_field = c.editor.minibuffer.is_some();
+    let in_field = c.editor.mode.prompt().is_some();
     let kill = if in_field { kill.replace('\n', " ") } else { kill.to_owned() };
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
@@ -181,22 +202,33 @@ fn insert_kill(c: &mut Context<'_>, kill: &str, stay: bool) {
     if !stay {
         doc.push_mark();
     }
-    doc.replace_to(range, &kill, EditKind::Paste, if stay { start } else { end });
-    let at = (doc.view.buffer, doc.cursor());
-    c.editor.last_yank = Some(at);
+    let group = doc.buffer.history.next_id();
+    let at = doc.replace_span(range, &kill, if stay { start } else { end });
+    let buffer = doc.view.buffer;
+    c.editor.last_yank = Some(Yank { buffer, at, group });
 }
 
 fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     if !c.follows(&["yank", "yank-pop"]) {
         return Err("Previous command was not a yank".into());
     }
+    let last = c.editor.last_yank.take();
     let doc = c.doc();
-    if Some((doc.view.buffer, doc.cursor())) != c.editor.last_yank {
-        return Err("Cursor moved after yank".into());
-    }
+    let (buffer, cursor) = (doc.view.buffer, doc.cursor());
+    let is_there = |y: &Yank| y.buffer == buffer && [y.at.range().start, y.at.range().end].contains(&cursor);
+    let mut yank = last.filter(is_there).ok_or("Cursor moved after yank")?;
     let kill = c.editor.kill_ring.rotate().ok_or("Kill ring is empty")?.to_owned();
-    c.doc().undo();
-    insert_kill(c, &kill, false);
+    let mut doc = c.doc();
+    let range = yank.at.range();
+    let end = range.start + kill.len();
+    let is_latest = doc.buffer.history.next_id() == yank.group + 1;
+    yank.at = doc.replace_span(range, &kill, end);
+    // 間にほかの編集が入っていれば、それを巻き込まない
+    if is_latest {
+        doc.buffer.history.merge_since(yank.group);
+    }
+    yank.group = doc.buffer.history.next_id() - 1;
+    c.editor.last_yank = Some(yank);
     c.echo("Yank Pop");
     Ok(())
 }

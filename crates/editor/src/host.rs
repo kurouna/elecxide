@@ -7,6 +7,10 @@ pub trait TextMeasure {
     fn x_at(&self, line: &str, byte: usize) -> f32;
     /// `x` にある文字の始まり。行より右は行末。
     fn byte_at(&self, line: &str, x: f32) -> usize;
+    /// 書記素 1 つの幅。何度も呼ばれるので、描く側は覚えておく。
+    fn advance(&self, grapheme: &str) -> f32 {
+        self.x_at(grapheme, grapheme.len())
+    }
 }
 
 pub trait Host: TextMeasure {

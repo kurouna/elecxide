@@ -22,7 +22,10 @@ mod keymap;
 mod kill_ring;
 mod language;
 mod layout;
+mod marker;
 mod minibuffer;
+mod mode;
+mod mouse;
 mod options;
 mod paths;
 mod replace;
@@ -31,11 +34,11 @@ mod undo;
 mod view;
 mod windows;
 
-pub use buffer::{Buffer, BufferId, FileStamp};
+pub use buffer::{Buffer, BufferId, BufferKind, FileStamp, SavePoint};
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::Catalog;
 pub use completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};
-pub use doc::Doc;
+pub use doc::{Doc, Point};
 pub use editor::Editor;
 pub use event::{
     DirEntry, Effect, Handled, HostEvent, Input, LoadedFile, OpenError, Preedit, Request, SaveError,
@@ -51,7 +54,7 @@ pub use kill_ring::{KillRing, KillSide};
 pub use language::Language;
 pub use layout::{Axis, Content, Layout, Rect, WindowId};
 pub use options::{Environment, Options};
-pub use undo::{EditKind, SavePoint};
+pub use undo::EditKind;
 pub use view::View;
 pub use windows::Windows;
 

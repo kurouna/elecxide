@@ -13,11 +13,7 @@ pub struct Geometry {
 /// ポインタの下にあるもの。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Hit {
-    Text {
-        window: WindowId,
-        line: usize,
-        byte: usize,
-    },
+    Text(WindowId),
     /// つまみと、つかんだ所からつまみの上端までの距離。
     Thumb {
         window: WindowId,
@@ -59,7 +55,7 @@ impl Geometry {
         f64::from((y - grab - body.y) / room).clamp(0., 1.)
     }
 
-    pub fn hit(&self, frame: &Frame, x: f32, y: f32, measure: &dyn TextMeasure) -> Option<Hit> {
+    pub fn hit(&self, frame: &Frame, x: f32, y: f32) -> Option<Hit> {
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         let w = frame.windows.iter().find(|w| inside(self.body(w)))?;
         if let Some(thumb) = self.thumb(w).filter(|t| x >= t.x) {
@@ -67,15 +63,7 @@ impl Geometry {
             let grab = if inside(thumb) { y - thumb.y } else { thumb.height / 2. };
             return Some(Hit::Thumb { window: w.id, grab });
         }
-        self.text_at(w, x, y, measure)
-    }
-
-    /// ペインの中の本文の位置。外へはみ出していれば、いちばん近い段。
-    pub fn text_at(&self, w: &WindowFrame, x: f32, y: f32, measure: &dyn TextMeasure) -> Option<Hit> {
-        let row = ((y - w.rect.y) / self.line_height + w.hidden).max(0.) as usize;
-        let row = w.rows.get(row.min(w.rows.len().checked_sub(1)?))?;
-        let byte = row.start + measure.byte_at(&row.text, x - w.rect.x - w.gutter + row.scroll_x);
-        Some(Hit::Text { window: w.id, line: row.line, byte })
+        Some(Hit::Text(w.id))
     }
 
     /// 打った文字が入る段の文字列、その段でのカーソルの位置、段の左端と上端。

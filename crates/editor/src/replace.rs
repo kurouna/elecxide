@@ -4,6 +4,8 @@ use std::ops::Range;
 
 use text::{Match, Pattern, Text};
 
+use crate::marker::Span;
+
 /// 置き換える文字。正規表現では `\1` や `\&` を一致した文字に開く。
 #[derive(Clone, Debug)]
 pub(crate) struct Template(Vec<Part>);
@@ -65,24 +67,17 @@ impl Template {
     }
 }
 
-/// `range` の中のすべての一致を置き換えた文字と、その件数。
+/// `range` の中のすべての一致を置き換える編集。
 pub(crate) fn replace_all(
     text: &Text,
     range: Range<usize>,
     pattern: &Pattern,
     with: &Template,
-) -> (String, usize) {
+) -> Vec<(Range<usize>, String)> {
+    let start = range.start;
     let source = text.slice(range);
-    let mut out = String::with_capacity(source.len());
-    let (mut copied, mut count) = (0, 0);
-    for m in pattern.matches_in(&source) {
-        out.push_str(&source[copied..m.start]);
-        out.push_str(&with.expand(pattern, &source, m.start));
-        copied = m.end;
-        count += 1;
-    }
-    out.push_str(&source[copied..]);
-    (out, count)
+    let edit = |m: Match| (start + m.start..start + m.end, with.expand(pattern, &source, m.start));
+    pattern.matches_in(&source).map(edit).collect()
 }
 
 /// 1 件ずつ尋ねる置換の途中。
@@ -91,7 +86,7 @@ pub(crate) struct QueryReplace {
     pub pattern: Pattern,
     pub template: Template,
     pub label: String,
-    pub at: Match,
+    pub at: Span,
     pub done: usize,
 }
 
@@ -105,7 +100,16 @@ impl QueryReplace {
         Some(found)
     }
 
-    pub fn replacement(&self, text: &Text) -> String {
-        self.template.expand(&self.pattern, &text.slice(0..text.len()), self.at.start)
+    /// 今の一致。尋ねている間に中身が変わっていれば `None`。
+    pub fn current(&self, text: &Text) -> Option<Match> {
+        let at = self.at.range();
+        self.pattern.find_forward(text, at.start).filter(|m| *m == at)
+    }
+
+    /// 前後の行の頭と終わりを条件にする正規表現もあるので、行ごと渡して展開する。
+    pub fn replacement(&self, text: &Text, at: &Match) -> String {
+        let start = text.line_start(text.line_of(at.start));
+        let end = text.line_range(text.line_of(at.end)).end;
+        self.template.expand(&self.pattern, &text.slice(start..end), at.start - start)
     }
 }

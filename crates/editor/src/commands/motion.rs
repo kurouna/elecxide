@@ -1,9 +1,10 @@
 use constants::display::PAGE_OVERLAP_ROWS;
-use text::Text;
+use text::{Text, byte_at_column, column_at_byte};
 
 use super::{FIELD, NONE, TRANSPARENT, VERTICAL, prompt};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source};
-use crate::display;
+use crate::display::{self, Rows, Screen};
+use crate::host::TextMeasure;
 use crate::layout::WindowId;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -11,6 +12,12 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("backward-char", "Move point left one character", FIELD, |c| chars(c, -1)),
     CommandSpec::new("next-line", "Move point down one line", VERTICAL.union(FIELD), |c| lines(c, 1)),
     CommandSpec::new("previous-line", "Move point up one line", VERTICAL.union(FIELD), |c| lines(c, -1)),
+    CommandSpec::new("next-logical-line", "Move point down one unwrapped line", FIELD, |c| {
+        logical_lines(c, 1)
+    }),
+    CommandSpec::new("previous-logical-line", "Move point up one unwrapped line", FIELD, |c| {
+        logical_lines(c, -1)
+    }),
     CommandSpec::new("beginning-of-line", "Move point to the start of the line", FIELD, |c| {
         line_edge(c, true)
     }),
@@ -91,20 +98,42 @@ fn sentences(c: &mut Context<'_>, direction: i64) -> CommandResult {
     })
 }
 
-fn lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
-    let rows = c.count() * direction;
-    let host = &*c.host;
-    let doc = c.editor.doc();
-    let moved = display::move_rows(doc.buffer.text(), doc.view, rows, host);
+fn moved(moved: usize, rows: i64) -> CommandResult {
     if moved == 0 && rows != 0 {
         return Err(if rows > 0 { "End of buffer" } else { "Beginning of buffer" }.into());
     }
     Ok(())
 }
 
-/// 引数があれば、その数 − 1 だけ行を移ってから端へ行く。
+fn lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    let n = c.count() * direction;
+    moved(c.on_screen(|rows, view| display::move_rows(rows, view, n)), n)
+}
+
+/// 折り返しによらず、行を単位に動く。横の位置は行頭からの桁で保つ。
+fn logical_lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    let n = c.count() * direction;
+    let tab = c.editor.options.tab_width;
+    let mut doc = c.doc();
+    let text = doc.text();
+    let at = text.line_col(doc.cursor());
+    let to = at.line.saturating_add_signed(n as isize).min(text.line_count() - 1);
+    let column = column_at_byte(&text.line(at.line), at.col, tab);
+    let cursor = text.line_start(to) + byte_at_column(&text.line(to), column, tab);
+    doc.set_cursor(cursor);
+    moved(to.abs_diff(at.line), n)
+}
+
+/// 引数があれば、その数 − 1 だけ行を移ってから端へ行く。`visual-line-mode` では段の端。
 fn line_edge(c: &mut Context<'_>, start: bool) -> CommandResult {
     let down = c.count() - 1;
+    if c.doc().buffer.visual_line {
+        c.on_screen(|rows, view| {
+            let (row, _) = rows.walk(&rows.row_at(view.cursor), down);
+            view.cursor = if start { row.range.start } else { rows.end_of(&row) };
+        });
+        return Ok(());
+    }
     let mut doc = c.doc();
     let text = doc.text();
     let line = text.line_of(doc.cursor()).saturating_add_signed(down as isize).min(text.line_count() - 1);
@@ -146,21 +175,22 @@ fn edge(c: &mut Context<'_>, start: bool) -> CommandResult {
     Ok(())
 }
 
+fn page_rows(screen: &Screen) -> i64 {
+    (screen.rows as i64 - PAGE_OVERLAP_ROWS as i64).max(1)
+}
+
 fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
-    let active = c.editor.windows.active();
-    let page = (c.editor.rows_of(active) as i64 - PAGE_OVERLAP_ROWS as i64).max(1);
-    let rows = c.number().unwrap_or(page) * direction;
-    let visible = c.editor.rows_of(active);
-    let host = &*c.host;
-    let doc = c.editor.doc();
-    let text = doc.buffer.text();
-    let top = display::top(text, doc.view) + rows as f64;
-    if display::move_rows(text, doc.view, rows, host) == 0 && rows != 0 {
-        return Err(if rows > 0 { "End of buffer" } else { "Beginning of buffer" }.into());
-    }
-    // 画面の中でのカーソルの高さを保つ
-    display::set_top(text, doc.view, top, visible);
-    Ok(())
+    let n = c.number();
+    let (rows, done) = c.on_screen(|rows, view| {
+        let n = n.unwrap_or(page_rows(&rows.screen)) * direction;
+        let done = display::move_rows(rows, view, n);
+        if done > 0 {
+            // 画面の中でのカーソルの高さを保つ
+            view.top = display::clamp(rows, rows.step(view.top, n as f64));
+        }
+        (n, done)
+    });
+    moved(done, rows)
 }
 
 fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
@@ -168,37 +198,31 @@ fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
     if window == c.editor.windows.active() {
         return Err("No other window to scroll".into());
     }
-    let visible = c.editor.rows_of(window);
-    let page = (visible as i64 - PAGE_OVERLAP_ROWS as i64).max(1);
-    let rows = c.number().unwrap_or(page) * direction;
+    let host: &dyn TextMeasure = c.host;
+    let screen = c.editor.screen(window, host);
+    let n = c.number().unwrap_or(page_rows(&screen)) * direction;
     if let Some(view) = c.editor.windows.view_mut(window) {
-        let text = c.editor.buffers[&view.buffer].text();
-        let top = display::top(text, view) + rows as f64;
-        display::set_top(text, view, top, visible);
+        let rows = Rows::new(c.editor.buffers[&view.buffer].text(), screen, host);
+        view.top = display::clamp(&rows, rows.step(view.top, n as f64));
         // 選んだときに画面が戻らないよう、カーソルも見える所へ連れて行く
-        let first = display::top(text, view).ceil() as usize;
-        let last = (first + visible as usize).saturating_sub(1).max(first);
-        let line = text.line_of(view.cursor);
-        if line != line.clamp(first, last) {
-            view.cursor = text.line_start(line.clamp(first, last).min(text.line_count() - 1));
-        }
+        display::pull_cursor(&rows, view);
     }
     Ok(())
 }
 
-/// 引数なしは中央、0 以上は上から数えた行、負は下から。
+/// 引数なしは中央、0 以上は上から数えた段、負は下から。
 fn recenter(c: &mut Context<'_>) -> CommandResult {
-    let rows = c.editor.rows_of(c.editor.windows.active());
-    let last = (rows as i64 - 1).max(0);
-    let row = match c.number() {
-        None => last / 2,
-        Some(n) if n >= 0 => n.min(last),
-        Some(n) => (last + 1 + n).max(0),
-    };
-    let doc = c.doc();
-    let text = doc.buffer.text();
-    let line = text.line_of(doc.view.cursor) as f64;
-    display::set_top(text, doc.view, line - row as f64, rows);
+    let n = c.number();
+    c.on_screen(|rows, view| {
+        let last = (rows.screen.rows as i64 - 1).max(0);
+        let row = match n {
+            None => last / 2,
+            Some(n) if n >= 0 => n.min(last),
+            Some(n) => (last + 1 + n).max(0),
+        };
+        let cursor = Rows::anchor(&rows.row_at(view.cursor));
+        view.top = display::clamp(rows, rows.step(cursor, -row as f64));
+    });
     Ok(())
 }
 
@@ -206,7 +230,7 @@ fn goto_line(c: &mut Context<'_>) -> CommandResult {
     let n = prompt::number(c.arg(0))?;
     let mut doc = c.doc();
     doc.push_mark();
-    let line = usize::try_from(n - 1).unwrap_or(0).min(doc.text().line_count() - 1);
+    let line = usize::try_from(n.saturating_sub(1)).unwrap_or(0).min(doc.text().line_count() - 1);
     let at = doc.text().line_start(line);
     doc.set_cursor(at);
     Ok(())
@@ -214,7 +238,7 @@ fn goto_line(c: &mut Context<'_>) -> CommandResult {
 
 /// 1 から始まる文字の番号。
 fn goto_char(c: &mut Context<'_>) -> CommandResult {
-    let mut left = usize::try_from(prompt::number(c.arg(0))? - 1).unwrap_or(0);
+    let mut left = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
     let mut doc = c.doc();
     doc.push_mark();
     let mut at = 0;

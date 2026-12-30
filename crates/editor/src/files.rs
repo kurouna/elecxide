@@ -2,7 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::buffer::{Buffer, BufferId};
+use constants::files::UTF8;
+use text::LineEnding;
+
+use crate::buffer::{Buffer, BufferId, SavePoint};
 use crate::dispatch::Step;
 use crate::editor::Editor;
 use crate::event::{
@@ -12,7 +15,7 @@ use crate::highlight::Highlights;
 use crate::host::Host;
 use crate::layout::Axis;
 use crate::paths;
-use crate::undo::{EditKind, SavePoint};
+use crate::undo::EditKind;
 
 /// 読んだ内容の使い道。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,25 +126,24 @@ impl Editor {
             HostEvent::Saved(request, result) => {
                 if let Some(at) = self.saving.iter().position(|s| s.request == request) {
                     let saving = self.saving.remove(at);
-                    self.saved(saving, result, host);
+                    self.saved(saving, result);
                 }
             }
             HostEvent::Listed(request, mut entries) => {
                 entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
-                if let Some(mb) = &mut self.minibuffer
+                if let Some(mb) = self.mode.prompt_mut()
                     && let Some(listing) = mb.listing.as_mut().filter(|l| l.request == request)
                 {
                     listing.entries = entries;
                     mb.completed_at = None;
                 }
             }
-            HostEvent::Highlighted { buffer, seq, spans } => {
-                if self.buffers.contains_key(&buffer) {
+            HostEvent::Highlighted { buffer, seq, language, spans } => {
+                if self.buffers.get(&buffer).is_some_and(|b| b.language.name == language) {
                     self.highlights.insert(buffer, Highlights::new(seq, spans));
                 }
             }
             HostEvent::Edits(edits) => {
-                self.reveal = true;
                 if let Err(reason) = self.apply_edits(edits) {
                     self.fail(reason);
                 }
@@ -150,7 +152,7 @@ impl Editor {
             HostEvent::CloseRequested => {
                 self.close_minibuffer();
                 self.finish_search();
-                self.replacing = None;
+                self.mode.take_replace();
                 self.cancel_keys();
                 if let Some(quit) = self.catalog.get("quit") {
                     self.run(quit, None, Vec::new(), host);
@@ -190,12 +192,13 @@ impl Editor {
     fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
         let is_new = loaded.is_none();
         let content = loaded.as_ref().map(|l| l.content.clone()).unwrap_or_default();
-        let mut buffer = Buffer::new("", content, self.env.line_ending, self.options.max_undo);
+        let is_mixed = LineEnding::is_mixed(&content);
+        let encoding = loaded.as_ref().map_or(UTF8.into(), |l| l.encoding.clone());
+        let mut buffer = Buffer::new("", content, encoding, self.env.line_ending, self.options.max_undo);
         buffer.set_path(path.to_owned());
         buffer.name = self.unique_name(&buffer.name, None);
         buffer.read_only = read_only;
         if let Some(loaded) = loaded {
-            buffer.encoding = loaded.encoding;
             buffer.stamp = Some(loaded.stamp);
             buffer.read_only |= loaded.read_only || loaded.lossy;
             if loaded.lossy {
@@ -204,6 +207,8 @@ impl Editor {
         }
         if is_new {
             self.echo("(New file)");
+        } else if is_mixed && self.echo.is_none() {
+            self.echo(mixed(buffer.line_ending));
         }
         self.add_buffer(buffer)
     }
@@ -211,16 +216,13 @@ impl Editor {
     fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
         let max_undo = self.options.max_undo;
         let Some(buffer) = self.buffers.get_mut(&id) else { return };
-        let point = self.windows.active_view().cursor;
-        buffer.reset(loaded.content, max_undo);
-        buffer.encoding = loaded.encoding;
+        let is_mixed = LineEnding::is_mixed(&loaded.content);
+        buffer.reset(loaded.content, loaded.encoding, max_undo);
         buffer.stamp = Some(loaded.stamp);
         buffer.read_only = loaded.read_only || loaded.lossy;
         self.highlights.remove(&id);
-        if self.view().buffer == id {
-            self.doc().set_cursor(point);
-        }
-        self.echo("Reverted buffer");
+        let ending = buffer.line_ending;
+        self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
     }
 
     // --- 保存 ---
@@ -250,7 +252,7 @@ impl Editor {
         self.saving.push(Saving { request, buffer: id, path, point, again: false });
     }
 
-    fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>, host: &mut dyn Host) {
+    fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>) {
         let Saving { buffer: id, path, point, again, .. } = saving;
         let shown = path.display().to_string();
         let reason = match result {
@@ -265,7 +267,6 @@ impl Editor {
                         self.highlights.remove(&id);
                     }
                     buffer.stamp = Some(file.stamp);
-                    buffer.encoding = file.encoding;
                     buffer.mark_saved(point);
                 }
                 if again {
@@ -273,15 +274,10 @@ impl Editor {
                 }
                 return self.echo(format!("Wrote {shown}"));
             }
-            Err(SaveError::Conflict) if self.minibuffer.is_none() => {
+            Err(SaveError::Conflict) => {
                 self.quitting = false;
-                self.conflict = Some((id, path));
-                if let Some(command) = self.catalog.get("overwrite-changed-file") {
-                    self.run(command, None, Vec::new(), host);
-                }
-                return;
+                return self.conflicts.push_back((id, path));
             }
-            Err(SaveError::Conflict) => "the file changed on disk".to_owned(),
             Err(SaveError::Unencodable(chars)) => {
                 let encoding = self.buffers.get(&id).map_or("", |b| b.encoding.as_str());
                 let chars: String = chars.into_iter().collect();
@@ -291,6 +287,23 @@ impl Editor {
         };
         self.quitting = false;
         self.echo(format!("Not saved: {shown}: {reason}"));
+    }
+
+    /// 今のバッファを保存する先。別の名前で保存している途中なら、その新しい名前。
+    pub(crate) fn destination(&self, id: BufferId) -> Option<PathBuf> {
+        let saving = self.saving.iter().rev().find(|s| s.buffer == id).map(|s| s.path.clone());
+        saving.or_else(|| self.buffers.get(&id)?.path.clone())
+    }
+
+    /// 上書きしてよいか尋ねる。ほかのことを打っている間は待つ。
+    pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
+        let is_free = self.mode.is_edit() && self.pending.is_empty() && self.steps.is_empty();
+        if is_free
+            && !self.conflicts.is_empty()
+            && let Some(command) = self.catalog.get("overwrite-changed-file")
+        {
+            self.run(command, None, Vec::new(), host);
+        }
     }
 
     /// 未保存のバッファ。
@@ -311,4 +324,8 @@ impl Editor {
         }
         Ok(modified.len())
     }
+}
+
+fn mixed(ending: LineEnding) -> String {
+    format!("Mixed line endings; saving will use {} everywhere", ending.label())
 }

@@ -202,7 +202,7 @@ impl Session {
                 self.toggle_input_method(host);
             }
         }
-        self.highlighter.refresh(&self.editor);
+        self.highlighter.refresh(&self.editor, host);
     }
 
     /// 頼みごとを裏の仕事に渡す。その場で編集器に返すものだけを返す。

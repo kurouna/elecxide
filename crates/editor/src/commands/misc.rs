@@ -43,6 +43,24 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("line-number-mode", "Toggle line numbers", NONE, |c| {
         toggle(c, "line-number-mode", "lineNumberMode", |o| &mut o.line_numbers)
     }),
+    CommandSpec::new("toggle-line-wrapping", "Toggle wrapping of long lines in every buffer", NONE, |c| {
+        toggle(c, "toggle-line-wrapping", "lineWrapping", |o| &mut o.line_wrapping)
+    }),
+    CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", NONE, |c| {
+        let wrapping = c.editor.options.line_wrapping;
+        let buffer = c.doc().buffer;
+        let truncate = !buffer.truncate_lines.unwrap_or(!wrapping);
+        buffer.truncate_lines = Some(truncate);
+        c.echo(format!("Truncate long lines {}", if truncate { "enabled" } else { "disabled" }));
+        Ok(())
+    }),
+    CommandSpec::new("visual-line-mode", "Toggle wrapping between words and moving by rows", NONE, |c| {
+        let buffer = c.doc().buffer;
+        buffer.visual_line = !buffer.visual_line;
+        let is_on = buffer.visual_line;
+        c.echo(format!("Visual line mode {}", if is_on { "enabled" } else { "disabled" }));
+        Ok(())
+    }),
     CommandSpec::new("hl-line-mode", "Toggle highlighting of the current line", NONE, |c| {
         toggle(c, "hl-line-mode", "hlLineMode", |o| &mut o.highlight_line)
     }),

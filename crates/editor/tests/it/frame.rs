@@ -1,5 +1,6 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
+use constants::display::COLUMN_SCAN_BYTES;
 use editor::{Cursor, Face, HostEvent, Input, Options, WindowFrame};
 use proptest::prelude::*;
 use testkit::Harness;
@@ -105,7 +106,10 @@ fn a_very_long_line_is_cut() {
 fn the_mode_line() {
     let mut h = Harness::new("あ|");
     let m = window(&h).mode_line;
-    assert_eq!((m.line, m.column, m.place.as_str(), m.line_ending, m.language), (1, 3, "All", "LF", "Text"));
+    assert_eq!(
+        (m.line, m.column, m.place.as_str(), m.line_ending, m.language),
+        (1, Some(3), "All", "LF", "Text")
+    );
     h.type_text("x");
     assert!(window(&h).mode_line.is_modified);
     let mut h = Harness::new(&format!("|{}", lines(1000)));
@@ -141,10 +145,10 @@ fn the_region_spans_rows() {
 #[test]
 fn colours_move_with_edits_until_new_ones_arrive() {
     let mut h = Harness::new("|let x");
-    let (buffer, _) = h.editor.visible_ranges().remove(0);
+    let (buffer, _) = h.editor.visible_ranges(&h.host).remove(0);
     let seq = h.editor.buffer().log().seq();
     let spans = vec![(0..3, Face::Keyword)];
-    let _ = h.send(Input::Host(HostEvent::Highlighted { buffer, seq, spans }));
+    let _ = h.send(Input::Host(HostEvent::Highlighted { buffer, seq, language: "Text", spans }));
     h.type_text("  ");
     assert_eq!(faces(&h, Face::Keyword), [(0, 2..5)]);
 }
@@ -175,4 +179,14 @@ proptest! {
         h.keys("C-f");
         prop_assert!(window(&h).cursor.is_some());
     }
+}
+
+/// とても長い行では桁を数えない。1 文字動くたびに行の全部を読むことになる。
+#[test]
+fn the_column_is_unknown_far_into_a_huge_line() {
+    let mut h = Harness::new(&format!("|{}", "x".repeat(COLUMN_SCAN_BYTES + 10)));
+    let column = |h: &Harness| h.frame().windows[0].mode_line.column;
+    assert_eq!(column(&h), Some(1));
+    h.keys("C-e");
+    assert_eq!(column(&h), None);
 }

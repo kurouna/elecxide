@@ -21,7 +21,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
             is_modified: false,
             is_read_only: false,
             line: 1,
-            column: 1,
+            column: Some(1),
             place: String::new(),
             encoding: String::new(),
             line_ending: "LF",
@@ -33,18 +33,12 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
     Frame { windows: vec![window], bottom: Bottom::Echo(String::new()) }
 }
 
-fn text(line: usize, byte: usize) -> Option<Hit> {
-    Some(Hit::Text { window: WindowId(7), line, byte })
-}
-
 #[test]
-fn points_map_to_text() {
+fn points_map_to_panes() {
     let f = frame(None);
-    assert_eq!(G.hit(&f, 6., 2., &CELLS), text(3, 1));
-    assert_eq!(G.hit(&f, 6., 6., &CELLS), text(4, 0), "半分隠れた段の分だけ、次の段が上にある");
-    assert_eq!(G.hit(&f, 7., 6., &CELLS), text(4, 3));
-    assert_eq!(G.hit(&f, 50., 90., &CELLS), text(4, 9), "本文より下は最後の段");
-    assert_eq!(G.hit(&f, 50., 105., &CELLS), None, "モードライン");
+    assert_eq!(G.hit(&f, 6., 2.), Some(Hit::Text(WindowId(7))));
+    assert_eq!(G.hit(&f, 50., 90.), Some(Hit::Text(WindowId(7))), "本文より下");
+    assert_eq!(G.hit(&f, 50., 105.), None, "モードライン");
 }
 
 #[test]
@@ -71,7 +65,7 @@ fn dragging_the_thumb_keeps_it_under_the_pointer() {
             let thumb = G.thumb(w).expect("thumb");
             assert!(thumb.y >= 0. && thumb.y + thumb.height <= 100.001 && thumb.height >= 24.);
             let y = thumb.y + 7.;
-            assert_eq!(G.hit(&f, 95., y, &CELLS), Some(Hit::Thumb { window: w.id, grab: y - thumb.y }));
+            assert_eq!(G.hit(&f, 95., y), Some(Hit::Thumb { window: w.id, grab: y - thumb.y }));
             assert!((G.progress(w, y, 7.) - progress).abs() < 1e-5);
         }
     }

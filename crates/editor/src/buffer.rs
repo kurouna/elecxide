@@ -1,10 +1,14 @@
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use text::{Change, ChangeLog, LineEnding, Text, normalize_newlines};
+use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
+
+use constants::files::UTF8;
 
 use crate::language::Language;
-use crate::undo::{History, SavePoint};
+use crate::marker::{Marker, Markers, Span};
+use crate::undo::{History, Version};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub u32);
@@ -16,11 +20,28 @@ pub struct FileStamp {
     pub len: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BufferKind {
+    /// ファイルの内容。まだファイルの無いものも含む。
+    File,
+    /// `*scratch*`。変更しても保存を求めない。
+    Scratch,
+}
+
+/// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavePoint {
+    version: Version,
+    encoding: String,
+    line_ending: LineEnding,
+}
+
 /// 本文と、その履歴とファイルの情報。カーソルは持たない (`View` が持つ)。
 ///
 /// 本文の編集は `Doc` を通す。ここには履歴に残さない入れ替え (`reset`) だけを公開する。
 #[derive(Debug)]
 pub struct Buffer {
+    pub kind: BufferKind,
     pub name: String,
     pub path: Option<PathBuf>,
     /// 保存に使う文字コードの名前。
@@ -29,10 +50,16 @@ pub struct Buffer {
     pub language: &'static Language,
     pub read_only: bool,
     pub stamp: Option<FileStamp>,
+    /// このバッファだけの折り返しの指定。無ければ設定に従う。
+    pub truncate_lines: Option<bool>,
+    /// 単語単位で折り返し、`C-a` `C-e` `C-k` も段を単位にする。
+    pub visual_line: bool,
     /// 最後に見ていたビューのカーソル。別のペインで開いたときの初期位置。
     pub last_point: usize,
     text: Text,
     log: ChangeLog,
+    markers: Markers,
+    saved: SavePoint,
     pub(crate) history: History,
 }
 
@@ -41,21 +68,36 @@ impl Buffer {
     pub fn new(
         name: impl Into<String>,
         content: String,
+        encoding: String,
         default_ending: LineEnding,
         max_undo: usize,
     ) -> Self {
+        let line_ending = LineEnding::detect(&content).unwrap_or(default_ending);
+        let history = History::new(max_undo);
         Self {
+            kind: BufferKind::File,
             name: name.into(),
             path: None,
-            encoding: "utf-8".into(),
-            line_ending: LineEnding::detect(&content).unwrap_or(default_ending),
+            saved: SavePoint { version: history.saved_version(), encoding: encoding.clone(), line_ending },
+            encoding,
+            line_ending,
             language: Language::plain(),
             read_only: false,
             stamp: None,
+            truncate_lines: None,
+            visual_line: false,
             last_point: 0,
             text: normalize_newlines(content).into(),
             log: ChangeLog::default(),
-            history: History::new(max_undo),
+            markers: Markers::default(),
+            history,
+        }
+    }
+
+    pub fn scratch(line_ending: LineEnding, max_undo: usize) -> Self {
+        Self {
+            kind: BufferKind::Scratch,
+            ..Self::new("*scratch*", String::new(), UTF8.into(), line_ending, max_undo)
         }
     }
 
@@ -63,6 +105,7 @@ impl Buffer {
         self.name =
             path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         self.language = Language::of_path(&path);
+        self.kind = BufferKind::File;
         self.path = Some(path);
     }
 
@@ -78,23 +121,26 @@ impl Buffer {
         &self.log
     }
 
-    /// `*scratch*` のような編集器自身のバッファは、変更しても保存を求めない。
-    pub fn is_special(&self) -> bool {
-        self.name.starts_with('*')
-    }
-
     pub fn is_modified(&self) -> bool {
-        !self.is_special() && self.history.is_modified()
+        self.kind == BufferKind::File
+            && (self.history.is_modified()
+                || self.encoding != self.saved.encoding
+                || self.line_ending != self.saved.line_ending)
     }
 
-    /// 今の版。書き始める直前に取る。
+    /// 今の状態。書き始める直前に取る。
     pub fn save_point(&mut self) -> SavePoint {
-        self.history.save_point()
+        SavePoint {
+            version: self.history.version(),
+            encoding: self.encoding.clone(),
+            line_ending: self.line_ending,
+        }
     }
 
-    /// `at` の版を保存済みにする。その後の編集は未保存のまま残る。
+    /// `at` の状態を保存済みにする。その後の変更は未保存のまま残る。
     pub fn mark_saved(&mut self, at: SavePoint) {
-        self.history.mark_saved(at);
+        self.history.mark_saved(at.version);
+        self.saved = at;
     }
 
     pub fn undo_steps(&self) -> usize {
@@ -102,28 +148,37 @@ impl Buffer {
     }
 
     /// 本文を丸ごと入れ替え、履歴を捨てる (読み直し)。読み取り専用でも効く。
-    pub fn reset(&mut self, content: String, max_undo: usize) {
+    pub fn reset(&mut self, content: String, encoding: String, max_undo: usize) {
+        self.encoding = encoding;
         self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
         self.text = normalize_newlines(content).into();
         self.log.reset();
         self.history = History::new(max_undo);
-        self.last_point = 0;
+        self.last_point = self.text.floor(self.last_point);
+        self.markers.follow(|at, _| self.text.floor(at));
+        self.saved = self.save_point();
     }
 
-    /// 本文を変えるただ 1 つの入口。必ず変更の記録を残す。
-    pub(crate) fn apply(&mut self, range: std::ops::Range<usize>, with: &str) -> Change {
-        let start_at = self.text.line_col(range.start);
-        let old_end_at = self.text.line_col(range.end);
-        self.text.replace(range.clone(), with);
-        let change = Change {
-            start: range.start,
-            old_len: range.len(),
-            new_len: with.len(),
-            start_at,
-            old_end_at,
-            new_end_at: self.text.line_col(range.start + with.len()),
-        };
-        self.log.push(change);
-        change
+    /// 本文を変えるただ 1 つの入口。必ず記録を残し、印を動かす。
+    pub(crate) fn apply<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) -> &Patch {
+        let patch = self.text.edit(edits);
+        self.last_point = patch.shift(self.last_point, Bias::Before);
+        self.markers.follow(|at, bias| patch.shift(at, bias));
+        self.log.push(patch)
+    }
+
+    /// 本文に付いて動く位置。ちょうどそこに入った文字の前に残る。
+    pub(crate) fn marker(&mut self, at: usize) -> Marker {
+        self.markers.marker(at, Bias::Before)
+    }
+
+    /// 本文に付いて動く範囲。
+    pub(crate) fn span(&mut self, range: Range<usize>) -> Span {
+        self.markers.span(range)
+    }
+
+    /// 読み手が追い付いた記録を捨てる。
+    pub(crate) fn trim_log(&mut self) {
+        self.log.trim();
     }
 }

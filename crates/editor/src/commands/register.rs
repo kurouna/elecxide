@@ -1,13 +1,14 @@
-use super::{EDITS, NONE, WINDOWS};
+use super::{EDITS, NO_REGION, NONE, WINDOWS};
 use crate::buffer::BufferId;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
+use crate::marker::Marker;
 use crate::undo::EditKind;
 use crate::windows::Configuration;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Register {
     Text(String),
-    Point { buffer: BufferId, at: usize },
+    Point { buffer: BufferId, at: Marker },
     Windows(Configuration),
 }
 
@@ -16,7 +17,7 @@ const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_, _| "Register: ".int
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("copy-to-register", "Copy the region to a register", NONE, |c| {
         let mut doc = c.doc();
-        let range = doc.selection().ok_or("The mark is not set now, or the region is empty.")?;
+        let range = doc.selection().ok_or(NO_REGION)?;
         let text = doc.text().slice(range).into_owned();
         doc.clear_mark();
         store(c, Register::Text(text))
@@ -24,7 +25,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(REGISTER),
     CommandSpec::new("point-to-register", "Store the current position in a register", NONE, |c| {
         let doc = c.doc();
-        let point = Register::Point { buffer: doc.view.buffer, at: doc.cursor() };
+        let point = Register::Point { buffer: doc.view.buffer, at: doc.buffer.marker(doc.view.cursor) };
         store(c, point)
     })
     .args(REGISTER),
@@ -71,7 +72,7 @@ fn jump(c: &mut Context<'_>) -> CommandResult {
             c.editor.show_buffer(buffer);
             let mut doc = c.doc();
             doc.push_mark();
-            doc.set_cursor(at);
+            doc.set_cursor(at.at());
         }
         Register::Windows(configuration) => c.editor.restore_windows(configuration),
     }

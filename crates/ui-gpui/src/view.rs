@@ -142,11 +142,11 @@ impl EditorView {
     fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let (x, y) = (e.position.x.into(), e.position.y.into());
-        match self.geometry().hit(&self.frame, x, y, &self.metrics) {
-            Some(Hit::Text { window: id, line, byte }) => {
+        match self.geometry().hit(&self.frame, x, y) {
+            Some(Hit::Text(id)) => {
                 self.drag = Some(Drag::Select(id));
                 let extend = e.modifiers.shift;
-                let click = Input::Click { window: id, line, byte, extend, clicks: e.click_count };
+                let click = Input::Click { window: id, x, y, extend, clicks: e.click_count };
                 let _ = self.input(click, window, cx);
             }
             Some(Hit::Thumb { window: id, grab }) => {
@@ -174,12 +174,7 @@ impl EditorView {
             Drag::Thumb { grab, .. } => {
                 Input::ScrollTo { window: id, progress: self.geometry().progress(pane, y, grab) }
             }
-            Drag::Select(_) => match self.geometry().text_at(pane, x, y, &self.metrics) {
-                Some(Hit::Text { line, byte, .. }) => {
-                    Input::Click { window: id, line, byte, extend: true, clicks: 1 }
-                }
-                _ => return,
-            },
+            Drag::Select(_) => Input::Drag { window: id, x, y },
         };
         let _ = self.input(input, window, cx);
     }

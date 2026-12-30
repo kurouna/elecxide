@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use constants::editing::MARK_RING_MAX;
-use text::{Change, Text};
+use text::{Bias, Patch, Text};
 
 use crate::buffer::{Buffer, BufferId};
 
@@ -80,10 +80,10 @@ impl View {
         }
         let text = buffer.text();
         match buffer.log().since(self.seen) {
-            Some(changes) => {
-                for c in changes {
-                    self.cursor = shift_behind(c, self.cursor);
-                    self.shift_others(c);
+            Some(patches) => {
+                for patch in patches {
+                    self.cursor = patch.shift(self.cursor, Bias::Before);
+                    self.shift_others(patch);
                 }
             }
             None => {
@@ -98,16 +98,16 @@ impl View {
     }
 
     /// 自分が加えた変更。カーソルは呼び出し側が決める。
-    pub(crate) fn follow_own(&mut self, change: &Change, seq: u64) {
-        self.shift_others(change);
+    pub(crate) fn follow_own(&mut self, patch: &Patch, seq: u64) {
+        self.shift_others(patch);
         self.mark_active = false;
         self.seen = seq;
     }
 
-    fn shift_others(&mut self, change: &Change) {
-        self.top.at = shift_behind(change, self.top.at);
+    fn shift_others(&mut self, patch: &Patch) {
+        self.top.at = patch.shift(self.top.at, Bias::Before);
         for m in self.mark.iter_mut().chain(&mut self.mark_ring) {
-            *m = shift_behind(change, *m);
+            *m = patch.shift(*m, Bias::Before);
         }
     }
 
@@ -128,9 +128,4 @@ impl View {
         let mark = self.mark.filter(|_| self.mark_active)?;
         Some(text.clip(self.cursor.min(mark)..self.cursor.max(mark)))
     }
-}
-
-/// 位置ちょうどへの挿入では動かない (`Change::shift` は後ろへ動く)。
-fn shift_behind(change: &Change, at: usize) -> usize {
-    if at <= change.start { at } else { change.shift(at) }
 }

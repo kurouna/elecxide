@@ -35,6 +35,20 @@ impl LineEnding {
         }
         if memchr::memchr(b'\n', bytes).is_some() { Some(Self::Lf) } else { lone_cr.then_some(Self::Cr) }
     }
+
+    /// 違う改行が混ざっている。そろえて保存すると、触っていない行も変わる。
+    pub fn is_mixed(s: &str) -> bool {
+        let bytes = s.as_bytes();
+        let feeds = memchr::memchr_iter(b'\n', bytes).count();
+        let returns = memchr::memchr_iter(b'\r', bytes);
+        let (mut pairs, mut total) = (0, 0);
+        for at in returns {
+            total += 1;
+            pairs += usize::from(bytes.get(at + 1) == Some(&b'\n'));
+        }
+        // CRLF だけ、LF だけ、CR だけの、どれでもない
+        !(feeds == pairs && total == pairs || total == 0 || feeds == 0)
+    }
 }
 
 /// CRLF と CR を LF にそろえる。CR が無ければ、写しを作らずそのまま返す。

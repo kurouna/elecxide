@@ -1,5 +1,8 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
+use constants::ui::ADVANCE_CACHE_MAX;
 use editor::{Host, TextMeasure};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
@@ -17,6 +20,8 @@ pub(crate) struct Metrics {
     font_size: Pixels,
     pub line_height: f32,
     tab_width: usize,
+    /// 測ったことのある書記素の幅。写しどうしで共有する。
+    advances: Rc<RefCell<HashMap<String, f32>>>,
 }
 
 impl Metrics {
@@ -30,7 +35,7 @@ impl Metrics {
     ) -> Self {
         let mut font = font(families.first().cloned().unwrap_or_default());
         font.fallbacks = Some(FontFallbacks::from_fonts(families.iter().skip(1).cloned().collect()));
-        Self { text_system, font, font_size: px(font_size), line_height, tab_width }
+        Self { text_system, font, font_size: px(font_size), line_height, tab_width, advances: Rc::default() }
     }
 
     pub fn set_tab_width(&mut self, width: usize) {
@@ -84,6 +89,19 @@ impl TextMeasure for Metrics {
             None => line.len(),
         }
     }
+
+    fn advance(&self, grapheme: &str) -> f32 {
+        if let Some(width) = self.advances.borrow().get(grapheme) {
+            return *width;
+        }
+        let width = self.x_at(grapheme, grapheme.len());
+        let mut advances = self.advances.borrow_mut();
+        if advances.len() >= ADVANCE_CACHE_MAX {
+            advances.clear();
+        }
+        advances.insert(grapheme.to_owned(), width);
+        width
+    }
 }
 
 /// 編集器に貸す外の世界。
@@ -99,6 +117,10 @@ impl TextMeasure for UiHost<'_> {
 
     fn byte_at(&self, line: &str, x: f32) -> usize {
         self.metrics.byte_at(line, x)
+    }
+
+    fn advance(&self, grapheme: &str) -> f32 {
+        self.metrics.advance(grapheme)
     }
 }
 

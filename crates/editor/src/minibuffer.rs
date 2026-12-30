@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use constants::files::UTF8;
 use text::LineEnding;
 
 use crate::buffer::{Buffer, BufferId};
@@ -48,7 +49,7 @@ impl Minibuffer {
     pub const ID: BufferId = BufferId(u32::MAX);
 
     pub fn new(command: &'static CommandSpec, args: Vec<String>, label: String, initial: String) -> Self {
-        let mut buffer = Buffer::new("*minibuffer*", initial, LineEnding::Lf, usize::MAX);
+        let mut buffer = Buffer::new("*minibuffer*", initial, UTF8.into(), LineEnding::Lf, usize::MAX);
         buffer.last_point = buffer.text().len();
         Self {
             view: View::new(Self::ID, &buffer),

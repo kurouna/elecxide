@@ -1,4 +1,4 @@
-use super::{FIELD, NONE};
+use super::{FIELD, NO_REGION, NONE};
 use crate::command::{CommandResult, CommandSpec, Context};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -13,7 +13,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("count-words-region", "Count lines, words, and characters in the region", NONE, |c| {
-        let range = c.doc().selection().ok_or("The mark is not set now, or the region is empty.")?;
+        let range = c.doc().selection().ok_or(NO_REGION)?;
         count(c, "Region", range)
     }),
     CommandSpec::new("count-words-buffer", "Count lines, words, and characters in the buffer", NONE, |c| {

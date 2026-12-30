@@ -15,6 +15,8 @@ pub struct Options {
     /// 選択が無いときの `C-w` で、前の単語を消す。
     pub kill_region_dwim: bool,
     pub line_numbers: bool,
+    /// 長い行を折り返して見せる。
+    pub line_wrapping: bool,
     pub highlight_line: bool,
     pub show_paren: bool,
 }
@@ -31,6 +33,7 @@ impl Default for Options {
             electric_indent: false,
             kill_region_dwim: false,
             line_numbers: false,
+            line_wrapping: false,
             highlight_line: false,
             show_paren: true,
         }

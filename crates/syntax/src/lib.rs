@@ -83,8 +83,8 @@ fn point(at: LineCol) -> Point {
 fn input_edit(c: &Change) -> InputEdit {
     InputEdit {
         start_byte: c.start,
-        old_end_byte: c.start + c.old_len,
-        new_end_byte: c.start + c.new_len,
+        old_end_byte: c.old_end,
+        new_end_byte: c.new_end,
         start_position: point(c.start_at),
         old_end_position: point(c.old_end_at),
         new_end_position: point(c.new_end_at),

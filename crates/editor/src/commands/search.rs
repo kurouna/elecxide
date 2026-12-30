@@ -1,8 +1,10 @@
 use text::Direction;
 
 use super::{NONE, TRANSPARENT};
+use crate::buffer::Buffer;
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::editor::Editor;
+use crate::mode::Mode;
 use crate::search::Search;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -29,7 +31,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Delete the last character of the search string",
         TRANSPARENT,
         |c| {
-            let query = c.editor.search.as_ref().map(|s| s.query.clone()).unwrap_or_default();
+            let query = c.editor.mode.search().map(|s| s.query.clone()).unwrap_or_default();
             let mut chars = query.chars();
             chars.next_back();
             c.editor.set_query(chars.as_str().to_owned());
@@ -53,25 +55,26 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
     CommandSpec::new("isearch-abort", "End the search and go back", TRANSPARENT, |c| {
-        if let Some(search) = c.editor.search.take() {
-            c.doc().set_cursor(search.origin);
+        if let Some(search) = c.editor.mode.take_search() {
+            c.doc().set_cursor(search.origin.at());
         }
         Err("Quit".into())
     }),
 ];
 
 fn start(c: &mut Context<'_>, direction: Direction, regexp: bool) -> CommandResult {
-    let origin = c.doc().cursor();
+    let doc = c.doc();
+    let origin = doc.buffer.marker(doc.view.cursor);
     let case_sensitive = c.editor.options.case_sensitive_search;
-    c.editor.search = Some(Search::new(origin, direction, regexp, case_sensitive));
+    let search = Search::new(origin, direction, regexp, case_sensitive);
+    c.editor.mode = Mode::Search(Box::new(search));
     Ok(())
 }
 
 /// 何も打っていなければ、前に検索した文字を使う。
 fn repeat(c: &mut Context<'_>, direction: Direction) -> CommandResult {
-    let text = c.doc().text().clone();
     let (last, last_regexp) = c.editor.last_search.clone();
-    let Some(search) = &mut c.editor.search else { return Ok(()) };
+    let Some(search) = c.editor.mode.search_mut() else { return Ok(()) };
     if search.query.is_empty() {
         search.direction = direction;
         if last_regexp == search.regexp {
@@ -79,44 +82,44 @@ fn repeat(c: &mut Context<'_>, direction: Direction) -> CommandResult {
         }
         return Ok(());
     }
-    search.next(&text, direction);
-    c.editor.go_to_match();
+    c.editor.with_search(|search, buffer| search.next(buffer, direction));
     Ok(())
 }
 
 impl Editor {
     pub(crate) fn extend_search(&mut self, more: &str) {
-        if let Some(search) = &self.search {
+        if let Some(search) = self.mode.search() {
             self.set_query(format!("{}{more}", search.query));
         }
     }
 
     fn set_query(&mut self, query: String) {
-        let text = self.doc().text().clone();
-        if let Some(search) = &mut self.search {
-            search.set_query(&text, query);
-            self.go_to_match();
-        }
+        self.with_search(|search, buffer| search.set_query(buffer, query));
     }
 
-    fn go_to_match(&mut self) {
-        let Some(search) = &self.search else { return };
+    /// 検索を進め、一致した所へ動く。
+    fn with_search(&mut self, step: impl FnOnce(&mut Search, &mut Buffer)) {
+        let Some(mut search) = self.mode.take_search() else { return };
+        let mut doc = self.doc();
+        step(&mut search, doc.buffer);
         // 見つからない間は動かない。文字を消し切ったら始めた所へ戻る
-        let at = if search.query.is_empty() { Some(search.origin) } else { search.cursor() };
+        let at = if search.query.is_empty() { Some(search.origin.at()) } else { search.cursor() };
         if let Some(at) = at {
-            self.doc().set_cursor(at);
+            doc.set_cursor(at);
         }
+        self.mode = Mode::Search(Box::new(search));
     }
 
     /// 検索を終え、始めた所をマークに残す。
     pub(crate) fn finish_search(&mut self) {
-        let Some(search) = self.search.take() else { return };
+        let Some(search) = self.mode.take_search() else { return };
         if !search.query.is_empty() {
             self.last_search = (search.query, search.regexp);
         }
         let doc = self.doc();
-        if doc.cursor() != search.origin && !doc.view.is_mark_active() {
-            doc.view.push_mark(search.origin);
+        let origin = search.origin.at();
+        if doc.cursor() != origin && !doc.view.is_mark_active() {
+            doc.view.push_mark(origin);
         }
     }
 }

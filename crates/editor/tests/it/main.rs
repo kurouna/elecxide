@@ -14,3 +14,4 @@ mod replace;
 mod search;
 mod undo;
 mod windows;
+mod wrap;

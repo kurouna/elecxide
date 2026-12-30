@@ -1,0 +1,242 @@
+//! 折り返し。元: elecxzy `src/utils/wrap/*.test.ts`, `VisualLineCommands.test.ts`
+
+use editor::{Cursor, Input, Options, Preedit, Row, WindowFrame};
+use proptest::prelude::*;
+use testkit::Harness;
+
+/// 文字の幅で数えて、本文に使える桁 (左の余白とカーソルの 1 桁を除く)。
+const COLUMNS: usize = 78;
+
+fn wrapped(marked: &str) -> Harness {
+    let mut h = Harness::new(marked);
+    h.editor.set_options(Options { line_wrapping: true, ..Options::default() });
+    h
+}
+
+fn window(h: &Harness) -> WindowFrame {
+    h.frame().windows.remove(0)
+}
+
+fn texts(h: &Harness) -> Vec<String> {
+    window(h).rows.into_iter().map(|r| r.text).collect()
+}
+
+fn cursor(h: &Harness) -> (usize, usize) {
+    let Cursor { row, byte } = window(h).cursor.expect("visible");
+    (row, byte)
+}
+
+fn scroll(h: &mut Harness, rows: f64) {
+    let window = h.window();
+    let _ = h.send(Input::Scroll { window, rows });
+}
+
+fn command(h: &mut Harness, name: &str) {
+    h.keys("M-x").type_text(name).keys("Enter");
+}
+
+#[test]
+fn a_long_line_becomes_rows() {
+    let mut h = wrapped(&format!("|{}\nnext", "あ".repeat(100)));
+    h.editor.set_options(Options { line_wrapping: true, line_numbers: true, ..Options::default() });
+    let rows = window(&h).rows;
+    // 行番号の 5 桁とカーソルの 1 桁を引いた 74 桁に、全角が 37 字
+    let shape = |r: &Row| (r.line, r.start, r.number, r.wraps);
+    assert_eq!(
+        rows.iter().map(shape).collect::<Vec<_>>(),
+        [(0, 0, Some(1), true), (0, 111, None, true), (0, 222, None, false), (1, 0, Some(2), false)]
+    );
+}
+
+#[test]
+fn lines_are_cut_unless_asked() {
+    let mut h = Harness::new(&format!("|{}\nnext", "a".repeat(200)));
+    assert_eq!(window(&h).rows.len(), 2);
+    command(&mut h, "toggle-truncate-lines");
+    assert_eq!((window(&h).rows.len(), h.message()), (4, "Truncate long lines disabled"));
+    command(&mut h, "toggle-truncate-lines");
+    assert_eq!((window(&h).rows.len(), h.message()), (2, "Truncate long lines enabled"));
+}
+
+#[test]
+fn vertical_motion_is_by_row_and_keeps_the_column() {
+    let mut h = wrapped(&format!("abcde|fgh{}\nxy\n{}", "a".repeat(80), "b".repeat(100)));
+    for expected in [(1, 5), (2, 2), (3, 5), (4, 5)] {
+        h.keys("C-n");
+        assert_eq!(cursor(&h), expected);
+    }
+    for expected in [(3, 5), (2, 2), (1, 5), (0, 5)] {
+        h.keys("C-p");
+        assert_eq!(cursor(&h), expected);
+    }
+    h.keys("C-e");
+    assert_eq!(cursor(&h), (1, 88 - COLUMNS), "C-e は行の終わり");
+    h.keys("C-a");
+    assert_eq!(cursor(&h), (0, 0));
+}
+
+/// 段の終わりは次の段の始まりと同じ位置なので、段の中にとどまるには最後の文字の前に置く。
+#[test]
+fn a_column_past_the_row_stops_on_its_last_character() {
+    let mut h = wrapped(&format!("{}|\n{}", "b".repeat(COLUMNS), "漢".repeat(60)));
+    h.keys("C-n");
+    assert_eq!(cursor(&h), (1, 38 * 3));
+}
+
+#[test]
+fn the_break_belongs_to_the_next_row() {
+    let mut h = wrapped(&format!("|{}", "a".repeat(100)));
+    h.keys(&format!("C-u {} {} C-f", COLUMNS / 10, COLUMNS % 10));
+    assert_eq!(cursor(&h), (1, 0));
+}
+
+#[test]
+fn logical_lines_can_still_be_followed() {
+    let mut h = wrapped(&format!("a|{}\nnext", "a".repeat(200)));
+    command(&mut h, "next-logical-line");
+    assert_eq!(cursor(&h), (3, 1));
+    command(&mut h, "previous-logical-line");
+    assert_eq!(cursor(&h), (0, 1));
+}
+
+#[test]
+fn visual_line_mode_wraps_words_and_edits_rows() {
+    let words = "word ".repeat(40);
+    let mut h = Harness::new(&format!("|{words}\nnext"));
+    command(&mut h, "visual-line-mode");
+    assert_eq!(h.message(), "Visual line mode enabled");
+    // 15 語で 75 桁。16 語めの「word」は 79 桁になって入らない
+    assert_eq!(texts(&h)[0], "word ".repeat(15));
+    h.keys("C-n C-e");
+    assert_eq!(cursor(&h), (1, 74), "段の最後の文字の前");
+    h.keys("C-a");
+    assert_eq!(cursor(&h), (1, 0));
+    h.keys("C-k");
+    assert_eq!(h.text(), format!("{}\nnext", "word ".repeat(25)));
+    command(&mut h, "visual-line-mode");
+    assert_eq!(window(&h).rows.len(), 2);
+}
+
+#[test]
+fn a_click_finds_the_row() {
+    let mut h = wrapped(&format!("|{}\nnext", "a".repeat(200)));
+    let mut click = |x: f32, y: f32| {
+        let window = h.window();
+        let _ = h.send(Input::Click { window, x, y, extend: false, clicks: 1 });
+        cursor(&h)
+    };
+    assert_eq!(click(10.5, 1.5), (1, 10));
+    assert_eq!(click(79.5, 1.5), (1, COLUMNS - 1), "段の右は、その段の最後の文字");
+    assert_eq!(click(79.5, 3.5), (3, 4), "行の右は行末");
+    assert_eq!(click(1.5, 20.), (3, 1), "本文より下は最後の段");
+}
+
+#[test]
+fn text_being_composed_wraps_too() {
+    let compose = |h: &mut Harness, n: usize| {
+        let _ = h.send(Input::Preedit(Preedit { text: "か".repeat(n), ..Preedit::default() }));
+    };
+    let mut h = wrapped(&format!("{}|{}\nnext", "a".repeat(70), "b".repeat(20)));
+    compose(&mut h, 10);
+    let rows = texts(&h);
+    assert_eq!(rows[0], format!("{}{}", "a".repeat(70), "か".repeat(4)));
+    assert_eq!(rows[1], format!("{}{}", "か".repeat(6), "b".repeat(20)));
+    assert_eq!((rows[2].as_str(), cursor(&h)), ("next", (1, 18)));
+
+    // 画面の最後の段で変換を始めても、伸びた段が見える
+    let mut h = wrapped(&format!("{}{}|", "x\n".repeat(60), "a".repeat(70)));
+    compose(&mut h, 50);
+    let w = window(&h);
+    assert!(w.cursor.is_some_and(|c| c.row < 25), "{:?}", w.cursor);
+}
+
+#[test]
+fn a_new_width_keeps_what_is_at_the_top() {
+    let text: String = (0..200).map(|i| format!("{i} {}\n", "あいうえお".repeat(20))).collect();
+    let mut h = wrapped(&format!("|{text}"));
+    scroll(&mut h, 100.);
+    let top = |h: &Harness| (window(h).rows[0].line, window(h).rows[0].start);
+    let before = top(&h);
+    for width in [40., 120., 33., 80.] {
+        let _ = h.send(Input::Resize { width, height: 26., line_height: 1. });
+        assert_eq!(top(&h).0, before.0);
+        assert!(top(&h).1 <= before.1);
+    }
+}
+
+/// 改行の無い巨大な 1 行も、短い行の並びと同じ動きになる。
+#[test]
+fn a_huge_single_line_scrolls_like_any_other() {
+    let long = "0123456789".repeat(1_000_000);
+    let mut h = wrapped(&format!("|{long}"));
+    let position = |h: &Harness| {
+        let w = window(h);
+        (w.rows[0].start, w.hidden, w.rows.len())
+    };
+    scroll(&mut h, 2.5);
+    assert_eq!(position(&h), (2 * COLUMNS, 0.5, 25));
+    h.keys("C-n C-n");
+    assert_eq!(cursor(&h).0, 1, "見えない所にあったカーソルは、見える所まで画面を戻す");
+    for progress in [0.25, 0.5, 1.] {
+        let window_id = h.window();
+        let _ = h.send(Input::ScrollTo { window: window_id, progress });
+        let (_, now) = window(&h).scroll.expect("long");
+        assert!((now - progress).abs() < 1e-4, "{progress} {now}");
+    }
+    assert!(window(&h).rows.iter().any(|r| !r.wraps), "末尾まで見える");
+    h.keys("M->");
+    assert_eq!(cursor(&h).1, window(&h).rows[cursor(&h).0].text.len());
+}
+
+/// 段は隙間も重なりもなくつながる。
+fn assert_rows_join(h: &Harness) {
+    let text = h.editor.buffer().text().clone();
+    for w in h.frame().windows {
+        for pair in w.rows.windows(2) {
+            let end = pair[0].start + pair[0].text.len();
+            let expected = if pair[0].wraps { (pair[0].line, end) } else { (pair[0].line + 1, 0) };
+            assert_eq!((pair[1].line, pair[1].start), expected);
+        }
+        for row in &w.rows {
+            let start = text.line_start(row.line) + row.start;
+            assert_eq!(text.slice(start..start + row.text.len()), row.text);
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn rows_join_and_the_cursor_stays_visible(
+        content in "([a-c ]{0,30}|[あ漢、。「]{0,40}|\t|\n|[a-z]{60,120}){0,40}",
+        steps in prop::collection::vec((0..14usize, 1.0..200f32), 1..40),
+    ) {
+        let mut h = wrapped(&format!("|{content}"));
+        for (step, n) in steps {
+            let keys = ["C-n", "C-p", "C-v", "M-v", "C-e", "C-f", "M->", "M-<", "C-l", "Enter", "x", "C-d"];
+            match keys.get(step) {
+                Some(keys) => _ = h.keys(keys),
+                None if step == 12 => scroll(&mut h, f64::from(n - 100.)),
+                None => _ = h.send(Input::Resize { width: n, height: 26., line_height: 1. }),
+            }
+            assert_rows_join(&h);
+            if step < 12 {
+                prop_assert!(window(&h).cursor.is_some());
+            }
+        }
+    }
+
+    #[test]
+    fn going_down_and_up_returns(content in "([a-c ]{0,200}|[あ漢、。]{0,90}|\n){1,30}", n in 1usize..20) {
+        let mut h = wrapped(&format!("|{content}"));
+        let mut seen = vec![h.editor.view().cursor()];
+        for _ in 0..n {
+            h.keys("C-n");
+            seen.push(h.editor.view().cursor());
+        }
+        seen.dedup();
+        for expected in seen.iter().rev() {
+            prop_assert_eq!(h.editor.view().cursor(), *expected);
+            h.keys("C-p");
+        }
+    }
+}

@@ -1,6 +1,11 @@
 //! 増分検索の状態。本文は変えず、一致した範囲を決めるだけ。
 
-use text::{Direction, Match, Pattern, Text};
+use std::ops::Range;
+
+use text::{Direction, Pattern};
+
+use crate::buffer::Buffer;
+use crate::marker::{Marker, Span};
 
 #[derive(Debug)]
 pub(crate) struct Search {
@@ -8,8 +13,8 @@ pub(crate) struct Search {
     pub direction: Direction,
     pub regexp: bool,
     /// 始めたときのカーソル。取りやめたらここへ戻る。
-    pub origin: usize,
-    pub at: Option<Match>,
+    pub origin: Marker,
+    at: Option<Span>,
     pub pattern: Option<Pattern>,
     pub error: Option<String>,
     pub wrapped: bool,
@@ -17,7 +22,7 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub fn new(origin: usize, direction: Direction, regexp: bool, case_sensitive: bool) -> Self {
+    pub fn new(origin: Marker, direction: Direction, regexp: bool, case_sensitive: bool) -> Self {
         Self {
             query: String::new(),
             direction,
@@ -31,14 +36,20 @@ impl Search {
         }
     }
 
+    /// 今の一致。
+    pub fn at(&self) -> Option<Range<usize>> {
+        self.at.as_ref().map(Span::range)
+    }
+
     pub fn is_failing(&self) -> bool {
         self.at.is_none() && !self.query.is_empty()
     }
 
     /// 検索する文字が変わった。今の一致の始まりから探し直すので、続けて打つ間は同じ所にとどまれる。
-    pub fn set_query(&mut self, text: &Text, query: String) {
+    pub fn set_query(&mut self, buffer: &mut Buffer, query: String) {
+        let text = buffer.text();
         let shrunk = !query.starts_with(&self.query) || self.at.is_none();
-        let from = self.at.as_ref().filter(|_| !shrunk).map_or(self.origin, |m| m.start);
+        let from = self.at().filter(|_| !shrunk).map_or(self.origin.at(), |m| m.start);
         self.query = query;
         self.wrapped &= !shrunk;
         self.at = None;
@@ -51,7 +62,7 @@ impl Search {
             false => (Some(Pattern::literal(&self.query, self.case_sensitive)), None),
         };
         let Some(pattern) = &self.pattern else { return };
-        self.at = match self.direction {
+        let found = match self.direction {
             Direction::Forward => pattern.find_forward(text, from),
             // カーソルの位置から始まる一致も、後方検索の最初の答えになる
             Direction::Backward => pattern
@@ -59,14 +70,16 @@ impl Search {
                 .filter(|m| m.start == from && !m.is_empty())
                 .or_else(|| pattern.find_backward(text, from)),
         };
+        self.at = found.map(|m| buffer.span(m));
     }
 
     /// 次の一致へ。見つからなかった後にもう一度押すと、反対の端から探す。
-    pub fn next(&mut self, text: &Text, direction: Direction) {
+    pub fn next(&mut self, buffer: &mut Buffer, direction: Direction) {
+        let text = buffer.text();
         let turned = direction != self.direction;
         self.direction = direction;
         let Some(pattern) = &self.pattern else { return };
-        let found = match (&self.at, direction) {
+        let found = match (self.at(), direction) {
             (Some(m), Direction::Forward) => {
                 let from = if m.is_empty() { text.next_grapheme(m.end) } else { Some(m.end) };
                 from.and_then(|from| pattern.find_forward(text, from))
@@ -76,8 +89,8 @@ impl Search {
             }
             (Some(m), Direction::Backward) => pattern.find_backward(text, m.start),
             (None, _) if turned => match direction {
-                Direction::Forward => pattern.find_forward(text, self.origin),
-                Direction::Backward => pattern.find_backward(text, self.origin),
+                Direction::Forward => pattern.find_forward(text, self.origin.at()),
+                Direction::Backward => pattern.find_backward(text, self.origin.at()),
             },
             (None, _) => {
                 self.wrapped = true;
@@ -87,11 +100,11 @@ impl Search {
                 }
             }
         };
-        self.at = found;
+        self.at = found.map(|m| buffer.span(m));
     }
 
     pub fn cursor(&self) -> Option<usize> {
-        self.at.as_ref().map(|m| if self.direction == Direction::Forward { m.end } else { m.start })
+        self.at().map(|m| if self.direction == Direction::Forward { m.end } else { m.start })
     }
 
     pub fn label(&self) -> String {

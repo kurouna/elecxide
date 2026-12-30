@@ -1,5 +1,6 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
+use editor::{Edits, HostEvent, Input};
 use proptest::prelude::*;
 use testkit::Harness;
 
@@ -80,14 +81,25 @@ const KEYS: &[&str] = &[
     "Escape",
 ];
 
-proptest! {
-    #![proptest_config(ProptestConfig { cases: 200, ..ProptestConfig::default() })]
+/// AI エージェントのように、打っている途中で本文を変える。
+fn edit_from_outside(h: &mut Harness, seed: usize) {
+    let text = h.editor.buffer().text();
+    let at = |n: usize| text.floor(text.len() * (seed % n) / n);
+    let (from, to) = (at(3).min(at(5)), at(3).max(at(5)));
+    let edits = vec![(0..0, "x\n".to_owned()), (from..to, "語".to_owned())];
+    let edits = Edits { buffer: h.editor.view().buffer, seq: h.editor.buffer().log().seq(), edits };
+    let _ = h.send(Input::Host(HostEvent::Edits(edits)));
+}
 
+proptest! {
     #[test]
-    fn random_keys_keep_the_editor_sound(keys in prop::collection::vec(0..KEYS.len(), 0..120)) {
+    fn random_keys_keep_the_editor_sound(keys in prop::collection::vec(0..KEYS.len() + 8, 0..120)) {
         let mut h = Harness::new("fn main() {\n    let 日本 = \"語\"; // |x\n}\n\n(a [b] c)\r\n");
         for k in keys {
-            h.keys(KEYS[k]);
+            match KEYS.get(k) {
+                Some(key) => _ = h.keys(key),
+                None => edit_from_outside(&mut h, k),
+            }
             let frame = h.frame();
             let active: Vec<_> = frame.windows.iter().filter(|w| w.is_active).collect();
             prop_assert_eq!(active.len(), 1);

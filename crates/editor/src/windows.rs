@@ -115,6 +115,12 @@ impl Windows {
         }
     }
 
+    pub(crate) fn catch_up(&mut self, buffers: &BTreeMap<BufferId, Buffer>) {
+        for (id, view) in self.windows.values_mut().flat_map(|w| &mut w.views) {
+            view.catch_up(&buffers[id]);
+        }
+    }
+
     pub(crate) fn split(&mut self, axis: Axis) -> WindowId {
         let new = WindowId(self.next_id);
         self.next_id += 1;

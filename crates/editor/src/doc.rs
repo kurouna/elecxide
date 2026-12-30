@@ -1,12 +1,25 @@
 //! バッファとビューを組にした編集の窓口。カーソル・マーク・履歴をここでそろえて動かす。
 
+use std::borrow::Cow;
 use std::ops::Range;
 
-use text::{Text, normalize_newlines};
+use text::{Bias, Text, normalize_newlines};
 
 use crate::buffer::Buffer;
+use crate::marker::Span;
 use crate::undo::{EditKind, Op};
 use crate::view::View;
+
+/// 編集の後のカーソル。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Point {
+    /// 編集に付いて動く。カーソルちょうどに入った文字の前に残る。
+    Before,
+    /// 編集に付いて動く。カーソルちょうどに入った文字の後ろへ動く。
+    After,
+    /// 編集の後のこの位置。
+    At(usize),
+}
 
 pub struct Doc<'a> {
     pub buffer: &'a mut Buffer,
@@ -41,52 +54,69 @@ impl Doc<'_> {
 
     // --- 編集 ---
 
-    /// 範囲を置き換える。カーソルは編集に合わせて動く。入れたバイト数を返す。
-    pub fn replace(&mut self, range: Range<usize>, with: &str, kind: EditKind) -> usize {
-        self.edit(range, with, kind, None)
+    /// 範囲を置き換える。カーソルは編集に合わせて動く。
+    pub fn replace(&mut self, range: Range<usize>, with: &str, kind: EditKind) {
+        self.edit(&[(range, with)], kind, Point::After);
     }
 
     /// 範囲を置き換え、カーソルを `cursor` (置き換えた後の位置) に置く。redo でもそこへ戻る。
-    pub fn replace_to(&mut self, range: Range<usize>, with: &str, kind: EditKind, cursor: usize) -> usize {
-        self.edit(range, with, kind, Some(cursor))
+    pub fn replace_to(&mut self, range: Range<usize>, with: &str, kind: EditKind, cursor: usize) {
+        self.edit(&[(range, with)], kind, Point::At(cursor));
+    }
+
+    /// 範囲を置き換え、入れた文字に付いて動く範囲を返す。
+    pub(crate) fn replace_span(&mut self, range: Range<usize>, with: &str, cursor: usize) -> Span {
+        let start = range.start;
+        self.replace_to(range, with, EditKind::Paste, cursor);
+        self.buffer.span(start..start + with.len())
     }
 
     /// 1 文字なら続けて打つとまとまり、2 文字以上なら独立した 1 回になる。
-    pub fn insert(&mut self, at: usize, with: &str) -> usize {
+    pub fn insert(&mut self, at: usize, with: &str) {
         let kind = if with.chars().nth(1).is_some() { EditKind::Paste } else { EditKind::Insert };
-        self.replace(at..at, with, kind)
+        self.replace(at..at, with, kind);
     }
 
     pub fn delete(&mut self, range: Range<usize>) {
         self.replace(range, "", EditKind::Delete);
     }
 
-    fn edit(&mut self, range: Range<usize>, with: &str, kind: EditKind, explicit: Option<usize>) -> usize {
+    /// 離れた所を一度に変える。`edits` は前から順で、重ならないこと。
+    ///
+    /// 広い範囲を丸ごと入れ替えると、ほかのペインやマークの位置が分からなくなる。変わる所だけを渡す。
+    pub fn edit<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)], kind: EditKind, point: Point) {
         if self.buffer.read_only {
-            return 0;
+            return;
         }
-        let normalized;
-        let with = if with.contains('\r') {
-            normalized = normalize_newlines(with.to_owned());
-            &normalized
-        } else {
-            with
-        };
-        let range = self.text().clip(range);
         self.view.mark_active = false;
+        let edits: Vec<_> = edits
+            .iter()
+            .map(|(range, with)| (self.text().clip(range.clone()), normalized(with.as_ref())))
+            .filter(|(range, with)| !range.is_empty() || !with.is_empty())
+            .collect();
         let before = self.text().floor(self.view.cursor);
-        if range.is_empty() && with.is_empty() {
-            self.set_cursor(explicit.unwrap_or(before));
-            return 0;
+        if edits.is_empty() {
+            return self.set_cursor(if let Point::At(at) = point { at } else { before });
         }
-        let removed = self.text().slice(range.clone()).into_owned();
-        let change = self.buffer.apply(range.clone(), with);
-        let after = change.shift(before);
-        self.set_cursor(explicit.unwrap_or(after));
-        self.view.follow_own(&change, self.buffer.log().seq());
-        let op = Op { at: range.start, removed, inserted: with.to_owned(), before, after };
-        self.buffer.history.record(kind, op, explicit.map(|_| self.view.cursor));
-        with.len()
+        let mut op = Op::new(self.text(), &edits, before);
+        let after = self.apply(&edits, point);
+        self.set_cursor(after);
+        op.after = self.view.cursor;
+        self.buffer.history.record(kind, op);
+    }
+
+    /// 本文を変え、ビューを付いて行かせる。カーソルの新しい位置を返す。
+    fn apply<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)], point: Point) -> usize {
+        self.view.catch_up(self.buffer);
+        let seq = self.buffer.log().seq() + 1;
+        let patch = self.buffer.apply(edits);
+        let cursor = match point {
+            Point::At(at) => at,
+            Point::Before => patch.shift(self.view.cursor, Bias::Before),
+            Point::After => patch.shift(self.view.cursor, Bias::After),
+        };
+        self.view.follow_own(patch, seq);
+        cursor
     }
 
     /// 中の編集をまとめて 1 回の undo にする。入れ子にしてもよく、いちばん外側で閉じる。
@@ -107,29 +137,23 @@ impl Doc<'_> {
         if self.buffer.read_only {
             return false;
         }
-        let Some(group) = self.buffer.history.pop_undo() else { return false };
-        let ops: Vec<_> =
-            group.ops.iter().rev().map(|o| (o.at, o.inserted.len(), o.removed.clone())).collect();
-        let cursor = group.ops.first().map_or(0, |o| o.before);
-        self.replay(ops, cursor)
+        let Some(group) = self.buffer.history.pop_undo().cloned() else { return false };
+        for op in group.ops.iter().rev() {
+            self.apply(&op.undo(), Point::Before);
+        }
+        self.set_cursor(group.before());
+        true
     }
 
     pub fn redo(&mut self) -> bool {
         if self.buffer.read_only {
             return false;
         }
-        let Some(group) = self.buffer.history.pop_redo() else { return false };
-        let ops: Vec<_> = group.ops.iter().map(|o| (o.at, o.removed.len(), o.inserted.clone())).collect();
-        let cursor = group.after.or(group.ops.last().map(|o| o.after)).unwrap_or(0);
-        self.replay(ops, cursor)
-    }
-
-    fn replay(&mut self, ops: Vec<(usize, usize, String)>, cursor: usize) -> bool {
-        for (at, len, with) in ops {
-            let change = self.buffer.apply(at..at + len, &with);
-            self.view.follow_own(&change, self.buffer.log().seq());
+        let Some(group) = self.buffer.history.pop_redo().cloned() else { return false };
+        for op in &group.ops {
+            self.apply(&op.redo(), Point::Before);
         }
-        self.set_cursor(cursor);
+        self.set_cursor(group.after());
         true
     }
 
@@ -166,4 +190,8 @@ impl Doc<'_> {
     pub fn selection(&self) -> Option<Range<usize>> {
         self.region().filter(|r| !r.is_empty())
     }
+}
+
+fn normalized(s: &str) -> Cow<'_, str> {
+    if s.contains('\r') { normalize_newlines(s.to_owned()).into() } else { s.into() }
 }

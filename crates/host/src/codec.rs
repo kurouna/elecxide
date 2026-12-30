@@ -1,9 +1,9 @@
 //! バイト列と文字列の間の変換。元のバイト列に戻せない読み方をしたら `lossy` で知らせる。
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
+use constants::files::UTF8;
 use encoding_rs::{EncoderResult, Encoding, ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE};
 
-pub const UTF8: &str = "utf-8";
 const UTF8_BOM: &str = "utf-8-with-signature";
 
 /// BOM と、それが付いた文字コードの名前。

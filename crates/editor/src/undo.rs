@@ -1,8 +1,11 @@
 //! Undo の履歴。本文には触らず、何をどう戻すかだけを持つ。
 
 use std::collections::VecDeque;
+use std::ops::Range;
+use std::sync::Arc;
 
-use constants::editing::TYPING_GROUP_MAX_OPS;
+use constants::editing::{TYPING_GROUP_MAX_OPS, UNDO_MAX_BYTES};
+use text::Text;
 
 /// 編集の種類。同じ種類の続きだけが 1 回の undo にまとまる。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,28 +20,95 @@ pub enum EditKind {
     Comment,
 }
 
-/// 1 回の置き換え。`before` / `after` はカーソルの位置。
-#[derive(Clone, Debug)]
+/// 1 回の編集。`before` / `after` はカーソルの位置。
+#[derive(Debug)]
 pub(crate) struct Op {
-    pub at: usize,
-    pub removed: String,
-    pub inserted: String,
+    /// 前から順。
+    places: Vec<Place>,
+    /// 消した文字と入れた文字を、それぞれ続けて並べたもの。
+    removed: String,
+    inserted: String,
     pub before: usize,
     pub after: usize,
+}
+
+/// 1 か所の置き換え。位置は編集の前の本文でのもの。
+#[derive(Clone, Copy, Debug)]
+struct Place {
+    at: usize,
+    removed: usize,
+    inserted: usize,
+}
+
+impl Op {
+    /// `text` は編集の前の本文。
+    pub fn new<S: AsRef<str>>(text: &Text, edits: &[(Range<usize>, S)], before: usize) -> Self {
+        let mut op = Self {
+            places: Vec::with_capacity(edits.len()),
+            removed: String::new(),
+            inserted: String::new(),
+            before,
+            after: before,
+        };
+        for (range, with) in edits {
+            let with = with.as_ref();
+            op.places.push(Place { at: range.start, removed: range.len(), inserted: with.len() });
+            op.removed.extend(text.chunks(range.clone()));
+            op.inserted.push_str(with);
+        }
+        op
+    }
+
+    /// もう一度行う編集。
+    pub fn redo(&self) -> Vec<(Range<usize>, &str)> {
+        let mut from = 0;
+        let edits = self.places.iter().map(|p| {
+            from += p.inserted;
+            (p.at..p.at + p.removed, &self.inserted[from - p.inserted..from])
+        });
+        edits.collect()
+    }
+
+    /// 元に戻す編集。
+    pub fn undo(&self) -> Vec<(Range<usize>, &str)> {
+        let (mut from, mut inserted) = (0, 0);
+        let edits = self.places.iter().map(|p| {
+            // 手前までに入れた分と消した分だけ、編集の後の位置はずれている
+            let at = p.at + inserted - from;
+            from += p.removed;
+            inserted += p.inserted;
+            (at..at + p.inserted, &self.removed[from - p.removed..from])
+        });
+        edits.collect()
+    }
+
+    fn bytes(&self) -> usize {
+        self.removed.len() + self.inserted.len() + self.places.len() * size_of::<Place>() + size_of::<Self>()
+    }
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Group {
     id: u64,
     kind: EditKind,
-    pub ops: Vec<Op>,
-    /// コマンドが明示した最後のカーソル。無ければ最後の操作の `after`。
-    pub after: Option<usize>,
+    pub ops: Vec<Arc<Op>>,
+    /// トランザクションが終わったときのカーソル。無ければ最後の操作の `after`。
+    after: Option<usize>,
 }
 
-/// どの版を保存したか。
+impl Group {
+    pub fn before(&self) -> usize {
+        self.ops.first().map_or(0, |op| op.before)
+    }
+
+    pub fn after(&self) -> usize {
+        self.after.or(self.ops.last().map(|op| op.after)).unwrap_or(0)
+    }
+}
+
+/// 本文の版。undo で戻れば、前と同じ版になる。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SavePoint(u64);
+pub(crate) struct Version(u64);
 
 #[derive(Debug)]
 pub(crate) struct History {
@@ -48,9 +118,11 @@ pub(crate) struct History {
     next_id: u64,
     /// 上限で捨てた最後の群の番号。何も捨てていなければ 0。
     base: u64,
-    saved: SavePoint,
+    saved: Version,
     depth: usize,
     max: usize,
+    /// 持っている操作の大きさの合計。
+    bytes: usize,
 }
 
 impl History {
@@ -61,9 +133,10 @@ impl History {
             current: None,
             next_id: 1,
             base: 0,
-            saved: SavePoint(0),
+            saved: Version(0),
             depth: 0,
             max,
+            bytes: 0,
         }
     }
 
@@ -73,8 +146,11 @@ impl History {
     }
 
     fn trim(&mut self) {
-        while self.done.len() > self.max {
-            self.base = self.done.pop_front().map_or(self.base, |g| g.id);
+        // 大きな編集でも、直前の 1 回は必ず戻せる
+        while self.done.len() > self.max || self.bytes > UNDO_MAX_BYTES && self.done.len() > 1 {
+            let Some(group) = self.done.pop_front() else { return };
+            self.bytes -= bytes(&group);
+            self.base = group.id;
         }
     }
 
@@ -82,9 +158,10 @@ impl History {
         self.done.len() + usize::from(self.current.is_some())
     }
 
-    /// 編集を 1 つ加える。`explicit` はコマンドが決めたカーソル。
-    pub fn record(&mut self, kind: EditKind, op: Op, explicit: Option<usize>) {
-        self.undone.clear();
+    /// 編集を 1 つ加える。
+    pub fn record(&mut self, kind: EditKind, op: Op) {
+        self.bytes -= self.undone.drain(..).map(|g| bytes(&g)).sum::<usize>();
+        self.bytes += op.bytes();
         if self.depth == 0 && !self.current.as_ref().is_some_and(|g| continues(g, kind, &op)) {
             self.finish_group();
         }
@@ -92,8 +169,7 @@ impl History {
             self.next_id += 1;
             Group { id: self.next_id - 1, kind, ops: Vec::new(), after: None }
         });
-        group.ops.push(op);
-        group.after = explicit;
+        group.ops.push(Arc::new(op));
     }
 
     /// 打っている途中の群を閉じる。次の編集は別の 1 回になる。
@@ -162,17 +238,21 @@ impl History {
         }
     }
 
-    fn top(&self) -> SavePoint {
-        SavePoint(self.done.back().map_or(self.base, |g| g.id))
+    fn top(&self) -> Version {
+        Version(self.done.back().map_or(self.base, |g| g.id))
     }
 
     /// 今の版。保存を書き始める直前に取り、書き終えたら `mark_saved` へ渡す。
-    pub fn save_point(&mut self) -> SavePoint {
+    pub fn version(&mut self) -> Version {
         self.finish_group();
         self.top()
     }
 
-    pub fn mark_saved(&mut self, at: SavePoint) {
+    pub fn saved_version(&self) -> Version {
+        self.saved
+    }
+
+    pub fn mark_saved(&mut self, at: Version) {
         self.saved = at;
     }
 
@@ -181,12 +261,14 @@ impl History {
     }
 }
 
+fn bytes(group: &Group) -> usize {
+    group.ops.iter().map(|op| op.bytes()).sum()
+}
+
 /// 前の群の続きとしてまとめるか。語・文・括弧の切れ目で分け、思ったより多く戻らないようにする。
 fn continues(group: &Group, kind: EditKind, op: &Op) -> bool {
-    let Some(last) = group.ops.last() else { return false };
-    if group.kind != kind {
-        return false;
-    }
+    let Some(last) = group.ops.last().filter(|_| group.kind == kind) else { return false };
+    let ([was], [is]) = (&last.places[..], &op.places[..]) else { return false };
     match kind {
         EditKind::Insert => {
             let (Some(prev), Some(next)) = (last.inserted.chars().next_back(), op.inserted.chars().next())
@@ -195,14 +277,14 @@ fn continues(group: &Group, kind: EditKind, op: &Op) -> bool {
             };
             let is_bracket = |c| "「」()（）[]{}".contains(c);
             let ends_phrase = "、。，．,.!?:;！？：；".contains(prev) && next != prev;
-            last.after == op.at
+            last.after == is.at
                 && prev.is_whitespace() == next.is_whitespace()
                 && !ends_phrase
                 && !is_bracket(prev)
                 && !is_bracket(next)
                 && group.ops.len() <= TYPING_GROUP_MAX_OPS
         }
-        EditKind::Delete => op.at == last.at || op.at + op.removed.len() == last.at,
+        EditKind::Delete => is.at == was.at || is.at + is.removed == was.at,
         EditKind::Paste | EditKind::Indent | EditKind::Comment => false,
     }
 }

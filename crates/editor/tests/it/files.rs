@@ -187,3 +187,73 @@ fn reverting_and_inserting() {
     h.keys("C-x i").type_text("part.txt").keys("Enter");
     assert_eq!(h.state(), "new|P text");
 }
+
+// --- 査読で見つかった誤り ---
+
+#[test]
+fn a_new_encoding_or_line_ending_needs_saving() {
+    let mut h = Harness::new("a\nb|");
+    h.keys("M-x").type_text("set-line-terminator").keys("Enter").type_text("CRLF").keys("Enter");
+    assert!(h.editor.buffer().is_modified());
+    h.keys("C-x C-s");
+    assert_eq!(h.disk("test.txt"), "a\r\nb");
+    assert!(!h.editor.buffer().is_modified());
+    h.keys("M-x").type_text("set-encoding").keys("Enter").type_text("shift_jis").keys("Enter");
+    assert!(h.editor.buffer().is_modified());
+}
+
+#[test]
+fn an_encoding_chosen_while_saving_is_kept() {
+    let mut h = Harness::new("a|");
+    h.hold = true;
+    h.type_text("b").keys("C-x C-s");
+    h.keys("M-x").type_text("set-encoding").keys("Enter").type_text("shift_jis").keys("Enter");
+    h.reply();
+    assert_eq!(h.editor.buffer().encoding, "shift_jis");
+    assert!(h.editor.buffer().is_modified());
+}
+
+#[test]
+fn saving_right_after_write_file_goes_to_the_new_file() {
+    let mut h = Harness::new("a|");
+    h.hold = true;
+    h.type_text("b").keys("C-x C-w").keys("C-a C-k").type_text("new.txt").keys("Enter");
+    h.type_text("c").keys("C-x C-s");
+    h.reply();
+    assert_eq!((h.disk("test.txt"), h.disk("new.txt")), ("a", "abc"));
+    assert_eq!(h.editor.buffer().name, "new.txt");
+}
+
+#[test]
+fn mixed_line_endings_are_reported() {
+    let mut h = Harness::new("|");
+    h.write("mixed.txt", "a\r\nb\nc\r\n");
+    find_file(&mut h, "mixed.txt");
+    assert_eq!(h.message(), "Mixed line endings; saving will use CRLF everywhere");
+}
+
+/// 名前が `*` で始まる本物のファイルもある (Windows 以外)。
+#[test]
+fn a_file_named_with_stars_is_not_special() {
+    let mut h = Harness::new("|");
+    h.open("*memo*", "a|");
+    h.type_text("b");
+    assert!(h.editor.buffer().is_modified());
+}
+
+#[test]
+fn a_question_waits_for_the_search_to_end() {
+    for (start, end) in [("C-s", "C-g"), ("M-%", "C-g"), ("M-x", "C-g")] {
+        let mut h = Harness::new("a|");
+        h.type_text("b");
+        h.write("test.txt", "changed");
+        h.hold = true;
+        h.keys("C-x C-s").keys(start);
+        h.reply();
+        assert!(!h.editor.prompt().is_some_and(|(label, _)| label.contains("overwrite")), "{start}");
+        h.keys(end);
+        assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("overwrite")), "{start}");
+        h.keys("y").reply();
+        assert_eq!(h.disk("test.txt"), "ab", "{start}");
+    }
+}

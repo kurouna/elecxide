@@ -26,10 +26,17 @@ pub enum Input {
     },
     Click {
         window: WindowId,
-        line: usize,
-        byte: usize,
+        /// ペインの並びと同じ座標。ペインの外なら、いちばん近い段の位置になる。
+        x: f32,
+        y: f32,
         extend: bool,
         clicks: usize,
+    },
+    /// 押したまま動かした。
+    Drag {
+        window: WindowId,
+        x: f32,
+        y: f32,
     },
     /// 段の数 (端数あり)。正なら下へ。カーソルは動かさない。
     Scroll {
@@ -139,8 +146,6 @@ pub enum SaveError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SavedFile {
     pub stamp: FileStamp,
-    /// 実際に使った文字コード。
-    pub encoding: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -158,6 +163,8 @@ pub enum HostEvent {
     Highlighted {
         buffer: BufferId,
         seq: u64,
+        /// 色を調べた言語。別の名前で保存して言語が変わっていれば、使わない。
+        language: &'static str,
         spans: Vec<(Range<usize>, Face)>,
     },
     /// 拡張や AI エージェントからの編集。

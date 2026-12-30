@@ -3,23 +3,25 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
+use text::Wrap;
 
 use crate::buffer::{Buffer, BufferId};
 use crate::command::{CommandSpec, Prefix};
-use crate::commands::{Catalog, Dabbrev, Register};
+use crate::commands::{Catalog, Dabbrev, Register, Yank};
 use crate::dispatch::{Argument, Step};
+use crate::display::Screen;
 use crate::doc::Doc;
 use crate::event::{Effect, Input, Preedit, Request};
 use crate::files::{Opening, Saving};
 use crate::highlight::Highlights;
+use crate::host::TextMeasure;
 use crate::key::Chord;
 use crate::keymap::Keymaps;
 use crate::kill_ring::KillRing;
 use crate::layout::{Rect, WindowId};
-use crate::minibuffer::Minibuffer;
+use crate::mode::Mode;
+use crate::mouse::Grab;
 use crate::options::{Environment, Options};
-use crate::replace::QueryReplace;
-use crate::search::Search;
 use crate::view::View;
 use crate::windows::{Configuration, Windows};
 
@@ -56,17 +58,15 @@ pub struct Editor {
     pub(crate) kill_ring: KillRing,
     pub(crate) registers: BTreeMap<char, Register>,
     pub(crate) overwrite: bool,
-    pub(crate) last_yank: Option<(BufferId, usize)>,
+    pub(crate) last_yank: Option<Yank>,
     pub(crate) dabbrev: Option<Dabbrev>,
     pub(crate) macros: Macros,
 
     pub(crate) echo: Option<String>,
-    pub(crate) minibuffer: Option<Minibuffer>,
+    pub(crate) mode: Mode,
     pub(crate) history: BTreeMap<&'static str, Vec<String>>,
-    pub(crate) search: Option<Search>,
     /// 前に検索した文字と、正規表現か。
     pub(crate) last_search: (String, bool),
-    pub(crate) replacing: Option<QueryReplace>,
 
     pub(crate) pending: Vec<Chord>,
     pub(crate) argument: Option<Argument>,
@@ -77,13 +77,14 @@ pub struct Editor {
     /// この入力の後、カーソルが見える所までスクロールする。
     pub(crate) reveal: bool,
 
+    pub(crate) grab: Option<Grab>,
     pub(crate) steps: VecDeque<Step>,
     pub(crate) effects: Vec<Effect>,
     next_request: u64,
     pub(crate) opening: Option<Opening>,
     pub(crate) saving: Vec<Saving>,
-    /// ディスク側が変わっていて書けなかった保存。上書きしてよいか尋ねている間だけ持つ。
-    pub(crate) conflict: Option<(BufferId, std::path::PathBuf)>,
+    /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
+    pub(crate) conflicts: VecDeque<(BufferId, std::path::PathBuf)>,
     /// 書き終わるのを待って終了する。
     pub(crate) quitting: bool,
     pub(crate) highlights: BTreeMap<BufferId, Highlights>,
@@ -91,7 +92,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(options: Options, env: Environment, keymaps: Keymaps) -> Self {
-        let scratch = Buffer::new("*scratch*", String::new(), env.line_ending, options.max_undo);
+        let scratch = Buffer::scratch(env.line_ending, options.max_undo);
         let id = BufferId(0);
         Self {
             windows: Windows::new(id, &scratch),
@@ -110,23 +111,22 @@ impl Editor {
             dabbrev: None,
             macros: Macros::default(),
             echo: None,
-            minibuffer: None,
+            mode: Mode::Edit,
             history: BTreeMap::new(),
-            search: None,
             last_search: (String::new(), false),
-            replacing: None,
             pending: Vec::new(),
             argument: None,
             quoting: None,
             preedit: Preedit::default(),
             last_command: None,
             reveal: true,
+            grab: None,
             steps: VecDeque::new(),
             effects: Vec::new(),
             next_request: 0,
             opening: None,
             saving: Vec::new(),
-            conflict: None,
+            conflicts: VecDeque::new(),
             quitting: false,
             highlights: BTreeMap::new(),
         }
@@ -176,12 +176,12 @@ impl Editor {
 
     /// 増分検索か問い合わせ置換の途中。
     pub fn is_searching(&self) -> bool {
-        self.search.is_some() || self.replacing.is_some()
+        self.mode.search().is_some() || self.mode.replace().is_some()
     }
 
     /// ミニバッファの問いと、打ち込まれた文字。
     pub fn prompt(&self) -> Option<(&str, String)> {
-        self.minibuffer.as_ref().map(|m| (m.label.as_str(), m.input()))
+        self.mode.prompt().map(|m| (m.label.as_str(), m.input()))
     }
 
     /// 実行できるコマンド。
@@ -207,7 +207,7 @@ impl Editor {
     /// 今の入力先。ミニバッファが開いていればその中、なければ選んでいるペイン。
     #[expect(clippy::expect_used, reason = "表示しているバッファは消せない (kill が代わりを立てる)")]
     pub(crate) fn doc(&mut self) -> Doc<'_> {
-        if let Some(mb) = &mut self.minibuffer {
+        if let Mode::Prompt(mb) = &mut self.mode {
             return Doc { buffer: &mut mb.buffer, view: &mut mb.view };
         }
         let view = self.windows.active_view_mut();
@@ -270,14 +270,18 @@ impl Editor {
         self.registers.retain(|_, r| !matches!(r, Register::Point { buffer, .. } if *buffer == id));
         let instead = match self.recent.first() {
             Some(first) => *first,
-            None => self.add_buffer(Buffer::new(
-                "*scratch*",
-                String::new(),
-                self.env.line_ending,
-                self.options.max_undo,
-            )),
+            None => self.add_buffer(Buffer::scratch(self.env.line_ending, self.options.max_undo)),
         };
         self.windows.forget(id, instead, &self.buffers[&instead]);
+    }
+
+    /// 編集に、表示していないものも含めてすべてのビューを追い付かせる。
+    pub(crate) fn follow_edits(&mut self) {
+        self.windows.catch_up(&self.buffers);
+        for (id, highlights) in &mut self.highlights {
+            highlights.catch_up(self.buffers[id].log());
+        }
+        self.buffers.values_mut().for_each(Buffer::trim_log);
     }
 
     pub(crate) fn step_windows(&mut self, back: bool) -> bool {
@@ -301,6 +305,25 @@ impl Editor {
         let rects = self.windows.rects(self.window_area());
         let height = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.height);
         (height / self.viewport.line_height - 1.).max(1.)
+    }
+
+    /// ペインの本文を出す場所。
+    pub(crate) fn screen(&self, window: WindowId, measure: &dyn TextMeasure) -> Screen {
+        let rects = self.windows.rects(self.window_area());
+        let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
+        let view = self.windows.view(window).unwrap_or(self.windows.active_view());
+        let buffer = &self.buffers[&view.buffer];
+        let wrap = if buffer.visual_line {
+            Some(Wrap::Word)
+        } else {
+            (!buffer.truncate_lines.unwrap_or(!self.options.line_wrapping)).then_some(Wrap::Char)
+        };
+        Screen {
+            rows: self.rows_of(window),
+            width: width - self.gutter(buffer, measure),
+            wrap,
+            tab_width: self.options.tab_width,
+        }
     }
 
     /// コマンドに渡す前置引数。渡したら消える。

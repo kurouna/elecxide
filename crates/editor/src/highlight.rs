@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use text::ChangeLog;
+use text::{Bias, ChangeLog};
 
 use crate::face::Face;
 
@@ -24,14 +24,12 @@ impl Highlights {
             return;
         }
         match log.since(self.seq) {
-            Some(changes) => {
-                for change in changes {
+            Some(patches) => {
+                for patch in patches {
                     for (range, _) in &mut self.spans {
-                        let start =
-                            if range.start < change.start { range.start } else { change.shift(range.start) };
                         // 語の終わりに続けて打った文字は、その語の色にする
-                        let end = if range.end < change.start { range.end } else { change.shift(range.end) };
-                        *range = start..end.max(start);
+                        let start = patch.shift(range.start, Bias::After);
+                        *range = start..patch.shift(range.end, Bias::After).max(start);
                     }
                 }
                 self.spans.retain(|(r, _)| !r.is_empty());

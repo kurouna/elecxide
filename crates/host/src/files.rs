@@ -53,7 +53,7 @@ pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
     let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
     let bytes = codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)?;
     let meta = replace(&target, &bytes, now.as_ref()).map_err(failed)?;
-    Ok(SavedFile { stamp: stamp(&meta), encoding: request.encoding.clone() })
+    Ok(SavedFile { stamp: stamp(&meta) })
 }
 
 /// 改行を置き換えながら流す。

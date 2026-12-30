@@ -1,0 +1,86 @@
+//! いま何に打っているか。どれか 1 つにしかならないので、キーや文字の行き先が食い違わない。
+
+use crate::keymap::Layer;
+use crate::minibuffer::Minibuffer;
+use crate::replace::QueryReplace;
+use crate::search::Search;
+
+#[derive(Debug, Default)]
+pub(crate) enum Mode {
+    /// 本文。
+    #[default]
+    Edit,
+    /// ミニバッファで引数を尋ねている。
+    Prompt(Box<Minibuffer>),
+    /// 増分検索。
+    Search(Box<Search>),
+    /// 問い合わせ置換。
+    Replace(Box<QueryReplace>),
+}
+
+impl Mode {
+    /// キーを引く層。後のものほど優先する。
+    pub fn layers(&self) -> &'static [Layer] {
+        match self {
+            Self::Edit => &[Layer::Global],
+            Self::Prompt(_) => &[Layer::Global, Layer::Minibuffer],
+            Self::Search(_) => &[Layer::Global, Layer::Search],
+            Self::Replace(_) => &[Layer::Global, Layer::Replace],
+        }
+    }
+
+    pub fn is_edit(&self) -> bool {
+        matches!(self, Self::Edit)
+    }
+
+    pub fn prompt(&self) -> Option<&Minibuffer> {
+        if let Self::Prompt(p) = self { Some(p) } else { None }
+    }
+
+    pub fn prompt_mut(&mut self) -> Option<&mut Minibuffer> {
+        if let Self::Prompt(p) = self { Some(p) } else { None }
+    }
+
+    pub fn search(&self) -> Option<&Search> {
+        if let Self::Search(s) = self { Some(s) } else { None }
+    }
+
+    pub fn search_mut(&mut self) -> Option<&mut Search> {
+        if let Self::Search(s) = self { Some(s) } else { None }
+    }
+
+    pub fn replace(&self) -> Option<&QueryReplace> {
+        if let Self::Replace(r) = self { Some(r) } else { None }
+    }
+
+    /// ミニバッファなら閉じて返す。
+    pub fn take_prompt(&mut self) -> Option<Minibuffer> {
+        match std::mem::take(self) {
+            Self::Prompt(p) => Some(*p),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    pub fn take_search(&mut self) -> Option<Search> {
+        match std::mem::take(self) {
+            Self::Search(s) => Some(*s),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    pub fn take_replace(&mut self) -> Option<QueryReplace> {
+        match std::mem::take(self) {
+            Self::Replace(r) => Some(*r),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+}

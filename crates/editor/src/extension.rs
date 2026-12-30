@@ -5,11 +5,11 @@
 
 use std::ops::Range;
 
-use text::{Change, Text};
+use text::Text;
 
 use crate::buffer::BufferId;
 use crate::command::{CommandResult, CommandSpec, Traits};
-use crate::doc::Doc;
+use crate::doc::{Doc, Point};
 use crate::editor::Editor;
 use crate::event::{Effect, Request};
 use crate::undo::EditKind;
@@ -52,6 +52,7 @@ impl Editor {
                 cursor: doc.cursor(),
                 selection: doc.selection(),
             };
+            doc.view.mark_active = false;
             c.editor.effects.push(Effect::Invoke(invocation));
             Ok(())
         });
@@ -69,40 +70,33 @@ impl Editor {
         if buffer.read_only {
             return Err(crate::commands::READ_ONLY.into());
         }
-        let changes = buffer.log().since(seq).ok_or("The buffer has changed too much")?;
-        for change in changes {
+        let patches = buffer.log().since(seq).ok_or("The buffer has changed too much")?;
+        for patch in patches {
             for (range, _) in &mut edits {
-                *range = rebase(change, range).ok_or("The same text was edited meanwhile")?;
+                *range = patch.shift_range(range).ok_or("The same text was edited meanwhile")?;
             }
         }
         edits.sort_by_key(|(r, _)| (r.start, r.end));
         if edits.windows(2).any(|w| w[0].0.end > w[1].0.start) {
             return Err("The edits overlap".into());
         }
-        if edits.last().is_some_and(|(r, _)| r.end > buffer.text().len()) {
-            return Err("An edit is outside the buffer".into());
+        let text = buffer.text();
+        if edits
+            .iter()
+            .any(|(r, _)| r.start > r.end || text.floor(r.start) != r.start || text.floor(r.end) != r.end)
+        {
+            return Err("An edit is outside the buffer or splits a character".into());
         }
-        let mut detached = View::new(id, buffer);
-        let active = self.windows.active_view_mut();
-        let view = if active.buffer == id { active } else { &mut detached };
-        view.catch_up(buffer);
-        Doc { buffer, view }.transaction(|doc| {
-            for (range, with) in edits.into_iter().rev() {
-                doc.replace(range, &with, EditKind::Paste);
-            }
-        });
+        // 利用者のビューは借りない。見ている所も選択も、ほかのペインの編集と同じように付いて行くだけ
+        let mut view = View::new(id, buffer);
+        let active = self.windows.active_view();
+        if active.buffer == id {
+            view.cursor = active.cursor;
+        }
+        let mut doc = Doc { buffer, view: &mut view };
+        doc.break_undo();
+        doc.edit(&edits, EditKind::Paste, Point::Before);
+        doc.break_undo();
         Ok(())
-    }
-}
-
-/// 変更の後での範囲。変更と重なっていれば `None`。
-fn rebase(change: &Change, range: &Range<usize>) -> Option<Range<usize>> {
-    let old_end = change.start + change.old_len;
-    if range.end <= change.start {
-        Some(range.clone())
-    } else if range.start >= old_end {
-        Some(change.shift(range.start)..change.shift(range.end))
-    } else {
-        None
     }
 }

@@ -103,6 +103,7 @@
     "C-x 4 f": "find-file-other-window",
     "C-x i": "insert-file",
     "C-x x g": "revert-buffer",
+    "C-x x t": "toggle-truncate-lines",
     "C-x C-s": "save-buffer",
     "C-x s": "save-some-buffers",
     "C-x C-w": "write-file",

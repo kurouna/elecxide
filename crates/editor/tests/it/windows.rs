@@ -120,3 +120,40 @@ fn rects_fill_the_area() {
     assert_eq!(rects.len(), 4);
     assert!((sum - 4000.).abs() < 1.);
 }
+
+/// 1 つのコマンドが本文のあちこちを変えても、ほかのペインは同じ所を見続ける。
+#[test]
+fn edits_all_over_the_buffer_keep_the_other_pane_in_place() {
+    let text: String = (0..300).map(|i| format!("ab {i}  \n")).collect();
+    for command in ["replace-string-buffer", "delete-trailing-whitespace"] {
+        let mut h = Harness::new(&format!("|{text}"));
+        h.keys("C-x 2 M-g g 1 5 0 Enter C-e C-l C-x o");
+        let seen = |h: &Harness| {
+            let w = &h.frame().windows[0];
+            (w.rows[0].line, w.cursor.map(|c| w.rows[c.row].line))
+        };
+        let before = seen(&h);
+        h.keys("M-x").type_text(command).keys("Enter");
+        if command.starts_with("replace") {
+            h.type_text("ab").keys("Enter").type_text("long").keys("Enter");
+        }
+        assert_ne!(h.text(), text, "{command}");
+        assert_eq!(seen(&h), before, "{command}");
+        h.keys("C-/");
+        assert_eq!((h.text(), seen(&h)), (text.clone(), before), "{command}");
+    }
+}
+
+/// 表示していないビューも、長く離れている間に位置を失わない。
+#[test]
+fn a_view_left_behind_follows_many_edits() {
+    let mut h = Harness::new("aaa\nb|bb");
+    h.keys("C-x 2");
+    h.open("other.txt", "|");
+    h.keys("C-x o M-<");
+    for _ in 0..2500 {
+        h.keys("x");
+    }
+    h.keys("C-x o C-x b Enter");
+    assert_eq!(h.editor.buffer().text().line_col(h.editor.view().cursor()).line, 1);
+}

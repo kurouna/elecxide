@@ -5,10 +5,12 @@ use std::ops::Range;
 use bitflags::bitflags;
 use constants::editing::{MAX_REPEAT, MAX_REPEAT_BYTES};
 
+use crate::display::Rows;
 use crate::doc::Doc;
 use crate::editor::Editor;
-use crate::host::Host;
+use crate::host::{Host, TextMeasure};
 use crate::kill_ring::KillSide;
+use crate::view::View;
 
 /// 失敗の理由。エコー行に出すのは dispatcher だけ。
 pub type CommandResult = Result<(), String>;
@@ -185,6 +187,15 @@ impl Context<'_> {
 
     pub fn follows(&self, names: &[&str]) -> bool {
         self.previous.is_some_and(|p| names.contains(&p.name))
+    }
+
+    /// 今の入力先を、段の並びとして使う。ミニバッファは折り返さない。
+    pub fn on_screen<R>(&mut self, body: impl FnOnce(&Rows<'_>, &mut View) -> R) -> R {
+        let host: &dyn TextMeasure = self.host;
+        let mut screen = self.editor.screen(self.editor.windows.active(), host);
+        screen.wrap = screen.wrap.filter(|_| self.editor.mode.prompt().is_none());
+        let doc = self.editor.doc();
+        body(&Rows::new(doc.buffer.text(), screen, host), doc.view)
     }
 
     /// `n` 回。2 回以上なら 1 回の undo にまとめる。

@@ -6,16 +6,18 @@ use crate::buffer::BufferId;
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
 use crate::completion;
-use crate::display;
+use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
 use crate::event::{Effect, Handled, Input, Preedit};
 use crate::files::OpenPlan;
-use crate::host::Host;
+use crate::host::{Host, TextMeasure};
 use crate::key::{Chord, Key, describe};
 use crate::keymap::{Layer, Lookup};
 use crate::layout::WindowId;
 use crate::minibuffer::{Listing, Minibuffer};
+use crate::mode::Mode;
 use crate::paths;
+use crate::view::View;
 
 /// 順に行う仕事。ファイルを開いている間はここで待つ。
 #[derive(Debug)]
@@ -86,11 +88,20 @@ impl Editor {
         match input {
             Input::Host(event) => self.host_event(event, host),
             Input::Resize { width, height, line_height } => {
+                // 離れた所を読んでいるときは、カーソルへ引き戻さない
+                let was_visible = self
+                    .with_rows(self.windows.active(), host, |r, view| display::is_cursor_visible(r, view));
                 self.viewport = Viewport { width, height, line_height: line_height.max(1.) };
-                self.reveal = true;
+                self.reveal |= was_visible.unwrap_or(true);
             }
-            Input::Scroll { window, rows } => self.scroll(window, |top, _| top + rows),
-            Input::ScrollTo { window, progress } => self.scroll(window, |_, max| progress * max),
+            Input::Scroll { window, rows: n } => {
+                _ = self.with_rows(window, host, |rows, view| {
+                    view.top = display::clamp(rows, rows.step(view.top, n));
+                })
+            }
+            Input::ScrollTo { window, progress } => {
+                self.with_rows(window, host, |rows, view| display::set_progress(rows, view, progress));
+            }
             Input::Key(chord) if self.opening.is_some() && chord == commands::QUIT_KEY => {
                 self.cancel_opening()
             }
@@ -121,14 +132,24 @@ impl Editor {
         self.settle(host);
     }
 
+    /// カーソルと選択を置く。`mark` があれば、そこからカーソルまでを選ぶ。
+    pub fn select(&mut self, mark: Option<usize>, cursor: usize, host: &mut dyn Host) {
+        let mut doc = self.doc();
+        doc.clear_mark();
+        if let Some(mark) = mark {
+            doc.set_mark(mark);
+        }
+        doc.set_cursor(cursor);
+        self.reveal = true;
+        self.settle(host);
+    }
+
     /// 文字の入力を受け付けるか。受け付けないとき、UI は IME を外す。
     pub fn accepts_text(&self) -> bool {
-        let asks_for_a_key = self
-            .minibuffer
-            .as_ref()
-            .is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
+        let asks_for_a_key =
+            self.mode.prompt().is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
         self.pending.is_empty()
-            && self.replacing.is_none()
+            && self.mode.replace().is_none()
             && self.argument.is_none()
             && self.quoting.is_none()
             && !asks_for_a_key
@@ -148,6 +169,8 @@ impl Editor {
                     }
                 }
             }
+            // 溜めずに追い付く。続けて多く編集しても、離れたペインが位置を失わない
+            self.follow_edits();
         }
     }
 
@@ -173,35 +196,36 @@ impl Editor {
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         self.reveal = true;
         match input {
-            Input::Key(chord) => return self.key(chord, host),
-            Input::Text(s) => self.text(&s, host),
-            Input::Preedit(preedit) => self.preedit = preedit,
-            Input::Click { window, line, byte, extend, clicks } => {
-                self.click(window, line, byte, extend, clicks)
+            Input::Key(chord) => {
+                self.grab = None;
+                return self.key(chord, host);
             }
-            _ => {}
+            Input::Text(s) => {
+                self.grab = None;
+                self.text(&s, host);
+            }
+            Input::Preedit(preedit) => self.preedit = preedit,
+            Input::Drag { window, x, y } => self.drag(window, (x, y), host),
+            Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
+            // 残りは `handle` が受ける
+            Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => {}
         }
         Handled::Yes
     }
 
     /// 入力の後始末。見えているビューを今の本文に合わせ、カーソルを見える所に置く。
     fn settle(&mut self, host: &mut dyn Host) {
-        for window in self.windows.ids() {
-            if let Some(view) = self.windows.view_mut(window) {
-                view.catch_up(&self.buffers[&view.buffer]);
-            }
-        }
-        for (id, highlights) in &mut self.highlights {
-            highlights.catch_up(self.buffers[id].log());
-        }
+        self.ask_about_conflicts(host);
+        self.follow_edits();
         if std::mem::take(&mut self.reveal) {
-            let active = self.windows.active();
-            let rows = self.rows_of(active);
-            let rects = self.windows.rects(self.window_area());
-            let width = rects.iter().find(|(w, _)| *w == active).map_or(0., |(_, r)| r.width);
-            let width = width - self.gutter(self.buffer(), host);
-            let view = self.windows.active_view_mut();
-            display::reveal_cursor(self.buffers[&view.buffer].text(), view, rows, width, host);
+            let composing = self.composing().to_owned();
+            self.with_rows(self.windows.active(), host, |rows, view| {
+                // 変換中の文字で伸びる段も見せる
+                let row = rows.row_at(view.cursor);
+                let before = rows.text.slice(row.range.start..view.cursor);
+                let below = if composing.is_empty() { 0 } else { rows.breaks(&(before + &*composing)).len() };
+                display::reveal_cursor(rows, view, below);
+            });
         }
         self.refresh_minibuffer();
         if self.quitting && self.saving.is_empty() {
@@ -212,21 +236,9 @@ impl Editor {
 
     // --- キー ---
 
-    fn layers(&self) -> &'static [Layer] {
-        if self.replacing.is_some() {
-            &[Layer::Global, Layer::Replace]
-        } else if self.search.is_some() {
-            &[Layer::Global, Layer::Search]
-        } else if self.minibuffer.is_some() {
-            &[Layer::Global, Layer::Minibuffer]
-        } else {
-            &[Layer::Global]
-        }
-    }
-
     fn key(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         self.echo = None;
-        if let Some(mb) = &mut self.minibuffer {
+        if let Some(mb) = self.mode.prompt_mut() {
             mb.notice = None;
         }
         if self.quoting.is_some() {
@@ -234,7 +246,7 @@ impl Editor {
         }
         if self.pending.is_empty() {
             if self.argument.is_none()
-                && self.minibuffer.is_none()
+                && self.mode.prompt().is_none()
                 && let Some(recording) = &self.macros.recording
             {
                 self.macros.sequence_start = recording.len().saturating_sub(1);
@@ -251,7 +263,7 @@ impl Editor {
             return Handled::Yes;
         }
         self.pending.push(chord);
-        let (found, layer) = self.keymaps.lookup(self.layers(), &self.pending);
+        let (found, layer) = self.keymaps.lookup(self.mode.layers(), &self.pending);
         match found {
             Lookup::Prefix => self.echo = Some(describe(&self.pending) + "-"),
             Lookup::Command(name) => {
@@ -277,8 +289,9 @@ impl Editor {
         };
         if layer == Layer::Global {
             self.finish_search();
+            self.mode.take_replace();
         }
-        if layer == Layer::Global && self.minibuffer.is_some() && !spec.traits.contains(Traits::FIELD) {
+        if layer == Layer::Global && self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
             self.argument = None;
             return self.notice(format!("{name} is not available in the minibuffer"));
         }
@@ -289,7 +302,7 @@ impl Editor {
     fn unbound(&mut self, host: &mut dyn Host) -> Handled {
         let keys = std::mem::take(&mut self.pending);
         if let [chord] = keys[..] {
-            if self.replacing.is_some() {
+            if self.mode.replace().is_some() {
                 self.echo("Type y, n, !, . or q");
                 return Handled::Yes;
             }
@@ -308,7 +321,7 @@ impl Editor {
     /// 割り当ての無い Shift 付きのキーは、Shift なしの動きにする。カーソルの移動なら、動いた範囲を選ぶ。
     fn shifted(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         let plain = Chord { shift: false, ..chord };
-        let moves = matches!(self.keymaps.lookup(self.layers(), &[plain]), (Lookup::Command(name), _)
+        let moves = matches!(self.keymaps.lookup(self.mode.layers(), &[plain]), (Lookup::Command(name), _)
             if self.catalog.get(name).is_some_and(|c| c.traits.contains(Traits::FIELD) && !c.traits.contains(Traits::EDITS)));
         if moves && self.doc().region().is_none() {
             let mut doc = self.doc();
@@ -341,7 +354,7 @@ impl Editor {
             return self.echo(commands::READ_ONLY);
         }
         match repeated(s, count) {
-            Ok(s) => _ = doc.insert(doc.cursor(), &s),
+            Ok(s) => doc.insert(doc.cursor(), &s),
             Err(message) => self.echo(message),
         }
     }
@@ -370,10 +383,10 @@ impl Editor {
     fn type_text(&mut self, s: &str, host: &mut dyn Host) {
         self.echo = None;
         let prefix = self.take_prefix();
-        if self.search.is_some() {
+        if self.mode.search().is_some() {
             return self.extend_search(s);
         }
-        if let Some(mb) = &mut self.minibuffer {
+        if let Some(mb) = self.mode.prompt_mut() {
             mb.notice = None;
             let single = mb.spec().source.is_single();
             let mut doc = self.doc();
@@ -387,50 +400,16 @@ impl Editor {
         self.run(&commands::SELF_INSERT, prefix, vec![s.to_owned()], host);
     }
 
-    // --- マウス ---
-
-    fn click(&mut self, window: WindowId, line: usize, byte: usize, extend: bool, clicks: usize) {
-        self.cancel_keys();
-        self.echo = None;
-        if self.minibuffer.is_some() || self.replacing.is_some() {
-            return;
-        }
-        self.finish_search();
-        if window != self.windows.active() {
-            self.remember_point();
-            self.windows.select(window);
-        }
-        let mut doc = self.doc();
-        let range = doc.text().line_range(line);
-        let at = (range.start + byte).min(range.end);
-        if extend {
-            if doc.region().is_none() {
-                doc.set_mark(doc.cursor());
-            }
-            doc.set_cursor(at);
-        } else {
-            let selected = match clicks {
-                0 | 1 => at..at,
-                2 => doc.text().word_range_at(at),
-                _ => range.start..doc.text().next_grapheme(range.end).unwrap_or(range.end),
-            };
-            doc.clear_mark();
-            if !selected.is_empty() {
-                doc.set_mark(selected.start);
-            }
-            doc.set_cursor(selected.end);
-        }
-        doc.view.goal = None;
-        self.last_command = None;
-    }
-
-    fn scroll(&mut self, window: WindowId, to: impl FnOnce(f64, f64) -> f64) {
-        let rows = self.rows_of(window);
-        if let Some(view) = self.windows.view_mut(window) {
-            let text = self.buffers[&view.buffer].text();
-            let target = to(display::top(text, view), display::max_top(text, rows));
-            display::set_top(text, view, target, rows);
-        }
+    /// ペインの本文を、段の並びとして使う。
+    fn with_rows<R>(
+        &mut self,
+        window: WindowId,
+        measure: &dyn TextMeasure,
+        body: impl FnOnce(&Rows<'_>, &mut View) -> R,
+    ) -> Option<R> {
+        let screen = self.screen(window, measure);
+        let view = self.windows.view_mut(window)?;
+        Some(body(&Rows::new(self.buffers[&view.buffer].text(), screen, measure), view))
     }
 
     // --- コマンド ---
@@ -495,22 +474,22 @@ impl Editor {
         let arg = &spec.args[args.len()];
         let label = (arg.label)(self, &args);
         let initial = (arg.initial)(self);
-        self.minibuffer = Some(Minibuffer {
+        self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
             previous: self.last_command,
             recorded_at: self.macros.sequence_start,
             ..Minibuffer::new(spec, args, label, initial)
-        });
+        }));
     }
 
     pub(crate) fn notice(&mut self, message: impl Into<String>) {
-        if let Some(mb) = &mut self.minibuffer {
+        if let Some(mb) = self.mode.prompt_mut() {
             mb.notice = Some(message.into());
         }
     }
 
     pub(crate) fn close_minibuffer(&mut self) {
-        if let Some(mb) = self.minibuffer.take() {
+        if let Some(mb) = self.mode.take_prompt() {
             self.last_command = mb.previous;
             self.macros.sequence_start = mb.recorded_at;
         }
@@ -518,7 +497,7 @@ impl Editor {
 
     /// 打ち込んだ内容で確定する。受け付けられなければ、理由を出して開いたままにする。
     pub(crate) fn accept(&mut self, host: &mut dyn Host) {
-        let Some(mb) = &self.minibuffer else { return };
+        let Some(mb) = self.mode.prompt() else { return };
         let (typed, selected) = (mb.input(), mb.selected().map(str::to_owned));
         let value = match mb.spec().source {
             Source::Text => Ok(typed),
@@ -530,7 +509,7 @@ impl Editor {
                     Ok(answer)
                 } else {
                     let choices: Vec<_> = choices.chars().map(String::from).collect();
-                    self.minibuffer.iter_mut().for_each(|m| m.set_input(""));
+                    self.mode.prompt_mut().into_iter().for_each(|m| m.set_input(""));
                     Err(format!("Please answer {}", choices.join(" or ")))
                 }
             }
@@ -552,7 +531,7 @@ impl Editor {
                     let path = paths::split_name(&typed).0.to_owned() + &name;
                     if name.ends_with(std::path::is_separator) {
                         // フォルダは開かずに、その中へ入る
-                        self.minibuffer.iter_mut().for_each(|m| m.set_input(&path));
+                        self.mode.prompt_mut().into_iter().for_each(|m| m.set_input(&path));
                         return;
                     }
                     Ok(path)
@@ -560,12 +539,12 @@ impl Editor {
                 None => Ok(typed),
             },
         };
-        let Some(mb) = &self.minibuffer else { return };
+        let Some(mb) = self.mode.prompt() else { return };
         let value = match value.and_then(|v| (mb.spec().check)(self, &mb.args, v)) {
             Ok(value) => value,
             Err(reason) => return self.notice(reason),
         };
-        let Some(mb) = self.minibuffer.take() else { return };
+        let Some(mb) = self.mode.take_prompt() else { return };
         self.last_command = mb.previous;
         self.macros.sequence_start = mb.recorded_at;
         if let Some(kind) = history_kind(mb.spec().source)
@@ -583,7 +562,7 @@ impl Editor {
 
     /// 履歴をたどる。`older` なら古い方へ。
     pub(crate) fn recall(&mut self, older: bool) -> CommandResult {
-        let Some(mb) = &mut self.minibuffer else { return Ok(()) };
+        let Some(mb) = self.mode.prompt_mut() else { return Ok(()) };
         let history = history_kind(mb.spec().source).and_then(|k| self.history.get(k));
         let next = match (mb.history_at, older) {
             (None, true) => 0,
@@ -599,7 +578,7 @@ impl Editor {
 
     /// 打ち込んだ内容が変わっていれば、候補を作り直す。
     pub(crate) fn refresh_minibuffer(&mut self) {
-        let Some(mb) = &self.minibuffer else { return };
+        let Some(mb) = self.mode.prompt() else { return };
         let version = mb.buffer.log().seq();
         if mb.completed_at == Some(version) {
             return;
@@ -619,7 +598,7 @@ impl Editor {
             }
             Source::File => self.file_candidates(&typed),
         };
-        if let Some(mb) = &mut self.minibuffer {
+        if let Some(mb) = self.mode.prompt_mut() {
             mb.candidates = candidates;
             mb.selected = None;
             mb.completed_at = Some(version);
@@ -632,11 +611,11 @@ impl Editor {
             return Vec::new();
         }
         let dir = paths::resolve(dir, &self.base_dir(), &self.env);
-        let Some(mb) = &self.minibuffer else { return Vec::new() };
+        let Some(mb) = self.mode.prompt() else { return Vec::new() };
         if mb.listing.as_ref().is_none_or(|l| l.dir != dir) {
             let request = self.request();
             self.effects.push(Effect::List { request, dir: dir.clone() });
-            if let Some(mb) = &mut self.minibuffer {
+            if let Some(mb) = self.mode.prompt_mut() {
                 mb.listing = Some(Listing { dir, request, entries: Vec::new() });
             }
             return Vec::new();

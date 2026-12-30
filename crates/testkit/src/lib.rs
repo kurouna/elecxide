@@ -107,10 +107,7 @@ impl Harness {
         self.write(name, &marked.replace(['|', '¦'], ""));
         self.editor.open(root().join(name));
         self.run_effects();
-        if let Some(mark) = mark {
-            self.click(mark, false);
-        }
-        self.click(cursor.unwrap_or(0), mark.is_some());
+        self.editor.select(mark, cursor.unwrap_or(0), &mut self.host);
     }
 
     /// ディスク上のファイルを外から書き換える。
@@ -135,12 +132,6 @@ impl Harness {
         let handled = self.editor.handle(input, &mut self.host);
         self.run_effects();
         handled
-    }
-
-    fn click(&mut self, at: usize, extend: bool) {
-        let at = self.editor.buffer().text().line_col(at);
-        let window = self.editor.windows().active();
-        let _ = self.send(Input::Click { window, line: at.line, byte: at.col, extend, clicks: 1 });
     }
 
     /// キー列を打つ。割り当ての無い文字は、続けて文字として届く。
@@ -253,7 +244,7 @@ impl Harness {
                 let result = if clear {
                     let stamp =
                         self.put(save.path, save.text.to_string().replace('\n', save.line_ending.as_str()));
-                    Ok(SavedFile { stamp, encoding: save.encoding })
+                    Ok(SavedFile { stamp })
                 } else {
                     Err(SaveError::Conflict)
                 };

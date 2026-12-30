@@ -62,16 +62,7 @@ fn a_cancelled_update_can_be_continued() {
 
 fn replace(text: &mut Text, range: std::ops::Range<usize>, with: &str) -> Change {
     let range = text.clip(range);
-    let (start_at, old_end_at) = (text.line_col(range.start), text.line_col(range.end));
-    text.replace(range.clone(), with);
-    Change {
-        start: range.start,
-        old_len: range.len(),
-        new_len: with.len(),
-        start_at,
-        old_end_at,
-        new_end_at: text.line_col(range.start + with.len()),
-    }
+    *text.edit(&[(range, with)]).changes().next().expect("one change")
 }
 
 proptest! {

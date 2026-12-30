@@ -43,11 +43,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         .needed(|e, _| e.buffer().is_modified())]),
     CommandSpec::new("save-buffer", "Save the current buffer", NONE, |c| {
         let id = c.editor.view().buffer;
-        if c.editor.buffer().path.is_some() && !c.editor.buffer().is_modified() {
+        if c.editor.destination(id).is_some() && !c.editor.buffer().is_modified() {
             c.echo("(No changes need to be saved)");
             return Ok(());
         }
-        let path = c.editor.buffer().path.clone().unwrap_or_else(|| PathBuf::from(c.arg(0)));
+        let path = c.editor.destination(id).unwrap_or_else(|| PathBuf::from(c.arg(0)));
         c.editor.save(id, path, false);
         Ok(())
     })
@@ -59,14 +59,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .args(&[prompt::file(|_, _| "Write file: ".into())]),
     CommandSpec::new("overwrite-changed-file", "Save over a file that changed on disk", NONE, |c| {
-        match c.editor.conflict.take() {
+        match c.editor.conflicts.pop_front() {
             Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
             _ => c.echo("Not saved"),
         }
         Ok(())
     })
     .args(&[prompt::yes_or_no(|e, _| {
-        let path = e.conflict.as_ref().map(|(_, p)| p.display().to_string()).unwrap_or_default();
+        let path = e.conflicts.front().map(|(_, p)| p.display().to_string()).unwrap_or_default();
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
     })]),
     CommandSpec::new("save-some-buffers", "Save the modified buffers", NONE, |c| {
@@ -141,7 +141,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 
 /// ファイルのあるバッファなら尋ねずにそのパスを使う。
 const SAVE_PATH: ArgSpec =
-    prompt::file(|_, _| "File to save in: ".into()).needed(|e, _| e.buffer().path.is_none());
+    prompt::file(|_, _| "File to save in: ".into()).needed(|e, _| e.destination(e.view().buffer).is_none());
 
 fn modified_names(e: &Editor) -> String {
     let names: Vec<_> = e.modified().iter().map(|id| e.buffers[id].name.clone()).collect();

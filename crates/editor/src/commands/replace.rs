@@ -2,9 +2,11 @@ use std::ops::Range;
 
 use text::Pattern;
 
-use super::{EDITS, TRANSPARENT};
+use super::{EDITS, NO_REGION, TRANSPARENT};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
+use crate::doc::Point;
 use crate::editor::Editor;
+use crate::mode::Mode;
 use crate::replace::{QueryReplace, Template, replace_all};
 use crate::undo::EditKind;
 
@@ -43,7 +45,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .args(FROM_TO),
     CommandSpec::new("replace-string-region", "Replace a string in the region", EDITS, |c| {
-        let range = c.doc().selection().ok_or("The mark is not set now, or the region is empty.")?;
+        let range = c.doc().selection().ok_or(NO_REGION)?;
         replace(c, range)
     })
     .args(FROM_TO),
@@ -68,16 +70,12 @@ fn replace(c: &mut Context<'_>, range: Range<usize>) -> CommandResult {
     let pattern = Pattern::literal(&from, c.editor.options.case_sensitive_search);
     let template = Template::literal(c.arg(1));
     let mut doc = c.doc();
-    let (replaced, count) = replace_all(doc.text(), range.clone(), &pattern, &template);
+    let edits = replace_all(doc.text(), range, &pattern, &template);
+    let count = edits.len();
     if count == 0 {
         return Err(format!("No matches found for \"{from}\" in the requested range."));
     }
-    let cursor = doc.cursor();
-    if range.start <= cursor && cursor <= range.end {
-        doc.replace_to(range, &replaced, EditKind::Paste, cursor);
-    } else {
-        doc.replace(range, &replaced, EditKind::Paste);
-    }
+    doc.edit(&edits, EditKind::Paste, Point::Before);
     c.echo(format!("Replaced {count} occurrences for \"{from}\"."));
     Ok(())
 }
@@ -99,51 +97,52 @@ fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
     doc.clear_mark();
     doc.set_cursor(at.end);
     let label = format!("Query replacing {from} with {to}: (y, n, !, ., q) ");
-    c.editor.replacing = Some(QueryReplace { pattern, template, label, at, done: 0 });
+    let at = doc.buffer.span(at);
+    c.editor.mode = Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, done: 0 }));
     Ok(())
 }
 
 fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
-    let Some(mut session) = c.editor.replacing.take() else { return Ok(()) };
+    let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
     let mut doc = c.doc();
-    let mut from = session.at.end;
-    if yes {
-        let with = session.replacement(doc.text());
-        from = session.at.start + with.len();
+    let mut from = session.at.range().end;
+    if yes && let Some(at) = session.current(doc.text()) {
+        let with = session.replacement(doc.text(), &at);
+        from = at.start + with.len();
         doc.break_undo();
-        doc.replace_to(session.at.start..session.at.end, &with, EditKind::Paste, from);
+        doc.replace_to(at, &with, EditKind::Paste, from);
         session.done += 1;
     }
     let next = QueryReplace::find(doc.text(), &session.pattern, from, true).filter(|_| go_on);
     if let Some(at) = &next {
         doc.set_cursor(at.end);
-        session.at = at.clone();
+        session.at = doc.buffer.span(at.clone());
     }
-    c.editor.replacing = Some(session);
+    c.editor.mode = Mode::Replace(Box::new(session));
     if next.is_none() {
         finish(c);
     }
     Ok(())
 }
 
-/// 残りは 1 回の置き換えにまとめる。undo も 1 回で戻る。
+/// 残りは 1 回の編集にまとめる。undo も 1 回で戻る。
 fn all(c: &mut Context<'_>) -> CommandResult {
-    let Some(session) = &mut c.editor.replacing else { return Ok(()) };
-    let (start, pattern, template) = (session.at.start, session.pattern.clone(), session.template.clone());
+    let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
     let mut doc = c.doc();
-    let range = start..doc.len();
-    let (replaced, count) = replace_all(doc.text(), range.clone(), &pattern, &template);
-    let end = start + replaced.len();
-    doc.replace_to(range, &replaced, EditKind::Paste, end.min(start + replaced.len()));
-    if let Some(session) = &mut c.editor.replacing {
-        session.done += count;
+    let range = session.at.range().start..doc.len();
+    let edits = replace_all(doc.text(), range, &session.pattern, &session.template);
+    if let Some((last, _)) = edits.last() {
+        doc.set_cursor(last.end);
     }
+    doc.edit(&edits, EditKind::Paste, Point::After);
+    session.done += edits.len();
+    c.editor.mode = Mode::Replace(Box::new(session));
     finish(c);
     Ok(())
 }
 
 fn finish(c: &mut Context<'_>) {
-    if let Some(session) = c.editor.replacing.take() {
+    if let Some(session) = c.editor.mode.take_replace() {
         c.echo(format!("Replaced {} occurrences", session.done));
     }
 }

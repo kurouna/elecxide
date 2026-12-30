@@ -73,6 +73,7 @@ impl Settings {
             "electricIndentMode" => Some(&mut o.electric_indent),
             "killRegionDwim" => Some(&mut o.kill_region_dwim),
             "lineNumberMode" => Some(&mut o.line_numbers),
+            "lineWrapping" => Some(&mut o.line_wrapping),
             "hlLineMode" => Some(&mut o.highlight_line),
             "showParenMode" => Some(&mut o.show_paren),
             _ => None,
