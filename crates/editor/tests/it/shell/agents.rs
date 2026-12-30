@@ -81,8 +81,8 @@ fn nothing_is_sent_without_words_or_after_quitting() {
 fn an_answer_takes_the_place_of_the_region() {
     for (text, answer, after) in [
         ("say ¦ab| now", "X\n\n", "say X| now"),
-        ("say ¦ab|", "X", "say X\n|"),
-        ("¦ab\n|cd", "X", "X|cd"),
+        ("say ¦ab|\ncd", "X\n", "say X|\ncd"),
+        ("¦ab\n|cd", "X", "X\n|cd"),
         ("ab|cd", "X\nY", "abX\nY\n|cd"),
     ] {
         let mut h = Harness::new(text);

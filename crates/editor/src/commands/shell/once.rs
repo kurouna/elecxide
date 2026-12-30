@@ -5,7 +5,6 @@ use std::ops::Range;
 use ::shell::{End, Errors};
 use constants::shell::{COMMAND_MAX_CHARS, TICK};
 use settings::Settings;
-use text::Text;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{PREFIX_EDITS, REGION};
@@ -286,7 +285,7 @@ impl Editor {
             return Err("The text has changed meanwhile".into());
         }
         let is_agent = program.setting.is_some();
-        let text = if is_agent { answer(output, buffer.text(), &range) } else { output.to_owned() };
+        let text = if is_agent { answer(output, &place.before) } else { output.to_owned() };
         if is_agent && text.is_empty() {
             return Err("The answer is empty".into());
         }
@@ -317,9 +316,9 @@ impl Editor {
     }
 }
 
-/// AI の答えは、終わりの空白がまちまちなので落とす。行を分けないなら改行で終え、カーソルを次の行に置く。
-fn answer(text: &str, buffer: &Text, range: &Range<usize>) -> String {
+/// AI の答えは、終わりの空白がまちまちなので落とし、入れ替える文字と同じ終わり方にする。差し込むだけなら、次の行から続ける。
+fn answer(text: &str, before: &str) -> String {
     let answer = text.trim_end();
-    let ends_line = range.is_empty() || buffer.line_range(buffer.line_of(range.end)).end == range.end;
+    let ends_line = before.is_empty() || before.ends_with('\n');
     if ends_line && !answer.is_empty() { format!("{answer}\n") } else { answer.to_owned() }
 }
