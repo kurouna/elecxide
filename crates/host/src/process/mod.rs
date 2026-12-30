@@ -21,7 +21,7 @@ use constants::process::{PIPE_BYTES, PIPE_GRACE, PIPE_PATIENCE, READ_CHUNK};
 use editor::{Order, is_network};
 use platform::Tree;
 
-use control::{Control, Permit};
+use control::{Control, Notice, Permit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stream {
@@ -133,7 +133,14 @@ impl<'a> Running<'a> {
         signals: Receiver<Signal>,
         (control, permit): (&Control, Permit<'a>),
     ) -> Self {
-        control.listen(sender.clone());
+        let listener = sender.clone();
+        control.listen(move |notice| {
+            // もう終わった仕事なら、することが無い
+            let _ = listener.send(match notice {
+                Notice::Order(order) => Signal::Order(order),
+                Notice::Stop => Signal::Stop,
+            });
+        });
         let (lines, sent) = channel::<Vec<u8>>();
         let unread = Arc::<AtomicUsize>::default();
         let input = Input { lines, unread: unread.clone() };
@@ -187,7 +194,7 @@ impl Tail {
     }
 }
 
-fn spawn(command: &mut Command, is_tied: bool) -> io::Result<(Child, Tree)> {
+pub(crate) fn spawn(command: &mut Command, is_tied: bool) -> io::Result<(Child, Tree)> {
     platform::hide_console(command);
     if is_tied { Tree::spawn_tied(command) } else { Tree::spawn(command) }
 }

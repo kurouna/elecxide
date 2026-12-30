@@ -11,6 +11,7 @@ use proptest::prelude::*;
 use settings::Settings;
 use shell::{End, Ran};
 use testkit::{Harness, root};
+use translate::{Report, Translation};
 
 const KEYS: &[&str] = &[
     "M-s o",
@@ -145,6 +146,8 @@ const KEYS: &[&str] = &[
     "C-x * t",
     "C-x * x",
     "C-u C-x * s",
+    "M-x t r a n s l a t e - b u f f e r Enter",
+    "M-x t r a n s l a t e - r e g i o n - r e p l a c e Enter",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。
@@ -208,6 +211,17 @@ fn answer_tasks(h: &mut Harness) {
                 let is_working = h.effects.iter().any(|e| matches!(e, Effect::Tell(_, Order::Agent(_))));
                 let events = vec![Event::Ready, said, Event::Asked(question)];
                 [(Reply::Agent(events), false), (Reply::Ended(Err("no".into())), is_working)]
+            }
+            Task::Translator => {
+                let job = h.effects.iter().rev().find_map(|e| match e {
+                    Effect::Tell(_, Order::Translation(translate::Order::Translate(job, _))) => Some(*job),
+                    _ => None,
+                });
+                let job = job.unwrap_or_default();
+                let done = Translation { text: "訳\nb\n".into(), ..Translation::default() };
+                let events = [translate::Event::Text("訳".into()), translate::Event::Finished(Ok(done))];
+                let reports = events.map(|event| Report { job, event }).into();
+                [(Reply::Translation(reports), false), (Reply::Ended(Ok(())), true)]
             }
             Task::Shell { .. } => [(Reply::Said("a\r\n$ ".into()), false), (Reply::Ended(Ok(())), true)],
             Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),

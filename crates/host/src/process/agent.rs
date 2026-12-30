@@ -101,7 +101,7 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
             Some(Signal::Closed) => open -= 1,
             Some(Signal::Exited(code)) => exited = Some((code, Tail::new())),
             Some(Signal::Order(Order::Agent(order))) => _ = talk.act(|d| d.tell(order)),
-            Some(Signal::Order(Order::Line(_) | Order::Interrupt)) => {}
+            Some(Signal::Order(_)) => {}
             Some(Signal::Stop) => return Ok(()),
             // 渡していないものがあれば、渡してから待ち直す
             None => match &exited {

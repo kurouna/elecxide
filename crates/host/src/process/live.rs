@@ -50,8 +50,8 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
                     running.tree.kill();
                 }
             }
-            // エージェントへの頼みは、シェルには来ない
-            Some(Signal::Order(Order::Agent(_))) => {}
+            // ほかの仕事への頼みは、シェルには来ない
+            Some(Signal::Order(_)) => {}
             Some(Signal::Stop) => {
                 running.tree.kill();
                 return send(Reply::Ended(Ok(())), true);

@@ -38,6 +38,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         Task::Git { root: root.clone(), is_trusted: true, operation },
         Task::Shell { dir: root.clone() },
         Task::Agent { connection: agent::Connection::Acp { line: "exit 1".into() }, dir: root.clone() },
+        Task::Translator,
         Task::ListFiles { dir: root.clone() },
         Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() },
         Task::CompareFolders { old: root.clone(), new: root.clone() },

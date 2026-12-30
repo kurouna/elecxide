@@ -22,7 +22,7 @@ pub(crate) struct Answer {
 
 pub(crate) type Receiver = fn(&mut Editor, Answer, &mut dyn Host);
 
-/// 使う人が `C-g` でやめたときの後始末。
+/// 使う人が `C-g` を押したときにすること。仕事をやめるかも、ここで決める。
 pub(crate) type Quit = fn(&mut Editor, Request);
 
 #[derive(Debug)]
@@ -77,20 +77,23 @@ impl Editor {
         request
     }
 
-    /// 使う人が終わるのを待つ仕事を頼む。`C-g` でやめられ、そのときは返事の代わりに `quit` が呼ばれる。
+    /// 使う人が終わるのを待つ仕事を頼む。`C-g` で `quit` が呼ばれる。
     pub(crate) fn start_awaited(&mut self, task: Task, receiver: Receiver, quit: Quit) -> Request {
-        let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: Some(quit) });
-        self.effects.push(Effect::Start(request, task));
+        let request = self.start(task, None, receiver);
+        self.set_quit(request, Some(quit));
         request
     }
 
-    /// 使う人が待っている仕事をすべてやめる。無ければ `false`。
+    /// 続いている仕事を、使う人が待ち始めたか、待ち終えた。
+    pub(crate) fn set_quit(&mut self, request: Request, quit: Option<Quit>) {
+        self.jobs.running.entry(request).and_modify(|job| job.quit = quit);
+    }
+
+    /// 使う人が待っているものをすべてやめる。無ければ `false`。
     pub(crate) fn quit_awaited(&mut self) -> bool {
         let awaited = self.jobs.running.iter().filter_map(|(request, job)| Some((*request, job.quit?)));
         let awaited: Vec<_> = awaited.collect();
         for (request, quit) in &awaited {
-            self.cancel(*request);
             quit(self, *request);
         }
         !awaited.is_empty()

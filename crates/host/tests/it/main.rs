@@ -8,6 +8,7 @@ mod process;
 mod repository;
 mod session;
 mod tasks;
+mod translation;
 
 use std::time::Duration;
 

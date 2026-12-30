@@ -6,7 +6,7 @@ use ::shell::{Errors, is_over, prompt};
 use settings::Settings;
 
 use super::once::{self, Asked, Program};
-use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::PREFIX_EDITS;
 use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
@@ -79,13 +79,10 @@ const ARGS: &[ArgSpec] = &[
         format!("Send {count} characters to {}? (y or n) ", agent_of(ask.command.name).program.name)
     })
     .needed(|ask| is_over(&region(ask.editor), ask.editor.settings().agent_confirm_chars)),
-    once::restart(
-        |ask| once::ask_restart(&agent_of(ask.command.name).program),
-        |ask: &Ask<'_>| {
-            ask.args.get(1).is_none_or(|answer| answer != "n")
-                && once::is_running(ask.editor, &agent_of(ask.command.name).program)
-        },
-    ),
+    yes_or_no(|ask| once::ask_restart(&agent_of(ask.command.name).program)).needed(|ask| {
+        ask.args.get(1).is_none_or(|answer| answer != "n")
+            && once::is_running(ask.editor, &agent_of(ask.command.name).program)
+    }),
 ];
 
 const fn command(name: &'static str, doc: &'static str) -> CommandSpec {

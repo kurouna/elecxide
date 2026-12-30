@@ -1,13 +1,16 @@
 //! 裏の仕事へ伝える口。
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::Sender;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use editor::Order;
 
-use super::Signal;
+/// 仕事に届くこと。
+pub(crate) enum Notice {
+    Order(Order),
+    Stop,
+}
 
 /// 1 つの仕事を止めるか、仕事に文字を送る。計算だけの仕事は `is_stopped` を時々見て、子を動かす仕事は `listen` で待つ。
 #[derive(Default)]
@@ -20,7 +23,7 @@ pub struct Control {
 
 #[derive(Default)]
 struct Line {
-    listener: Option<Sender<Signal>>,
+    listener: Option<Box<dyn Fn(Notice) + Send>>,
     /// 聞き始める前に届いたもの。
     early: Vec<Order>,
     /// 動かしている子の数。
@@ -28,7 +31,7 @@ struct Line {
 }
 
 /// 子を動かしてよいという札。後始末が済むまで持ち、手放すと、終わるのを待っている人に知らせる。
-pub(super) struct Permit<'a>(&'a Control);
+pub(crate) struct Permit<'a>(&'a Control);
 
 impl Drop for Permit<'_> {
     fn drop(&mut self) {
@@ -45,7 +48,7 @@ impl Control {
     /// 子を動かす前に取る。もう止められていれば `None`。
     ///
     /// 止めるのと同じ鍵の中で決めるので、止めた後に動き出す子も、`wait` の知らない子も無い。
-    pub(super) fn permit(&self) -> Option<Permit<'_>> {
+    pub(crate) fn permit(&self) -> Option<Permit<'_>> {
         let mut line = self.lock();
         if self.is_stopped() {
             return None;
@@ -70,27 +73,27 @@ impl Control {
         let line = self.lock();
         self.is_stopped.store(true, Relaxed);
         if let Some(listener) = &line.listener {
-            // もう終わった仕事なら、することが無い
-            let _ = listener.send(Signal::Stop);
+            listener(Notice::Stop);
         }
     }
 
     pub fn tell(&self, order: Order) {
         let mut line = self.lock();
         match &line.listener {
-            Some(listener) => _ = listener.send(Signal::Order(order)),
+            Some(listener) => listener(Notice::Order(order)),
             None => line.early.push(order),
         }
     }
 
-    pub(super) fn listen(&self, listener: Sender<Signal>) {
+    /// 届いたことを `listener` に渡す。頼んだ側を待たせないよう、すぐ戻ること。
+    pub(crate) fn listen(&self, listener: impl Fn(Notice) + Send + 'static) {
         let mut line = self.lock();
         if self.is_stopped() {
-            let _ = listener.send(Signal::Stop);
+            listener(Notice::Stop);
         }
         for order in std::mem::take(&mut line.early) {
-            let _ = listener.send(Signal::Order(order));
+            listener(Notice::Order(order));
         }
-        line.listener = Some(listener);
+        line.listener = Some(Box::new(listener));
     }
 }

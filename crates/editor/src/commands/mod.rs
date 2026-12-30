@@ -1,6 +1,7 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
 mod agent;
+mod answer;
 mod calc;
 mod diff;
 mod files;
@@ -17,6 +18,7 @@ mod prompt;
 mod settings;
 mod shell;
 mod text;
+mod translation;
 mod window;
 
 use std::collections::BTreeMap;
@@ -71,6 +73,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     preview::COMMANDS,
     files::COMMANDS,
     shell::COMMANDS,
+    translation::COMMANDS,
     &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, misc::MODES, window::COMMANDS],
 ];
 
@@ -99,6 +102,8 @@ pub(crate) struct Features {
     runs: once::Runs,
     shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
+    translator: translation::Translator,
+    waits: answer::Waits,
     yank: Option<kill::Yank>,
 }
 
@@ -146,7 +151,7 @@ pub const LAYERS: &[Layer] = &[
     indent::LAYER,
     interactive::LAYER,
     occur::LAYER,
-    once::LAYER,
+    answer::LAYER,
     panel::LAYER,
     preview::LAYER,
 ];

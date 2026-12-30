@@ -12,6 +12,11 @@ pub(super) const fn yes_or_no(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::Choice("yn"), label)
 }
 
+/// 1 度に 1 つしか動かさないものが、動いているとき。
+pub(super) fn ask_restart(name: &str) -> String {
+    format!("{name} is still running: cancel it and start again? (y or n) ")
+}
+
 /// ファイル名。今のファイルのフォルダを入れておき、絶対パスで受け取る。
 pub(super) const fn file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(

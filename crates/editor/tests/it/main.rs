@@ -13,3 +13,4 @@ mod preview;
 mod settings;
 mod shell;
 mod text;
+mod translation;
