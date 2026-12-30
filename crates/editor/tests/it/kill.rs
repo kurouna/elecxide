@@ -106,3 +106,15 @@ fn killing_a_whole_line_and_a_sentence() {
     assert_eq!(h.state(), "a\n|d");
     check("|一つ目。二つ目。", "M-k", "|二つ目。");
 }
+
+/// 元: elecxzy `utils/indentUtils.test.ts`
+#[test]
+fn killed_text_can_lose_its_indentation() {
+    let mut h = Harness::with_options(Options { kill_ring_deindent: true, ..Options::default() });
+    h.open("a.txt", "if x:\n    |a\n      b\n¦");
+    h.keys("M-w");
+    assert_eq!(h.host.clipboard.as_deref(), Some("a\n  b\n"));
+    h.open("b.txt", "|  a\n  b\n¦");
+    h.keys("M-w");
+    assert_eq!(h.host.clipboard.as_deref(), Some("  a\n  b\n"), "行頭からなら変えない");
+}

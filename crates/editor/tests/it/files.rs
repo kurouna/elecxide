@@ -257,3 +257,65 @@ fn a_question_waits_for_the_search_to_end() {
         assert_eq!(h.disk("test.txt"), "ab", "{start}");
     }
 }
+
+/// 元: elecxzy `utils/bufferFileUtils.test.ts`
+#[test]
+fn the_visited_file_can_be_renamed() {
+    let mut h = Harness::new("a|");
+    h.type_text("b").command("rename-visited-file");
+    let path = root().join("test.txt").display().to_string();
+    assert_eq!(h.editor.prompt(), Some(("Rename visited file to: ", path)));
+    h.keys("C-a C-k").type_text("new.rs").keys("Enter");
+    assert_eq!(h.message(), format!("Renamed to {}", root().join("new.rs").display()));
+    assert_eq!((h.disk("new.rs"), h.disk("test.txt")), ("a", "(none)"));
+    let buffer = h.editor.buffer();
+    assert_eq!((buffer.name.as_str(), buffer.language.name, buffer.is_modified()), ("new.rs", "Rust", true));
+    h.keys("C-x C-s");
+    assert_eq!(h.disk("new.rs"), "ab");
+}
+
+#[test]
+fn renaming_never_replaces_another_file() {
+    let mut h = Harness::new("a|");
+    h.write("other.txt", "keep");
+    h.command("rename-visited-file").keys("C-a C-k").type_text("other.txt").keys("Enter");
+    assert!(h.message().starts_with("File already exists"), "{}", h.message());
+    assert_eq!((h.disk("other.txt"), h.disk("test.txt")), ("keep", "a"));
+    h.open("other.txt", "keep");
+    h.command("rename-visited-file").keys("C-a C-k").type_text("test.txt").keys("Enter");
+    assert!(h.message().starts_with("Another buffer is visiting"), "{}", h.message());
+    h.command("scratch-buffer").command("rename-visited-file");
+    assert_eq!((h.message(), h.editor.prompt()), ("Buffer is not visiting a file", None));
+}
+
+#[test]
+fn saving_waits_until_the_name_is_settled() {
+    let mut h = Harness::new("a|");
+    h.type_text("b").hold = true;
+    h.command("rename-visited-file").keys("C-a C-k").type_text("new.txt").keys("Enter C-x C-s");
+    assert_eq!(h.message(), "Not saved: the file is being renamed");
+    h.reply();
+    h.keys("C-x C-s");
+    assert_eq!((h.disk("new.txt"), h.disk("test.txt")), ("ab", "(none)"));
+}
+
+#[test]
+fn another_buffer_goes_in_at_point() {
+    let mut h = Harness::new("1\n2\n");
+    h.open("b.txt", "a|b");
+    h.keys("C-x x i");
+    assert_eq!(h.editor.prompt().expect("prompt").0, "Insert buffer (default test.txt): ");
+    h.keys("Enter");
+    assert_eq!(h.state(), "a|1\n2\nb");
+    h.keys("C-x C-x");
+    assert_eq!(h.state(), "a¦1\n2\n|b");
+}
+
+#[test]
+fn scratch_comes_back() {
+    let mut h = Harness::new("|");
+    h.command("scratch-buffer").type_text("x").keys("C-x k Enter");
+    assert!(h.editor.buffers().all(|(_, b)| b.name != "*scratch*"));
+    h.command("scratch-buffer");
+    assert_eq!((h.editor.buffer().name.as_str(), h.text()), ("*scratch*", String::new()));
+}

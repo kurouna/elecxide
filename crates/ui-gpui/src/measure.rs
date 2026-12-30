@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use constants::ui::ADVANCE_CACHE_MAX;
-use editor::{Host, TextMeasure};
+use editor::{DateTime, Host, TextMeasure};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
     UnderlineStyle, WindowTextSystem, black, font, px,
@@ -131,5 +131,9 @@ impl Host for UiHost<'_> {
 
     fn set_clipboard(&mut self, text: &str) {
         self.cx.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    }
+
+    fn now(&self) -> DateTime {
+        host::now()
     }
 }

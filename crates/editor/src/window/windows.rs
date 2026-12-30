@@ -162,6 +162,17 @@ impl Windows {
         self.windows.len() > 1
     }
 
+    /// 見ているバッファを、形はそのままで隣のペインへずらす。選んでいるペインもバッファに付いて行く。
+    pub(crate) fn rotate(&mut self, steps: i64) -> bool {
+        let ids = self.ids();
+        let to = |i: usize| ids[(i as i64 + steps).rem_euclid(ids.len() as i64) as usize];
+        let old = std::mem::take(&mut self.windows);
+        let place = |id: &WindowId| ids.iter().position(|w| w == id).map_or(*id, to);
+        self.windows = old.into_iter().map(|(id, window)| (place(&id), window)).collect();
+        self.active = place(&self.active);
+        ids.len() > 1
+    }
+
     /// 消えたバッファを見ていたペインに、代わりを表示する。
     pub(crate) fn forget(&mut self, gone: BufferId, instead: BufferId, buffer: &Buffer) {
         for id in self.ids() {

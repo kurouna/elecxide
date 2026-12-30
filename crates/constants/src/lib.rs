@@ -32,8 +32,19 @@ pub mod editing {
     pub const MAX_YANK_REPEAT: i64 = 1000;
     /// 改行のときに括弧を数える行の長さの上限。これより長い行では、前の行の字下げを写すだけにする。
     pub const INDENT_SCAN_MAX_BYTES: usize = 64 * 1024;
+    /// 選択を広げるときに括弧を探す範囲 (前後それぞれ)。
+    pub const EXPAND_SCAN_BYTES: usize = 512 * 1024;
     /// 段落を折る桁の上限。
     pub const WRAP_COLUMN_MAX: usize = 200;
+    pub const TAB_WIDTH_MAX: usize = 16;
+    /// undo とキルリングの件数に選べる上限。
+    pub const UNDO_LIMIT: usize = 100_000;
+    pub const KILL_RING_LIMIT: usize = 10_000;
+    /// 日時の書式の既定。
+    pub const DATETIME_FORMAT: &str = "YYYY/MM/DD HH:mm";
+    /// 尋ねるときに候補に出す書式。
+    pub const DATETIME_FORMATS: &[&str] =
+        &["YYYY-MM-DD", DATETIME_FORMAT, "HH:mm", "YYYY-MM-DD HH:mm:ss", "YYYY[年]M[月]D[日]"];
     /// ミニバッファの履歴の件数 (種類ごと)。
     pub const PROMPT_HISTORY_MAX: usize = 100;
     /// 動的補完で候補を探す範囲 (前後それぞれ)。

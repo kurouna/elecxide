@@ -2,7 +2,7 @@
 
 use constants::editing::{MAX_REPEAT_BYTES, PROMPT_HISTORY_MAX};
 
-use crate::command::{CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
+use crate::command::{Accepts, Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::commands;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
@@ -228,7 +228,7 @@ impl Editor {
             });
         }
         self.refresh_minibuffer();
-        if self.quitting && self.saving.is_empty() {
+        if self.quitting && self.saving.is_empty() && self.renaming.is_empty() {
             self.quitting = false;
             self.effects.push(Effect::Quit);
         }
@@ -434,7 +434,7 @@ impl Editor {
             return self.fail(message);
         }
         while let Some(arg) = spec.args.get(args.len()) {
-            if (arg.needed)(self, prefix, &args) {
+            if (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args }) {
                 return self.ask(spec, prefix, args);
             }
             args.push(String::new());
@@ -453,7 +453,7 @@ impl Editor {
         if spec.traits.contains(Traits::REGION) && doc.region().is_none_or(|r| r.is_empty()) {
             return Err(commands::NO_REGION.into());
         }
-        Ok(())
+        (spec.requires)(self)
     }
 
     fn perform(
@@ -493,14 +493,18 @@ impl Editor {
 
     fn ask(&mut self, spec: &'static CommandSpec, prefix: Option<Prefix>, args: Vec<String>) {
         let arg = &spec.args[args.len()];
-        let label = (arg.label)(self, &args);
-        let initial = (arg.initial)(self);
+        let asking = Ask { editor: self, command: spec, prefix, args: &args };
+        let (label, initial) = ((arg.label)(&asking), (arg.initial)(&asking));
         self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
             previous: self.last_command,
             recorded_at: self.macros.sequence_start,
             ..Minibuffer::new(spec, args, label, initial)
         }));
+    }
+
+    fn asking<'a>(&'a self, mb: &'a Minibuffer) -> Ask<'a> {
+        Ask { editor: self, command: mb.command, prefix: mb.prefix, args: &mb.args }
     }
 
     pub(crate) fn notice(&mut self, message: impl Into<String>) {
@@ -534,19 +538,16 @@ impl Editor {
                     Err(format!("Please answer {}", choices.join(" or ")))
                 }
             }
-            Source::OneOf(all) => selected.map_or_else(
-                || completion::resolve(all.iter().copied(), &typed).map(str::to_owned).map_err(str::to_owned),
-                Ok,
-            ),
-            Source::Command => selected.map_or_else(
-                || {
-                    completion::resolve(self.catalog.names(), &typed)
-                        .map(str::to_owned)
-                        .map_err(str::to_owned)
-                },
-                Ok,
-            ),
-            Source::Buffer => Ok(selected.unwrap_or(typed)),
+            Source::Pick(picker) => match (selected, picker.accepts) {
+                (Some(selected), _) => Ok(selected),
+                (None, Accepts::Anything) => Ok(typed),
+                (None, Accepts::First) => mb.candidates.first().cloned().ok_or("[No match]".into()),
+                (None, Accepts::One) => {
+                    let all = (picker.candidates)(&self.asking(mb), "");
+                    let all = all.iter().map(String::as_str);
+                    completion::resolve(all, &typed).map(str::to_owned).map_err(str::to_owned)
+                }
+            },
             Source::File => match selected {
                 Some(name) => {
                     let path = paths::split_name(&typed).0.to_owned() + &name;
@@ -561,16 +562,15 @@ impl Editor {
             },
         };
         let Some(mb) = self.mode.prompt() else { return };
-        let value = match value.and_then(|v| (mb.spec().check)(self, &mb.args, v)) {
+        let value = match value.and_then(|v| (mb.spec().check)(&self.asking(mb), v)) {
             Ok(value) => value,
             Err(reason) => return self.notice(reason),
         };
         let Some(mb) = self.mode.take_prompt() else { return };
         self.last_command = mb.previous;
         self.macros.sequence_start = mb.recorded_at;
-        if let Some(kind) = history_kind(mb.spec().source)
-            && !value.is_empty()
-        {
+        let kind = mb.spec().source.history();
+        if !kind.is_empty() && !value.is_empty() {
             let history = self.history.entry(kind).or_default();
             history.retain(|h| *h != value);
             history.insert(0, value.clone());
@@ -584,7 +584,7 @@ impl Editor {
     /// 履歴をたどる。`older` なら古い方へ。
     pub(crate) fn recall(&mut self, older: bool) -> CommandResult {
         let Some(mb) = self.mode.prompt_mut() else { return Ok(()) };
-        let history = history_kind(mb.spec().source).and_then(|k| self.history.get(k));
+        let history = self.history.get(mb.spec().source.history());
         let next = match (mb.history_at, older) {
             (None, true) => 0,
             (Some(at), true) => at + 1,
@@ -605,18 +605,9 @@ impl Editor {
             return;
         }
         let typed = mb.input();
-        let owned = |found: Vec<&str>| found.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let candidates = match mb.spec().source {
             Source::Text | Source::Char | Source::Key | Source::Choice(_) => Vec::new(),
-            Source::OneOf(all) => owned(completion::filter(all.iter().copied(), &typed)),
-            Source::Command => owned(completion::filter(self.catalog.names(), &typed)),
-            Source::Buffer => {
-                // 今のバッファは最後に回す。選びたいのはたいてい別のバッファ
-                let current = self.view().buffer;
-                let mut order: Vec<_> = self.recent.iter().filter(|b| **b != current).collect();
-                order.push(&current);
-                owned(completion::filter(order.iter().map(|b| self.buffers[b].name.as_str()), &typed))
-            }
+            Source::Pick(picker) => (picker.candidates)(&self.asking(mb), &typed),
             Source::File => self.file_candidates(&typed),
         };
         if let Some(mb) = self.mode.prompt_mut() {
@@ -651,16 +642,5 @@ impl Editor {
                 },
             )
             .collect()
-    }
-}
-
-/// 履歴を分ける単位。
-fn history_kind(source: Source) -> Option<&'static str> {
-    match source {
-        Source::Text => Some("text"),
-        Source::Command => Some("command"),
-        Source::Buffer => Some("buffer"),
-        Source::File => Some("file"),
-        Source::Char | Source::Key | Source::Choice(_) | Source::OneOf(_) => None,
     }
 }

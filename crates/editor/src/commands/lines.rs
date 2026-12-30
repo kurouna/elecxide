@@ -54,13 +54,13 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("keep-lines", "Delete the lines that do not match a regexp", EDITS, |c| {
         filter(c, Filter::Keep)
     })
-    .args(&[prompt::regexp(|_, _| "Keep lines matching regexp: ".into())]),
+    .args(&[prompt::regexp(|_| "Keep lines matching regexp: ".into())]),
     CommandSpec::new("flush-lines", "Delete the lines that match a regexp", EDITS, |c| {
         filter(c, Filter::Flush)
     })
-    .args(&[prompt::regexp(|_, _| "Flush lines matching regexp: ".into())]),
+    .args(&[prompt::regexp(|_| "Flush lines matching regexp: ".into())]),
     CommandSpec::new("align-regexp", "Align the lines of the region on a regexp", EDITS_REGION, align_regexp)
-        .args(&[prompt::regexp(|_, _| "Align regexp: ".into())]),
+        .args(&[prompt::regexp(|_| "Align regexp: ".into())]),
 ];
 
 /// 選択範囲 (矩形でもよい) がかかっている行。最後の行の先頭で終わる選択は、その行を含めない。

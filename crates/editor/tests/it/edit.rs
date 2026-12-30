@@ -205,3 +205,32 @@ fn a_huge_repetition_is_refused() {
         assert_eq!(h.text(), line, "{keys}");
     }
 }
+
+/// 元: elecxzy `keybinds/EmacsCommands.transpose.test.ts`
+#[test]
+fn sentences_and_paragraphs_are_swapped_as_one_step() {
+    let mut h = Harness::new("One. Two. Thr|ee.");
+    h.command("transpose-sentences");
+    assert_eq!(h.state(), "One. Three. Two.|");
+    h.keys("C-/");
+    assert_eq!(h.text(), "One. Two. Three.");
+    let mut h = Harness::new("a\n\nb|\nc\n");
+    h.command("transpose-paragraphs");
+    assert_eq!(h.state(), "b\nc\n\na|\n");
+}
+
+/// 元: elecxzy `keybinds/EmacsCommands.insertDatetime.test.ts`
+#[test]
+fn the_date_goes_in_as_one_step() {
+    let mut h = Harness::new("|");
+    h.type_text("x").command("insert-datetime");
+    assert_eq!(h.state(), "x2026/03/04 05:06|");
+    h.keys("C-/");
+    assert_eq!(h.text(), "x");
+    h.keys("C-u M-x").type_text("insert-datetime").keys("Enter");
+    assert_eq!(h.editor.prompt().expect("prompt").0, "DateTime format (default YYYY/MM/DD HH:mm): ");
+    h.type_text("YYYY[年]M[月]").keys("Enter");
+    assert_eq!(h.text(), "x2026年3月");
+    h.keys("C-u M-x").type_text("insert-datetime").keys("Enter Enter");
+    assert_eq!(h.text(), "x2026年3月2026/03/04 05:06");
+}

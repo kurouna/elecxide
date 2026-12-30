@@ -212,6 +212,7 @@ impl Session {
             let job = match effect {
                 Effect::Open { request, path } => Job::Open(request, path),
                 Effect::Save(request, save) => Job::Save(request, save),
+                Effect::Rename { request, from, to } => Job::Rename { request, from, to },
                 Effect::List { request, dir } => Job::List(request, dir),
                 Effect::Remember { key, value } => {
                     Job::Remember { path: self.config_file.clone(), key, value }

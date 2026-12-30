@@ -296,7 +296,7 @@ impl Editor {
                 row.spans.push((at.start - range.start..at.end - range.start, face));
             }
         };
-        if let Some(highlights) = self.highlights.get(&buffer) {
+        if let Some(highlights) = self.highlights.get(&buffer).filter(|_| self.options.font_lock) {
             highlights.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
         }
         if let Some(region) = &marks.region {

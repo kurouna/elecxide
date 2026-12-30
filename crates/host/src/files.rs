@@ -4,7 +4,9 @@ use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use editor::{DirEntry, FileStamp, LoadedFile, OpenError, SaveError, SaveGuard, SaveRequest, SavedFile};
+use editor::{
+    DirEntry, FileStamp, LoadedFile, OpenError, Renamed, SaveError, SaveGuard, SaveRequest, SavedFile,
+};
 use text::LineEnding;
 
 use crate::codec;
@@ -104,6 +106,27 @@ pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io
         let _ = fs::remove_file(&temporary);
     }
     written
+}
+
+/// 名前を変える。行き先に別のファイルがあれば断る。
+pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
+    let mut to = to.to_owned();
+    if to.is_dir()
+        && let Some(name) = from.file_name()
+    {
+        to.push(name);
+    }
+    let moved = fs::symlink_metadata(from).is_ok();
+    // 大文字と小文字だけを変えるときは、行き先が自分自身に見える
+    let is_itself =
+        moved && fs::canonicalize(&to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|f| f == to));
+    if !is_itself && fs::symlink_metadata(&to).is_ok() {
+        return Err(format!("File already exists: {}", to.display()));
+    }
+    if moved {
+        fs::rename(from, &to).map_err(|e| format!("Cannot rename: {e}"))?;
+    }
+    Ok(Renamed { path: to, moved })
 }
 
 /// フォルダの中身。読めなければ空。

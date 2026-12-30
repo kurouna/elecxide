@@ -1,6 +1,7 @@
 //! 編集器の状態。入力の流れは `dispatch`、ファイルのやり取りは `files`、表示は `frame` にある。
 
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use text::Wrap;
@@ -16,7 +17,7 @@ use crate::input::key::Chord;
 use crate::input::keymap::Keymaps;
 use crate::input::mode::Mode;
 use crate::input::mouse::Grab;
-use crate::model::buffer::{Buffer, BufferId};
+use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::highlight::Highlights;
 use crate::model::kill_ring::KillRing;
@@ -83,6 +84,10 @@ pub struct Editor {
     next_request: u64,
     pub(crate) opening: Option<Opening>,
     pub(crate) saving: Vec<Saving>,
+    /// 名前を変えている途中のバッファ。
+    pub(crate) renaming: Vec<(Request, BufferId)>,
+    /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
+    pub(crate) expanded: Vec<Range<usize>>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     pub(crate) conflicts: VecDeque<(BufferId, std::path::PathBuf)>,
     /// 書き終わるのを待って終了する。
@@ -126,6 +131,8 @@ impl Editor {
             next_request: 0,
             opening: None,
             saving: Vec::new(),
+            renaming: Vec::new(),
+            expanded: Vec::new(),
             conflicts: VecDeque::new(),
             quitting: false,
             highlights: BTreeMap::new(),
@@ -257,6 +264,14 @@ impl Editor {
     pub(crate) fn other_buffer(&self) -> BufferId {
         let current = self.view().buffer;
         self.recent.iter().copied().find(|b| *b != current).unwrap_or(current)
+    }
+
+    /// `*scratch*`。消していれば作る。
+    pub(crate) fn scratch(&mut self) -> BufferId {
+        match self.buffers.iter().find(|(_, b)| b.kind == BufferKind::Scratch) {
+            Some((id, _)) => *id,
+            None => self.add_buffer(Buffer::scratch(self.env.line_ending, self.options.max_undo)),
+        }
     }
 
     pub(crate) fn buffer_named(&self, name: &str) -> Option<BufferId> {

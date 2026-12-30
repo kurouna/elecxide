@@ -102,3 +102,14 @@ fn absurd_numbers_go_to_the_ends() {
     h.keys("M-x").type_text("goto-char").keys("Enter").type_text(&i64::MIN.to_string()).keys("Enter");
     assert_eq!(h.state(), "|ab");
 }
+
+#[test]
+fn going_to_a_column() {
+    let go = |column: &str| {
+        let mut h = Harness::new("xx\n|日本a");
+        h.command("move-to-column").type_text(column).keys("Enter");
+        h.state()
+    };
+    assert_eq!((go("1"), go("3")), ("xx\n|日本a".into(), "xx\n日|本a".into()));
+    assert_eq!((go("99"), go("0")), ("xx\n日本a|".into(), "xx\n|日本a".into()));
+}

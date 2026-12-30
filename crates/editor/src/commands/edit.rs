@@ -1,6 +1,10 @@
-use super::{EDITS, EDITS_FIELD, FIELD, NONE, rectangle, typing};
-use crate::command::{CommandResult, CommandSpec, Context, repeated};
-use crate::model::doc::Doc;
+use constants::editing::DATETIME_FORMATS;
+use text::Text;
+use transform::{Edits, format_datetime};
+
+use super::{EDITS, EDITS_FIELD, FIELD, NONE, prompt, rectangle, typing};
+use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, Picker, Source, repeated};
+use crate::model::doc::{Doc, Point};
 use crate::model::undo::EditKind;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
@@ -45,6 +49,24 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("transpose-lines", "Swap the current line with the one above it", EDITS, |c| {
         swap(c, transpose_lines)
     }),
+    CommandSpec::new("transpose-sentences", "Swap the two sentences around point", EDITS, |c| {
+        swap(c, |doc| exchange(doc, transform::transpose_sentences))
+    }),
+    CommandSpec::new("transpose-paragraphs", "Swap the two paragraphs around point", EDITS, |c| {
+        swap(c, |doc| exchange(doc, transform::transpose_paragraphs))
+    }),
+    CommandSpec::new("insert-datetime", "Insert the current date and time", EDITS, |c| {
+        let format = if c.arg(0).is_empty() { &c.editor.options.datetime_format } else { c.arg(0) };
+        let now = format_datetime(&c.host.now(), format);
+        let mut doc = c.doc();
+        let at = doc.cursor();
+        doc.replace(at..at, &now, EditKind::Paste);
+        Ok(())
+    })
+    .args(&[ArgSpec::new(DATETIME_FORMAT, |ask| {
+        format!("DateTime format (default {}): ", ask.editor.options.datetime_format)
+    })
+    .needed(|ask| ask.prefix.is_some())]),
     CommandSpec::new("upcase-word", "Uppercase to the end of the word", EDITS_FIELD, |c| {
         change_case(c, |s| s.to_uppercase())
     }),
@@ -65,6 +87,24 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
 ];
+
+/// 日時の書式。設定の書式と、よく使う書式から選ぶか、書く。
+const DATETIME_FORMAT: Source = Source::Pick(&Picker {
+    history: "datetime",
+    candidates: |ask, typed| {
+        let own = ask.editor.options.datetime_format.as_str();
+        let common = DATETIME_FORMATS.iter().copied().filter(|f| *f != own);
+        prompt::matching([own].into_iter().chain(common), typed)
+    },
+    accepts: Accepts::Anything,
+});
+
+/// `transform` の入れ替えを当てる。
+fn exchange(doc: &mut Doc<'_>, how: fn(&Text, usize) -> Option<(Edits, usize)>) {
+    if let Some((edits, end)) = how(doc.text(), doc.cursor()) {
+        doc.edit(&edits, EditKind::Paste, Point::At(end));
+    }
+}
 
 fn history(c: &mut Context<'_>, redo: bool) -> CommandResult {
     let count = c.count().max(1);

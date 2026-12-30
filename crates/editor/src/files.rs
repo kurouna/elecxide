@@ -7,7 +7,7 @@ use text::LineEnding;
 
 use crate::editor::Editor;
 use crate::event::{
-    Effect, HostEvent, LoadedFile, OpenError, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
+    Effect, HostEvent, LoadedFile, OpenError, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
 };
 use crate::host::Host;
 use crate::input::dispatch::Step;
@@ -129,6 +129,12 @@ impl Editor {
                     self.saved(saving, result);
                 }
             }
+            HostEvent::Renamed(request, result) => {
+                if let Some(at) = self.renaming.iter().position(|(r, _)| *r == request) {
+                    let (_, id) = self.renaming.remove(at);
+                    self.renamed(id, result);
+                }
+            }
             HostEvent::Listed(request, mut entries) => {
                 entries.sort_by_key(|e| (!e.is_dir, e.name.to_lowercase()));
                 if let Some(mb) = self.mode.prompt_mut()
@@ -228,6 +234,11 @@ impl Editor {
 
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
     pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, overwrite: bool) {
+        if self.renaming.iter().any(|(_, b)| *b == id) {
+            // 前の名前で書くと、変えたばかりのファイルが 2 つになる
+            self.quitting = false;
+            return self.echo("Not saved: the file is being renamed");
+        }
         let request = self.request();
         let Some(buffer) = self.buffers.get_mut(&id) else { return };
         if let Some(saving) = self.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
@@ -256,15 +267,10 @@ impl Editor {
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
-                let renamed = self.buffers.get(&id).is_some_and(|b| b.path.as_ref() != Some(&path));
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let name = self.unique_name(&name, Some(id));
+                if self.buffers.get(&id).is_some_and(|b| b.path.as_ref() != Some(&path)) {
+                    self.set_path(id, path.clone());
+                }
                 if let Some(buffer) = self.buffers.get_mut(&id) {
-                    if renamed {
-                        buffer.set_path(path.clone());
-                        buffer.name = name;
-                        self.highlights.remove(&id);
-                    }
                     buffer.stamp = Some(file.stamp);
                     buffer.mark_saved(point);
                 }
@@ -286,6 +292,35 @@ impl Editor {
         };
         self.quitting = false;
         self.echo(format!("Not saved: {shown}: {reason}"));
+    }
+
+    fn set_path(&mut self, id: BufferId, path: PathBuf) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = self.unique_name(&name, Some(id));
+        if let Some(buffer) = self.buffers.get_mut(&id) {
+            buffer.set_path(path);
+            buffer.name = name;
+            self.highlights.remove(&id);
+        }
+    }
+
+    // --- 名前を変える ---
+
+    pub(crate) fn rename(&mut self, id: BufferId, from: PathBuf, to: PathBuf) {
+        let request = self.request();
+        self.effects.push(Effect::Rename { request, from, to });
+        self.renaming.push((request, id));
+    }
+
+    fn renamed(&mut self, id: BufferId, result: Result<Renamed, String>) {
+        match result {
+            Ok(Renamed { path, moved }) => {
+                let done = if moved { "Renamed to" } else { "Now visiting" };
+                self.echo(format!("{done} {}", path.display()));
+                self.set_path(id, path);
+            }
+            Err(reason) => self.fail(reason),
+        }
     }
 
     /// 今のバッファを保存する先。別の名前で保存している途中なら、その新しい名前。

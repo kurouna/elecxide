@@ -38,8 +38,11 @@ fn select(c: &mut Context<'_>, direction: i64) -> CommandResult {
 fn complete(c: &mut Context<'_>) -> CommandResult {
     if let Some(mb) = c.editor.mode.prompt_mut() {
         let input = mb.input();
-        let (keep, typed) =
-            if mb.spec().source == Source::File { paths::split_name(&input) } else { ("", input.as_str()) };
+        let (keep, typed) = if matches!(mb.spec().source, Source::File) {
+            paths::split_name(&input)
+        } else {
+            ("", input.as_str())
+        };
         mb.complete(keep, typed);
     }
     Ok(())

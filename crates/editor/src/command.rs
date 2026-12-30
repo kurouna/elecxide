@@ -4,6 +4,8 @@ use std::ops::Range;
 
 use bitflags::bitflags;
 use constants::editing::{MAX_REPEAT, MAX_REPEAT_BYTES};
+use text::display_width;
+use transform::deindent;
 
 use crate::display::Rows;
 use crate::editor::Editor;
@@ -44,6 +46,8 @@ pub struct CommandSpec {
     pub traits: Traits,
     /// 足りない引数は、ミニバッファで順に尋ねる。
     pub args: &'static [ArgSpec],
+    /// 実行できない理由があれば、引数を尋ねる前に断る。
+    pub(crate) requires: fn(&Editor) -> CommandResult,
     pub(crate) run: fn(&mut Context<'_>) -> CommandResult,
 }
 
@@ -54,11 +58,16 @@ impl CommandSpec {
         traits: Traits,
         run: fn(&mut Context<'_>) -> CommandResult,
     ) -> Self {
-        Self { name, doc, traits, args: &[], run }
+        Self { name, doc, traits, args: &[], requires: |_| Ok(()), run }
     }
 
     pub(crate) const fn args(mut self, args: &'static [ArgSpec]) -> Self {
         self.args = args;
+        self
+    }
+
+    pub(crate) const fn requires(mut self, requires: fn(&Editor) -> CommandResult) -> Self {
+        self.requires = requires;
         self
     }
 }
@@ -70,7 +79,7 @@ impl std::fmt::Debug for CommandSpec {
 }
 
 /// 引数の種類。補完と確定のしかたが決まる。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Source {
     Text,
     /// 1 文字を打った時点で確定する。日本語でもよい。
@@ -79,22 +88,53 @@ pub enum Source {
     Key,
     /// このうちの 1 文字。
     Choice(&'static str),
-    /// この中の 1 つ。
-    OneOf(&'static [&'static str]),
-    Command,
-    Buffer,
+    /// 候補から選ぶ。
+    Pick(&'static Picker),
     File,
+}
+
+/// 候補の出し方。
+#[derive(Debug)]
+pub struct Picker {
+    /// 履歴を分ける名前。空なら残さない。
+    pub(crate) history: &'static str,
+    /// 打ち込んだ文字に合う候補。良いものから。
+    pub(crate) candidates: fn(&Ask<'_>, &str) -> Vec<String>,
+    pub(crate) accepts: Accepts,
+}
+
+/// 候補を選ばずに確定したとき、打ち込んだ文字をどう受けるか。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Accepts {
+    /// 候補の 1 つに決まらなければ断る。
+    One,
+    /// いちばん上の候補にする。
+    First,
+    /// そのまま受ける。
+    Anything,
+}
+
+/// 尋ねる時点で分かっていること。
+#[derive(Clone, Copy)]
+pub(crate) struct Ask<'a> {
+    pub editor: &'a Editor,
+    pub command: &'static CommandSpec,
+    pub prefix: Option<Prefix>,
+    /// これまでに集まった引数。
+    pub args: &'a [String],
 }
 
 pub struct ArgSpec {
     pub source: Source,
-    pub(crate) label: fn(&Editor, &[String]) -> String,
+    pub(crate) label: fn(&Ask<'_>) -> String,
     /// 最初から入れておく文字。
-    pub(crate) initial: fn(&Editor) -> String,
+    pub(crate) initial: fn(&Ask<'_>) -> String,
     /// 確定した文字を調べて直す。誤りなら閉じずに理由を出す。
-    pub(crate) check: fn(&Editor, &[String], String) -> Result<String, String>,
+    pub(crate) check: fn(&Ask<'_>, String) -> Result<String, String>,
     /// 尋ねる必要があるか。無ければ空文字で埋める。
-    pub(crate) needed: fn(&Editor, Option<Prefix>, &[String]) -> bool,
+    pub(crate) needed: fn(&Ask<'_>) -> bool,
+    /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
+    pub(crate) preview: Option<fn(&mut Editor, &str)>,
 }
 
 impl Source {
@@ -102,28 +142,47 @@ impl Source {
     pub(crate) fn is_single(&self) -> bool {
         matches!(self, Self::Char | Self::Key | Self::Choice(_))
     }
+
+    /// 履歴を分ける名前。空なら残さない。
+    pub(crate) fn history(&self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::File => "file",
+            Self::Pick(picker) => picker.history,
+            Self::Char | Self::Key | Self::Choice(_) => "",
+        }
+    }
 }
 
 impl ArgSpec {
-    pub(crate) const fn new(source: Source, label: fn(&Editor, &[String]) -> String) -> Self {
-        Self { source, label, initial: |_| String::new(), check: |_, _, s| Ok(s), needed: |_, _, _| true }
+    pub(crate) const fn new(source: Source, label: fn(&Ask<'_>) -> String) -> Self {
+        Self {
+            source,
+            label,
+            initial: |_| String::new(),
+            check: |_, s| Ok(s),
+            needed: |_| true,
+            preview: None,
+        }
     }
 
-    pub(crate) const fn initial(mut self, initial: fn(&Editor) -> String) -> Self {
+    pub(crate) const fn initial(mut self, initial: fn(&Ask<'_>) -> String) -> Self {
         self.initial = initial;
         self
     }
 
-    pub(crate) const fn check(
-        mut self,
-        check: fn(&Editor, &[String], String) -> Result<String, String>,
-    ) -> Self {
+    pub(crate) const fn check(mut self, check: fn(&Ask<'_>, String) -> Result<String, String>) -> Self {
         self.check = check;
         self
     }
 
-    pub(crate) const fn needed(mut self, needed: fn(&Editor, Option<Prefix>, &[String]) -> bool) -> Self {
+    pub(crate) const fn needed(mut self, needed: fn(&Ask<'_>) -> bool) -> Self {
         self.needed = needed;
+        self
+    }
+
+    pub(crate) const fn preview(mut self, preview: fn(&mut Editor, &str)) -> Self {
+        self.preview = Some(preview);
         self
     }
 }
@@ -214,11 +273,18 @@ impl Context<'_> {
 
     /// 本文を変えずに、範囲をキルリングへ入れる。直前もキルならつなぐ。
     pub fn save_kill(&mut self, range: Range<usize>, side: KillSide) {
-        let text = self.doc().text().slice(range).into_owned();
+        let options = self.editor.options.clone();
+        let text = self.doc().text().clone();
+        let mut killed = text.slice(range.clone()).into_owned();
+        if options.kill_ring_deindent {
+            let before = text.slice(text.line_start(text.line_of(range.start))..range.start);
+            let column = display_width(&before, options.tab_width);
+            killed = deindent(&killed, column, options.tab_width);
+        }
         if self.previous.is_some_and(|p| p.traits.contains(Traits::KILLS)) {
-            self.editor.kill_ring.append(&text, side);
+            self.editor.kill_ring.append(&killed, side);
         } else {
-            self.editor.kill_ring.push(text);
+            self.editor.kill_ring.push(killed);
         }
         self.export_kill();
     }

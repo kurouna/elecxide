@@ -1,10 +1,10 @@
 //! 元: elecxzy `electron/main/atomicWrite.test.ts`、`fileHandlers.test.ts`。一時フォルダの実ファイルを使う。
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use editor::{DirEntry, OpenError, SaveError, SaveGuard, SaveRequest};
-use host::files::{list, load, save};
+use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
+use host::files::{list, load, rename, save};
 use text::LineEnding;
 
 fn request(path: &Path, text: &str, guard: SaveGuard) -> SaveRequest {
@@ -78,4 +78,20 @@ fn folders_come_first() {
     let entry = |name: &str, is_dir| DirEntry { name: name.into(), is_dir };
     assert_eq!(list(dir.path()), [entry("z", true), entry("A.txt", false), entry("b.txt", false)]);
     assert_eq!(list(&dir.path().join("none")), []);
+}
+
+#[test]
+fn renaming_moves_but_never_replaces() {
+    let dir = tempfile::tempdir().expect("dir");
+    let at = |name: &str| dir.path().join(name);
+    fs::write(at("a.txt"), "a").expect("write");
+    fs::write(at("b.txt"), "b").expect("write");
+    fs::create_dir(at("sub")).expect("mkdir");
+    assert!(rename(&at("a.txt"), &at("b.txt")).is_err());
+    assert_eq!(fs::read_to_string(at("b.txt")).expect("read"), "b");
+    let moved = |path: PathBuf| Ok(Renamed { path, moved: true });
+    assert_eq!(rename(&at("a.txt"), &at("A.txt")), moved(at("A.txt")), "大文字と小文字だけの違い");
+    assert_eq!(rename(&at("A.txt"), &at("sub")), moved(at("sub").join("A.txt")), "フォルダの中へ");
+    assert_eq!(rename(&at("none"), &at("new")), Ok(Renamed { path: at("new"), moved: false }));
+    assert!(rename(&at("none"), &at("b.txt")).is_err());
 }

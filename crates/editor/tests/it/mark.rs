@@ -129,3 +129,26 @@ fn a_position_register_moves_with_the_text() {
     h.keys("C-x r SPC a M-<").type_text("12").keys("M-> C-x r j a");
     assert_eq!(h.state(), "12abc|def");
 }
+
+/// 元: elecxzy `hooks/useRegion.dom.test.ts`
+#[test]
+fn the_region_grows_and_shrinks() {
+    let mut h = Harness::new("f(a, b|c)");
+    h.keys("C-=");
+    assert_eq!(h.state(), "f(a, ¦bc|)");
+    h.keys("C-= C-=");
+    assert_eq!(h.state(), "f¦(a, bc)|");
+    h.keys("C-- C-=");
+    assert_eq!(h.state(), "f(¦a, bc|)");
+    h.keys("C-- C-= C-- C-=");
+    assert_eq!(h.state(), "f(a, b|c)");
+    h.keys("C-u 2 C-=");
+    assert_eq!(h.state(), "f(¦a, bc|)");
+}
+
+#[test]
+fn another_command_forgets_the_smaller_regions() {
+    let mut h = Harness::new("(a b|c)");
+    h.keys("C-= C-= C-w C-- C-=");
+    assert_eq!(h.state(), "(|)");
+}

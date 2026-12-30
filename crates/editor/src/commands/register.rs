@@ -12,7 +12,7 @@ pub(crate) enum Register {
     Windows(Configuration),
 }
 
-const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_, _| "Register: ".into())];
+const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_| "Register: ".into())];
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("copy-to-register", "Copy the region to a register", REGION, |c| {

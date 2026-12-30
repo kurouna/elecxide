@@ -112,6 +112,7 @@
     "C-x 4 f": "find-file-other-window",
     "C-x i": "insert-file",
     "C-x x g": "revert-buffer",
+    "C-x x i": "insert-buffer",
     "C-x x t": "toggle-truncate-lines",
     "C-x C-s": "save-buffer",
     "C-x s": "save-some-buffers",
@@ -134,6 +135,8 @@
     "C-x }": "enlarge-window-horizontally",
     "C-x {": "shrink-window-horizontally",
     "C-x +": "balance-windows",
+    "C-x w o ArrowRight": "rotate-windows",
+    "C-x w o ArrowLeft": "rotate-windows-back",
     "C-x w t": "window-layout-transpose",
     "C-x w f": "window-layout-flip-leftright",
     "C-x w v": "window-layout-flip-topdown",
@@ -148,6 +151,8 @@
 
     "M-x": "execute-extended-command",
     "C-u": "universal-argument",
+    "C-=": "expand-region",
+    "C-- C-=": "contract-region",
     "C-g": "keyboard-quit",
     "Escape": "keyboard-quit"
   },

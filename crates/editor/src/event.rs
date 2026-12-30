@@ -82,6 +82,12 @@ pub enum Effect {
         path: PathBuf,
     },
     Save(Request, SaveRequest),
+    /// ファイルの名前を変える。`to` がフォルダなら、その中へ同じ名前で移す。
+    Rename {
+        request: Request,
+        from: PathBuf,
+        to: PathBuf,
+    },
     List {
         request: Request,
         dir: PathBuf,
@@ -149,6 +155,13 @@ pub struct SavedFile {
     pub stamp: FileStamp,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Renamed {
+    pub path: PathBuf,
+    /// ディスクのファイルを動かした。まだ無いファイルなら、行き先だけが変わる。
+    pub moved: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DirEntry {
     pub name: String,
@@ -159,6 +172,7 @@ pub struct DirEntry {
 pub enum HostEvent {
     Opened(Request, Result<LoadedFile, OpenError>),
     Saved(Request, Result<SavedFile, SaveError>),
+    Renamed(Request, Result<Renamed, String>),
     Listed(Request, Vec<DirEntry>),
     /// `seq` の版での色。前の色と入れ替える。
     Highlighted {

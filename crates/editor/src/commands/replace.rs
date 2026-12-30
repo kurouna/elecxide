@@ -3,26 +3,25 @@ use std::ops::Range;
 use text::Pattern;
 
 use super::{EDITS, INTERNAL, NO_REGION};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
-use crate::editor::Editor;
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::input::mode::Mode;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
 use crate::search::replace::{QueryReplace, Template, replace_all};
 
 const FROM_TO: &[ArgSpec] = &[
-    ArgSpec::new(Source::Text, |_, _| "Replace string: ".into()).check(not_empty),
-    ArgSpec::new(Source::Text, |_, args| format!("Replace {} with: ", args[0])),
+    ArgSpec::new(Source::Text, |_| "Replace string: ".into()).check(not_empty),
+    ArgSpec::new(Source::Text, |ask| format!("Replace {} with: ", ask.args[0])),
 ];
 const REGEXP_FROM_TO: &[ArgSpec] = &[
-    ArgSpec::new(Source::Text, |_, _| "Query replace regexp: ".into()).check(|e, args, typed| {
-        let typed = not_empty(e, args, typed)?;
+    ArgSpec::new(Source::Text, |_| "Query replace regexp: ".into()).check(|ask, typed| {
+        let typed = not_empty(ask, typed)?;
         Pattern::regexp(&typed, false).map_err(|e| e.to_string())?;
         Ok(typed)
     }),
-    ArgSpec::new(Source::Text, |_, args| format!("Query replace regexp {} with: ", args[0])).check(
-        |_, args, typed| {
-            let pattern = Pattern::regexp(&args[0], false).map_err(|e| e.to_string())?;
+    ArgSpec::new(Source::Text, |ask| format!("Query replace regexp {} with: ", ask.args[0])).check(
+        |ask, typed| {
+            let pattern = Pattern::regexp(&ask.args[0], false).map_err(|e| e.to_string())?;
             Template::parse(&typed, pattern.groups())?;
             Ok(typed)
         },
@@ -61,7 +60,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
 ];
 
-fn not_empty(_: &Editor, _: &[String], typed: String) -> Result<String, String> {
+fn not_empty(_: &Ask<'_>, typed: String) -> Result<String, String> {
     if typed.is_empty() { Err("Type the text to replace".into()) } else { Ok(typed) }
 }
 

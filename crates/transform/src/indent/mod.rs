@@ -6,7 +6,7 @@ mod scan;
 use std::ops::Range;
 
 use constants::editing::INDENT_SCAN_MAX_BYTES;
-use text::{Text, display_width};
+use text::{Text, char_width, display_width};
 
 use self::scan::Scanner;
 use crate::{Edits, is_blank_line};
@@ -133,4 +133,28 @@ pub fn shift(text: &Text, lines: Range<usize>, columns: i64, tab_width: usize) -
         }
     }
     edits
+}
+
+/// どの行からも、行頭の空白を `columns` 桁まで取り除く。字下げの途中から切り取った文字を、行頭から貼れる形にする。
+pub fn deindent(s: &str, columns: usize, tab_width: usize) -> String {
+    let strip = |line: &str| {
+        let was = indentation(line);
+        let rest = &line[was.len()..];
+        let mut column = 0;
+        for (i, c) in was.char_indices() {
+            if column >= columns {
+                return line[i..].to_owned();
+            }
+            let next = column + char_width(c, column, tab_width);
+            if next > columns {
+                // タブの途中なら、残りの桁を空白で補う。全角の空白は割らない
+                let kept =
+                    if c == '\t' { " ".repeat(next - columns) + &line[i + 1..] } else { line[i..].into() };
+                return kept;
+            }
+            column = next;
+        }
+        rest.to_owned()
+    };
+    s.split('\n').map(strip).collect::<Vec<_>>().join("\n")
 }

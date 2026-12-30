@@ -15,6 +15,7 @@ mod model;
 mod options;
 mod paths;
 mod search;
+mod setting;
 mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
@@ -23,7 +24,7 @@ pub use display::face::Face;
 pub use display::frame::{Bottom, Cursor, Frame, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;
 pub use event::{
-    DirEntry, Effect, Handled, HostEvent, Input, LoadedFile, OpenError, Preedit, Request, SaveError,
+    DirEntry, Effect, Handled, HostEvent, Input, LoadedFile, OpenError, Preedit, Renamed, Request, SaveError,
     SaveGuard, SaveRequest, SavedFile,
 };
 pub use extension::{Edits, Invocation};
@@ -38,7 +39,9 @@ pub use model::language::Language;
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
 pub use options::{Environment, Options};
+pub use setting::Setting;
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
 pub use window::windows::Windows;
 
 pub use text::char_width;
+pub use transform::DateTime;

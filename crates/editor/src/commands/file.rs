@@ -1,34 +1,64 @@
 use std::path::PathBuf;
 
-use constants::files::ENCODINGS;
 use text::LineEnding;
 
 use super::{NONE, WINDOWS, prompt};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, Traits};
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, Traits};
 use crate::editor::Editor;
 use crate::files::{OpenPlan, OpenUse};
 use crate::model::buffer::BufferId;
+use crate::model::doc::Point;
+use crate::model::undo::EditKind;
+use crate::paths;
 
-const BUFFER: ArgSpec = ArgSpec::new(Source::Buffer, |e, _| {
-    format!("Switch to buffer (default {}): ", e.buffers[&e.other_buffer()].name)
+const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {
+    format!("Switch to buffer (default {}): ", ask.editor.buffers[&ask.editor.other_buffer()].name)
 })
 .check(existing_or_other);
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("find-file", "Open a file", NONE, |c| visit(c, false, false))
-        .args(&[prompt::file(|_, _| "Find file: ".into())]),
+        .args(&[prompt::file(|_| "Find file: ".into())]),
     CommandSpec::new("find-file-read-only", "Open a file as read-only", NONE, |c| visit(c, true, false))
-        .args(&[prompt::file(|_, _| "Find file read-only: ".into())]),
+        .args(&[prompt::file(|_| "Find file read-only: ".into())]),
     CommandSpec::new("find-file-other-window", "Open a file in the other pane", NONE, |c| {
         visit(c, false, true)
     })
-    .args(&[prompt::file(|_, _| "Find file in other window: ".into())]),
+    .args(&[prompt::file(|_| "Find file in other window: ".into())]),
     CommandSpec::new("insert-file", "Insert a file at point", super::EDITS, |c| {
         let path = PathBuf::from(c.arg(0));
         c.editor.start_opening(OpenPlan { path, usage: OpenUse::Insert });
         Ok(())
     })
-    .args(&[prompt::file(|_, _| "Insert file: ".into())]),
+    .args(&[prompt::file(|_| "Insert file: ".into())]),
+    CommandSpec::new("insert-buffer", "Insert the text of another buffer at point", super::EDITS, |c| {
+        let other = named(c, 0)?;
+        let content = c.editor.buffers[&other].text().to_string();
+        let mut doc = c.doc();
+        let at = doc.cursor();
+        doc.edit(&[(at..at, &content)], EditKind::Paste, Point::Before);
+        doc.view.push_mark(at + content.len());
+        Ok(())
+    })
+    .args(&[ArgSpec::new(prompt::BUFFER, |ask| {
+        format!("Insert buffer (default {}): ", ask.editor.buffers[&ask.editor.other_buffer()].name)
+    })
+    .check(existing_or_other)]),
+    CommandSpec::new("rename-visited-file", "Rename the file of this buffer", NONE, |c| {
+        let id = c.editor.view().buffer;
+        let from = c.editor.destination(id).ok_or(NO_FILE)?;
+        let to = PathBuf::from(c.arg(0));
+        if from == to {
+            return Err("File name unchanged".into());
+        }
+        if c.editor.buffer_visiting(&to).is_some_and(|other| other != id) {
+            return Err(format!("Another buffer is visiting {}", to.display()));
+        }
+        c.editor.rename(id, from, to);
+        Ok(())
+    })
+    .requires(|e| e.buffer().path.as_ref().map(|_| ()).ok_or(NO_FILE.into()))
+    .args(&[RENAME_TO]),
     CommandSpec::new("revert-buffer", "Read the file again from disk", NONE, |c| {
         if c.arg(0) == "n" {
             return Ok(());
@@ -39,8 +69,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.start_opening(OpenPlan { path, usage: OpenUse::Revert(id) });
         Ok(())
     })
-    .args(&[prompt::yes_or_no(|e, _| format!("Discard changes to {}? (y or n) ", e.buffer().name))
-        .needed(|e, _, _| e.buffer().is_modified())]),
+    .args(&[prompt::yes_or_no(|ask| format!("Discard changes to {}? (y or n) ", ask.editor.buffer().name))
+        .needed(|ask| ask.editor.buffer().is_modified())]),
     CommandSpec::new("save-buffer", "Save the current buffer", NONE, |c| {
         let id = c.editor.view().buffer;
         if c.editor.destination(id).is_some() && !c.editor.buffer().is_modified() {
@@ -57,7 +87,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.save(id, PathBuf::from(c.arg(0)), false);
         Ok(())
     })
-    .args(&[prompt::file(|_, _| "Write file: ".into())]),
+    .args(&[prompt::file(|_| "Write file: ".into())]),
     CommandSpec::new(
         "overwrite-changed-file",
         "Save over a file that changed on disk",
@@ -70,8 +100,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             Ok(())
         },
     )
-    .args(&[prompt::yes_or_no(|e, _| {
-        let path = e.conflicts.front().map(|(_, p)| p.display().to_string()).unwrap_or_default();
+    .args(&[prompt::yes_or_no(|ask| {
+        let path = ask.editor.conflicts.front().map(|(_, p)| p.display().to_string()).unwrap_or_default();
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
     })]),
     CommandSpec::new("save-some-buffers", "Save the modified buffers", NONE, |c| {
@@ -80,8 +110,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         }
         Ok(())
     })
-    .args(&[prompt::yes_or_no(|e, _| format!("Save {}? (y or n) ", modified_names(e)))
-        .needed(|e, _, _| !e.modified().is_empty())]),
+    .args(&[prompt::yes_or_no(|ask| format!("Save {}? (y or n) ", modified_names(ask.editor)))
+        .needed(|ask| !ask.editor.modified().is_empty())]),
     CommandSpec::new("read-only-mode", "Toggle read-only mode", NONE, |c| {
         let buffer = c.doc().buffer;
         buffer.read_only = !buffer.read_only;
@@ -95,20 +125,25 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.doc().buffer.encoding = encoding;
         Ok(())
     })
-    .args(&[ArgSpec::new(Source::OneOf(ENCODINGS), |_, _| "Encoding: ".into())]),
+    .args(&[ArgSpec::new(prompt::ENCODING, |_| "Encoding: ".into())]),
     CommandSpec::new("set-line-terminator", "Set the line ending used to save this buffer", NONE, |c| {
         let ending =
             [LineEnding::Lf, LineEnding::CrLf, LineEnding::Cr].into_iter().find(|e| e.label() == c.arg(0));
         c.doc().buffer.line_ending = ending.ok_or("[No match]")?;
         Ok(())
     })
-    .args(&[ArgSpec::new(Source::OneOf(&["LF", "CRLF", "CR"]), |_, _| "Line terminator: ".into())]),
+    .args(&[ArgSpec::new(prompt::one_of!(["LF", "CRLF", "CR"]), |_| "Line terminator: ".into())]),
     CommandSpec::new("switch-to-buffer", "Show another buffer", WINDOWS, |c| {
         let id = named(c, 0)?;
         c.editor.show_buffer(id);
         Ok(())
     })
     .args(&[BUFFER]),
+    CommandSpec::new("scratch-buffer", "Show the *scratch* buffer", WINDOWS, |c| {
+        let id = c.editor.scratch();
+        c.editor.show_buffer(id);
+        Ok(())
+    }),
     CommandSpec::new("switch-to-buffer-other-window", "Show a buffer in the other pane", WINDOWS, |c| {
         let id = named(c, 0)?;
         c.editor.select_other_window();
@@ -117,19 +152,25 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .args(&[BUFFER]),
     CommandSpec::new("kill-buffer", "Close a buffer", WINDOWS, |c| kill(c, false)).args(&[
-        ArgSpec::new(Source::Buffer, |e, _| format!("Kill buffer (default {}): ", e.buffer().name)).check(
-            |e, args, typed| {
-                if typed.is_empty() { Ok(e.buffer().name.clone()) } else { existing_or_other(e, args, typed) }
-            },
+        ArgSpec::new(prompt::BUFFER, |ask| format!("Kill buffer (default {}): ", ask.editor.buffer().name))
+            .check(|ask, typed| {
+                if typed.is_empty() {
+                    Ok(ask.editor.buffer().name.clone())
+                } else {
+                    existing_or_other(ask, typed)
+                }
+            }),
+        prompt::yes_or_no(|ask| format!("Buffer {} modified; kill anyway? (y or n) ", ask.args[0])).needed(
+            |ask| ask.editor.buffer_named(&ask.args[0]).is_some_and(|b| ask.editor.buffers[&b].is_modified()),
         ),
-        prompt::yes_or_no(|_, args| format!("Buffer {} modified; kill anyway? (y or n) ", args[0]))
-            .needed(|e, _, args| e.buffer_named(&args[0]).is_some_and(|b| e.buffers[&b].is_modified())),
     ]),
     CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", WINDOWS, |c| kill(c, true))
         .args(&[
-            ArgSpec::new(Source::Buffer, |_, _| String::new()).needed(|_, _, _| false),
-            prompt::yes_or_no(|e, _| format!("Buffer {} modified; kill anyway? (y or n) ", e.buffer().name))
-                .needed(|e, _, _| e.buffer().is_modified()),
+            ArgSpec::new(prompt::BUFFER, |_| String::new()).needed(|_| false),
+            prompt::yes_or_no(|ask| {
+                format!("Buffer {} modified; kill anyway? (y or n) ", ask.editor.buffer().name)
+            })
+            .needed(|ask| ask.editor.buffer().is_modified()),
         ]),
     CommandSpec::new("quit", "Exit the application", NONE, |c| {
         if c.arg(0) == "y" {
@@ -138,22 +179,40 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.quitting = true;
         Ok(())
     })
-    .args(&[prompt::yes_or_no(|e, _| {
-        format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", modified_names(e))
+    .args(&[prompt::yes_or_no(|ask| {
+        format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", modified_names(ask.editor))
     })
-    .needed(|e, _, _| !e.modified().is_empty())]),
+    .needed(|ask| !ask.editor.modified().is_empty())]),
 ];
 
+const NO_FILE: &str = "Buffer is not visiting a file";
+
+/// 新しい名前。区切りで終えると、そのフォルダへ同じ名前で移す。
+const RENAME_TO: ArgSpec = ArgSpec::new(Source::File, |_| "Rename visited file to: ".into())
+    .initial(|ask| ask.editor.buffer().path.iter().map(|p| p.display().to_string()).collect())
+    .check(|ask, typed| {
+        let e = ask.editor;
+        if typed.trim().is_empty() {
+            return Err("Type a file name".into());
+        }
+        let mut to = paths::resolve(&typed, &e.base_dir(), &e.env);
+        if typed.ends_with(std::path::is_separator) {
+            to.extend(e.buffer().path.as_deref().and_then(std::path::Path::file_name));
+        }
+        Ok(to.to_string_lossy().into_owned())
+    });
+
 /// ファイルのあるバッファなら尋ねずにそのパスを使う。
-const SAVE_PATH: ArgSpec = prompt::file(|_, _| "File to save in: ".into())
-    .needed(|e, _, _| e.destination(e.view().buffer).is_none());
+const SAVE_PATH: ArgSpec = prompt::file(|_| "File to save in: ".into())
+    .needed(|ask| ask.editor.destination(ask.editor.view().buffer).is_none());
 
 fn modified_names(e: &Editor) -> String {
     let names: Vec<_> = e.modified().iter().map(|id| e.buffers[id].name.clone()).collect();
     names.join(", ")
 }
 
-fn existing_or_other(e: &Editor, _: &[String], typed: String) -> Result<String, String> {
+fn existing_or_other(ask: &Ask<'_>, typed: String) -> Result<String, String> {
+    let e = ask.editor;
     let name = if typed.is_empty() { e.buffers[&e.other_buffer()].name.clone() } else { typed };
     if e.buffer_named(&name).is_some() {
         return Ok(name);

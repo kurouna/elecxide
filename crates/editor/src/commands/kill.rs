@@ -26,11 +26,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("zap-to-char", "Kill through the next occurrence of a character", KILLS, |c| {
         zap(c, true)
     })
-    .args(&[ArgSpec::new(Source::Char, |_, _| "Zap to char: ".into())]),
+    .args(&[ArgSpec::new(Source::Char, |_| "Zap to char: ".into())]),
     CommandSpec::new("zap-up-to-char", "Kill up to the next occurrence of a character", KILLS, |c| {
         zap(c, false)
     })
-    .args(&[ArgSpec::new(Source::Char, |_, _| "Zap up to char: ".into())]),
+    .args(&[ArgSpec::new(Source::Char, |_| "Zap up to char: ".into())]),
     CommandSpec::new("yank", "Insert the last kill", EDITS_FIELD, yank),
     CommandSpec::new("yank-pop", "Replace the yanked text with an earlier kill", EDITS_FIELD, yank_pop),
 ];

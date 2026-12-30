@@ -54,6 +54,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("window-layout-rotate-anticlockwise", "Rotate the layout anticlockwise", WINDOWS, |c| {
         rearrange(c, true, Some(Axis::Row))
     }),
+    CommandSpec::new("rotate-windows", "Move each buffer to the next pane", WINDOWS, |c| rotate(c, 1)),
+    CommandSpec::new("rotate-windows-back", "Move each buffer to the previous pane", WINDOWS, |c| {
+        rotate(c, -1)
+    }),
     CommandSpec::new("winner-undo", "Go back to the previous window layout", NONE, |c| winner(c, true)),
     CommandSpec::new("winner-redo", "Redo the window layout", NONE, |c| winner(c, false)),
 ];
@@ -74,6 +78,10 @@ fn rearrange(c: &mut Context<'_>, swap: bool, reverse: Option<Axis>) -> CommandR
     } else {
         Err("Only one window".into())
     }
+}
+
+fn rotate(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    if c.editor.windows.rotate(c.count() * direction) { Ok(()) } else { Err("Only one window".into()) }
 }
 
 fn winner(c: &mut Context<'_>, back: bool) -> CommandResult {

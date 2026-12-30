@@ -157,3 +157,33 @@ fn a_view_left_behind_follows_many_edits() {
     h.keys("C-x o C-x b Enter");
     assert_eq!(h.editor.buffer().text().line_col(h.editor.view().cursor()).line, 1);
 }
+
+#[test]
+fn buffers_move_around_and_the_active_pane_follows() {
+    let mut h = Harness::new("a|");
+    h.open("b.txt", "b");
+    h.keys("C-x 3 C-x b Enter");
+    let shown = |h: &Harness| {
+        let w = h.editor.windows();
+        w.ids()
+            .iter()
+            .map(|id| {
+                h.editor
+                    .buffers()
+                    .find(|(b, _)| *b == w.view(*id).expect("view").buffer)
+                    .expect("buffer")
+                    .1
+                    .name
+                    .clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    let (before, active) = (shown(&h), h.editor.buffer().name.clone());
+    h.keys("C-x w o ArrowRight");
+    assert_eq!(shown(&h), [before[1].clone(), before[0].clone()]);
+    assert_eq!(h.editor.buffer().name, active);
+    h.command("winner-undo");
+    assert_eq!(shown(&h), before);
+    h.keys("C-x 1 C-x w o ArrowLeft");
+    assert_eq!(h.message(), "Only one window");
+}

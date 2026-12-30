@@ -87,6 +87,10 @@ const KEYS: &[&str] = &[
     "M-Q",
     "C-x Tab",
     "C-M-\\",
+    "C-=",
+    "C-- C-=",
+    "C-x x i",
+    "C-x w o ArrowRight",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。

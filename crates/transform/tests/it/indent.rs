@@ -6,7 +6,7 @@ use std::ops::Range;
 use proptest::prelude::*;
 use serde_json::Value;
 use text::Text;
-use transform::{Dialect, newline_indent, reindent, shift};
+use transform::{Dialect, deindent, newline_indent, reindent, shift};
 
 use crate::apply;
 
@@ -101,6 +101,13 @@ fn shifting_by_columns() {
     assert_eq!(run("a\n  b\n\n\tc", 1), " a\n   b\n\n\t c");
     assert_eq!(run("a\n  b\n    c", -3), "a\nb\n c");
     assert_eq!(run("\ta\n\t\tb", -4), "a\n\tb");
+}
+
+#[test]
+fn removing_the_indentation_of_what_was_cut() {
+    assert_eq!(deindent("a\n    b\n      c\n  d", 4, TAB), "a\nb\n  c\nd");
+    assert_eq!(deindent("\ta\n\u{3000}\u{3000}b", 2, TAB), "  a\n\u{3000}b");
+    assert_eq!(deindent("  a", 0, TAB), "  a");
 }
 
 #[test]

@@ -1,5 +1,6 @@
 use super::{FIELD, NO_REGION, NONE};
 use crate::command::{CommandResult, CommandSpec, Context};
+use transform::expand;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("set-mark-command", "Set the mark, or pop it with a prefix argument", FIELD, set_mark),
@@ -12,6 +13,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         doc.set_cursor(0);
         Ok(())
     }),
+    CommandSpec::new("expand-region", "Select the next larger unit around point", NONE, |c| resize(c, true)),
+    CommandSpec::new("contract-region", "Undo the last expand-region", NONE, |c| resize(c, false)),
     CommandSpec::new("count-words-region", "Count lines, words, and characters in the region", NONE, |c| {
         let range = c.doc().selection().ok_or(NO_REGION)?;
         count(c, "Region", range)
@@ -38,6 +41,30 @@ fn set_mark(c: &mut Context<'_>) -> CommandResult {
         "Mark set"
     };
     c.echo(message);
+    Ok(())
+}
+
+/// 選択を広げる、または広げる前に戻す。負の前置引数で逆になる。
+fn resize(c: &mut Context<'_>, wider: bool) -> CommandResult {
+    if !c.follows(&["expand-region", "contract-region"]) {
+        c.editor.expanded.clear();
+    }
+    let wider = wider == (c.count() >= 0);
+    for _ in 0..c.count().unsigned_abs() {
+        let doc = c.doc();
+        let now = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
+        let next = if wider { expand(doc.text(), now.clone()) } else { c.editor.expanded.pop() };
+        let Some(next) = next else { break };
+        if wider {
+            c.editor.expanded.push(now);
+        }
+        let mut doc = c.doc();
+        doc.clear_mark();
+        if !next.is_empty() {
+            doc.set_mark(next.start);
+        }
+        doc.set_cursor(next.end);
+    }
     Ok(())
 }
 

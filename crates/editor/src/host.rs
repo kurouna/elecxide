@@ -1,6 +1,7 @@
 //! `Editor` が呼び出しの間だけ借りる、外の世界。
 
 use text::{byte_at_column, column_at_byte};
+use transform::DateTime;
 
 /// 行の中の横の位置 (ピクセル)。日本語の代替フォントは半角 2 つ分とは限らないので、描く側の実測を使う。
 pub trait TextMeasure {
@@ -16,6 +17,8 @@ pub trait TextMeasure {
 pub trait Host: TextMeasure {
     fn clipboard(&mut self) -> Option<String>;
     fn set_clipboard(&mut self, text: &str);
+    /// その土地の今の時刻。
+    fn now(&self) -> DateTime;
 }
 
 /// 半角 1・全角 2 の升目で数える。画面の無いところで使う。

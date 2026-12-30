@@ -2,7 +2,7 @@ use constants::display::PAGE_OVERLAP_ROWS;
 use text::{Text, byte_at_column, column_at_byte};
 
 use super::{FIELD, NONE, TRANSPARENT, VERTICAL, prompt};
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source};
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Prefix, Source};
 use crate::display::{self, Rows, Screen};
 use crate::host::TextMeasure;
 use crate::window::layout::WindowId;
@@ -49,17 +49,27 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("recenter", "Put the cursor line in the middle of the pane", NONE, recenter),
     CommandSpec::new("goto-line", "Go to a line number", NONE, goto_line).args(&[ArgSpec::new(
         Source::Text,
-        |_, _| "Goto line: ".into(),
+        |_| "Goto line: ".into(),
     )
     .check(check_number)]),
     CommandSpec::new("goto-char", "Go to a character position", NONE, goto_char).args(&[ArgSpec::new(
         Source::Text,
-        |_, _| "Goto char: ".into(),
+        |_| "Goto char: ".into(),
     )
     .check(check_number)]),
+    CommandSpec::new("move-to-column", "Go to a column of this line", NONE, |c| {
+        let column = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
+        let tab_width = c.editor.options.tab_width;
+        let mut doc = c.doc();
+        let line = doc.text().line_range(doc.text().line_of(doc.cursor()));
+        let at = line.start + byte_at_column(&doc.text().slice(line), column, tab_width);
+        doc.set_cursor(at);
+        Ok(())
+    })
+    .args(&[ArgSpec::new(Source::Text, |_| "Move to column: ".into()).check(check_number)]),
 ];
 
-fn check_number(_: &crate::editor::Editor, _: &[String], typed: String) -> Result<String, String> {
+fn check_number(_: &Ask<'_>, typed: String) -> Result<String, String> {
     prompt::number(&typed).map(|n| n.to_string())
 }
 

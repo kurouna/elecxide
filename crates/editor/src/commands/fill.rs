@@ -23,11 +23,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         refill(c, Fill::Join)
     }),
     CommandSpec::new("set-wrap-column", "Set the column at which paragraphs are wrapped", NONE, set_column)
-        .args(&[ArgSpec::new(Source::Text, |e, _| {
-            format!("Wrap column (current: {}): ", e.options.wrap_column)
+        .args(&[ArgSpec::new(Source::Text, |ask| {
+            format!("Wrap column (current: {}): ", ask.editor.options.wrap_column)
         })
-        .check(|_, _, typed| prompt::number(&typed).and_then(column).map(|n| n.to_string()))
-        .needed(|_, prefix, _| prefix.is_none())]),
+        .check(|_, typed| prompt::number(&typed).and_then(column).map(|n| n.to_string()))
+        .needed(|ask| ask.prefix.is_none())]),
 ];
 
 /// 選択範囲がかかる段落か、カーソルのある段落。

@@ -1,8 +1,11 @@
 mod align;
+mod datetime;
+mod expand;
 mod fill;
 mod indent;
 mod lines;
 mod rectangle;
+mod transpose;
 
 use text::Text;
 use transform::Edits;

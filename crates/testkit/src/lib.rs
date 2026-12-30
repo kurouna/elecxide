@@ -6,21 +6,26 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use editor::{
-    Cells, Chord, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host, HostEvent, Input,
-    Keymaps, LoadedFile, OpenError, Options, SaveError, SaveGuard, SavedFile, TextMeasure, WindowId,
+    Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
+    HostEvent, Input, Keymaps, LoadedFile, OpenError, Options, Renamed, SaveError, SaveGuard, SavedFile,
+    TextMeasure, WindowId,
 };
 use text::LineEnding;
 
 pub const DEFAULT_KEYMAP: &str = include_str!("../../../assets/keymaps/default.json");
 
+/// 試験の時計。
+const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
+
 pub struct FakeHost {
     pub clipboard: Option<String>,
+    pub now: DateTime,
     measure: Cells,
 }
 
 impl Default for FakeHost {
     fn default() -> Self {
-        Self { clipboard: None, measure: Cells { tab_width: 4 } }
+        Self { clipboard: None, now: NOW, measure: Cells { tab_width: 4 } }
     }
 }
 
@@ -41,6 +46,10 @@ impl Host for FakeHost {
 
     fn set_clipboard(&mut self, text: &str) {
         self.clipboard = Some(text.to_owned());
+    }
+
+    fn now(&self) -> DateTime {
+        self.now
     }
 }
 
@@ -85,7 +94,7 @@ impl Harness {
         let measure = Cells { tab_width: options.tab_width };
         Self {
             editor: Editor::new(options, env, keymaps),
-            host: FakeHost { clipboard: None, measure },
+            host: FakeHost { clipboard: None, now: NOW, measure },
             files: BTreeMap::new(),
             hold: false,
             held: Vec::new(),
@@ -203,10 +212,14 @@ impl Harness {
             }
             for effect in effects {
                 match effect {
-                    Effect::Open { .. } | Effect::Save(..) | Effect::List { .. } if self.hold => {
+                    Effect::Open { .. } | Effect::Save(..) | Effect::Rename { .. } | Effect::List { .. }
+                        if self.hold =>
+                    {
                         self.held.push(effect)
                     }
-                    Effect::Open { .. } | Effect::Save(..) | Effect::List { .. } => self.answer(effect),
+                    Effect::Open { .. } | Effect::Save(..) | Effect::Rename { .. } | Effect::List { .. } => {
+                        self.answer(effect)
+                    }
                     other => self.effects.push(other),
                 }
             }
@@ -249,6 +262,17 @@ impl Harness {
                     Err(SaveError::Conflict)
                 };
                 HostEvent::Saved(request, result)
+            }
+            Effect::Rename { request, from, to } => {
+                let result = if self.files.contains_key(&to) {
+                    Err(format!("File already exists: {}", to.display()))
+                } else {
+                    let file = self.files.remove(&from);
+                    let moved = file.is_some();
+                    self.files.extend(file.map(|f| (to.clone(), f)));
+                    Ok(Renamed { path: to, moved })
+                };
+                HostEvent::Renamed(request, result)
             }
             Effect::List { request, dir } => {
                 let names = self.files.keys().filter_map(|p| p.strip_prefix(&dir).ok());

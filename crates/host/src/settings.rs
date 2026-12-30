@@ -4,8 +4,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use constants::editing::WRAP_COLUMN_MAX;
-use editor::Options;
+use editor::{Options, Setting};
 use serde_json::{Map, Value};
 
 use crate::files;
@@ -66,31 +65,11 @@ impl Settings {
 
     /// 1 項目を入れる。値が合わなければ `None`。
     fn set(&mut self, key: &str, value: &Value) -> Option<()> {
-        let o = &mut self.options;
-        let flag = match key {
-            "caseSensitiveSearch" => Some(&mut o.case_sensitive_search),
-            "clipboardIntegration" => Some(&mut o.clipboard_integration),
-            "electricPairMode" => Some(&mut o.electric_pair),
-            "electricIndentMode" => Some(&mut o.electric_indent),
-            "killRegionDwim" => Some(&mut o.kill_region_dwim),
-            "lineNumberMode" => Some(&mut o.line_numbers),
-            "lineWrapping" => Some(&mut o.line_wrapping),
-            "autoFillMode" => Some(&mut o.auto_fill),
-            "hlLineMode" => Some(&mut o.highlight_line),
-            "showParenMode" => Some(&mut o.show_paren),
-            _ => None,
-        };
-        if let Some(flag) = flag {
-            *flag = value.as_bool()?;
-            return Some(());
+        if let Some(setting) = Setting::find(key) {
+            return setting.set(&mut self.options, value);
         }
-        let count = |max: u64| value.as_u64().filter(|n| (1..=max).contains(n)).map(|n| n as usize);
         let path = || value.as_str().map(|s| (!s.trim().is_empty()).then(|| PathBuf::from(s.trim())));
         match key {
-            "wrapColumn" => o.wrap_column = count(WRAP_COLUMN_MAX as u64)?,
-            "tabWidth" => o.tab_width = count(16)?,
-            "maxUndoLimit" => o.max_undo = count(100_000)?,
-            "killRingMax" => o.kill_ring_max = count(10_000)?,
             "fontSize" => self.font_size = value.as_f64().filter(|n| FONT_SIZES.contains(n))? as f32,
             "fontFamily" => self.fonts = parse_fonts(value.as_str()?),
             "theme" => self.theme = value.as_str()?.to_owned(),

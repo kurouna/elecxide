@@ -17,6 +17,7 @@ mod rectangle;
 mod register;
 mod replace;
 mod search;
+mod settings;
 mod typing;
 mod window;
 
@@ -76,7 +77,9 @@ pub struct Catalog {
 
 impl Default for Catalog {
     fn default() -> Self {
-        Self { commands: BUILT_IN.iter().copied().flatten().map(|c| (c.name, c)).collect() }
+        let mut commands: BTreeMap<_, _> = settings::COMMANDS.iter().map(|c| (c.name, c)).collect();
+        commands.extend(BUILT_IN.iter().copied().flatten().map(|c| (c.name, c)));
+        Self { commands }
     }
 }
 

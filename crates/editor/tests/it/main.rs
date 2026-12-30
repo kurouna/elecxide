@@ -16,6 +16,7 @@ mod motion;
 mod rectangle;
 mod replace;
 mod search;
+mod settings;
 mod undo;
 mod windows;
 mod wrap;
