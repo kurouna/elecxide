@@ -78,7 +78,8 @@ proptest! {
 /// 後ろ向きでも、時間は行の長さに比例する。長さを 16 倍にして、2 乗 (256 倍) にはならないことを見る。
 #[test]
 fn backward_regexps_take_linear_time() {
-    for (pattern, ends) in [("a.*", ""), ("a.*b", ""), (r"\w+$", "a\n")] {
+    // 最後の 1 つは、一致が探す所の終わりをまたぐ
+    for (pattern, ends) in [("a.*", ""), ("a.*b", ""), (r"\w+$", "a\n"), ("a.*b|c", "cb")] {
         let pattern = Pattern::regexp(pattern, true).unwrap();
         let time = |len: usize| {
             let t = Text::from("a".repeat(len) + ends);
@@ -93,26 +94,78 @@ fn backward_regexps_take_linear_time() {
     assert_eq!(Pattern::regexp("a.*", true).unwrap().find_backward(&t, t.len()), Some(99_999..100_000));
 }
 
+/// 探す所の終わりをまたぐ一致があっても、その手前で終わる一致を見つける。終わりの条件は、その先の文字を見て決める。
+#[test]
+fn a_match_across_the_limit_hides_nothing() {
+    let long = "a".repeat(20) + "cb";
+    for (s, pattern, before, wanted) in [
+        ("abac", "a.*a|b.*$|a", 3, Some(2..3)),
+        (&long, "a.*b|c", 21, Some(20..21)),
+        ("ab", "a$|a", 1, Some(0..1)),
+        ("ab", "a$", 1, None),
+        ("a\nb", "a$", 1, Some(0..1)),
+        ("ab", r"a\b", 1, None),
+        ("ab", r"a\B", 1, Some(0..1)),
+        ("a", r"a\B", 1, None),
+        ("a\n", r"a\z", 1, None),
+        ("a", r"a\z", 1, Some(0..1)),
+        // 注釈で終わる式
+        ("aab", "(?x) a # note", 2, Some(1..2)),
+        // 選ぶ順は、式に書いた順のまま
+        ("xabc", "abc|ab|a", 3, Some(1..3)),
+    ] {
+        let found = Pattern::regexp(pattern, true).unwrap().find_backward(&Text::from(s), before);
+        assert_eq!(found, wanted, "{pattern} in {s:?} before {before}");
+    }
+}
+
+const PATTERNS: &[&str] = &[
+    "a",
+    "a+",
+    "a.*",
+    "a*",
+    "ab|b",
+    r"\bab?",
+    r"\Bb",
+    "^a",
+    "b$",
+    r"a\s+b",
+    "(?s)a.*b",
+    "",
+    "a.*a|b.*$|a",
+    r"a.*b\b|a\B",
+    r"a\z|b",
+];
+
 proptest! {
     /// 後ろ向きは、`before` 以前に終わる一致のうち、いちばん後ろで始まるもの。
     #[test]
     fn backward_regexps_find_the_nearest_start(
         s in "[ab \n漢]{0,30}",
-        far in 0usize..3,
-        pattern in prop::sample::select(vec!["a", "a+", "a.*", "a*", "ab|b", r"\bab?", r"\Bb", "^a", "b$", r"a\s+b", "(?s)a.*b", ""]),
+        far in prop::sample::select(vec![0usize, 0, 0, 0, 0, 0, 0, 1, 2]),
+        pattern in prop::sample::select(PATTERNS),
         before in 0usize..100,
     ) {
         // 窓より手前にしか一致が無いこともある
         let s = s + &"-".repeat(far * SCAN_WINDOW_BYTES);
         let t = Text::from(s.clone());
         let before = if far > 0 { t.len() } else { t.floor(before) };
-        // `before` のある行より先の行は、無いものとする
-        let end = s[before..].find('\n').map_or(s.len(), |i| before + i + 1);
-        let s = &s[..end];
-        let regex = regex::RegexBuilder::new(pattern).multi_line(true).build().unwrap();
-        let near = s.char_indices().map(|(i, _)| i).chain([s.len()]).filter(|i| *i < 100 || *i + 1 >= s.len());
-        let mut starts = near.filter_map(|i| regex.find_at(s, i).filter(|m| m.start() == i && m.end() <= before));
-        let wanted = starts.next_back().map(|m| m.range());
-        prop_assert_eq!(Pattern::regexp(pattern, true).unwrap().find_backward(&t, before), wanted);
+        let found = Pattern::regexp(pattern, true).unwrap().find_backward(&t, before);
+        // 始まりと終わりの組を、1 つずつ確かめる。終わりのすぐ後ろまでの本文で、そこで終わる一致だけを見る
+        let build = |p: String| regex::RegexBuilder::new(&p).multi_line(true).build().unwrap();
+        let (inside, at_end) = (build(format!(r"(?:{pattern})(?s:.)\z")), build(format!(r"(?:{pattern})\z")));
+        let is_match = |start: usize, end: usize| {
+            let (regex, end) = s[end..].chars().next().map_or((&at_end, end), |c| (&inside, end + c.len_utf8()));
+            regex.find_at(&s[..end], start).is_some_and(|m| m.start() == start)
+        };
+        // 足した `-` の並びでは、終わりだけを見る
+        let last = t.len() - far * SCAN_WINDOW_BYTES;
+        let places: Vec<_> = (0..=before).rev().filter(|i| s.is_char_boundary(*i) && (*i <= last || *i == before)).collect();
+        let ends = |start: usize| places.iter().copied().filter(move |end| *end >= start);
+        let nearest = places.iter().copied().find(|start| ends(*start).any(|end| is_match(*start, end)));
+        prop_assert_eq!(found.as_ref().map(|m| m.start), nearest);
+        if let Some(m) = found {
+            prop_assert!(m.end <= before && is_match(m.start, m.end), "{:?}", m);
+        }
     }
 }

@@ -1,4 +1,6 @@
 //! 検索。文字列は本文を流し読みし、正規表現は、前向きなら残りの本文を 1 つにつないで、後ろ向きなら後ろから少しずつ広げて探す。
+//!
+//! 後ろ向きの検索では、探す所をまたぐ一致が、中で終わる一致を隠さないようにする ([`Pattern::inside`])。
 
 use std::ops::Range;
 
@@ -6,9 +8,6 @@ use constants::text::SCAN_WINDOW_BYTES;
 use regex::{Captures, Regex, RegexBuilder};
 
 use crate::Text;
-
-/// 後ろ向きの検索で、届かない一致の中を調べ直す量。渡した文字の長さの倍数。
-const RETRIES: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
@@ -38,29 +37,40 @@ pub fn is_case_sensitive(query: &str, always: bool) -> bool {
 #[derive(Clone, Debug)]
 pub struct Pattern {
     regex: Regex,
+    /// 式の後ろに「何か 1 文字」を足したもの。探す所の次の 1 文字まで渡せば、探す所の中で終わる一致だけが見つかり、しかも
+    /// `$` や `\b` は次の文字を見て決まる。
+    inside: Regex,
     /// 一致の長さの上限 (バイト)。文字列の検索だけが持ち、これがあれば流し読みできる。
     max_len: Option<usize>,
 }
 
 impl Pattern {
     pub fn literal(query: &str, always_case_sensitive: bool) -> Self {
-        let regex = RegexBuilder::new(&regex::escape(query))
-            .case_insensitive(!is_case_sensitive(query, always_case_sensitive))
-            .size_limit(usize::MAX)
-            .build();
-        #[expect(clippy::expect_used, reason = "エスケープした文字列は必ず正しい式になる")]
-        let regex = regex.expect("escaped literal");
+        let ignores_case = !is_case_sensitive(query, always_case_sensitive);
         // 大文字と小文字で長さの違う文字 (İ など) があるので、1 文字の最大の長さで見積もる
-        Self { regex, max_len: Some(query.chars().count() * char::MAX_LEN_UTF8) }
+        let max_len = Some(query.chars().count() * char::MAX_LEN_UTF8);
+        let query = regex::escape(query);
+        let build = |pattern: &str| {
+            let mut builder = RegexBuilder::new(pattern);
+            let regex = builder.case_insensitive(ignores_case).size_limit(usize::MAX).build();
+            #[expect(clippy::expect_used, reason = "エスケープした文字列は必ず正しい式になる")]
+            regex.expect("escaped literal")
+        };
+        Self { regex: build(&query), inside: build(&followed(&query)), max_len }
     }
 
     pub fn regexp(pattern: &str, always_case_sensitive: bool) -> Result<Self, PatternError> {
-        RegexBuilder::new(pattern)
-            .case_insensitive(!is_case_sensitive(pattern, always_case_sensitive))
-            .multi_line(true)
-            .build()
-            .map(|regex| Self { regex, max_len: None })
-            .map_err(|e| PatternError(first_reason(&e)))
+        let ignores_case = !is_case_sensitive(pattern, always_case_sensitive);
+        let build = |pattern: &str| {
+            RegexBuilder::new(pattern).case_insensitive(ignores_case).multi_line(true).build()
+        };
+        let make = || {
+            let regex = build(pattern)?;
+            // `(?x)` の注釈で終わる式は、改行しないと、後ろに足したものまで注釈になる
+            let inside = build(&followed(pattern)).or_else(|_| build(&followed(&format!("{pattern}\n"))))?;
+            Ok(Self { regex, inside, max_len: None })
+        };
+        make().map_err(|e| PatternError(first_reason(&e)))
     }
 
     pub fn is_regexp(&self) -> bool {
@@ -120,31 +130,11 @@ impl Pattern {
         }
     }
 
-    /// `before` 以前に終わる最後の一致。
+    /// `before` 以前に終わる一致のうち、いちばん後ろで始まるもの。後ろから、読む所を倍にしながら探す。
     pub fn find_backward(&self, text: &Text, before: usize) -> Option<Match> {
         let before = text.floor(before);
-        let Some(max_len) = self.max_len else {
-            return self.find_backward_regexp(text, before);
-        };
-        let mut end = before;
-        loop {
-            let start = text.floor(end.saturating_sub(SCAN_WINDOW_BYTES.max(max_len * 2)));
-            let window = text.slice(start..end);
-            if let Some(m) = self.last_in(&window, 0, end - start) {
-                return Some(start + m.start..start + m.end);
-            }
-            if start == 0 {
-                return None;
-            }
-            end = text.ceil(start + max_len);
-        }
-    }
-
-    /// 後ろから、読む所を倍にしながら探す。`$` のように後ろの文字を見る式のために、`before` のある行の終わりまで渡す。
-    /// その先の行は無いものとする。
-    fn find_backward_regexp(&self, text: &Text, before: usize) -> Option<Match> {
-        let end = text.ceil(text.line_range(text.line_of(before)).end + 1);
-        let mut size = SCAN_WINDOW_BYTES;
+        let end = text.ceil(before + 1);
+        let mut size = SCAN_WINDOW_BYTES.max(self.max_len.unwrap_or(0) * 2);
         loop {
             let from = text.floor(before.saturating_sub(size));
             let start = with_context(text, from);
@@ -160,39 +150,35 @@ impl Pattern {
     }
 
     /// `from` 以後に始まり `limit` 以前に終わる一致のうち、いちばん後ろで始まるもの。重なる一致も見る。
+    /// `s` は、`limit` の次の 1 文字までの本文。
     ///
-    /// 始まりを 1 文字ずつずらして探し直すと、行末まで伸びる式で長さの 2 乗の時間が掛かる。重ならない一致をたどってから、
-    /// 最後の一致の中だけを二分して探す。
+    /// 始まりを 1 文字ずつずらして探し直すと、行末まで伸びる式で長さの 2 乗の時間が掛かる。「ここから後ろに一致があるか」は、
+    /// 後ろへ行くほど無くなる一方なので、二分して探せる。
     fn last_in(&self, s: &str, from: usize, limit: usize) -> Option<Match> {
-        let next = |at: usize| s[at..].chars().next().map(|c| at + c.len_utf8());
-        // `limit` をまたぐ一致の中に、短い一致があることもある。調べ直すのは、読んだ量の数倍まで
-        let mut budget = s.len() * RETRIES;
-        let (mut last, mut at) = (None, Some(from));
-        while let Some(m) = at.and_then(|at| self.regex.find_at(s, at)).filter(|m| m.start() <= limit) {
-            if m.end() <= limit {
-                last = Some(m.range());
-                at = if m.is_empty() { next(m.end()) } else { Some(m.end()) };
-                continue;
-            }
-            let Some(left) = budget.checked_sub(m.len()) else { break };
-            (budget, at) = (left, next(m.start()));
-        }
-        let mut last = last?;
-        let mut end = last.end;
-        let mut start = next(last.start).unwrap_or(end);
-        let mut middle = start;
+        let (regex, extra) = if s.len() > limit { (&self.inside, s.len() - limit) } else { (&self.regex, 0) };
+        let find = |at: usize| {
+            let m = regex.find_at(s, at)?;
+            let end = if extra == 0 { m.end() } else { s.floor_char_boundary(m.end() - 1) };
+            Some(m.start()..end)
+        };
+        // 終わりの次は、終わりより後ろの番号にして、二分を終わらせる
+        let next = |at: usize| s.ceil_char_boundary(at + 1).max(at + 1);
+        let mut last = find(from)?;
+        let (mut start, mut end) = (next(last.start), next(limit));
         while start < end {
-            let found = self.regex.find_at(s, middle).filter(|m| m.start() < end && m.end() <= limit);
-            if let Some(m) = found {
-                last = m.range();
-                start = next(m.start()).unwrap_or(end);
-            } else {
-                end = middle;
+            let middle = s.floor_char_boundary(start.midpoint(end)).max(start);
+            match find(middle).filter(|m| m.start <= limit) {
+                Some(m) => (start, last) = (next(m.start), m),
+                None => end = middle,
             }
-            middle = s.floor_char_boundary(start.midpoint(end.max(start)));
         }
         Some(last)
     }
+}
+
+/// 後ろに、何か 1 文字が続く所。
+fn followed(pattern: &str) -> String {
+    format!("(?:{pattern})(?s:.)")
 }
 
 /// `at` の 1 文字前。`^` や `\b` のように前の文字を見る式のために、そこから渡す。
