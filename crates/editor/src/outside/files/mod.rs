@@ -108,6 +108,8 @@ pub(crate) struct Files {
     pause: Option<(u64, Request)>,
     /// 書き終わるのを待って終了する。
     quitting: Option<Quitting>,
+    /// 書けなかった保存の数。書き終わるのを待つものは、始めたときの数と比べて、書けたかを知る。
+    pub(crate) failures: u64,
 }
 
 impl Files {
@@ -127,6 +129,12 @@ impl Files {
     /// 無くなるバッファについて尋ねるのをやめる。書いている途中のものは、書き終える。
     pub fn forget(&mut self, id: BufferId) {
         self.conflicts.retain(|(owner, _)| *owner != id);
+    }
+
+    /// 頼まれた保存ができなかった。それを待っていたことは、もうしない。
+    fn save_failed(&mut self) {
+        self.failures += 1;
+        self.cancel_quit();
     }
 
     pub fn cancel_quit(&mut self) {

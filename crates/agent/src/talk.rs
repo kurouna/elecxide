@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use document::Block;
 
 use crate::{
     Choice, Event, Knob, Place, Question, Rest, Speaker, Step, ToolChange, ToolContent, ToolKind, ToolState,
@@ -13,7 +15,7 @@ use crate::{
 pub struct Talk {
     /// 仕事をするフォルダ。中のファイルは、ここからの名前で見せる。
     pub root: PathBuf,
-    entries: Vec<Arc<Entry>>,
+    pub(crate) entries: Vec<Arc<Item>>,
     /// 標準と違う見せ方にした所。
     folds: BTreeSet<usize>,
     pub plan: Vec<Step>,
@@ -22,8 +24,51 @@ pub struct Talk {
     pub usage: Option<(u64, u64)>,
     pub sign_in: Vec<Choice>,
     /// 仕事が終わったら送る依頼。
-    pub queue: VecDeque<String>,
+    queue: VecDeque<Queued>,
+    /// 最後に待たせた依頼の番号。
+    last_queued: u64,
     pub state: State,
+}
+
+/// 待たせている依頼。並びは送るたびにずれるので、番号で指す。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Queued {
+    pub id: u64,
+    pub text: String,
+}
+
+/// 会話の 1 項目と、それを見せる形。届くたびに会話の全部を組み直さないよう、組んだものは取っておく。
+#[derive(Debug)]
+pub(crate) struct Item {
+    pub entry: Entry,
+    /// 開いた形と、畳んだ形。
+    pub drawn: [OnceLock<Vec<Block>>; 2],
+}
+
+impl Item {
+    fn new(entry: Entry) -> Arc<Self> {
+        Arc::new(Self { entry, drawn: Default::default() })
+    }
+
+    /// 変える。裏に渡した写しがあれば、それから離れる。
+    fn change(item: &mut Arc<Self>) -> &mut Entry {
+        let item = Arc::make_mut(item);
+        item.drawn = Default::default();
+        &mut item.entry
+    }
+}
+
+impl Clone for Item {
+    /// 変えるために写すので、見せる形は写さない。
+    fn clone(&self) -> Self {
+        Self { entry: self.entry.clone(), drawn: Default::default() }
+    }
+}
+
+impl PartialEq for Item {
+    fn eq(&self, other: &Self) -> bool {
+        self.entry == other.entry
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -61,6 +106,7 @@ pub struct Tool {
     pub kind: ToolKind,
     pub state: ToolState,
     pub command: Option<String>,
+    pub input: Option<String>,
     pub places: Vec<Place>,
     pub content: Vec<ToolContent>,
     /// 答えを待っている問い。
@@ -76,6 +122,7 @@ impl Tool {
         put(&mut self.kind, change.kind);
         put(&mut self.state, change.state);
         put(&mut self.command, change.command.map(Some));
+        put(&mut self.input, change.input.map(Some));
         put(&mut self.places, change.places);
         put(&mut self.content, change.content);
     }
@@ -83,7 +130,7 @@ impl Tool {
 
 impl Talk {
     pub fn entries(&self) -> impl Iterator<Item = &Entry> {
-        self.entries.iter().map(|entry| &**entry)
+        self.entries.iter().map(|item| &item.entry)
     }
 
     /// 仕事の途中。
@@ -91,12 +138,13 @@ impl Talk {
         matches!(self.state, State::Working | State::Stopping)
     }
 
-    /// 答えを待っている、いちばん古い問い。
-    pub fn question(&self) -> Option<&Question> {
-        self.entries().find_map(|entry| match entry {
-            Entry::Tool(tool) => tool.questions.first(),
-            _ => None,
-        })
+    /// 答えを待っている問い。会話に並ぶ順。
+    pub fn questions(&self) -> impl Iterator<Item = &Question> {
+        self.entries().flat_map(|entry| if let Entry::Tool(tool) = entry { &tool.questions[..] } else { &[] })
+    }
+
+    pub fn is_asking(&self) -> bool {
+        self.questions().next().is_some()
     }
 
     pub fn is_folded(&self, entry: usize) -> bool {
@@ -110,12 +158,12 @@ impl Talk {
     }
 
     pub fn note(&mut self, text: impl Into<String>) {
-        self.entries.push(Arc::new(Entry::Note(text.into())));
+        self.entries.push(Item::new(Entry::Note(text.into())));
     }
 
     /// 依頼を送った。
     pub fn asked(&mut self, text: String) {
-        self.entries.push(Arc::new(Entry::Said { who: Speaker::User, message: None, text }));
+        self.entries.push(Item::new(Entry::Said { who: Speaker::User, message: None, text }));
         // 前の仕事の計画は、もう進まない
         self.plan.clear();
         self.state = State::Working;
@@ -131,6 +179,33 @@ impl Talk {
         true
     }
 
+    /// やめるよう頼んだ。問いの答えは、もう待たれていない。
+    pub fn stopping(&mut self) {
+        self.tools().for_each(|tool| tool.questions.clear());
+        self.state = State::Stopping;
+    }
+
+    pub fn queue(&self) -> impl ExactSizeIterator<Item = &Queued> {
+        self.queue.iter()
+    }
+
+    /// 手が空いたら送る。
+    pub fn enqueue(&mut self, text: String) {
+        self.last_queued += 1;
+        self.queue.push_back(Queued { id: self.last_queued, text });
+    }
+
+    /// 次に送るもの。
+    pub fn dequeue(&mut self) -> Option<String> {
+        self.queue.pop_front().map(|queued| queued.text)
+    }
+
+    /// 番号のものを取り戻す。もう送っていれば `None`。
+    pub fn unqueue(&mut self, id: u64) -> Option<String> {
+        let at = self.queue.iter().position(|queued| queued.id == id)?;
+        self.queue.remove(at).map(|queued| queued.text)
+    }
+
     /// 話せなくなった。待っていたものは、もう来ない。
     pub fn end(&mut self) {
         self.settle();
@@ -140,9 +215,9 @@ impl Talk {
 
     /// 書き換えると、裏へ渡した写しから離れる。触るのは、終わっていないものだけにする。
     fn tools(&mut self) -> impl Iterator<Item = &mut Tool> {
-        let is_open = |entry: &Arc<Entry>| matches!(&**entry, Entry::Tool(t) if !t.questions.is_empty() || matches!(t.state, ToolState::Waiting | ToolState::Running));
+        let is_open = |item: &Arc<Item>| matches!(&item.entry, Entry::Tool(t) if !t.questions.is_empty() || matches!(t.state, ToolState::Waiting | ToolState::Running));
         self.entries.iter_mut().filter(move |entry| is_open(entry)).filter_map(|entry| {
-            match Arc::make_mut(entry) {
+            match Item::change(entry) {
                 Entry::Tool(tool) => Some(tool),
                 _ => None,
             }
@@ -174,7 +249,7 @@ impl Talk {
             Event::Plan(plan) => self.plan = plan,
             Event::Asked(question) => {
                 let tool = self.tool(question.tool.clone());
-                if let Entry::Tool(tool) = Arc::make_mut(&mut self.entries[tool]) {
+                if let Entry::Tool(tool) = Item::change(&mut self.entries[tool]) {
                     tool.questions.push(question);
                 }
             }
@@ -198,23 +273,23 @@ impl Talk {
 
     fn said(&mut self, who: Speaker, message: Option<String>, text: String) {
         let is_same = |entry: &Entry| matches!(entry, Entry::Said { who: w, message: m, .. } if *w == who && *m == message);
-        if let Some(last) = self.entries.last_mut().filter(|last| is_same(last))
-            && let Entry::Said { text: before, .. } = Arc::make_mut(last)
+        if let Some(last) = self.entries.last_mut().filter(|last| is_same(&last.entry))
+            && let Entry::Said { text: before, .. } = Item::change(last)
         {
             return before.push_str(&text);
         }
-        self.entries.push(Arc::new(Entry::Said { who, message, text }));
+        self.entries.push(Item::new(Entry::Said { who, message, text }));
     }
 
     /// 無ければ加える。会話の中の番号を返す。
     fn tool(&mut self, change: ToolChange) -> usize {
-        let is_same = |entry: &Arc<Entry>| matches!(&**entry, Entry::Tool(tool) if tool.id == change.id);
+        let is_same = |item: &Arc<Item>| matches!(&item.entry, Entry::Tool(tool) if tool.id == change.id);
         let at = self.entries.iter().rposition(is_same).unwrap_or_else(|| {
             let tool = Tool { id: change.id.clone(), ..Tool::default() };
-            self.entries.push(Arc::new(Entry::Tool(tool)));
+            self.entries.push(Item::new(Entry::Tool(tool)));
             self.entries.len() - 1
         });
-        if let Entry::Tool(tool) = Arc::make_mut(&mut self.entries[at]) {
+        if let Entry::Tool(tool) = Item::change(&mut self.entries[at]) {
             tool.take(change);
         }
         at

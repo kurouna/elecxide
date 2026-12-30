@@ -325,6 +325,7 @@ impl Harness {
                     | Effect::Start(
                         _,
                         Task::ListDir { .. }
+                        | Task::Project { .. }
                         | Task::Stat(_)
                         | Task::Load { .. }
                         | Task::Git { .. }

@@ -67,7 +67,7 @@ impl Editor {
         prefix: Option<Prefix>,
         given: Vec<String>,
     ) -> Result<Vec<String>, String> {
-        let subject = self.subject();
+        let subject = self.subject_of(command);
         let mut args = Vec::with_capacity(given.len());
         for value in given {
             let arg = command.args.get(args.len());
@@ -201,7 +201,7 @@ impl Editor {
         }
         let Minibuffer { command, prefix, mut args, subject, .. } = mb;
         args.push(value);
-        self.run_on(subject, command, prefix, args, host);
+        self.go_on(subject, command, prefix, args, host);
     }
 
     /// 履歴をたどる。`older` なら古い方へ。

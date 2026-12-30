@@ -4,7 +4,8 @@ use ::agent::{Knob, Order as Wish};
 use serde_json::json;
 use settings::Setting;
 
-use super::{NOT_RUNNING, PANEL, SET_OPTION, names};
+use super::launch::connections;
+use super::{NOT_RUNNING, PANEL, SET_OPTION};
 use crate::command::{
     Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, NOTHING, Picker, Source,
 };
@@ -27,16 +28,19 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[ArgSpec::new(
         Source::Pick(&Picker {
             history: "",
-            candidates: |ask, typed| matching(names(ask.editor.settings()), typed),
+            candidates: |ask, typed| {
+                let all = connections(ask.editor.settings());
+                matching(all.iter().map(|(name, _)| *name), typed)
+            },
             accepts: Accepts::One,
             select: NOTHING,
         }),
         |ask| format!("Agent (now {}): ", ask.editor.settings().agent),
     )
     .about(|e, name| {
-        let known = ::agent::PRESETS.iter().find(|p| p.name == name).map(|p| p.line);
-        let line = e.settings().agents.get(name).map(String::as_str).or(known);
-        [line.unwrap_or_default().into(), String::new()]
+        let all = connections(e.settings());
+        let meant = all.iter().find(|(known, _)| *known == name);
+        [meant.map(|(_, connection)| connection.about().to_owned()).unwrap_or_default(), String::new()]
     })]),
     CommandSpec::new(SET_OPTION, "Choose the model, mode or another option of the coding agent", NONE, set)
         .args(&[
@@ -118,7 +122,7 @@ impl Editor {
     ) -> Vec<(&'static str, String)> {
         // 答えを待っている間は、答え方のほうを見せる
         let agent = self.features.agent.as_ref();
-        let agent = agent.filter(|a| a.composer == buffer && a.talk.question().is_none());
+        let agent = agent.filter(|a| a.composer == buffer && !a.talk.is_asking());
         agent.iter().flat_map(|a| &a.talk.knobs).map(|k| (SET_OPTION, k.shown().to_owned())).collect()
     }
 

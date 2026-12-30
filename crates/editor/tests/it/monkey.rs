@@ -197,13 +197,12 @@ fn answer_tasks(h: &mut Harness) {
             }
             Task::Agent { .. } => {
                 let tool = ToolChange { id: "t".into(), ..ToolChange::default() };
-                let answer = |allows: bool| agent::Answer {
-                    id: allows.to_string(),
-                    name: "a".into(),
-                    allows,
-                    is_lasting: false,
-                };
-                let question = Question { id: 1, tool, answers: vec![answer(true), answer(false)] };
+                let answer = |id: &str, kind| agent::Answer { id: id.into(), name: "a".into(), kind };
+                let answers = vec![
+                    answer("y", agent::AnswerKind::AllowOnce),
+                    answer("n", agent::AnswerKind::RejectOnce),
+                ];
+                let question = Question { id: 1, tool, answers };
                 let text = "# a\n[b](c)".to_owned();
                 let said = Event::Said { who: Speaker::Agent, message: None, text };
                 let is_working = h.effects.iter().any(|e| matches!(e, Effect::Tell(_, Order::Agent(_))));

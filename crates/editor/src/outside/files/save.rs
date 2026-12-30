@@ -93,7 +93,7 @@ impl Editor {
             // もう無いバッファのことは尋ねない
             Err(SaveError::Conflict) if self.buffers.get(id).is_none() => "it changed on disk".into(),
             Err(SaveError::Conflict) => {
-                self.files.cancel_quit();
+                self.files.save_failed();
                 self.files.quiet_at = Some(typed);
                 return self.files.conflicts.push_back((id, path));
             }
@@ -104,7 +104,7 @@ impl Editor {
             }
             Err(SaveError::Other(reason)) => reason,
         };
-        self.files.cancel_quit();
+        self.files.save_failed();
         self.echo(format!("Not saved: {shown}: {reason}"));
     }
 

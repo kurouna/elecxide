@@ -2,8 +2,8 @@
 
 use acp::Client;
 use agent::{
-    Act, Answer, Change, Driver, Event, Order, Place, Rest, Speaker, StepState, ToolContent, ToolKind,
-    ToolState,
+    Act, Answer, AnswerKind, Change, Driver, Event, Order, Place, Rest, Speaker, StepState, ToolContent,
+    ToolKind, ToolState,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -142,7 +142,8 @@ fn signing_in_comes_before_the_session() {
     );
     assert_eq!(peer.tell(Order::SignIn("browser".into()))["params"], json!({ "methodId": "browser" }));
     peer.fail(json!({ "code": 1, "message": "Closed" }));
-    assert_eq!(peer.events.pop(), Some(Event::Failed("Closed".into())), "もう 1 度選べる");
+    assert!(matches!(peer.events.pop(), Some(Event::SignIn(all)) if all == methods), "もう 1 度選べる");
+    assert_eq!(peer.events.pop(), Some(Event::Failed("Closed".into())));
     peer.tell(Order::SignIn("browser".into()));
     peer.reply(json!({}));
     assert_eq!(peer.last()["method"], "session/new");
@@ -192,10 +193,10 @@ fn the_answer_goes_back_under_the_agents_own_number() {
             (question.tool.kind, question.tool.command.as_deref()),
             (Some(ToolKind::Run), Some("cargo test"))
         );
-        let kinds = |a: &Answer| (a.allows, a.is_lasting);
+        let kinds = |a: &Answer| a.kind;
         assert_eq!(
             question.answers.iter().map(kinds).collect::<Vec<_>>(),
-            [(true, false), (true, true), (false, false)]
+            [AnswerKind::AllowOnce, AnswerKind::AllowAlways, AnswerKind::RejectOnce]
         );
         let reply = peer.tell(Order::Answer { question: question.id, answer: "yes".into() }).clone();
         assert_eq!(
@@ -263,7 +264,7 @@ fn the_uses_of_tools_are_read() {
     assert_eq!((tool.kind, tool.state), (Some(ToolKind::Edit), Some(ToolState::Waiting)));
     let place = |path: &str, line| Place { path: path.into(), line };
     assert_eq!(tool.places, Some(vec![place("/work/a.rs", Some(2)), place("/work/b.rs", None)]));
-    let change = Change { path: "/work/a.rs".into(), old: None, new: "x".into() };
+    let change = Change::new("/work/a.rs", None, "x");
     assert_eq!(tool.content, Some(vec![ToolContent::Change(change), ToolContent::Text("ok".into())]));
     let [Event::Tool(tool)] = &peer
         .update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "t", "status": "completed" }))[..]
@@ -345,6 +346,51 @@ fn unknown_things_do_not_stop_the_talk() {
     assert_eq!(peer.events, [], "ほかの会話のもの");
     let acts = ["npm warn deprecated", "", "[]", "3", "{}"].map(|line| peer.client.hear(line));
     assert!(acts.iter().all(Vec::is_empty));
+}
+
+/// 許可を求める道具に渡すものは、`command` のほかも、引数の区切りも、省かずに伝える。
+#[test]
+fn everything_passed_to_a_tool_is_read() {
+    let mut peer = Peer::ready(session());
+    let mut read = |input: Value| {
+        let call =
+            json!({ "sessionUpdate": "tool_call", "toolCallId": "t", "title": "x", "rawInput": input });
+        let [Event::Tool(tool)] = &peer.update(call)[..] else { panic!() };
+        (tool.command.clone(), tool.input.clone())
+    };
+    let (command, input) = read(json!({ "command": ["rm", "a b", "", "日本"], "cwd": "/etc" }));
+    assert_eq!(command.as_deref(), Some(r#"rm "a b" "" 日本"#));
+    assert!(input.is_some_and(|input| input.contains("/etc") && !input.contains("rm")));
+    assert_eq!(read(json!({ "command": "ls", "description": "List" })), (Some("ls".into()), None));
+    assert!(read(json!({ "to": "someone" })).1.is_some_and(|input| input.contains("someone")));
+    assert_eq!((read(json!({})), read(Value::Null)), ((None, None), (None, None)));
+}
+
+/// 意味の分からない答えを、断りとも許しとも読まない。
+#[test]
+fn an_unknown_kind_of_answer_stays_unknown() {
+    let mut peer = Peer::ready(session());
+    peer.tell(Order::Say("x".into()));
+    let options =
+        json!([{ "optionId": "a", "name": "A", "kind": "allow_forever" }, { "optionId": "b", "name": "B" }]);
+    let params =
+        json!({ "sessionId": session()["sessionId"], "toolCall": { "toolCallId": "t" }, "options": options });
+    peer.say(json!({ "jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": params }));
+    let Some(Event::Asked(question)) = peer.events.pop() else { panic!("{:?}", peer.events) };
+    assert_eq!(question.answers.iter().map(|a| a.kind).collect::<Vec<_>>(), [AnswerKind::Other; 2]);
+}
+
+#[test]
+fn a_sign_in_that_runs_out_is_asked_for_again() {
+    let mut peer = Peer::new();
+    peer.reply(json!({ "protocolVersion": 1, "authMethods": [{ "id": "web", "name": "Log in" }] }));
+    peer.reply(session());
+    peer.tell(Order::Say("x".into()));
+    peer.fail(json!({ "code": -32000, "message": "Expired" }));
+    assert!(matches!(
+        &peer.events[peer.events.len() - 2..],
+        [Event::Rested(Rest::CutShort(_)), Event::SignIn(_)]
+    ));
 }
 
 fn any_json() -> impl Strategy<Value = Value> {

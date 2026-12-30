@@ -73,7 +73,7 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 
 ## まだ無いもの
 
-`grep-query-replace`、PDF、翻訳、AI エージェント、プラグイン、UTF-32、同時に起動した窓どうしでの `state.json` の統合、migemo、shunti、Mozc の設定画面、マクロの演出。
+`grep-query-replace`、PDF、翻訳、プラグイン、UTF-32、同時に起動した窓どうしでの `state.json` の統合、migemo、shunti、Mozc の設定画面、マクロの演出。
 
 ## テスト
 

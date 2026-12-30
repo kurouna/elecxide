@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use ::agent::Connection;
 use compare::Comparison;
 use document::Tools;
 use editor::{FileList, Reply, Task};
@@ -43,7 +44,8 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             send(Reply::Compared(found), true);
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
-        Task::Agent { line, dir } => {
+        // 新しいつなぎ方は、ここで、つなぎ役と通り道を選ぶ
+        Task::Agent { connection: Connection::Acp { line }, dir } => {
             let mut client = acp::Client::new(dir.to_string_lossy(), CLIENT_NAME, env!("CARGO_PKG_VERSION"));
             agent::run(line, dir, &mut client, control, send);
         }

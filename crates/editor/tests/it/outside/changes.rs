@@ -99,7 +99,8 @@ fn a_change_while_checking_is_not_missed() {
     h.hold = true;
     touch(&mut h);
     touch(&mut h);
-    assert_eq!(h.held.len(), 1, "重ねては調べない");
+    let is_check = |e: &&Effect| matches!(e, Effect::Start(_, Task::Stat(_)));
+    assert_eq!(h.held.iter().filter(is_check).count(), 1, "重ねては調べない");
     h.reply();
     h.write("test.txt", "b");
     h.hold = true;

@@ -30,7 +30,7 @@ fn messages_wait_for_their_turn() {
         h.type_text(text).keys("Enter");
     }
     assert_eq!(told(&h), [say("a")]);
-    assert_eq!(talk(&h), "a\n\nNext  [remove]\n\nb\n\nNext  [remove]\n\nc\n\nWorking…");
+    assert_eq!(talk(&h), "a\n\nNext  [take back]\n\nb\n\nNext  [take back]\n\nc\n\nWorking…");
     hear(&mut h, vec![finished()]);
     assert_eq!(told(&h), [say("a"), say("b")]);
     hear(&mut h, vec![finished(), finished()]);

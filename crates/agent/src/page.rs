@@ -4,9 +4,10 @@ use constants::agent::{CLOSED_DIFF_LINES, OPEN_LINES};
 use document::{Block, Content, Document, Item, Rich};
 use style::Face;
 
-use crate::changes::show;
+use crate::changes::cut;
 use crate::{
     Change, Entry, Place, Press, Speaker, State, StepState, Talk, Tool, ToolContent, ToolKind, ToolState,
+    visible,
 };
 
 /// Markdown を読む所。
@@ -14,8 +15,14 @@ type Read<'a> = &'a dyn Fn(&str) -> Document;
 
 pub fn document(talk: &Talk, read: Read<'_>) -> Document {
     let mut page = Page { talk, read, blocks: Vec::new() };
-    for (i, entry) in talk.entries().enumerate() {
-        page.entry(i, entry);
+    for (i, item) in talk.entries.iter().enumerate() {
+        // 畳んだときと開いたときのほかは、項目だけで決まる
+        let drawn = item.drawn[usize::from(talk.is_folded(i))].get_or_init(|| {
+            let mut one = Page { talk, read, blocks: Vec::new() };
+            one.entry(i, &item.entry);
+            one.blocks
+        });
+        page.blocks.extend_from_slice(drawn);
     }
     page.plan();
     page.sign_in();
@@ -60,12 +67,12 @@ fn quiet(text: &str) -> Content {
 
 /// 名前を 1 行に収める。
 fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    visible(&text.split_whitespace().collect::<Vec<_>>().join(" ")).into_owned()
 }
 
 impl Page<'_> {
     fn add(&mut self, content: Content) {
-        self.blocks.push(Block::new(self.blocks.len(), content));
+        self.blocks.push(Block::new(0, content));
     }
 
     fn entry(&mut self, i: usize, entry: &Entry) {
@@ -132,7 +139,7 @@ impl Page<'_> {
         let title = title.strip_prefix(&format!("{} ", kind_name(tool.kind))).unwrap_or(&title);
         let title = if title.is_empty() { "…" } else { title };
         // 題は、エージェントの付けたもの。何をするのかは、下に出すコマンドと書き換えで分かる
-        let has_more = !tool.content.is_empty() || tool.command.is_some();
+        let has_more = !tool.content.is_empty() || tool.command.is_some() || tool.input.is_some();
         let mut line = if has_more { line.press(title, &Press::Fold(i)) } else { line.text(title, None) };
         for place in &tool.places {
             let name = self.place_name(place);
@@ -144,7 +151,13 @@ impl Page<'_> {
         }
         self.add(line.block());
         if let Some(command) = tool.command.as_ref().filter(|_| !is_folded) {
-            self.add(Content::Code { language: "sh".into(), text: command.clone(), spans: Vec::new() });
+            self.code("sh", command);
+        }
+        // 書き換えなら、違う所を見れば分かる
+        let shows = |c: &ToolContent| matches!(c, ToolContent::Change(change) if !change.is_same());
+        let is_change = tool.content.iter().any(shows);
+        if let Some(input) = tool.input.as_ref().filter(|_| !is_folded && !is_change) {
+            self.code("json", input);
         }
         for content in &tool.content {
             match content {
@@ -153,7 +166,7 @@ impl Page<'_> {
                     let is_named = matches!(&tool.places[..], [place] if place.path == change.path);
                     self.change(i, change, is_folded, is_named);
                 }
-                ToolContent::Text(text) if !is_folded => self.read(&cut(text)),
+                ToolContent::Text(text) if !is_folded => self.read(&beginning(text)),
                 ToolContent::Text(_) => {}
             }
         }
@@ -168,12 +181,22 @@ impl Page<'_> {
         }
     }
 
+    /// 省かずに見せる。見せないまま、許可を求めない。
+    fn code(&mut self, language: &str, text: &str) {
+        let text = visible(text).into_owned();
+        self.add(Content::Code { language: language.into(), text, spans: Vec::new() });
+    }
+
     /// 書き換えは、畳んでいても初めの方を見せる。何が変わったかは、いつも見えていてほしい。
     fn change(&mut self, i: usize, change: &Change, is_folded: bool, is_named: bool) {
-        let shown = show(change, if is_folded { CLOSED_DIFF_LINES } else { OPEN_LINES });
-        if shown.text.is_empty() {
+        if change.is_same() {
+            // 黙っていると、何を許すのか分からない
+            if !is_folded {
+                self.add(quiet("Nothing would change"));
+            }
             return;
         }
+        let shown = change.head(if is_folded { CLOSED_DIFF_LINES } else { OPEN_LINES });
         let place = Place { path: change.path.clone(), line: None };
         let open = Press::Open { path: change.path.clone(), line: None };
         if !is_named {
@@ -193,6 +216,7 @@ impl Page<'_> {
     fn place_name(&self, place: &Place) -> String {
         let path = place.path.strip_prefix(&self.talk.root).unwrap_or(&place.path);
         let name = path.to_string_lossy();
+        let name = visible(&name);
         place.line.map_or(name.to_string(), |line| format!("{name}:{}", line + 1))
     }
 
@@ -227,16 +251,16 @@ impl Page<'_> {
     }
 
     fn queue(&mut self) {
-        for (i, text) in self.talk.queue.iter().enumerate() {
-            let line =
-                Line::default().text("Next  ", Some(Face::Comment)).press("[remove]", &Press::Unqueue(i));
-            let said = Block::new(0, Content::Paragraph(Rich::plain(text.trim_end())));
+        for queued in self.talk.queue() {
+            let line = Line::default().text("Next  ", Some(Face::Comment));
+            let line = line.press("[take back]", &Press::Unqueue(queued.id));
+            let said = Block::new(0, Content::Paragraph(Rich::plain(queued.text.trim_end())));
             self.add(Content::Quote(vec![Block::new(0, line.block()), said]));
         }
     }
 
     fn state(&mut self) {
-        let is_waiting = self.talk.question().is_some();
+        let is_waiting = self.talk.is_asking();
         match self.talk.state {
             State::Starting => self.add(quiet("Starting…")),
             State::Working if is_waiting => self.add(quiet("Waiting for your answer")),
@@ -254,10 +278,10 @@ impl Page<'_> {
 }
 
 /// 長い出力は、初めの方だけを見せる。
-fn cut(text: &str) -> String {
-    let mut lines = text.split_inclusive('\n');
-    let shown: String = lines.by_ref().take(OPEN_LINES).collect();
-    let hidden = lines.count();
+fn beginning(text: &str) -> String {
+    let mut lines = text.lines();
+    let shown: Vec<_> = lines.by_ref().take(OPEN_LINES).map(cut).collect();
+    let (shown, hidden) = (shown.join("\n"), lines.count());
     if hidden == 0 { shown } else { format!("{shown}\n\n… {hidden} more lines") }
 }
 

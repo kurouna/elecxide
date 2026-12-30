@@ -151,7 +151,8 @@ impl Editor {
                 self.visit(id, pane, spot.as_ref());
             }
             (OpenUse::Insert, Some(loaded)) => {
-                let mut doc = self.doc();
+                // 読み終えるまでに、上書きしてよいかなどを尋ね始めていることがある
+                let mut doc = self.pane();
                 let at = doc.cursor();
                 doc.push_mark();
                 doc.replace_to(at..at, &loaded.content, EditKind::Paste, at);

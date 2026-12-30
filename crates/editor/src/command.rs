@@ -54,6 +54,8 @@ pub struct CommandSpec {
     pub traits: Traits,
     /// 足りない引数は、ミニバッファで順に尋ねる。
     pub args: &'static [ArgSpec],
+    /// 何についての頼みか。始めに 1 度だけ決めるので、尋ねている間に変わらない。無ければ、カーソルのある行のもの。
+    pub(crate) subject: fn(&Editor) -> Option<Target>,
     /// 実行できない理由があれば、引数を尋ねる前に断る。
     pub(crate) requires: fn(&Editor) -> CommandResult,
     pub(crate) run: fn(&mut Context<'_>) -> CommandResult,
@@ -68,11 +70,16 @@ impl CommandSpec {
         traits: Traits,
         run: fn(&mut Context<'_>) -> CommandResult,
     ) -> Self {
-        Self { name, doc, traits, args: &[], requires: |_| Ok(()), run, aborted: |_| {} }
+        Self { name, doc, traits, args: &[], subject: |_| None, requires: |_| Ok(()), run, aborted: |_| {} }
     }
 
     pub(crate) const fn args(mut self, args: &'static [ArgSpec]) -> Self {
         self.args = args;
+        self
+    }
+
+    pub(crate) const fn subject(mut self, subject: fn(&Editor) -> Option<Target>) -> Self {
+        self.subject = subject;
         self
     }
 
@@ -166,7 +173,7 @@ pub(crate) struct Ask<'a> {
     pub prefix: Option<Prefix>,
     /// これまでに集まった引数。
     pub args: &'a [String],
-    /// 始めたときに一覧で選んでいた行き先。尋ねている間に一覧が変わっても、別の行のものに替わらない。
+    /// 何についての頼みか。始めたときに決めたもので、尋ねている間に一覧やバッファが変わっても、別のものに替わらない。
     pub subject: Option<&'a Target>,
 }
 
@@ -301,7 +308,7 @@ pub(crate) struct Context<'a> {
     pub command: &'static str,
     /// 直前のコマンド。
     pub previous: Option<&'static CommandSpec>,
-    /// 始めたときに一覧で選んでいた行き先。
+    /// 何についての頼みか。始めたときに決めたもの。
     pub subject: Option<Target>,
 }
 

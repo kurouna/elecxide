@@ -15,13 +15,16 @@ mod page;
 mod preset;
 mod press;
 mod talk;
+mod visible;
 
+pub use changes::Change;
 pub use driver::{Act, Driver};
 pub use event::{
-    Answer, Change, Choice, Event, Knob, Order, Place, Question, Rest, Speaker, Step, StepState, ToolChange,
-    ToolContent, ToolKind, ToolState,
+    Answer, AnswerKind, Choice, Event, Knob, Order, Place, Question, Rest, Speaker, Step, StepState,
+    ToolChange, ToolContent, ToolKind, ToolState,
 };
 pub use page::document;
-pub use preset::{PRESETS, Preset};
+pub use preset::{Connection, PRESETS, Preset};
 pub use press::Press;
-pub use talk::{Entry, State, Talk, Tool};
+pub use talk::{Entry, Queued, State, Talk, Tool};
+pub use visible::visible;

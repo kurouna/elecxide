@@ -1,6 +1,7 @@
 //! 依頼を書く所。
 
-use super::{NOT_RUNNING, PANEL, SEND, TRUST, trusted};
+use super::launch::{TRUST, subject, trusted};
+use super::{NOT_RUNNING, PANEL, SEND};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
 use crate::commands::prompt::yes_or_no;
@@ -10,18 +11,20 @@ use crate::model::undo::EditKind;
 use crate::outside::paths;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new(SEND, "Send what is written to the coding agent", NONE, send).args(&[
-        TRUST,
-        yes_or_no(|ask| {
-            let names = ask.editor.names(&ask.editor.modified_for_agent());
-            format!("Save {names} first, so that the agent sees the changes? (y or n) ")
-        })
-        .needed(|ask| {
-            let e = ask.editor;
-            let is_refused = ask.args.first().is_some_and(|a| a == "n");
-            !is_refused && !e.composed().trim().is_empty() && !e.modified_for_agent().is_empty()
-        }),
-    ]),
+    CommandSpec::new(SEND, "Send what is written to the coding agent", NONE, send)
+        .args(&[
+            TRUST,
+            yes_or_no(|ask| {
+                let names = ask.editor.names(&ask.editor.modified_for_agent());
+                format!("Save {names} first, so that the agent sees the changes? (y or n) ")
+            })
+            .needed(|ask| {
+                let e = ask.editor;
+                let is_refused = ask.args.first().is_some_and(|a| a == "n");
+                !is_refused && !e.composed().trim().is_empty() && !e.modified_for_agent().is_empty()
+            }),
+        ])
+        .subject(|e| subject(e, SEND)),
     CommandSpec::new("agent-previous-message", "Bring back the message sent before", NONE, |c| recall(c, -1)),
     CommandSpec::new("agent-next-message", "Bring back the message sent after", NONE, |c| recall(c, 1)),
     CommandSpec::new(
@@ -38,16 +41,21 @@ fn send(c: &mut Context<'_>) -> CommandResult {
         return Err("Type a message first".into());
     }
     if !c.editor.is_agent_running() {
-        trusted(c, false)?;
-        c.editor.start_agent()?;
+        let launch = trusted(c)?;
+        c.editor.start_agent(launch);
     }
-    if c.arg(1) == "y" {
+    let failures = c.editor.files.failures;
+    let is_saving = c.arg(1) == "y";
+    if is_saving {
         let modified = c.editor.modified_for_agent();
         c.editor.save_buffers(&modified)?;
     }
     let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
     agent.sent.push(&text);
-    agent.talk.queue.push_back(text);
+    agent.talk.enqueue(text);
+    if is_saving {
+        agent.saves = Some(failures);
+    }
     agent.version += 1;
     c.editor.compose("");
     // 読み返していても、送ったら続きを見せる
@@ -117,7 +125,8 @@ impl Editor {
     fn compose(&mut self, text: &str) {
         let Some(id) = self.composer() else { return };
         if self.view().buffer == id {
-            let mut doc = self.doc();
+            // 裏からの返事でも書くので、開いているミニバッファには入れない
+            let mut doc = self.pane();
             let all = 0..doc.len();
             return doc.replace_to(all, text, EditKind::Paste, text.len());
         }
@@ -131,13 +140,17 @@ impl Editor {
     /// まだ送っていない依頼を、書く所に戻す。
     pub(super) fn unqueue_all(&mut self) {
         let Some(agent) = &mut self.features.agent else { return };
-        if agent.talk.queue.is_empty() {
-            return;
-        }
-        let queued: Vec<_> = agent.talk.queue.drain(..).collect();
+        agent.saves = None;
+        let queued: Vec<_> = std::iter::from_fn(|| agent.talk.dequeue()).collect();
+        self.give_back(queued);
+    }
+
+    /// 送るのをやめた依頼を、書きかけのものの前に戻す。
+    pub(super) fn give_back(&mut self, texts: Vec<String>) {
+        let Some(agent) = self.features.agent.as_mut().filter(|_| !texts.is_empty()) else { return };
         agent.version += 1;
         let typed = Some(self.composed()).filter(|typed| !typed.is_empty());
-        let all: Vec<_> = queued.into_iter().chain(typed).collect();
+        let all: Vec<_> = texts.into_iter().chain(typed).collect();
         self.compose(&all.join("\n\n"));
     }
 

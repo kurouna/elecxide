@@ -21,12 +21,13 @@ fn answer(question: u64, answer: &str) -> Wish {
 fn a_question_is_answered_by_key_or_by_pressing() {
     let mut h = ready();
     h.type_text("go").keys("Enter");
-    hear(&mut h, vec![asks(1), asks(2), asks(3), asks(4)]);
+    hear(&mut h, vec![asks(1), asks(2)]);
     assert!(talk(&h).contains("cargo test"));
     h.keys("C-c C-a");
     assert_eq!(told(&h).last(), Some(&answer(1, "once")), "ずっと許すのは、押したときだけ");
     h.keys("C-c C-r");
     assert_eq!(told(&h).last(), Some(&answer(2, "no")));
+    hear(&mut h, vec![asks(3), asks(4)]);
     press(&mut h, "[always]");
     assert_eq!(told(&h).last(), Some(&answer(4, "always")));
     // 押すと会話に移るので、そこでは 1 文字で答えられる
@@ -58,7 +59,7 @@ fn a_forged_answer_allows_nothing() {
 fn files_are_opened_in_the_text() {
     let mut h = ready();
     let place = Place { path: root().join("a.rs"), line: Some(1) };
-    let change = Change { path: "a.rs".into(), old: Some("x".into()), new: "y".into() };
+    let change = Change::new("a.rs", Some("x"), "y");
     let tool = ToolChange {
         id: "t".into(),
         title: Some("Edit".into()),
@@ -118,7 +119,8 @@ fn folds_queue_and_sign_in_are_pressed() {
     assert!(!talk(&h).contains("secret"));
     press(&mut h, "Look");
     assert!(talk(&h).contains("secret"));
-    press(&mut h, "[remove]");
+    press(&mut h, "[take back]");
+    assert_eq!(super::message(&h), "later", "消さずに、書く所へ戻す");
     hear(&mut h, vec![finished()]);
     assert_eq!(told(&h), [Wish::Say("go".into())]);
     let method = Choice { id: "web".into(), name: "Log in".into(), about: String::new() };

@@ -248,6 +248,8 @@ impl Editor {
         for (buffer, share) in buffers {
             panes.push((self.windows.dock(spec.edge, buffer, &self.buffers[buffer], share), buffer));
         }
+        // 持ち続けているものは、隠したときのカーソルの所から見せる
+        self.display.reveals.extend(panes.iter().map(|(window, _)| *window));
         let last = panes.last().map_or(self.windows.target(), |(window, _)| *window);
         let new = Panel { spec, panes: Vec::new(), stamp: None, followed: None, is_pinned: false };
         let panel = self.features.panels.all.entry(spec.name).or_insert(new);

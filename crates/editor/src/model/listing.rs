@@ -50,10 +50,12 @@ pub(crate) enum Target {
     Own(Own),
 }
 
-/// 機能が自分の一覧に並べるもの。一覧とサイドバーは、中身を知らずに扱う。
+/// 1 つの機能だけが中身を知るもの。一覧とサイドバーに並べるか、コマンドが何についてのものかとして持ち運ぶ。
 pub(crate) trait Thing: Debug + PartialEq + 'static {
-    /// 使う。`stay` なら、見せるだけで一覧に残る。
-    fn choose(&self, c: &mut Context<'_>, stay: bool) -> CommandResult;
+    /// 一覧で選んだときにすること。`stay` なら、見せるだけで一覧に残る。
+    fn choose(&self, _c: &mut Context<'_>, _stay: bool) -> CommandResult {
+        Err("Nothing to choose".into())
+    }
 
     /// ディスクの上のものなら、そのパス。
     fn path(&self) -> Option<PathBuf> {

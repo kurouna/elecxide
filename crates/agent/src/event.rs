@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::Change;
+
 /// エージェントの側で起きたこと。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -113,6 +115,8 @@ pub struct ToolChange {
     pub state: Option<ToolState>,
     /// 動かすコマンドの全文。
     pub command: Option<String>,
+    /// 道具に渡すもののうち、`command` のほか。許可を求めるときに見せる。
+    pub input: Option<String>,
     pub places: Option<Vec<Place>>,
     pub content: Option<Vec<ToolContent>>,
 }
@@ -130,14 +134,6 @@ pub enum ToolContent {
     /// Markdown。
     Text(String),
     Change(Change),
-}
-
-/// ファイルの書き換え。`old` が無ければ、新しいファイル。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Change {
-    pub path: PathBuf,
-    pub old: Option<String>,
-    pub new: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,9 +162,18 @@ pub struct Question {
 pub struct Answer {
     pub id: String,
     pub name: String,
-    pub allows: bool,
-    /// これからも同じ答えにする。
-    pub is_lasting: bool,
+    pub kind: AnswerKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerKind {
+    AllowOnce,
+    /// これからも尋ねずに許す。
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+    /// 意味の分からないもの。
+    Other,
 }
 
 /// 仕事の終わり方。

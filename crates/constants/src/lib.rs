@@ -406,6 +406,8 @@ pub mod agent {
     pub const CLOSED_DIFF_LINES: usize = 12;
     /// 開いても、これより長い出力と書き換えは、残りを省く。
     pub const OPEN_LINES: usize = 500;
+    /// 書き換えと道具の出力の、1 行に見せる長さ。
+    pub const LINE_CHARS: usize = 500;
     /// 1 行の長さの上限。画像の付いた知らせが、1 行で届くことがある。
     pub const LINE_MAX_BYTES: usize = 64 * 1024 * 1024;
     /// 起こせなかった理由として見せる、エラー出力の終わりの量。

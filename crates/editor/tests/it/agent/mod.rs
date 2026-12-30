@@ -1,11 +1,12 @@
 //! コーディングエージェントのサイドバー。相手は、試験が演じる。
 
+mod care;
 mod compose;
 mod options;
 mod panel;
 mod talk;
 
-use agent::{Answer, Event, Order as Wish, Question, Rest, Speaker, ToolChange, ToolKind};
+use agent::{Answer, AnswerKind, Event, Order as Wish, Question, Rest, Speaker, ToolChange, ToolKind};
 use editor::{Effect, Order, Reply, Request, Task, WindowFrame};
 use serde_json::json;
 use settings::{Setting, Settings};
@@ -33,7 +34,9 @@ pub fn ready() -> Harness {
 
 pub fn started(h: &Harness) -> Vec<(Request, String, std::path::PathBuf)> {
     let start = |effect: &Effect| match effect {
-        Effect::Start(request, Task::Agent { line, dir }) => Some((*request, line.clone(), dir.clone())),
+        Effect::Start(request, Task::Agent { connection, dir }) => {
+            Some((*request, connection.about().to_owned(), dir.clone()))
+        }
         _ => None,
     };
     h.effects.iter().filter_map(start).collect()
@@ -85,8 +88,12 @@ pub fn finished() -> Event {
 }
 
 pub fn asks(id: u64) -> Event {
-    let answer = |id: &str, allows, is_lasting| Answer { id: id.into(), name: id.into(), allows, is_lasting };
-    let answers = vec![answer("always", true, true), answer("once", true, false), answer("no", false, false)];
+    let answer = |id: &str, kind| Answer { id: id.into(), name: id.into(), kind };
+    let answers = vec![
+        answer("always", AnswerKind::AllowAlways),
+        answer("once", AnswerKind::AllowOnce),
+        answer("no", AnswerKind::RejectOnce),
+    ];
     let tool = ToolChange {
         id: format!("t{id}"),
         title: Some("Run it".into()),

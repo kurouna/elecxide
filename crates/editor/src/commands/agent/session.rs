@@ -1,15 +1,17 @@
 //! 会話の始まりと終わり、相手とのやり取り。
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use ::agent::{Event, Order as Wish, PRESETS, Press, State, Talk};
+use ::agent::{AnswerKind, Event, Order as Wish, Press, State, Talk};
 use document::Drawings;
 
+use super::launch::Launch;
 use super::{ALLOW, COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, REJECT, SEND, STOP, TALK_LAYER};
 use crate::command::CommandResult;
 use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
+use crate::display;
 use crate::editor::Editor;
 use crate::event::{Effect, Order, Reply, Request, Task};
 use crate::input::dispatch::Step;
@@ -32,6 +34,8 @@ pub(in crate::commands) struct Agent {
     /// 動いていなければ `None`。
     request: Option<Request>,
     pub(super) sent: Sent,
+    /// 待たせている依頼の前に保存を頼んであれば、そのときの、書けなかった保存の数。
+    pub(super) saves: Option<u64>,
     /// 今見せている会話の版と、その見た目。
     pub(super) drawn: Option<(u64, Looks)>,
     pub(super) drawing: Option<(Request, u64, Looks)>,
@@ -69,10 +73,17 @@ impl Editor {
                 version: 0,
                 request: None,
                 sent: Sent::default(),
+                saves: None,
                 drawn: None,
                 drawing: None,
                 drawings: Arc::default(),
             });
+        }
+        if let Some(agent) = self.features.agent.as_ref().filter(|a| a.talk.is_asking())
+            && let Some(buffer) = self.buffers.get_mut(agent.shown)
+        {
+            // 隠している間に尋ねられた
+            buffer.last_point = buffer.text().len();
         }
         let share = constants::agent::COMPOSER_SHARE;
         self.features.agent.iter().flat_map(|a| [(a.shown, 1. - share), (a.composer, share)]).collect()
@@ -95,60 +106,38 @@ impl Editor {
         self.features.agent.as_ref().is_some_and(|a| a.is_of(self.view().buffer))
     }
 
-    /// 選んでいるエージェントの名前と、起動する行。
-    pub(super) fn agent_line(&self) -> Result<(String, String), String> {
-        let settings = self.settings();
-        let known = PRESETS.iter().find(|p| p.name.eq_ignore_ascii_case(&settings.agent));
-        let own =
-            settings.agents.get_key_value(&settings.agent).map(|(name, line)| (name.clone(), line.clone()));
-        own.or_else(|| known.map(|p| (p.name.into(), p.line.into())))
-            .ok_or_else(|| format!("No agent is called {}: choose one with M-x agent-select", settings.agent))
-    }
-
-    /// 仕事をさせるフォルダ。話し始めていれば、そのフォルダのまま。でなければ、本文のファイルのプロジェクト。
-    pub(super) fn agent_dir(&self, is_new: bool) -> PathBuf {
-        if let Some(agent) = self.features.agent.as_ref().filter(|_| !is_new && !self.is_agent_fresh()) {
-            return agent.talk.root.clone();
-        }
-        let dir = self.dir_shown();
-        self.projects.get(dir).map_or(dir, |project| &project.root).to_owned()
-    }
-
-    pub(super) fn trusts_agent(&self, is_new: bool) -> bool {
-        let dir = self.agent_dir(is_new);
-        self.settings().agent_folders.iter().any(|t| paths::same_file(t, &dir, &self.env))
+    /// サイドバーを開くと、起こすことになるか。
+    pub(super) fn opening_starts_agent(&self) -> bool {
+        !self.is_in_agent_panel() && self.is_agent_fresh() && !self.is_agent_running()
     }
 
     /// 起こして、挨拶を待つ。話の続きなら、相手は前の話を覚えていない。
-    pub(super) fn start_agent(&mut self) -> CommandResult {
-        let ((name, line), dir) = (self.agent_line()?, self.agent_dir(false));
-        if paths::is_network(&dir) {
-            return Err("Agents do not work in network folders".into());
-        }
+    pub(super) fn start_agent(&mut self, launch: Launch) {
+        let Launch { name, connection, dir } = launch;
         let is_fresh = self.is_agent_fresh();
-        let Some(shown) = self.features.agent.as_ref().map(|a| a.shown) else { return Ok(()) };
-        let task = Task::Agent { line, dir: dir.clone() };
+        let Some(shown) = self.features.agent.as_ref().map(|a| a.shown) else { return };
+        let task = Task::Agent { connection, dir: dir.clone() };
         let request = self.start(task, Some(shown), |e, answer, _| e.agent_answered(answer));
         if let Some(buffer) = self.buffers.get_mut(shown) {
             buffer.folder = Some(dir.clone());
         }
-        let Some(agent) = &mut self.features.agent else { return Ok(()) };
+        let Some(agent) = &mut self.features.agent else { return };
         (agent.request, agent.version) = (Some(request), agent.version + 1);
         (agent.name, agent.talk.root, agent.talk.state) = (name, dir, State::Starting);
         if !is_fresh {
             agent.talk.note("Started again. The agent does not remember what was said above.");
         }
-        Ok(())
     }
 
-    /// 前の話を捨てて、始め直す。
-    pub(super) fn renew_agent(&mut self) -> CommandResult {
+    /// 前の話を捨てて、始め直す。送っていない依頼は、書く所に戻す。
+    pub(super) fn renew_agent(&mut self, launch: Launch) {
+        self.unqueue_all();
         self.end_agent();
         if let Some(agent) = &mut self.features.agent {
             agent.talk = Talk::default();
             agent.talk.end();
         }
-        self.start_agent()
+        self.start_agent(launch);
     }
 
     fn end_agent(&mut self) {
@@ -171,7 +160,7 @@ impl Editor {
         let agent = self.features.agent.as_mut().ok_or(NOT_RUNNING)?;
         match agent.talk.state {
             State::Working => {
-                agent.talk.state = State::Stopping;
+                agent.talk.stopping();
                 agent.version += 1;
                 self.tell_agent(Wish::Stop)?;
             }
@@ -185,15 +174,43 @@ impl Editor {
         Ok(())
     }
 
-    /// 待っている、いちばん古い問いに答える。
-    pub(super) fn answer_agent(&mut self, allows: bool) -> CommandResult {
-        let question =
-            self.features.agent.as_ref().and_then(|a| a.talk.question()).ok_or("Nothing is asked")?;
-        // 今回だけの答えを先に選ぶ。これからもずっと、は押して選ぶ
-        let mut answers: Vec<_> = question.answers.iter().filter(|a| a.allows == allows).collect();
-        answers.sort_by_key(|a| a.is_lasting);
-        let answer = answers.first().ok_or("Choose one of the answers in the conversation")?;
-        self.reply_to_agent(question.id, answer.id.clone())
+    /// 見えている問いの、いちばん上のものに、キーで答える。見えていなければ答えず、まず見せる。
+    pub(super) fn answer_agent(&mut self, kind: AnswerKind, host: &mut dyn Host) -> CommandResult {
+        let agent = self.features.agent.as_ref().ok_or(NOT_RUNNING)?;
+        let (shown, all): (_, Vec<_>) = (agent.shown, agent.talk.questions().cloned().collect());
+        let first = all.first().ok_or("Nothing is asked")?;
+        let Some(question) = all.iter().find(|q| self.shows_question(q.id, host)) else {
+            self.open_panel(&PANEL);
+            match self.place_of_question(first.id) {
+                Some(at) => {
+                    let windows = self.windows.place_cursors(shown, &self.buffers[shown], at);
+                    self.display.reveals.extend(windows);
+                }
+                None => self.show_end_of_talk(),
+            }
+            return Err("Read what is asked, then answer again".into());
+        };
+        // これからもずっと、の答えは、押して選ぶ
+        let answer = question.answers.iter().find(|a| a.kind == kind);
+        let answer = answer.ok_or("Choose one of the answers in the conversation")?;
+        self.reply_to_agent(question.id, answer.id.clone())?;
+        self.show_end_of_talk();
+        Ok(())
+    }
+
+    /// 並べてある会話の中の、その問いの答えの所。まだ並べていなければ `None`。
+    fn place_of_question(&self, id: u64) -> Option<usize> {
+        let form = self.buffers[self.features.agent.as_ref()?.shown].form()?;
+        let is_of =
+            |link: &str| matches!(Press::parse(link), Some(Press::Answer { question, .. }) if question == id);
+        form.links.iter().find(|(_, link)| is_of(link)).map(|(at, _)| at.start)
+    }
+
+    /// 使う人に、その問いが見えているか。
+    fn shows_question(&mut self, id: u64, host: &dyn Host) -> bool {
+        let window = self.features.agent.as_ref().and_then(|a| self.features.panels.pane_of(a.shown));
+        let Some((window, at)) = window.zip(self.place_of_question(id)) else { return false };
+        self.with_rows(window, host, |rows, view| display::is_visible(rows, view, at)) == Some(true)
     }
 
     fn reply_to_agent(&mut self, question: u64, answer: String) -> CommandResult {
@@ -216,7 +233,10 @@ impl Editor {
         match Press::parse(link).ok_or("Nothing to press here")? {
             Press::Answer { question, answer } => return self.reply_to_agent(question, answer),
             Press::Fold(entry) => agent.talk.fold(entry),
-            Press::Unqueue(index) => _ = agent.talk.queue.remove(index),
+            Press::Unqueue(id) => {
+                let text = agent.talk.unqueue(id).ok_or("Already sent")?;
+                self.give_back(vec![text]);
+            }
             Press::SignIn(method) => {
                 agent.talk.state = State::Starting;
                 agent.talk.sign_in.clear();
@@ -280,22 +300,31 @@ impl Editor {
     fn show_what_can_be_done(&mut self) {
         let Some(agent) = &self.features.agent else { return };
         let actions = match agent.talk.state {
-            _ if agent.talk.question().is_some() => ANSWERS,
+            _ if agent.talk.is_asking() => ANSWERS,
             State::Idle | State::Over => SENDS,
             _ => STOPS,
         };
         self.buffers.get_mut(agent.composer).into_iter().for_each(|buffer| buffer.actions = actions);
     }
 
-    /// 手が空いていれば、待っている依頼を送る。保存を頼んであれば、書き終わってから。
+    /// 手が空いていれば、待っている依頼を送る。保存を頼んであれば、書けてから。
     fn send_queued(&mut self) {
+        let saves = self.features.agent.as_ref().and_then(|a| a.saves);
+        if saves.is_some_and(|before| before != self.files.failures) {
+            // 前の中身を見て働かせない
+            self.unqueue_all();
+            let agent = self.features.agent.as_mut();
+            return agent.into_iter().for_each(|a| a.talk.note("Not sent: a file could not be saved first"));
+        }
         if self.files.is_saving() {
             return;
         }
-        let Some(agent) = self.features.agent.as_mut().filter(|a| a.talk.state == State::Idle) else {
+        let Some(agent) = &mut self.features.agent else { return };
+        agent.saves = None;
+        if agent.talk.state != State::Idle {
             return;
-        };
-        let Some(text) = agent.talk.queue.pop_front() else { return };
+        }
+        let Some(text) = agent.talk.dequeue() else { return };
         agent.version += 1;
         agent.talk.asked(text.clone());
         if let Err(reason) = self.tell_agent(Wish::Say(text)) {

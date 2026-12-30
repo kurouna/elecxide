@@ -1,8 +1,8 @@
 //! 届いた JSON を読む。欠けているものや、知らない種類のものは `None` にする。
 
 use agent::{
-    Answer, Change, Choice, Event, Knob, Place, Rest, Speaker, Step, StepState, ToolChange, ToolContent,
-    ToolKind, ToolState,
+    Answer, AnswerKind, Change, Choice, Event, Knob, Place, Rest, Speaker, Step, StepState, ToolChange,
+    ToolContent, ToolKind, ToolState,
 };
 use serde_json::Value;
 
@@ -82,6 +82,7 @@ pub fn tool(value: &Value) -> Option<ToolChange> {
         kind: text(value, "kind").map(|k| kind(&k)),
         state: text(value, "status").and_then(|s| state(&s)),
         command: value.get("rawInput").and_then(command),
+        input: value.get("rawInput").and_then(input),
         places: has("locations").then(|| list(value, "locations").filter_map(place).collect()),
         content: has("content").then(|| list(value, "content").filter_map(content).collect()),
     })
@@ -91,9 +92,32 @@ pub fn tool(value: &Value) -> Option<ToolChange> {
 fn command(input: &Value) -> Option<String> {
     let command = input.get("command")?;
     if let Some(words) = command.as_array() {
-        return Some(words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+        return Some(words.iter().map(word).collect::<Vec<_>>().join(" "));
     }
     command.as_str().map(str::to_owned)
+}
+
+/// 引数の区切りが分かるように、空白などのあるものは囲む。
+fn word(value: &Value) -> String {
+    let is_plain = |text: &&str| {
+        !text.is_empty()
+            && !text.contains(|c: char| c.is_whitespace() || c.is_control() || "\"'\\".contains(c))
+    };
+    value.as_str().filter(is_plain).map_or_else(|| value.to_string(), str::to_owned)
+}
+
+/// 道具に渡す、ほかのもの。題はエージェントの付けた文なので、許可を求めるときは、渡すものそのものも見せる。
+fn input(input: &Value) -> Option<String> {
+    let mut rest = input.clone();
+    if let Some(rest) = rest.as_object_mut() {
+        if command(input).is_some() {
+            rest.shift_remove("command");
+        }
+        // 何をするかを書いた、題と同じ文
+        rest.shift_remove("description");
+    }
+    let is_empty = rest.is_null() || rest.as_object().is_some_and(|rest| rest.is_empty());
+    (!is_empty).then(|| serde_json::to_string_pretty(&rest).unwrap_or_default())
 }
 
 fn place(value: &Value) -> Option<Place> {
@@ -106,11 +130,11 @@ fn place(value: &Value) -> Option<Place> {
 fn content(value: &Value) -> Option<ToolContent> {
     match value.get("type")?.as_str()? {
         "content" => block(value.get("content")?).map(ToolContent::Text),
-        "diff" => Some(ToolContent::Change(Change {
-            path: text(value, "path")?.into(),
-            old: text(value, "oldText"),
-            new: text(value, "newText")?,
-        })),
+        "diff" => {
+            let old = value.get("oldText").and_then(Value::as_str);
+            let new = value.get("newText")?.as_str()?;
+            Some(ToolContent::Change(Change::new(text(value, "path")?, old, new)))
+        }
         _ => None,
     }
 }
@@ -125,13 +149,14 @@ fn step(value: &Value) -> Option<Step> {
 }
 
 pub fn answer(value: &Value) -> Option<Answer> {
-    let kind = text(value, "kind").unwrap_or_default();
-    Some(Answer {
-        id: text(value, "optionId")?,
-        name: text(value, "name")?,
-        allows: kind.starts_with("allow"),
-        is_lasting: kind.ends_with("always"),
-    })
+    let kind = match value.get("kind").and_then(Value::as_str) {
+        Some("allow_once") => AnswerKind::AllowOnce,
+        Some("allow_always") => AnswerKind::AllowAlways,
+        Some("reject_once") => AnswerKind::RejectOnce,
+        Some("reject_always") => AnswerKind::RejectAlways,
+        _ => AnswerKind::Other,
+    };
+    Some(Answer { id: text(value, "optionId")?, name: text(value, "name")?, kind })
 }
 
 pub fn answers(value: &Value) -> Vec<Answer> {

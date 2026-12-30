@@ -7,7 +7,7 @@ mod talk;
 use std::path::PathBuf;
 
 use ::document::{Block, Content, Document, Rich, Sheet, typeset};
-use agent::{Answer, Event, Question, Speaker, Talk, ToolChange, ToolKind, ToolState, document};
+use agent::{Answer, AnswerKind, Event, Question, Speaker, Talk, ToolChange, ToolKind, ToolState, document};
 
 pub fn root() -> PathBuf {
     if cfg!(windows) { r"C:\work".into() } else { "/work".into() }
@@ -28,9 +28,15 @@ pub fn tool(id: &str, state: ToolState) -> ToolChange {
 }
 
 pub fn question(id: u64, tool: ToolChange) -> Question {
-    let answer =
-        |id: &str, name: &str, allows| Answer { id: id.into(), name: name.into(), allows, is_lasting: false };
-    Question { id, tool, answers: vec![answer("yes", "Allow", true), answer("no", "Reject", false)] }
+    let answer = |id: &str, name: &str, kind| Answer { id: id.into(), name: name.into(), kind };
+    Question {
+        id,
+        tool,
+        answers: vec![
+            answer("yes", "Allow", AnswerKind::AllowOnce),
+            answer("no", "Reject", AnswerKind::RejectOnce),
+        ],
+    }
 }
 
 /// Markdown の代わり。`<行き先>` だけの行は、リンクにする。

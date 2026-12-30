@@ -154,19 +154,17 @@ impl Client {
                 }
                 vec![self.set_knobs(knobs), Act::Report(Event::Ready)]
             }
-            (Call::Open, Err(error)) if error.get("code").and_then(Value::as_i64) == Some(AUTH_REQUIRED) => {
-                if self.methods.is_empty() {
-                    return vec![Act::GiveUp(format!(
-                        "Sign in with the agent's own command first: {}",
-                        read::reason(error)
-                    ))];
-                }
-                vec![Act::Report(Event::SignIn(self.methods.clone()))]
-            }
+            (Call::Open, Err(error)) if needs_sign_in(error) => match self.sign_in() {
+                Some(sign_in) => vec![sign_in],
+                None => vec![Act::GiveUp(format!(
+                    "Sign in with the agent's own command first: {}",
+                    read::reason(error)
+                ))],
+            },
             (Call::Initialize | Call::Open, Err(error)) => vec![Act::GiveUp(read::reason(error))],
             (Call::SignIn, Ok(_)) => vec![self.open()],
             // もう 1 度、方法を選べる
-            (Call::SignIn, Err(error)) => failed(error),
+            (Call::SignIn, Err(error)) => failed(error).into_iter().chain(self.sign_in()).collect(),
             (Call::Say, result) => {
                 let was_stopping = std::mem::take(&mut self.is_stopping);
                 let rest = match result {
@@ -178,6 +176,8 @@ impl Client {
                 // 答えを待たずに終えた
                 let mut acts = self.drop_questions();
                 acts.push(Act::Report(Event::Rested(rest)));
+                // 途中で、サインインの期限が切れることもある
+                acts.extend(result.err().filter(|e| needs_sign_in(e)).and_then(|_| self.sign_in()));
                 acts
             }
             (Call::Turn, Ok(result)) if result.get("configOptions").is_some() => {
@@ -187,6 +187,11 @@ impl Client {
             (Call::Mode(mode), Ok(_)) => vec![self.turned(MODES, mode)],
             (Call::Turn | Call::Mode(_), Err(error)) => failed(error),
         }
+    }
+
+    /// サインインの方法を選んでもらう。こちらでできる方法が無ければ `None`。
+    fn sign_in(&self) -> Option<Act> {
+        (!self.methods.is_empty()).then(|| Act::Report(Event::SignIn(self.methods.clone())))
     }
 
     fn drop_questions(&mut self) -> Vec<Act> {
@@ -264,6 +269,10 @@ impl Driver for Client {
             Order::SignIn(_) => Vec::new(),
         }
     }
+}
+
+fn needs_sign_in(error: &Value) -> bool {
+    error.get("code").and_then(Value::as_i64) == Some(AUTH_REQUIRED)
 }
 
 fn write(message: Value) -> Act {

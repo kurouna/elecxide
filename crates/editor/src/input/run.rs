@@ -16,8 +16,7 @@ impl Editor {
         args: Vec<String>,
         host: &mut dyn Host,
     ) {
-        let subject = self.subject();
-        self.run_on(subject, spec, prefix, args, host);
+        self.go_on(self.subject_of(spec), spec, prefix, args, host);
     }
 
     /// カーソルのある行の行き先。
@@ -25,8 +24,13 @@ impl Editor {
         self.item_here().map(|item| item.target.clone())
     }
 
-    /// `subject` について実行する。
-    pub(crate) fn run_on(
+    /// 何についての頼みか。コマンドが自分で決めなければ、カーソルのある行の行き先。
+    pub(crate) fn subject_of(&self, spec: &CommandSpec) -> Option<Target> {
+        (spec.subject)(self).or_else(|| self.subject())
+    }
+
+    /// 始めたものを、`subject` について続ける。引数を 1 つ答えるたびに、ここへ戻る。
+    pub(crate) fn go_on(
         &mut self,
         subject: Option<Target>,
         spec: &'static CommandSpec,

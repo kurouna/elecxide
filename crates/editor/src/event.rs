@@ -257,8 +257,7 @@ pub enum Task {
     },
     /// エージェントを起こし、`Effect::Tell` で頼みを伝える。
     Agent {
-        /// 起動する行。
-        line: String,
+        connection: agent::Connection,
         dir: PathBuf,
     },
     /// 書式を読み、見せる行に並べる。

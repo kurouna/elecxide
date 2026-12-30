@@ -158,8 +158,12 @@ pub(crate) fn reveal_lines(rows: &Rows<'_>, view: &mut View, lines: Range<usize>
 
 /// カーソルの段が、一部でも見えている。
 pub(crate) fn is_cursor_visible(rows: &Rows<'_>, view: &View) -> bool {
+    is_visible(rows, view, view.cursor)
+}
+
+pub(crate) fn is_visible(rows: &Rows<'_>, view: &View, at: usize) -> bool {
     let limit = (view.top.hidden + f64::from(rows.screen.rows)).ceil() as usize - 1;
-    rows.distance(&rows.top(&view.top), &rows.row_at(view.cursor), limit).is_some()
+    rows.distance(&rows.top(&view.top), &rows.row_at(at), limit).is_some()
 }
 
 /// カーソルが見えるようにスクロールする。少し外れたら必要なだけ、1 画面より遠ければ中央に。

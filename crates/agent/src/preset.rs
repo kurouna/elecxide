@@ -1,14 +1,31 @@
 //! よく使われるエージェント。設定に書かなくても、名前で選べる。
 
-/// 名前と、起動する行。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+use std::borrow::Cow;
+
+/// つなぎ方。違う約束で話すものを足すときは、ここに 1 つ足し、`host` でそのつなぎ役を選ぶ。編集器は中を見ない。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// プログラムを起こし、Agent Client Protocol で話す。
+    Acp { line: Cow<'static, str> },
+}
+
+impl Connection {
+    /// 使う人に見せる、何をするか。
+    pub fn about(&self) -> &str {
+        match self {
+            Self::Acp { line } => line,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {
     pub name: &'static str,
-    pub line: &'static str,
+    pub connection: Connection,
 }
 
 const fn preset(name: &'static str, line: &'static str) -> Preset {
-    Preset { name, line }
+    Preset { name, connection: Connection::Acp { line: Cow::Borrowed(line) } }
 }
 
 /// 起動する行は <https://github.com/agentclientprotocol/registry> にあるもの。`npx` は、初めてのときに取り寄せる。

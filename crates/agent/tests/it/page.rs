@@ -23,7 +23,7 @@ fn presses(talk: &Talk) -> Vec<(String, Press)> {
 }
 
 fn edit(old: Option<&str>, new: &str) -> ToolChange {
-    let change = Change { path: root().join("a.rs"), old: old.map(Into::into), new: new.into() };
+    let change = Change::new(root().join("a.rs"), old, new);
     ToolChange {
         kind: Some(ToolKind::Edit),
         content: Some(vec![ToolContent::Change(change)]),
@@ -171,9 +171,9 @@ fn the_plan_the_queue_and_the_ways_to_sign_in_come_last() {
     let step = |text: &str, state| Step { text: text.into(), state };
     talk.take(Event::Plan(vec![step("a", StepState::Done), step("b", StepState::Running)]));
     talk.take(agent_says("x"));
-    talk.queue.push_back("later".into());
-    assert_eq!(sheet(&talk).text, "x\n\nPlan\n\n☑ a\n☐ b\n\nNext  [remove]\n\nlater");
-    assert_eq!(presses(&talk), [("[remove]".into(), Press::Unqueue(0))]);
+    talk.enqueue("later".into());
+    assert_eq!(sheet(&talk).text, "x\n\nPlan\n\n☑ a\n☐ b\n\nNext  [take back]\n\nlater");
+    assert_eq!(presses(&talk), [("[take back]".into(), Press::Unqueue(1))]);
     talk.take(Event::Plan(vec![step("a", StepState::Done)]));
     assert!(!sheet(&talk).text.contains("Plan"), "済んだものは見せない");
     let mut talk = self::talk();
@@ -214,4 +214,79 @@ fn an_old_plan_goes_with_the_next_request() {
     assert!(sheet(&talk).text.contains("first"), "途中で終わったことが分かる");
     talk.asked("next".into());
     assert!(!sheet(&talk).text.contains("first"));
+}
+
+/// 並びを変えたり隠したりした文字も、見えているとおりのものを許すことになる。
+#[test]
+fn hidden_characters_are_shown() {
+    let mut talk = talk();
+    let mut change = edit(None, "a\u{200b}b");
+    change.title = Some("safe\u{202e}x".into());
+    change.command = Some("echo ok\r\u{1b}[2Krm -rf x\r\nls\t日本".into());
+    talk.asked("go".into());
+    talk.take(Event::Asked(question(1, change)));
+    let shown = sheet(&talk).text;
+    for part in ["safe<U+202E>x", "echo ok<U+000D><U+001B>[2Krm -rf x\nls\t日本", "+ a<U+200B>b"] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+}
+
+/// 題は、エージェントの付けた文。渡すものそのものを見せる。
+#[test]
+fn a_question_shows_what_is_passed_to_the_tool() {
+    let mut talk = talk();
+    let input = Some("{ \"to\": \"someone\" }".to_owned());
+    talk.asked("go".into());
+    talk.take(Event::Asked(question(1, ToolChange { input, ..tool("t", ToolState::Waiting) })));
+    assert!(sheet(&talk).text.contains("{ \"to\": \"someone\" }"));
+    talk.answered(1, "yes");
+    assert!(!sheet(&talk).text.contains("someone"), "答えたら畳む");
+}
+
+/// 1 行に詰めたファイルでも、会話は太らない。
+#[test]
+fn a_huge_line_is_cut() {
+    let mut talk = talk();
+    let huge = "x".repeat(2_000_000);
+    talk.take(Event::Tool(edit(Some(&huge), &format!("{huge}y"))));
+    talk.fold(0);
+    let shown = sheet(&talk).text;
+    assert!(shown.len() < 3000 && shown.contains("bytes more"), "{}", shown.len());
+}
+
+/// 取っておいた形は、変わった項目だけ組み直す。
+#[test]
+fn only_what_changed_is_read_again() {
+    let mut talk = talk();
+    let reads = std::cell::Cell::new(0);
+    let count = |talk: &Talk| {
+        reads.set(0);
+        _ = agent::document(&talk.clone(), &|text| {
+            reads.set(reads.get() + 1);
+            crate::read(text)
+        });
+        reads.get()
+    };
+    for i in 0..50 {
+        talk.take(agent_says(&format!("say {i}")));
+        talk.take(Event::Tool(tool(&format!("t{i}"), ToolState::Done)));
+    }
+    assert_eq!(count(&talk), 50);
+    talk.take(agent_says("last"));
+    assert_eq!(count(&talk), 1);
+    talk.take(agent_says(" words"));
+    assert_eq!((count(&talk), count(&talk)), (1, 0));
+    assert!(sheet(&talk).text.ends_with("last words"));
+}
+
+/// 差が無くても、何を許すのかが分かる。
+#[test]
+fn a_question_about_no_difference_says_so() {
+    let mut talk = talk();
+    let mut change = edit(Some("a\n"), "a\n");
+    change.input = Some("{ \"path\": \"a.rs\" }".into());
+    talk.asked("go".into());
+    talk.take(Event::Asked(question(1, change)));
+    let shown = sheet(&talk).text;
+    assert!(shown.contains("Nothing would change") && shown.contains("\"path\""), "{shown}");
 }

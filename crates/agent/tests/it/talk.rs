@@ -53,12 +53,12 @@ fn a_question_waits_on_its_tool_until_it_is_answered() {
     talk.asked("go".into());
     talk.take(Event::Asked(question(1, tool("t", ToolState::Waiting))));
     talk.take(Event::Asked(question(2, tool("u", ToolState::Waiting))));
-    assert_eq!(talk.question().map(|q| q.id), Some(1), "古いものから");
+    assert_eq!(talk.questions().map(|q| q.id).next(), Some(1), "古いものから");
     assert!(!talk.answered(1, "other") && !talk.answered(9, "yes"), "無い問いや、無い答え");
     assert!(talk.answered(1, "yes") && !talk.answered(1, "yes"));
-    assert_eq!(talk.question().map(|q| q.id), Some(2));
+    assert_eq!(talk.questions().map(|q| q.id).next(), Some(2));
     talk.take(Event::Withdrawn(2));
-    assert_eq!(talk.question(), None);
+    assert!(!talk.is_asking());
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn nothing_is_left_waiting_when_the_work_ends() {
         } else {
             talk.take(Event::Rested(Rest::Finished))
         }
-        assert_eq!((talk.question(), &talk.state), (None, &state));
+        assert_eq!((talk.is_asking(), &talk.state), (false, &state));
         assert_eq!(said(&talk), ["go", "a:Failed", "b:Failed", "c:Done"]);
     }
 }
