@@ -1,6 +1,6 @@
 //! 一覧のバッファを見せる、行を選ぶ、結果を順に訪ねる。何の一覧かは知らない。
 
-use super::{INTERNAL, NONE, WINDOWS};
+use super::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Traits};
 use crate::editor::Editor;
 use crate::files::{OpenPlan, OpenUse, Pane, Spot};
@@ -21,25 +21,25 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("quit-window", "Close this pane, or show another buffer", WINDOWS, |c| {
         c.editor.remember_point();
-        let active = c.editor.windows.active();
+        let active = c.editor.windows.target();
         if !c.editor.windows.delete(active) {
             let other = c.editor.other_buffer();
             c.editor.show_buffer(other);
         }
         Ok(())
     }),
-    CommandSpec::new("next-error", "Visit the next match in the results", NONE, |c| step(c, next(c), false)),
-    CommandSpec::new("previous-error", "Visit the previous match in the results", NONE, |c| {
+    CommandSpec::new("next-error", "Visit the next match in the results", TEXT, |c| step(c, next(c), false)),
+    CommandSpec::new("previous-error", "Visit the previous match in the results", TEXT, |c| {
         step(c, Step::By(-c.count()), false)
     }),
-    CommandSpec::new("first-error", "Visit the first match in the results", NONE, |c| {
+    CommandSpec::new("first-error", "Visit the first match in the results", TEXT, |c| {
         let index = usize::try_from(c.count() - 1).unwrap_or(0);
         step(c, Step::To(index), false)
     }),
-    CommandSpec::new("next-error-no-select", "Show the next match in the other pane", NONE, |c| {
+    CommandSpec::new("next-error-no-select", "Show the next match in the other pane", TEXT, |c| {
         step(c, next(c), true)
     }),
-    CommandSpec::new("previous-error-no-select", "Show the previous match in the other pane", NONE, |c| {
+    CommandSpec::new("previous-error-no-select", "Show the previous match in the other pane", TEXT, |c| {
         step(c, Step::By(-c.count()), true)
     }),
 ];
@@ -138,6 +138,9 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
     }
     let is_in_list = c.editor.view().buffer == list;
     let pane = if is_in_list { Pane::Beside { stay } } else { Pane::Here };
+    if c.editor.windows.focused_dock().is_some() {
+        return choose(c, target, stay);
+    }
     c.editor.follow(list, line, index);
     match target {
         Target::Buffer(id) => c.editor.visit(id, Pane::Here, None),
@@ -157,7 +160,33 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
+        Target::Run { .. } => {}
     }
+    Ok(())
+}
+
+/// サイドバーの項目を使う。`stay` なら、本文のペインに見せるだけ。
+fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
+    let pane = if stay { Pane::Peek } else { Pane::Here };
+    if !stay {
+        c.editor.leave_panel(true);
+    }
+    match target {
+        Target::Buffer(id) => c.editor.visit(id, pane, None),
+        Target::Place { buffer, at } => c.editor.visit(buffer, pane, Some(&Spot::At(at))),
+        Target::File { path, spot } => {
+            c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
+        }
+        Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
+        Target::Command { name, .. } => run_named(c, name, Vec::new())?,
+        Target::Run { name, arg } => run_named(c, name, vec![arg])?,
+    }
+    Ok(())
+}
+
+fn run_named(c: &mut Context<'_>, name: &str, args: Vec<String>) -> CommandResult {
+    let spec = c.editor.catalog.get(name).ok_or(format!("No such command: {name}"))?;
+    c.editor.run(spec, None, args, c.host);
     Ok(())
 }
 
@@ -168,6 +197,11 @@ pub(super) fn item_here(editor: &Editor) -> Option<Target> {
 }
 
 impl Editor {
+    /// カーソルのある行に行き先がある。
+    pub(crate) fn is_on_item(&self) -> bool {
+        here(self).is_some()
+    }
+
     /// 項目を訪ねたことにし、一覧を出しているペインのカーソルを合わせる。
     fn follow(&mut self, list: BufferId, line: usize, index: usize) {
         let Some(buffer) = self.buffers.get_mut(list) else { return };
@@ -219,4 +253,4 @@ pub(super) fn not_in_listing(editor: &Editor) -> CommandResult {
     if editor.buffer().kind == BufferKind::Listing { Err("Not available in a list".into()) } else { Ok(()) }
 }
 
-pub(super) const LISTS: Traits = NONE.union(WINDOWS);
+pub(super) const LISTS: Traits = LAYOUT;

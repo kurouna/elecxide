@@ -31,6 +31,8 @@ pub enum BufferKind {
     Scratch,
     /// 編集器が作って見せる一覧。
     Listing,
+    /// サイドバーの中身。バッファの一覧にも、使った順にも、外からも見えない。
+    Panel,
 }
 
 /// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
@@ -130,6 +132,11 @@ impl Buffer {
             truncate_lines: Some(true),
             ..Self::new(name, String::new(), UTF8.into(), line_ending, max_undo)
         }
+    }
+
+    /// サイドバーの中身。
+    pub(crate) fn panel(title: &str, line_ending: LineEnding) -> Self {
+        Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending, 1) }
     }
 
     /// 一覧の中身を入れ替える。

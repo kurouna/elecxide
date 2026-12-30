@@ -151,7 +151,7 @@ impl Editor {
     }
 
     pub fn view(&self) -> &View {
-        self.windows.active_view()
+        self.windows.focused_view()
     }
 
     pub fn buffer(&self) -> &Buffer {
@@ -209,10 +209,11 @@ impl Editor {
         pane(&mut self.windows, &mut self.buffers)
     }
 
-    /// 選んでいるペインにバッファを表示する。
+    /// 本文のペインにバッファを表示し、そこを選ぶ。
     pub(crate) fn show_buffer(&mut self, id: BufferId) {
+        self.windows.focus_target();
         self.remember_point();
-        let window = self.windows.active();
+        let window = self.windows.target();
         if let Some(buffer) = self.buffers.get(id) {
             self.windows.show(window, id, buffer);
         }
@@ -222,7 +223,7 @@ impl Editor {
 
     /// 今のカーソルを、別のペインで開くときのためにバッファへ残す。
     pub(crate) fn remember_point(&mut self) {
-        let view = self.windows.active_view();
+        let view = self.windows.focused_view();
         if let Some(buffer) = self.buffers.get_mut(view.buffer) {
             buffer.last_point = view.cursor;
         }
@@ -230,7 +231,7 @@ impl Editor {
 
     /// 次に選ぶ候補になる、最近使った別のバッファ。
     pub(crate) fn other_buffer(&self) -> BufferId {
-        let current = self.view().buffer;
+        let current = self.windows.target_view().buffer;
         self.buffers.recent().find(|b| *b != current).unwrap_or(current)
     }
 
@@ -289,24 +290,24 @@ impl Editor {
 
     /// 文字を打つ所。
     pub(crate) fn input_place(&self) -> Place {
-        if self.mode.prompt().is_some() { Place::Field } else { Place::Window(self.windows.active()) }
+        if self.mode.prompt().is_some() { Place::Field } else { Place::Window(self.windows.focus()) }
     }
 
     /// 本文を段に並べる材料。
     pub(crate) fn layout<'a>(&self, place: Place, measure: &'a dyn TextMeasure) -> Layout<'a> {
         let window = match place {
             Place::Window(window) => window,
-            Place::Field => self.windows.active(),
+            Place::Field => self.windows.focus(),
         };
         let rects = self.windows.rects(self.window_area());
         let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
-        let view = self.windows.view(window).unwrap_or(self.windows.active_view());
+        let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];
         let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
         let measure = Measure::new(measure, fonts);
         let gutter = self.gutter(buffer, &*measure);
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
-        let wrap = if place == Place::Field || view.is_rectangle() {
+        let wrap = if place == Place::Field || view.is_rectangle() || buffer.kind == BufferKind::Panel {
             None
         } else if buffer.visual_line {
             Some(Wrap::Word)
@@ -377,7 +378,7 @@ pub struct Block {
 
 #[expect(clippy::expect_used, reason = "表示しているバッファは消せない (kill が代わりを立てる)")]
 fn pane<'a>(windows: &'a mut Windows, buffers: &'a mut Buffers) -> Doc<'a> {
-    let view = windows.active_view_mut();
+    let view = windows.focused_view_mut();
     let buffer = buffers.get_mut(view.buffer).expect("shown buffer");
     view.catch_up(buffer);
     Doc { buffer, view }

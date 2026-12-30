@@ -1,4 +1,4 @@
-use super::{NONE, WINDOWS};
+use super::{LAYOUT, NONE, TEXT, WINDOWS};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::window::layout::{Axis, Rearrange};
 
@@ -6,18 +6,22 @@ use crate::window::layout::{Axis, Rearrange};
 const RESIZE_STEP: f32 = 0.1;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("split-window-below", "Split the pane into upper and lower", WINDOWS, |c| {
+    CommandSpec::new("split-window-below", "Split the pane into upper and lower", LAYOUT, |c| {
         split(c, Axis::Column)
     }),
-    CommandSpec::new("split-window-right", "Split the pane into left and right", WINDOWS, |c| {
+    CommandSpec::new("split-window-right", "Split the pane into left and right", LAYOUT, |c| {
         split(c, Axis::Row)
     }),
     CommandSpec::new("delete-window", "Close the pane", WINDOWS, |c| {
+        if c.editor.windows.focused_dock().is_some() {
+            c.editor.close_panel();
+            return Ok(());
+        }
         c.editor.remember_point();
-        let active = c.editor.windows.active();
+        let active = c.editor.windows.target();
         if c.editor.windows.delete(active) { Ok(()) } else { Err("Attempt to delete the sole window".into()) }
     }),
-    CommandSpec::new("delete-other-windows", "Close all the other panes", WINDOWS, |c| {
+    CommandSpec::new("delete-other-windows", "Close all the other panes", LAYOUT, |c| {
         c.editor.windows.delete_others();
         Ok(())
     }),
@@ -27,39 +31,39 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.windows.select(next);
         Ok(())
     }),
-    CommandSpec::new("enlarge-window", "Make the pane taller", WINDOWS, |c| resize(c, Axis::Column, 1.)),
-    CommandSpec::new("shrink-window", "Make the pane shorter", WINDOWS, |c| resize(c, Axis::Column, -1.)),
-    CommandSpec::new("enlarge-window-horizontally", "Make the pane wider", WINDOWS, |c| {
+    CommandSpec::new("enlarge-window", "Make the pane taller", LAYOUT, |c| resize(c, Axis::Column, 1.)),
+    CommandSpec::new("shrink-window", "Make the pane shorter", LAYOUT, |c| resize(c, Axis::Column, -1.)),
+    CommandSpec::new("enlarge-window-horizontally", "Make the pane wider", LAYOUT, |c| {
         resize(c, Axis::Row, 1.)
     }),
-    CommandSpec::new("shrink-window-horizontally", "Make the pane narrower", WINDOWS, |c| {
+    CommandSpec::new("shrink-window-horizontally", "Make the pane narrower", LAYOUT, |c| {
         resize(c, Axis::Row, -1.)
     }),
-    CommandSpec::new("balance-windows", "Make all panes the same size", WINDOWS, |c| {
+    CommandSpec::new("balance-windows", "Make all panes the same size", LAYOUT, |c| {
         c.editor.windows.balance();
         Ok(())
     }),
-    CommandSpec::new("window-layout-transpose", "Swap rows and columns", WINDOWS, |c| {
+    CommandSpec::new("window-layout-transpose", "Swap rows and columns", LAYOUT, |c| {
         rearrange(c, true, None)
     }),
-    CommandSpec::new("window-layout-flip-leftright", "Mirror the layout left to right", WINDOWS, |c| {
+    CommandSpec::new("window-layout-flip-leftright", "Mirror the layout left to right", LAYOUT, |c| {
         rearrange(c, false, Some(Axis::Row))
     }),
-    CommandSpec::new("window-layout-flip-topdown", "Mirror the layout top to bottom", WINDOWS, |c| {
+    CommandSpec::new("window-layout-flip-topdown", "Mirror the layout top to bottom", LAYOUT, |c| {
         rearrange(c, false, Some(Axis::Column))
     }),
-    CommandSpec::new("window-layout-rotate-clockwise", "Rotate the layout clockwise", WINDOWS, |c| {
+    CommandSpec::new("window-layout-rotate-clockwise", "Rotate the layout clockwise", LAYOUT, |c| {
         rearrange(c, true, Some(Axis::Column))
     }),
-    CommandSpec::new("window-layout-rotate-anticlockwise", "Rotate the layout anticlockwise", WINDOWS, |c| {
+    CommandSpec::new("window-layout-rotate-anticlockwise", "Rotate the layout anticlockwise", LAYOUT, |c| {
         rearrange(c, true, Some(Axis::Row))
     }),
-    CommandSpec::new("rotate-windows", "Move each buffer to the next pane", WINDOWS, |c| rotate(c, 1)),
-    CommandSpec::new("rotate-windows-back", "Move each buffer to the previous pane", WINDOWS, |c| {
+    CommandSpec::new("rotate-windows", "Move each buffer to the next pane", LAYOUT, |c| rotate(c, 1)),
+    CommandSpec::new("rotate-windows-back", "Move each buffer to the previous pane", LAYOUT, |c| {
         rotate(c, -1)
     }),
-    CommandSpec::new("winner-undo", "Go back to the previous window layout", NONE, |c| winner(c, true)),
-    CommandSpec::new("winner-redo", "Redo the window layout", NONE, |c| winner(c, false)),
+    CommandSpec::new("winner-undo", "Go back to the previous window layout", TEXT, |c| winner(c, true)),
+    CommandSpec::new("winner-redo", "Redo the window layout", TEXT, |c| winner(c, false)),
 ];
 
 fn split(c: &mut Context<'_>, axis: Axis) -> CommandResult {

@@ -90,7 +90,7 @@ fn replacing_without_asking() {
 fn a_click_ends_the_replacement() {
     let mut h = Harness::new("|a a a\nb");
     h.keys("M-% a Enter x Enter y");
-    let window = h.editor.windows().active();
+    let window = h.editor.windows().focus();
     let _ = h.send(editor::Input::Click { window, x: 0., y: 1., extend: false, clicks: 1 });
     assert_eq!(h.state(), "x a a\n|b");
     h.type_text("y");

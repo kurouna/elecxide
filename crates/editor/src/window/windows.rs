@@ -1,8 +1,12 @@
 //! ペインと、それぞれが見ているバッファ。形は `Layout` が持つ。
+//!
+//! 本文のペインは `layout` に、サイドバーのペインは左右の `docks` に並ぶ。選ぶ道は 2 つだけで、
+//! `focus()` は打鍵を受けるペイン (サイドバーのこともある)、`target()` は最後に選んだ本文のペイン。
+//! 分割、巡回、winner は本文のペインだけを見る。
 
 use std::collections::BTreeMap;
 
-use constants::display::WINNER_RING_MAX;
+use constants::display::{DOCK_SHARE, WINNER_RING_MAX};
 
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::buffers::Buffers;
@@ -20,7 +24,7 @@ struct Window {
 #[derive(Clone, Debug)]
 pub(crate) struct Configuration {
     layout: Layout,
-    active: WindowId,
+    target: WindowId,
     shown: Vec<(WindowId, View)>,
 }
 
@@ -34,10 +38,26 @@ impl Configuration {
     }
 }
 
+/// サイドバーを並べる側。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+}
+
+/// 片側に縦に並ぶサイドバー。
+#[derive(Debug, Default)]
+struct Dock {
+    layout: Option<Layout>,
+}
+
 #[derive(Debug)]
 pub struct Windows {
     layout: Layout,
-    active: WindowId,
+    target: WindowId,
+    docks: [Dock; 2],
+    /// 打鍵を受けるサイドバー。無ければ `target`。
+    focused_dock: Option<WindowId>,
     windows: BTreeMap<WindowId, Window>,
     next_id: u32,
     past: Vec<Configuration>,
@@ -50,7 +70,9 @@ impl Windows {
         let view = View::new(id, buffer);
         Self {
             layout: Layout::window(window),
-            active: window,
+            target: window,
+            docks: Default::default(),
+            focused_dock: None,
             windows: [(window, Window { shown: id, views: [(id, view)].into() })].into(),
             next_id: 1,
             past: Vec::new(),
@@ -58,20 +80,78 @@ impl Windows {
         }
     }
 
-    pub fn active(&self) -> WindowId {
-        self.active
+    /// 打鍵を受けるペイン。サイドバーのこともある。
+    pub fn focus(&self) -> WindowId {
+        self.focused_dock.unwrap_or(self.target)
+    }
+
+    /// 最後に選んだ本文のペイン。
+    pub fn target(&self) -> WindowId {
+        self.target
+    }
+
+    /// 打鍵を受けているサイドバー。
+    pub(crate) fn focused_dock(&self) -> Option<WindowId> {
+        self.focused_dock
+    }
+
+    /// サイドバーを選んでいれば、本文に戻る。
+    pub(crate) fn focus_target(&mut self) {
+        self.focused_dock = None;
     }
 
     pub fn layout(&self) -> &Layout {
         &self.layout
     }
 
+    /// 本文のペイン。
     pub fn ids(&self) -> Vec<WindowId> {
         self.layout.windows()
     }
 
+    /// サイドバーも含めた配置。左、右、本文の順。
     pub fn rects(&self, area: Rect) -> Vec<(WindowId, Rect)> {
-        self.layout.rects(area)
+        let mut rest = area;
+        let mut rects = Vec::new();
+        for (dock, edge) in self.docks.iter().zip([Edge::Left, Edge::Right]) {
+            let Some(layout) = &dock.layout else { continue };
+            let width = area.width * DOCK_SHARE;
+            rest.width -= width;
+            let x = if edge == Edge::Left { area.x } else { area.x + area.width - width };
+            if edge == Edge::Left {
+                rest.x += width;
+            }
+            rects.extend(layout.rects(Rect { x, width, ..area }));
+        }
+        rects.extend(self.layout.rects(rest));
+        rects
+    }
+
+    /// サイドバーを出す。まだ選ばない。
+    pub(crate) fn dock(&mut self, edge: Edge, id: BufferId, buffer: &Buffer) -> WindowId {
+        let new = self.open(View::new(id, buffer));
+        let dock = &mut self.docks[edge as usize].layout;
+        *dock = Some(match dock.take() {
+            Some(layout) => layout.append(Axis::Column, new),
+            None => Layout::window(new),
+        });
+        new
+    }
+
+    /// サイドバーを片付ける。選んでいれば本文に戻る。
+    pub(crate) fn undock(&mut self, id: WindowId) {
+        for dock in &mut self.docks {
+            dock.layout = dock.layout.take().and_then(|l| l.remove(id));
+        }
+        self.focused_dock.take_if(|w| *w == id);
+        self.windows.remove(&id);
+    }
+
+    fn open(&mut self, view: View) -> WindowId {
+        let new = WindowId(self.next_id);
+        self.next_id += 1;
+        self.windows.insert(new, Window { shown: view.buffer, views: [(view.buffer, view)].into() });
+        new
     }
 
     /// いま表示しているビュー。
@@ -86,25 +166,35 @@ impl Windows {
     }
 
     #[expect(clippy::expect_used, reason = "活きたペインは必ず 1 つあり、必ず何かを表示している")]
-    pub fn active_view(&self) -> &View {
-        self.view(self.active).expect("active window")
+    pub fn focused_view(&self) -> &View {
+        self.view(self.focus()).expect("focused window")
     }
 
     #[expect(clippy::expect_used, reason = "同上")]
-    pub(crate) fn active_view_mut(&mut self) -> &mut View {
-        self.view_mut(self.active).expect("active window")
+    pub(crate) fn focused_view_mut(&mut self) -> &mut View {
+        self.view_mut(self.focus()).expect("focused window")
+    }
+
+    #[expect(clippy::expect_used, reason = "同上")]
+    pub(crate) fn target_view(&self) -> &View {
+        self.view(self.target).expect("text window")
     }
 
     pub(crate) fn select(&mut self, id: WindowId) {
-        if self.windows.contains_key(&id) {
-            self.active = id;
+        if self.ids().contains(&id) {
+            (self.target, self.focused_dock) = (id, None);
+        } else if self.windows.contains_key(&id) {
+            self.focused_dock = Some(id);
         }
     }
 
-    /// 巡る順で `steps` だけ先のペイン。1 つしか無ければ自分自身。
+    /// 巡る順で `steps` だけ先のペイン。1 つしか無ければ自分自身。サイドバーからは本文に戻る。
     pub(crate) fn neighbor(&self, steps: i64) -> WindowId {
+        if self.focused_dock.is_some() {
+            return self.target;
+        }
         let ids = self.ids();
-        let at = ids.iter().position(|w| *w == self.active).unwrap_or(0) as i64;
+        let at = ids.iter().position(|w| *w == self.target).unwrap_or(0) as i64;
         ids[(at + steps).rem_euclid(ids.len() as i64) as usize]
     }
 
@@ -123,19 +213,16 @@ impl Windows {
     }
 
     pub(crate) fn split(&mut self, axis: Axis) -> WindowId {
-        let new = WindowId(self.next_id);
-        self.next_id += 1;
-        let view = self.active_view().unselected();
-        self.layout = self.layout.split(self.active, axis, new);
-        self.windows.insert(new, Window { shown: view.buffer, views: [(view.buffer, view)].into() });
+        let new = self.open(self.target_view().unselected());
+        self.layout = self.layout.split(self.target, axis, new);
         new
     }
 
     /// 最後の 1 つは消せない。選んでいたペインを消したら、巡る順で次のペインへ移る。
     pub(crate) fn delete(&mut self, id: WindowId) -> bool {
         let Some(layout) = self.layout.remove(id) else { return false };
-        if self.active == id {
-            self.active = self.neighbor(1);
+        if self.target == id {
+            self.target = self.neighbor(1);
         }
         self.layout = layout;
         self.windows.remove(&id);
@@ -143,12 +230,13 @@ impl Windows {
     }
 
     pub(crate) fn delete_others(&mut self) {
-        self.layout = Layout::window(self.active);
-        self.windows.retain(|id, _| *id == self.active);
+        let gone: Vec<_> = self.ids().into_iter().filter(|id| *id != self.target).collect();
+        self.layout = Layout::window(self.target);
+        self.windows.retain(|id, _| !gone.contains(id));
     }
 
     pub(crate) fn resize(&mut self, axis: Axis, delta: f32) -> bool {
-        let resized = self.layout.resize(self.active, axis, delta);
+        let resized = self.layout.resize(self.target, axis, delta);
         let changed = resized.is_some();
         self.layout = resized.unwrap_or_else(|| self.layout.clone());
         changed
@@ -160,7 +248,7 @@ impl Windows {
 
     pub(crate) fn rearrange(&mut self, rule: Rearrange) -> bool {
         self.layout = self.layout.rearranged(rule);
-        self.windows.len() > 1
+        self.ids().len() > 1
     }
 
     /// 見ているバッファを、形はそのままで隣のペインへずらす。選んでいるペインもバッファに付いて行く。
@@ -170,7 +258,7 @@ impl Windows {
         let old = std::mem::take(&mut self.windows);
         let place = |id: &WindowId| ids.iter().position(|w| w == id).map_or(*id, to);
         self.windows = old.into_iter().map(|(id, window)| (place(&id), window)).collect();
-        self.active = place(&self.active);
+        self.target = place(&self.target);
         ids.len() > 1
     }
 
@@ -188,7 +276,7 @@ impl Windows {
 
     pub(crate) fn configuration(&self) -> Configuration {
         let shown = self.ids().into_iter().filter_map(|id| Some((id, self.view(id)?.clone()))).collect();
-        Configuration { layout: self.layout.clone(), active: self.active, shown }
+        Configuration { layout: self.layout.clone(), target: self.target, shown }
     }
 
     /// `before` から構成が変わっていれば履歴に積む。
@@ -231,7 +319,8 @@ impl Windows {
         target: Configuration,
         resolve: impl Fn(BufferId) -> (BufferId, &'b Buffer),
     ) {
-        self.windows.retain(|id, _| target.shown.iter().any(|(w, _)| w == id));
+        let gone = self.ids().into_iter().filter(|id| target.shown.iter().all(|(w, _)| w != id));
+        gone.collect::<Vec<_>>().iter().for_each(|id| drop(self.windows.remove(id)));
         for (window, mut view) in target.shown {
             let (id, buffer) = resolve(view.buffer);
             if id == view.buffer {
@@ -245,6 +334,6 @@ impl Windows {
             w.views.insert(id, view);
         }
         self.layout = target.layout;
-        self.active = target.active;
+        (self.target, self.focused_dock) = (target.target, None);
     }
 }

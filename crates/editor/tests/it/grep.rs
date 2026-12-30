@@ -133,7 +133,7 @@ fn showing_keeps_the_list_active_while_files_open() {
     h.reply();
     assert_eq!(shown(&h), ("*grep*", 5));
     let windows = h.editor.windows();
-    let other = windows.ids().into_iter().find(|w| *w != windows.active()).expect("other");
+    let other = windows.ids().into_iter().find(|w| *w != windows.focus()).expect("other");
     assert_eq!(windows.view(other).expect("view").cursor(), "x\nthe foo\n".len());
 }
 

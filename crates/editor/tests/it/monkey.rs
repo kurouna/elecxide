@@ -1,7 +1,7 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
 use editor::{
-    Block, BlockRow, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply,
+    Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply,
     SearchSummary, Side, Task,
 };
 use proptest::prelude::*;
@@ -95,6 +95,12 @@ const KEYS: &[&str] = &[
     "C-c ArrowLeft",
     "C-c ArrowRight",
     "C-x h",
+    "C-c c",
+    "C-c b",
+    "C-c y",
+    "C-c r",
+    "s",
+    "q",
     "M-w",
     "C-x C-t",
     "C-x C-o",
@@ -193,6 +199,8 @@ proptest! {
         }
         // どんな途中からでも抜けられる
         h.keys("C-g C-g C-g");
-        prop_assert!(h.editor.prompt().is_none() && !h.editor.is_searching() && h.editor.accepts_text());
+        prop_assert!(h.editor.prompt().is_none() && !h.editor.is_searching());
+        let is_list = matches!(h.editor.buffer().kind, BufferKind::Listing | BufferKind::Panel);
+        prop_assert!(h.editor.accepts_text() != is_list);
     }
 }

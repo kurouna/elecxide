@@ -42,9 +42,11 @@
     "M-s l": "consult-line",
     "C-'": "avy-goto-char-timer",
     "M-h": "apropos-command",
-    "C-c c": "recentf-open-files",
+    "C-c c": "browse-recent-files",
     "C-x p f": "project-find-file",
     "C-c b": "bookmark-bmenu-list",
+    "C-c y": "browse-kill-ring",
+    "C-c r": "browse-registers",
     "C-x r l": "bookmark-bmenu-list",
     "C-x r m": "bookmark-set",
     "C-x C-b": "list-buffers",
@@ -266,14 +268,24 @@
     "p": "previous-line",
     "q": "quit-window"
   },
-  "bookmarks": {
+  "panel": {
     "Enter": "listing-visit",
     "f": "listing-visit",
-    "n": "next-line",
-    "p": "previous-line",
-    "m": "bookmark-bmenu-delete",
-    "d": "bookmark-bmenu-delete",
-    "q": "quit-window"
+    "Space": "listing-display",
+    "Tab": "listing-display",
+    "C-f": "listing-display",
+    "l": "listing-display",
+    "ArrowRight": "listing-display",
+    "j": "next-line",
+    "k": "previous-line",
+    "s": "panel-toggle-pin",
+    "q": "panel-leave",
+    "C-g": "panel-leave",
+    "C-q": "panel-leave",
+    "Escape": "panel-leave"
+  },
+  "file-panel": {
+    "m": "panel-toggle-bookmark"
   },
   "buffer-menu": {
     "Enter": "listing-visit",

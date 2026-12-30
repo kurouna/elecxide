@@ -89,7 +89,7 @@ impl Editor {
         }
         // 利用者のビューは借りない。見ている所も選択も、ほかのペインの編集と同じように付いて行くだけ
         let mut view = View::new(id, buffer);
-        let active = self.windows.active_view();
+        let active = self.windows.target_view();
         if active.buffer == id {
             view.cursor = active.cursor;
         }

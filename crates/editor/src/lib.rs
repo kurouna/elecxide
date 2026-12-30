@@ -42,7 +42,7 @@ pub use model::language::Language;
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
 pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
-pub use window::windows::Windows;
+pub use window::windows::{Edge, Windows};
 
 pub use text::char_width;
 pub use transform::DateTime;

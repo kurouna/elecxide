@@ -1,15 +1,22 @@
+use constants::display::SUMMARY_CHARS;
 use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, normalize_newlines};
 use transform::insert_rectangle;
 
-use super::{EDITS_FIELD, KILLS, NO_REGION, rectangle};
+use super::panel::{self, PanelSpec};
+use super::{EDITS_FIELD, KILLS, NO_REGION, NONE, rectangle};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
 use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::kill_ring::{Kill, KillSide};
+use crate::model::listing::{Page, Target};
 use crate::model::marker::{Marker, Span};
 use crate::model::undo::EditKind;
 use crate::model::view::Shape;
+use crate::window::windows::Edge;
+
+/// 一覧から選んで入れる。
+const INSERTS: Traits = Traits::EDITS.union(Traits::INTERNAL).union(Traits::TEXT);
 
 /// 本文は変えないが、続けて実行すると 1 つにつながる。
 const SAVES: Traits = Traits::FIELD.union(Traits::KILLS);
@@ -33,7 +40,40 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[ArgSpec::new(Source::Char, |_| "Zap up to char: ".into())]),
     CommandSpec::new("yank", "Insert the last kill", EDITS_FIELD, yank),
     CommandSpec::new("yank-pop", "Replace the yanked text with an earlier kill", EDITS_FIELD, yank_pop),
+    CommandSpec::new("browse-kill-ring", "Show or hide the kill ring", NONE, |c| panel::toggle(c, &RING)),
+    CommandSpec::new("insert-kill", "Insert a chosen kill", INSERTS, |c| {
+        let kill = c.editor.kill_ring.numbered().find(|(n, _)| n.to_string() == c.arg(0));
+        let kill = kill.map(|(_, k)| k.clone()).ok_or("The kill is no longer in the kill ring")?;
+        insert(c, &kill, 1, false).map(drop)
+    })
+    .args(&[ArgSpec::new(Source::Text(""), |_| "Kill number: ".into())]),
 ];
+
+pub(super) const RING: PanelSpec = PanelSpec {
+    name: "kill-ring",
+    title: "Kill Ring",
+    edge: Edge::Right,
+    layer: None,
+    stamp: |e| e.kill_ring.version(),
+    build: |e| {
+        let mut page = Page::default();
+        for (number, kill) in e.kill_ring.numbered() {
+            let line = summary(&kill.text);
+            page.line(&line, [], Some(Target::Run { name: "insert-kill", arg: number.to_string() }));
+        }
+        page.or_note("Kill ring is empty")
+    },
+};
+
+/// 長い文字を 1 行で見せる。初めの空でない行と、残りの行数。
+pub(super) fn summary(text: &str) -> String {
+    let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("(blank)").trim();
+    let shown: String = first.chars().take(SUMMARY_CHARS).collect();
+    match text.trim_end().lines().count().saturating_sub(1) {
+        0 => shown,
+        more => format!("{shown}  (+{more})"),
+    }
+}
 
 /// 引数なしは行末まで (行末なら改行を)、0 は行頭まで、`n` は `n` 行、負は後ろ向き。
 ///

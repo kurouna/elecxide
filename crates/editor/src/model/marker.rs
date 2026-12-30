@@ -11,6 +11,13 @@ use text::Bias;
 #[derive(Clone, Debug)]
 pub(crate) struct Marker(Arc<AtomicUsize>);
 
+/// 今の位置で比べる。
+impl PartialEq for Marker {
+    fn eq(&self, other: &Self) -> bool {
+        self.at() == other.at()
+    }
+}
+
 impl Marker {
     pub fn at(&self) -> usize {
         self.0.load(Relaxed)

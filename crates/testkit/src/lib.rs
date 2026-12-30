@@ -240,7 +240,7 @@ impl Harness {
     }
 
     pub fn window(&self) -> WindowId {
-        self.editor.windows().active()
+        self.editor.windows().focus()
     }
 
     // --- 頼みごと ---

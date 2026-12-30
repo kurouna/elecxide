@@ -25,6 +25,8 @@ use crate::window::layout::{Axis, WindowId};
 pub(crate) enum Pane {
     Here,
     Other,
+    /// ここに見せるだけで、選んでいるサイドバーに残る。
+    Peek,
     /// 一覧から見せる。もう見せているペインか、一覧ではないペイン。`stay` なら一覧に残る。
     Beside {
         stay: bool,
@@ -32,7 +34,7 @@ pub(crate) enum Pane {
 }
 
 /// バッファの中の行き先。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Spot {
     At(Marker),
     /// 行と、行の中のバイト。どちらも 0 から。
@@ -160,18 +162,24 @@ impl Editor {
     }
 
     pub(crate) fn visit(&mut self, id: BufferId, pane: Pane, spot: Option<&Spot>) {
-        let (before, from) = (self.windows.configuration(), self.windows.active());
+        let (before, from) = (self.windows.configuration(), self.windows.focus());
+        if pane == Pane::Peek {
+            self.keep_origin();
+        }
+        self.windows.focus_target();
         match pane {
-            Pane::Here => {}
+            Pane::Here | Pane::Peek => {}
             Pane::Other => self.select_other_window(Axis::Row),
             Pane::Beside { .. } => self.select_window_for(id),
         }
         self.show_buffer(id);
-        self.note_recent(id);
+        if pane != Pane::Peek {
+            self.note_recent(id);
+        }
         if let Some(spot) = spot {
             self.land(id, spot);
         }
-        if pane == (Pane::Beside { stay: true }) {
+        if matches!(pane, Pane::Beside { stay: true } | Pane::Peek) {
             self.windows.select(from);
         }
         self.windows.record(before);
@@ -197,7 +205,7 @@ impl Editor {
         doc.set_cursor(at);
         let locus = doc.buffer.span(found);
         self.display.locus = Some((id, locus));
-        self.display.reveals.push(self.windows.active());
+        self.display.reveals.push(self.windows.target());
     }
 
     /// そのバッファを見せるペインを選ぶ。もう見せているペイン、別のペイン、無ければ下に分けたペイン。
@@ -219,7 +227,7 @@ impl Editor {
     pub(crate) fn select_other_window(&mut self, axis: Axis) {
         self.remember_point();
         let next = match self.windows.neighbor(1) {
-            only if only == self.windows.active() => self.windows.split(axis),
+            only if only == self.windows.target() => self.windows.split(axis),
             next => next,
         };
         self.windows.select(next);

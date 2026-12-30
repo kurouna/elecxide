@@ -2,12 +2,12 @@
 
 use settings::{font_names, show_fonts};
 
-use super::NONE;
+use super::TEXT;
 use super::prompt::matching;
 use crate::command::{Accepts, ArgSpec, CommandSpec, Context, NOTHING, Picker, Source};
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("set-font", "Set the font of the current buffer only", NONE, |c| {
+    CommandSpec::new("set-font", "Set the font of the current buffer only", TEXT, |c| {
         let fonts = font_names(c.arg(0));
         c.echo(match &fonts[..] {
             [] => "Buffer font reset to default".into(),
@@ -30,7 +30,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             )
         },
     )]),
-    CommandSpec::new("get-font", "Show the font of the current buffer", NONE, |c: &mut Context<'_>| {
+    CommandSpec::new("get-font", "Show the font of the current buffer", TEXT, |c: &mut Context<'_>| {
         let fonts = &c.editor.buffer().fonts;
         let from = if fonts.is_empty() { "Default" } else { "Buffer Local" };
         c.echo(format!("Buffer font: {} ({from})", shown(fonts, c.editor.settings())));

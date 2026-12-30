@@ -63,6 +63,10 @@ pub mod editing {
 
 /// 画面。
 pub mod display {
+    /// 一覧の 1 行に出す、切り取った文字の長さ。
+    pub const SUMMARY_CHARS: usize = 200;
+    /// 片側のサイドバーの幅。全体に対する割合。
+    pub const DOCK_SHARE: f32 = 0.24;
     /// 画面分割の履歴 (winner) の件数。写しは木だけなので軽い。
     pub const WINNER_RING_MAX: usize = 50;
     /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。

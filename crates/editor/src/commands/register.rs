@@ -1,11 +1,16 @@
 use std::collections::BTreeMap;
 
-use super::{EDITS, NO_REGION, NONE, REGION, WINDOWS, kill, rectangle};
+use style::Face;
+
+use super::kill::summary;
+use super::panel::{self, PanelSpec};
+use super::{EDITS, INTERNAL, LAYOUT, NO_REGION, NONE, REGION, TEXT, kill, rectangle};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::model::buffer::BufferId;
 use crate::model::kill_ring::Kill;
+use crate::model::listing::{Page, Target};
 use crate::model::marker::Marker;
-use crate::window::windows::Configuration;
+use crate::window::windows::{Configuration, Edge};
 
 #[derive(Clone, Debug)]
 enum Register {
@@ -15,14 +20,50 @@ enum Register {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Registers(BTreeMap<char, Register>);
+pub(crate) struct Registers {
+    all: BTreeMap<char, Register>,
+    /// 中身が変わるたびに増える。
+    version: u64,
+}
 
 impl Registers {
     /// 消えたバッファの中の位置を忘れる。
     pub fn forget(&mut self, id: BufferId) {
-        self.0.retain(|_, r| !matches!(r, Register::Point { buffer, .. } if *buffer == id));
+        self.version += 1;
+        self.all.retain(|_, r| !matches!(r, Register::Point { buffer, .. } if *buffer == id));
     }
 }
+
+pub(super) const PANEL: PanelSpec = PanelSpec {
+    name: "registers",
+    title: "Registers",
+    edge: Edge::Right,
+    layer: None,
+    stamp: |e| {
+        // 位置は本文の編集でずれる
+        let edited = e.features.registers.all.values().filter_map(|r| match r {
+            Register::Point { buffer, .. } => Some(e.buffers.get(*buffer)?.log().seq()),
+            _ => None,
+        });
+        e.features.registers.version.wrapping_add(edited.fold(0, u64::wrapping_add))
+    },
+    build: |e| {
+        let mut page = Page::default();
+        for (name, register) in &e.features.registers.all {
+            let shown = match register {
+                Register::Text(kill) => summary(&kill.text),
+                Register::Point { buffer, at } => {
+                    let buffer = &e.buffers[*buffer];
+                    format!("{}:{}", buffer.name, buffer.text().line_of(at.at()) + 1)
+                }
+                Register::Windows(_) => "Window layout".into(),
+            };
+            let target = Target::Run { name: "use-register", arg: name.to_string() };
+            page.line(&format!("{name}  {shown}"), [(0..name.len_utf8(), Face::Keyword)], Some(target));
+        }
+        page.or_note("No registers yet (C-x r s to save one)")
+    },
+};
 
 const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_| "Register: ".into())];
 
@@ -39,7 +80,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         store(c, Register::Text(kill))
     })
     .args(REGISTER),
-    CommandSpec::new("point-to-register", "Store the current position in a register", NONE, |c| {
+    CommandSpec::new("point-to-register", "Store the current position in a register", TEXT, |c| {
         let doc = c.doc();
         let point = Register::Point { buffer: doc.view.buffer, at: doc.buffer.marker(doc.view.cursor) };
         store(c, point)
@@ -56,20 +97,36 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .args(REGISTER),
     CommandSpec::new("insert-register", "Insert the text of a register", EDITS, insert).args(REGISTER),
-    CommandSpec::new("jump-to-register", "Go to the place or layout in a register", WINDOWS, jump)
+    CommandSpec::new("jump-to-register", "Go to the place or layout in a register", LAYOUT, jump)
         .args(REGISTER),
+    CommandSpec::new("browse-registers", "Show or hide the registers", NONE, |c| panel::toggle(c, &PANEL)),
+    CommandSpec::new(
+        "use-register",
+        "Insert or go to what a register holds",
+        INTERNAL,
+        |c| match register(c)? {
+            Register::Text(_) => {
+                let spec = c.editor.catalog.get("insert-register").ok_or("No such command")?;
+                c.editor.run(spec, None, vec![c.arg(0).to_owned()], c.host);
+                Ok(())
+            }
+            _ => jump(c),
+        },
+    )
+    .args(REGISTER),
 ];
 
 fn store(c: &mut Context<'_>, value: Register) -> CommandResult {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.features.registers.0.insert(name, value);
+    c.editor.features.registers.version += 1;
+    c.editor.features.registers.all.insert(name, value);
     c.echo(format!("Saved to register {name}"));
     Ok(())
 }
 
 fn register(c: &Context<'_>) -> Result<Register, String> {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.features.registers.0.get(&name).cloned().ok_or(format!("Register {name} is empty"))
+    c.editor.features.registers.all.get(&name).cloned().ok_or(format!("Register {name} is empty"))
 }
 
 fn insert(c: &mut Context<'_>) -> CommandResult {

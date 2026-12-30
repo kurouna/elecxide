@@ -6,7 +6,7 @@ use text::Text;
 
 use crate::display::Rows;
 use crate::editor::{Editor, Place};
-use crate::host::TextMeasure;
+use crate::host::{Host, TextMeasure};
 use crate::model::marker::Span;
 use crate::window::layout::WindowId;
 
@@ -53,7 +53,7 @@ impl Editor {
         point: (f32, f32),
         extend: bool,
         clicks: usize,
-        measure: &dyn TextMeasure,
+        host: &mut dyn Host,
     ) {
         self.keyboard.cancel();
         self.notes.echo = None;
@@ -61,18 +61,32 @@ impl Editor {
             return;
         }
         self.finish_mode();
-        let Some(at) = self.text_at(window, point, measure) else { return };
-        if window != self.windows.active() {
+        let Some(at) = self.text_at(window, point, host) else { return };
+        if window != self.windows.focus() {
             self.remember_point();
             self.windows.select(window);
         }
         self.keyboard.last_command = None;
+        if self.windows.focused_dock().is_some() {
+            if !self.is_on_row(window, point, host) {
+                return;
+            }
+            let mut doc = self.doc();
+            doc.clear_mark();
+            doc.set_cursor(at);
+            if self.is_on_item()
+                && let Some(visit) = self.catalog.get("listing-visit")
+            {
+                self.run(visit, None, Vec::new(), host);
+            }
+            return;
+        }
         let mut doc = self.doc();
         if extend {
             let from = doc.view.mark().filter(|_| doc.view.is_mark_active()).unwrap_or(doc.cursor());
             let origin = doc.buffer.span(from..from);
             self.keyboard.grab = Some(Grab { window, origin, unit: Unit::Char });
-            return self.drag(window, point, measure);
+            return self.drag(window, point, host);
         }
         let unit = Unit::of(clicks);
         let origin = unit.around(doc.text(), at);
@@ -105,6 +119,18 @@ impl Editor {
             doc.set_mark(mark);
         }
         doc.set_cursor(cursor);
+    }
+
+    /// 点の高さに段がある。最後の行より下なら、無い。
+    fn is_on_row(&self, window: WindowId, (_, y): (f32, f32), measure: &dyn TextMeasure) -> bool {
+        let rects = self.windows.rects(self.window_area());
+        let Some((_, rect)) = rects.iter().find(|(id, _)| *id == window) else { return false };
+        let Some(view) = self.windows.view(window) else { return false };
+        let text = self.buffers[view.buffer].text();
+        let rows = Rows::new(text, self.layout(Place::Window(window), measure));
+        let down = f64::from((y - rect.y) / self.display.viewport.line_height) + view.top.hidden;
+        let steps = down.floor() as i64;
+        rows.walk(&rows.top(&view.top), steps).1 == steps
     }
 
     /// 点にある本文の位置。ペインの外なら、その向きにある段の位置。

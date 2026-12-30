@@ -118,7 +118,7 @@ impl Editor {
         }
         self.show_origin();
         let Some(value) = selected else { return };
-        let origin = (self.windows.active(), self.view().clone());
+        let origin = (self.windows.focus(), self.view().clone());
         if let Some(mb) = self.mode.prompt_mut() {
             (mb.origin, mb.shown) = (Some(origin), Some(value.clone()));
         }

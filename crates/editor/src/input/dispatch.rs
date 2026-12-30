@@ -12,7 +12,7 @@ use crate::host::{Host, TextMeasure};
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
-use crate::model::buffer::BufferId;
+use crate::model::buffer::{BufferId, BufferKind};
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 
@@ -45,8 +45,8 @@ impl Editor {
             Input::Host(event) => self.host_event(event, host),
             Input::Resize { width, height, line_height } => {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
-                let was_visible = self
-                    .with_rows(self.windows.active(), host, |r, view| display::is_cursor_visible(r, view));
+                let was_visible =
+                    self.with_rows(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
                 self.display.viewport = Viewport { width, height, line_height: line_height.max(1.) };
                 self.display.reveal |= was_visible.unwrap_or(true);
             }
@@ -121,6 +121,8 @@ impl Editor {
             && self.keyboard.argument.is_none()
             && self.keyboard.quoting.is_none()
             && !asks_for_a_key
+            // 一覧のキーは文字なので、変換を通すと効かなくなる
+            && !(self.mode.is_edit() && self.buffer().layer.is_some())
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
@@ -199,10 +201,11 @@ impl Editor {
         self.ask_about_conflicts(host);
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる
-        self.buffers.touch(self.view().buffer);
+        self.buffers.touch(self.windows.target_view().buffer);
+        self.refresh_panels();
         self.refresh_minibuffer();
         if std::mem::take(&mut self.display.reveal) {
-            self.with_rows(self.windows.active(), host, display::reveal_cursor);
+            self.with_rows(self.windows.focus(), host, display::reveal_cursor);
         }
         for window in std::mem::take(&mut self.display.reveals) {
             self.with_rows(window, host, display::reveal_cursor);
@@ -257,6 +260,8 @@ impl Editor {
     /// キーを引く層。後のものほど優先する。
     fn layers(&self) -> Vec<Layer> {
         let own = self.buffer().layer.filter(|_| self.mode.is_edit());
+        let shared = own.filter(|l| self.buffer().kind == BufferKind::Panel && *l != commands::PANEL_LAYER);
+        let own = shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own);
         self.mode.layers().iter().copied().chain(own).chain(self.suggestion_layer()).collect()
     }
 
@@ -412,6 +417,9 @@ impl Editor {
         mut args: Vec<String>,
         host: &mut dyn Host,
     ) {
+        if spec.traits.contains(Traits::TEXT) {
+            self.windows.focus_target();
+        }
         if let Err(message) = self.ready(spec) {
             return self.fail(message);
         }

@@ -82,6 +82,17 @@ impl Layout {
         Self { weight: self.weight, content }
     }
 
+    /// `axis` の向きの終わりに 1 つ足し、どれも同じ大きさにする。
+    pub(crate) fn append(self, axis: Axis, new: WindowId) -> Self {
+        let mut children = match self.content {
+            Content::Split(a, children) if a == axis => children,
+            content => vec![Self { weight: 1., content }],
+        };
+        children.push(Self::window(new));
+        children.iter_mut().for_each(|c| c.weight = 1.);
+        Self { weight: self.weight, content: Content::Split(axis, children) }
+    }
+
     /// `id` を取り除く。1 つだけ残った分割は畳む。全部無くなれば `None`。
     pub fn remove(&self, id: WindowId) -> Option<Self> {
         match &self.content {

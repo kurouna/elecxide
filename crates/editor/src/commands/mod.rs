@@ -21,6 +21,7 @@ mod minibuffer;
 mod misc;
 mod motion;
 mod occur;
+mod panel;
 mod project;
 mod prompt;
 mod rectangle;
@@ -39,6 +40,7 @@ use crate::input::key::{Chord, Key};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
+pub(crate) use panel::LAYER as PANEL_LAYER;
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
@@ -59,6 +61,8 @@ const REGION: Traits = Traits::REGION;
 const EDITS_REGION: Traits = EDITS.union(REGION);
 const INTERNAL: Traits = TRANSPARENT.union(Traits::INTERNAL);
 const WINDOWS: Traits = Traits::WINDOWS;
+const TEXT: Traits = Traits::TEXT;
+const LAYOUT: Traits = WINDOWS.union(TEXT);
 
 const BUILT_IN: &[&[CommandSpec]] = &[
     motion::COMMANDS,
@@ -77,6 +81,7 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     consult::COMMANDS,
     jump::COMMANDS,
     occur::COMMANDS,
+    panel::COMMANDS,
     grep::COMMANDS,
     project::COMMANDS,
     apropos::COMMANDS,
@@ -99,6 +104,7 @@ pub(crate) struct Features {
     grep: grep::Grep,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
+    pub(crate) panels: panel::Panels,
     project: project::Project,
     registers: register::Registers,
     /// `next-error` がたどる一覧。
@@ -129,6 +135,7 @@ pub const LAYERS: &[Layer] = &[
     grep::LAYER,
     indent::LAYER,
     occur::LAYER,
+    panel::LAYER,
 ];
 
 /// 名前からコマンドを引く表。拡張のコマンドも同じ表に入る。

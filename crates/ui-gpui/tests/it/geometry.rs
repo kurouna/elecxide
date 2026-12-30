@@ -11,6 +11,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
     let window = WindowFrame {
         id: WindowId(7),
         is_active: true,
+        is_panel: false,
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
         fonts: Vec::new(),
         gutter: 5.,

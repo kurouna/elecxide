@@ -1,6 +1,6 @@
 use constants::ui::WINDOW_TITLE;
 
-use super::{INTERNAL, NONE, TRANSPARENT, prompt};
+use super::{INTERNAL, NONE, TEXT, TRANSPARENT, prompt};
 use crate::command::{ArgSpec, CommandSpec};
 use crate::event::Effect;
 use crate::input::argument::Argument;
@@ -33,7 +33,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.effects.push(Effect::ToggleInputMethod);
         Ok(())
     }),
-    CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", NONE, |c| {
+    CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", TEXT, |c| {
         let wrapping = c.editor.settings().line_wrapping;
         let buffer = c.doc().buffer;
         let truncate = !buffer.truncate_lines.unwrap_or(!wrapping);
@@ -41,7 +41,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.echo(format!("Truncate long lines {}", if truncate { "enabled" } else { "disabled" }));
         Ok(())
     }),
-    CommandSpec::new("visual-line-mode", "Toggle wrapping between words and moving by rows", NONE, |c| {
+    CommandSpec::new("visual-line-mode", "Toggle wrapping between words and moving by rows", TEXT, |c| {
         let buffer = c.doc().buffer;
         buffer.visual_line = !buffer.visual_line;
         let is_on = buffer.visual_line;

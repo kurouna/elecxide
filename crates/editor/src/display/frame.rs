@@ -29,6 +29,8 @@ pub struct Frame {
 pub struct WindowFrame {
     pub id: WindowId,
     pub is_active: bool,
+    /// サイドバーの中身。
+    pub is_panel: bool,
     pub rect: Rect,
     /// 本文だけの書体。空なら設定に従う。
     pub fonts: Vec<String>,
@@ -137,7 +139,7 @@ impl Popup {
 #[derive(Default)]
 struct Marks<'a> {
     /// 色を付ける行。
-    current_line: Option<usize>,
+    current_line: Option<(usize, Face)>,
     region: Option<Range<usize>>,
     rectangle: Option<Rectangle>,
     /// 一致をすべて示す。
@@ -183,7 +185,7 @@ impl Editor {
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取る。
     pub(crate) fn gutter(&self, buffer: &Buffer, measure: &dyn TextMeasure) -> f32 {
         let digit = measure.x_at("0", 1);
-        if !self.settings().line_numbers {
+        if !self.settings().line_numbers || buffer.kind == BufferKind::Panel {
             return digit / 2.;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
@@ -193,13 +195,14 @@ impl Editor {
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
         let view = self.windows.view(id)?;
         let buffer = &self.buffers[view.buffer];
-        let is_active = id == self.windows.active();
+        let is_active = id == self.windows.focus();
         let visual = Rows::new(buffer.text(), self.layout(Place::Window(id), measure));
         let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
         let labels = self.labels(id, buffer.text(), &rows);
         Some(WindowFrame {
             id,
             is_active,
+            is_panel: buffer.kind == BufferKind::Panel,
             rect,
             fonts: buffer.fonts.clone(),
             gutter: visual.screen.gutter,
@@ -266,8 +269,9 @@ impl Editor {
             start: line.to_text(shown.start) - line.start,
             text: line.slice(shown.clone()).into_owned(),
             wraps: at.wraps(),
-            number: (self.settings().line_numbers && at.is_first()).then_some(at.line() + 1),
-            tint: (marks.current_line == Some(at.line())).then_some(Face::CurrentLine),
+            number: (self.settings().line_numbers && at.is_first() && buffer.kind != BufferKind::Panel)
+                .then_some(at.line() + 1),
+            tint: marks.current_line.filter(|(line, _)| *line == at.line()).map(|(_, face)| face),
             region_continues: marks.region.as_ref().is_some_and(|r| r.contains(&line.to_text(shown.end))),
             ..Row::default()
         };
@@ -295,15 +299,21 @@ impl Editor {
 
     /// ペインに出す印。段ごとに探し直さないよう、画面につき 1 度だけ求める。
     fn marks(&self, view: &View, is_active: bool) -> Marks<'_> {
-        let text = self.buffers[view.buffer].text();
+        let buffer = &self.buffers[view.buffer];
+        let text = buffer.text();
+        // サイドバーでは、行がひとまとまりの項目になる
+        let line_face = match (buffer.kind == BufferKind::Panel, is_active) {
+            (true, true) => Some(Face::Selected),
+            (true, false) => Some(Face::CurrentLine),
+            (false, _) => (is_active && self.settings().highlight_line).then_some(Face::CurrentLine),
+        };
         let mut marks = Marks {
-            current_line: (is_active && self.settings().highlight_line).then(|| text.line_of(view.cursor)),
+            current_line: line_face.map(|face| (text.line_of(view.cursor), face)),
             region: view.region(text).filter(|_| !view.is_rectangle()),
             rectangle: view.rectangle(text, self.settings().tab_width),
             pattern: None,
             over: Vec::new(),
         };
-        let buffer = &self.buffers[view.buffer];
         if let Some(line) = buffer.listing.as_ref().and_then(Listing::current_line) {
             marks.over.push((text.line_range(line), Face::Selected));
         }
@@ -344,7 +354,8 @@ impl Editor {
             }
         };
         // 一覧の色は中身の一部なので、色分けを切っても残す
-        let is_colored = self.settings().font_lock || buffer.kind == BufferKind::Listing;
+        let is_colored =
+            self.settings().font_lock || matches!(buffer.kind, BufferKind::Listing | BufferKind::Panel);
         if is_colored {
             let colors = buffer.highlights.within(range.clone());
             colors.for_each(|(at, face)| add(at.clone(), *face));

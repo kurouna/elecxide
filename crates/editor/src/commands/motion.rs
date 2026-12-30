@@ -204,7 +204,7 @@ fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
 
 fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let window: WindowId = c.editor.windows.neighbor(1);
-    if window == c.editor.windows.active() {
+    if window == c.editor.windows.focus() {
         return Err("No other window to scroll".into());
     }
     let n = c.number();

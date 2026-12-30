@@ -9,7 +9,7 @@ use crate::model::marker::Marker;
 use style::Face;
 
 /// 行を選んだときに起こること。
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Target {
     Place {
         buffer: BufferId,
@@ -25,6 +25,11 @@ pub(crate) enum Target {
     Command {
         name: &'static str,
         buffer: BufferId,
+    },
+    /// 本文のペインで、引数を付けてコマンドを実行する。
+    Run {
+        name: &'static str,
+        arg: String,
     },
 }
 
@@ -61,6 +66,11 @@ impl Listing {
 
     pub fn at_line(&self, line: usize) -> Option<usize> {
         self.near(line).ok()
+    }
+
+    /// 同じ行き先の行。
+    pub fn line_of(&self, target: &Target) -> Option<usize> {
+        self.items.iter().find(|(_, t)| t == target).map(|(line, _)| *line)
     }
 
     /// 今の行を示すための、最後に訪ねた行。
@@ -100,6 +110,14 @@ impl Page {
         self.items.extend(target.map(|t| (self.lines, t)));
         self.text.push_str(line);
         self.lines += 1;
+    }
+
+    /// 1 行も無ければ、そのことを書く。
+    pub fn or_note(mut self, note: &str) -> Self {
+        if self.is_empty() {
+            self.line(note, [(0..note.len(), Face::Comment)], None);
+        }
+        self
     }
 
     pub fn len(&self) -> usize {

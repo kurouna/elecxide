@@ -19,6 +19,8 @@ const PLACES: &str = "savedPlaces";
 pub(crate) struct Memory {
     pub recent: Vec<String>,
     pub bookmarks: Vec<String>,
+    /// 最近のファイルかブックマークが変わるたびに増える。
+    pub version: u64,
     places: Vec<Place>,
 }
 
@@ -46,11 +48,13 @@ impl Editor {
         self.memory = Memory {
             recent: paths(RECENT),
             bookmarks: paths(BOOKMARKS),
+            version: self.memory.version + 1,
             places: list(PLACES).filter_map(Place::parse).collect(),
         };
+        self.restore_panels(state);
     }
 
-    fn remember_state(&mut self, key: &'static str, value: Value) {
+    pub(crate) fn remember_state(&mut self, key: &'static str, value: Value) {
         self.effects.push(Effect::Remember { store: Store::State, key, value });
     }
 
@@ -70,6 +74,7 @@ impl Editor {
         recent.insert(0, path.to_string_lossy().into_owned());
         recent.truncate(RECENT_MAX);
         self.memory.recent = recent;
+        self.memory.version += 1;
         self.remember_state(RECENT, json!(self.memory.recent));
     }
 
@@ -119,6 +124,7 @@ impl Editor {
             bookmarks.push(path.to_string_lossy().into_owned());
         }
         self.memory.bookmarks = bookmarks;
+        self.memory.version += 1;
         self.remember_state(BOOKMARKS, json!(self.memory.bookmarks));
     }
 }

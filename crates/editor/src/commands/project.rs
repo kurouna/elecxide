@@ -4,7 +4,7 @@ use std::path::{MAIN_SEPARATOR_STR, PathBuf};
 
 use constants::listing::CANDIDATE_MAX;
 
-use super::NONE;
+use super::TEXT;
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Source};
 use crate::editor::Editor;
 use crate::event::{FileList, Reply, Task};
@@ -22,7 +22,7 @@ pub(crate) struct Project {
 pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     "project-find-file",
     "Open a file of this project by typing parts of its name",
-    NONE,
+    TEXT,
     |c| {
         let path = c.editor.features.project.root.join(c.arg(0).replace('/', MAIN_SEPARATOR_STR));
         let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };

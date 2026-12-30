@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use text::LineEnding;
 
-use super::{NONE, WINDOWS, prompt};
+use super::{LAYOUT, NONE, TEXT, prompt};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, Traits};
 use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::model::buffer::BufferId;
@@ -17,11 +17,11 @@ const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {
 .check(existing_or_other);
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("find-file", "Open a file", NONE, |c| visit(c, false, Pane::Here))
+    CommandSpec::new("find-file", "Open a file", TEXT, |c| visit(c, false, Pane::Here))
         .args(&[prompt::file(|_| "Find file: ".into())]),
-    CommandSpec::new("find-file-read-only", "Open a file as read-only", NONE, |c| visit(c, true, Pane::Here))
+    CommandSpec::new("find-file-read-only", "Open a file as read-only", TEXT, |c| visit(c, true, Pane::Here))
         .args(&[prompt::file(|_| "Find file read-only: ".into())]),
-    CommandSpec::new("find-file-other-window", "Open a file in the other pane", NONE, |c| {
+    CommandSpec::new("find-file-other-window", "Open a file in the other pane", TEXT, |c| {
         visit(c, false, Pane::Other)
     })
     .args(&[prompt::file(|_| "Find file in other window: ".into())]),
@@ -44,7 +44,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         format!("Insert buffer (default {}): ", ask.editor.buffers[ask.editor.other_buffer()].name)
     })
     .check(existing_or_other)]),
-    CommandSpec::new("rename-visited-file", "Rename the file of this buffer", NONE, |c| {
+    CommandSpec::new("rename-visited-file", "Rename the file of this buffer", TEXT, |c| {
         let id = c.editor.view().buffer;
         let from = c.editor.destination(id).ok_or(NO_FILE)?;
         let to = PathBuf::from(c.arg(0));
@@ -59,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .requires(|e| e.buffer().path.as_ref().map(|_| ()).ok_or(NO_FILE.into()))
     .args(&[RENAME_TO]),
-    CommandSpec::new("revert-buffer", "Read the file again from disk", NONE, |c| {
+    CommandSpec::new("revert-buffer", "Read the file again from disk", TEXT, |c| {
         if c.arg(0) == "n" {
             return Ok(());
         }
@@ -71,7 +71,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .args(&[prompt::yes_or_no(|ask| format!("Discard changes to {}? (y or n) ", ask.editor.buffer().name))
         .needed(|ask| ask.editor.buffer().is_modified())]),
-    CommandSpec::new("save-buffer", "Save the current buffer", NONE, |c| {
+    CommandSpec::new("save-buffer", "Save the current buffer", TEXT, |c| {
         let id = c.editor.view().buffer;
         if c.editor.destination(id).is_some() && !c.editor.buffer().is_modified() {
             c.echo("(No changes need to be saved)");
@@ -82,7 +82,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[SAVE_PATH]),
-    CommandSpec::new("write-file", "Save the buffer under another name", NONE, |c| {
+    CommandSpec::new("write-file", "Save the buffer under another name", TEXT, |c| {
         let id = c.editor.view().buffer;
         c.editor.save(id, PathBuf::from(c.arg(0)), false);
         Ok(())
@@ -105,7 +105,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
     })])
     .aborted(|e| _ = e.files.take_conflict()),
-    CommandSpec::new("save-some-buffers", "Save the modified buffers", NONE, |c| {
+    CommandSpec::new("save-some-buffers", "Save the modified buffers", TEXT, |c| {
         if c.arg(0) != "n" && c.editor.save_modified()? == 0 {
             c.echo("(No files need saving)");
         }
@@ -113,46 +113,46 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .args(&[prompt::yes_or_no(|ask| format!("Save {}? (y or n) ", ask.editor.modified_names()))
         .needed(|ask| !ask.editor.modified().is_empty())]),
-    CommandSpec::new("read-only-mode", "Toggle read-only mode", NONE, |c| {
+    CommandSpec::new("read-only-mode", "Toggle read-only mode", TEXT, |c| {
         let buffer = c.doc().buffer;
         buffer.read_only = !buffer.read_only;
         let read_only = buffer.read_only;
         c.echo(if read_only { "Read-Only mode enabled" } else { "Read-Only mode disabled" });
         Ok(())
     }),
-    CommandSpec::new("set-encoding", "Set the encoding used to save this buffer", NONE, |c| {
+    CommandSpec::new("set-encoding", "Set the encoding used to save this buffer", TEXT, |c| {
         let encoding = c.arg(0).to_owned();
         c.echo(format!("Encoding: {encoding}"));
         c.doc().buffer.encoding = encoding;
         Ok(())
     })
     .args(&[ArgSpec::new(prompt::ENCODING, |_| "Encoding: ".into())]),
-    CommandSpec::new("set-line-terminator", "Set the line ending used to save this buffer", NONE, |c| {
+    CommandSpec::new("set-line-terminator", "Set the line ending used to save this buffer", TEXT, |c| {
         let ending =
             [LineEnding::Lf, LineEnding::CrLf, LineEnding::Cr].into_iter().find(|e| e.label() == c.arg(0));
         c.doc().buffer.line_ending = ending.ok_or("[No match]")?;
         Ok(())
     })
     .args(&[ArgSpec::new(prompt::one_of!(["LF", "CRLF", "CR"]), |_| "Line terminator: ".into())]),
-    CommandSpec::new("switch-to-buffer", "Show another buffer", WINDOWS, |c| {
+    CommandSpec::new("switch-to-buffer", "Show another buffer", LAYOUT, |c| {
         let id = named(c, 0)?;
         c.editor.show_buffer(id);
         Ok(())
     })
     .args(&[BUFFER]),
-    CommandSpec::new("scratch-buffer", "Show the *scratch* buffer", WINDOWS, |c| {
+    CommandSpec::new("scratch-buffer", "Show the *scratch* buffer", LAYOUT, |c| {
         let id = c.editor.scratch();
         c.editor.show_buffer(id);
         Ok(())
     }),
-    CommandSpec::new("switch-to-buffer-other-window", "Show a buffer in the other pane", WINDOWS, |c| {
+    CommandSpec::new("switch-to-buffer-other-window", "Show a buffer in the other pane", LAYOUT, |c| {
         let id = named(c, 0)?;
         c.editor.select_other_window(Axis::Row);
         c.editor.show_buffer(id);
         Ok(())
     })
     .args(&[BUFFER]),
-    CommandSpec::new("kill-buffer", "Close a buffer", WINDOWS, |c| kill(c, false)).args(&[
+    CommandSpec::new("kill-buffer", "Close a buffer", LAYOUT, |c| kill(c, false)).args(&[
         ArgSpec::new(prompt::BUFFER, |ask| format!("Kill buffer (default {}): ", ask.editor.buffer().name))
             .check(|ask, typed| {
                 if typed.is_empty() {
@@ -165,7 +165,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
             |ask| ask.editor.buffers.named(&ask.args[0]).is_some_and(|b| ask.editor.buffers[b].is_modified()),
         ),
     ]),
-    CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", WINDOWS, |c| kill(c, true))
+    CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", LAYOUT, |c| kill(c, true))
         .args(&[
             ArgSpec::new(prompt::BUFFER, |_| String::new()).needed(|_| false),
             prompt::yes_or_no(|ask| {
@@ -235,7 +235,7 @@ fn kill(c: &mut Context<'_>, and_window: bool) -> CommandResult {
     }
     c.editor.remove_buffer(id);
     if and_window {
-        let active = c.editor.windows.active();
+        let active = c.editor.windows.target();
         c.editor.windows.delete(active);
     }
     Ok(())

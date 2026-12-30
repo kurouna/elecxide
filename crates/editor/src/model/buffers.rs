@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ops::Index;
 
-use crate::model::buffer::{Buffer, BufferId};
+use crate::model::buffer::{Buffer, BufferId, BufferKind};
 
 #[derive(Debug, Default)]
 pub(crate) struct Buffers {
@@ -23,10 +23,16 @@ impl Index<BufferId> for Buffers {
 
 impl Buffers {
     pub fn add(&mut self, buffer: Buffer) -> BufferId {
+        let id = self.add_hidden(buffer);
+        self.recent.push(id);
+        id
+    }
+
+    /// 使った順にも一覧にも出ないバッファ。サイドバーの中身に使う。
+    pub fn add_hidden(&mut self, buffer: Buffer) -> BufferId {
         let id = BufferId(self.next);
         self.next += 1;
         self.all.insert(id, buffer);
-        self.recent.push(id);
         id
     }
 
@@ -47,8 +53,9 @@ impl Buffers {
         self.all.contains_key(&id)
     }
 
+    /// サイドバーの中身は含まない。
     pub fn iter(&self) -> impl Iterator<Item = (BufferId, &Buffer)> + Clone {
-        self.all.iter().map(|(id, b)| (*id, b))
+        self.all.iter().filter(|(_, b)| b.kind != BufferKind::Panel).map(|(id, b)| (*id, b))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Buffer> {
@@ -56,7 +63,7 @@ impl Buffers {
     }
 
     pub fn ids(&self) -> impl Iterator<Item = BufferId> {
-        self.all.keys().copied()
+        self.iter().map(|(id, _)| id)
     }
 
     pub fn find(&self, matches: impl Fn(&Buffer) -> bool) -> Option<BufferId> {

@@ -48,7 +48,7 @@ fn showing_a_match_keeps_the_list_active() {
     let mut h = occur(SOURCE, "foo");
     let source = |h: &Harness| {
         let windows = h.editor.windows();
-        let other = windows.ids().into_iter().find(|w| *w != windows.active()).expect("other");
+        let other = windows.ids().into_iter().find(|w| *w != windows.focus()).expect("other");
         let cursor = windows.view(other).expect("view").cursor();
         let (_, buffer) = h.editor.buffers().find(|(_, b)| b.name == "test.txt").expect("buffer");
         buffer.text().line_of(cursor) + 1

@@ -5,14 +5,14 @@ use std::ops::Range;
 use constants::listing::{CONSULT_MAX_LINES, LINE_BYTES};
 use text::{Pattern, Text, is_case_sensitive};
 
-use super::{INTERNAL, NONE, jump};
+use super::{INTERNAL, TEXT, jump};
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Source};
 use crate::editor::Editor;
 
 const NAME: &str = "consult-line";
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new(NAME, "Go to a line by typing some words in it", NONE, |c| {
+    CommandSpec::new(NAME, "Go to a line by typing some words in it", TEXT, |c| {
         let at = locate(c.editor.buffer().text(), c.arg(0)).ok_or("No such line")?;
         let mut doc = c.doc();
         doc.push_mark();

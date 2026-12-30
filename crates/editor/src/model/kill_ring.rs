@@ -35,14 +35,18 @@ pub enum KillSide {
 
 #[derive(Debug)]
 pub struct KillRing {
-    entries: VecDeque<Kill>,
+    /// 番号と、切り取った文字。番号は、ほかのものが積まれても変わらない。
+    entries: VecDeque<(u64, Kill)>,
     pointer: usize,
     max: usize,
+    next: u64,
+    /// 中身が変わるたびに増える。
+    version: u64,
 }
 
 impl KillRing {
     pub fn new(max: usize) -> Self {
-        Self { entries: VecDeque::new(), pointer: 0, max }
+        Self { entries: VecDeque::new(), pointer: 0, max, next: 0, version: 0 }
     }
 
     /// 先頭と同じものなら積まない。
@@ -52,15 +56,17 @@ impl KillRing {
             return;
         }
         self.pointer = 0;
-        if self.entries.front() != Some(&kill) {
-            self.entries.push_front(kill);
+        if self.entries.front().is_none_or(|(_, first)| *first != kill) {
+            self.entries.push_front((self.next, kill));
+            self.next += 1;
+            self.version += 1;
             self.entries.truncate(self.max);
         }
     }
 
     /// 直前のキルにつなぐ。空のリングと、矩形の後なら新しく積む。
     pub fn append(&mut self, text: &str, side: KillSide) {
-        let top = self.entries.front_mut().filter(|k| k.shape == Shape::Text);
+        let top = self.entries.front_mut().map(|(_, k)| k).filter(|k| k.shape == Shape::Text);
         let Some(Kill { text: top, .. }) = top else { return self.push(text) };
         let text = normalize_newlines(text.to_owned());
         match side {
@@ -68,15 +74,16 @@ impl KillRing {
             KillSide::Before => top.insert_str(0, &text),
         }
         self.pointer = 0;
+        self.version += 1;
     }
 
     pub fn current(&self) -> Option<&Kill> {
-        self.entries.get(self.pointer)
+        self.entries.get(self.pointer).map(|(_, k)| k)
     }
 
     /// 最後に切り取った矩形。
     pub fn last_rectangle(&self) -> Option<&Kill> {
-        self.entries.iter().find(|k| k.shape == Shape::Rectangle)
+        self.iter().find(|k| k.shape == Shape::Rectangle)
     }
 
     /// 1 つ古いものへ移る。最後まで行ったら先頭へ戻る。
@@ -89,11 +96,20 @@ impl KillRing {
 
     pub fn set_max(&mut self, max: usize) {
         self.max = max;
+        self.version += 1;
         self.entries.truncate(max);
         self.pointer = self.pointer.min(self.entries.len().saturating_sub(1));
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Kill> {
-        self.entries.iter()
+        self.numbered().map(|(_, k)| k)
+    }
+
+    pub(crate) fn numbered(&self) -> impl Iterator<Item = (u64, &Kill)> {
+        self.entries.iter().map(|(n, k)| (*n, k))
+    }
+
+    pub(crate) fn version(&self) -> u64 {
+        self.version
     }
 }

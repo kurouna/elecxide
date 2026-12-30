@@ -4,25 +4,27 @@ use std::path::{Path, PathBuf};
 
 use style::Face;
 
-use super::listing::{LISTS, item_here};
-use super::{INTERNAL, NONE};
-use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
+use super::listing::item_here;
+use super::panel::{self, PanelSpec};
+use super::{INTERNAL, NONE, TEXT};
+use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Context, Picker, Source};
 use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::input::completion;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};
+use crate::window::windows::Edge;
 
-pub(super) const LAYER: Layer = Layer("bookmarks");
+pub(super) const LAYER: Layer = Layer("file-panel");
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("recentf-open-files", "Open a recent file", NONE, |c| {
+    CommandSpec::new("recentf-open-files", "Open a recent file", TEXT, |c| {
         let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
         c.editor.start_opening(OpenPlan { path: PathBuf::from(c.arg(0)), usage });
         Ok(())
     })
     .requires(|e| if e.memory.recent.is_empty() { Err("No recent files".into()) } else { Ok(()) })
-    .args(&[ArgSpec::new(Source::Pick(&RECENT), |_| "Recent files: ".into())]),
-    CommandSpec::new("bookmark-set", "Bookmark the file of this buffer", NONE, |c| {
+    .args(&[ArgSpec::new(Source::Pick(&RECENT_FILE), |_| "Recent files: ".into())]),
+    CommandSpec::new("bookmark-set", "Bookmark the file of this buffer", TEXT, |c| {
         let path = visited(c)?;
         if c.editor.is_bookmarked(&path) {
             c.echo(format!("Already bookmarked: {}", path.display()));
@@ -31,37 +33,63 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         }
         Ok(())
     }),
-    CommandSpec::new("bookmark-toggle", "Add or remove a bookmark for the file of this buffer", NONE, |c| {
+    CommandSpec::new("bookmark-toggle", "Add or remove a bookmark for the file of this buffer", TEXT, |c| {
         let path = visited(c)?;
         let on = !c.editor.is_bookmarked(&path);
         mark(c, &path, on);
         Ok(())
     }),
-    CommandSpec::new("bookmark-bmenu-list", "List the bookmarked files", LISTS, list),
-    CommandSpec::new("browse-bookmarks", "List the bookmarked files", LISTS, list),
-    CommandSpec::new("bookmark-bmenu-delete", "Remove the bookmark on this line", INTERNAL, |c| {
+    CommandSpec::new("bookmark-bmenu-list", "Show or hide the bookmarked files", NONE, |c| {
+        panel::toggle(c, &BOOKMARKS)
+    }),
+    CommandSpec::new("browse-bookmarks", "Show or hide the bookmarked files", NONE, |c| {
+        panel::toggle(c, &BOOKMARKS)
+    }),
+    CommandSpec::new("browse-recent-files", "Show or hide the recent files", NONE, |c| {
+        panel::toggle(c, &RECENT)
+    }),
+    CommandSpec::new("panel-toggle-bookmark", "Add or remove a bookmark for this file", INTERNAL, |c| {
         let Some(Target::File { path, .. }) = item_here(c.editor) else {
-            return Err("No bookmark here".into());
+            return Err("No file here".into());
         };
-        let line = c.editor.buffer().text().line_of(c.editor.view().cursor);
-        mark(c, &path, false);
-        let message = c.editor.message().map(str::to_owned);
-        if c.editor.memory.bookmarks.is_empty() {
-            c.editor.show_listing(TITLE, LAYER, Page::default());
-        } else {
-            list(c)?;
-        }
-        let mut doc = c.doc();
-        let at = doc.text().line_start(line.min(doc.text().line_count() - 1));
-        doc.set_cursor(at);
-        c.editor.notes.echo = message;
+        let on = !c.editor.is_bookmarked(&path);
+        mark(c, &path, on);
         Ok(())
     }),
 ];
 
-const TITLE: &str = "*Bookmark List*";
+pub(super) const BOOKMARKS: PanelSpec = PanelSpec {
+    name: "bookmarks",
+    title: "Bookmarks",
+    edge: Edge::Left,
+    layer: Some(LAYER),
+    stamp: |e| e.memory.version,
+    build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)"),
+};
 
-const RECENT: Picker = Picker {
+pub(super) const RECENT: PanelSpec = PanelSpec {
+    name: "recent-files",
+    title: "Recent Files",
+    edge: Edge::Left,
+    layer: Some(LAYER),
+    stamp: |e| e.memory.version,
+    build: |e| files(&e.memory.recent, "No recent files"),
+};
+
+fn files(paths: &[String], none: &str) -> Page {
+    let mut page = Page::default();
+    for shown in paths {
+        let path = PathBuf::from(shown);
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        let dir = path.parent().unwrap_or(&path).to_string_lossy();
+        let spans =
+            [(0..name.len(), Face::Function), (name.len()..name.len() + 2 + dir.len(), Face::Comment)];
+        page.line(&format!("{name}  {dir}"), spans, Some(Target::File { path: path.clone(), spot: None }));
+    }
+    page.or_note(none)
+}
+
+const RECENT_FILE: Picker = Picker {
     history: "",
     candidates: |ask: &Ask<'_>, typed| {
         let recent = ask.editor.memory.recent.iter().map(String::as_str);
@@ -80,22 +108,4 @@ fn visited(c: &Context<'_>) -> Result<PathBuf, String> {
 fn mark(c: &mut Context<'_>, path: &Path, on: bool) {
     c.editor.set_bookmark(path, on);
     c.echo(format!("Bookmark {}: {}", if on { "set" } else { "removed" }, path.display()));
-}
-
-fn list(c: &mut Context<'_>) -> CommandResult {
-    if c.editor.memory.bookmarks.is_empty() {
-        return Err("No bookmarks yet (C-x r m to add one)".into());
-    }
-    let mut page = Page::default();
-    for bookmark in &c.editor.memory.bookmarks {
-        let path = PathBuf::from(bookmark);
-        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        page.line(
-            &format!("{name}  {bookmark}"),
-            [(0..name.len(), Face::Function)],
-            Some(Target::File { path, spot: None }),
-        );
-    }
-    c.editor.show_listing(TITLE, LAYER, page);
-    Ok(())
 }
