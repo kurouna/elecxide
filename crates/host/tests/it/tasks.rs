@@ -1,6 +1,7 @@
 //! 裏の仕事と、その返事。
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use document::{Draw, Fault};
@@ -48,9 +49,12 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
 }
 
 fn typeset_task(source: &str) -> Task {
-    let ink = ink();
-    let manuscript = Manuscript::Text(source.into(), Format::Markdown);
-    Task::Typeset { manuscript, ink, dir: None, drawings: Arc::default() }
+    typeset_as(Format::Markdown, source, None)
+}
+
+fn typeset_as(format: Format, source: &str, dir: Option<PathBuf>) -> Task {
+    let manuscript = Manuscript::Text(source.into(), format);
+    Task::Typeset { manuscript, ink: ink(), dir, drawings: Arc::default() }
 }
 
 fn ink() -> Ink {
@@ -59,13 +63,40 @@ fn ink() -> Ink {
 }
 
 fn typeset(source: &str) -> editor::Sheet {
+    sheet_of(&typeset_task(source))
+}
+
+fn sheet_of(task: &Task) -> editor::Sheet {
     let found = RefCell::new(None);
-    tasks::run(&typeset_task(source), None, &Control::default(), |reply, _| {
+    tasks::run(task, None, &Control::default(), |reply, _| {
         if let Reply::Typeset { sheet, .. } = reply {
             found.replace(Some(*sheet));
         }
     });
     found.into_inner().expect("a sheet")
+}
+
+/// HTML も、コードの色と、フォルダの画像と、書き込まれた画像まで、同じ道を通る。
+#[test]
+fn a_page_goes_all_the_way_to_a_sheet() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("a.svg"), "<svg width='6' height='5'/>").expect("write");
+    let gif = "DATA:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\n";
+    let source = format!(
+        "<h1 id=a>A</h1>\r\n<pre class=language-rust>\"text\"</pre>\r\n<img src=a.svg>\r\n<p><img src='{gif}'></p>\r\n\
+         <img src=none.png alt=words><p><a href='#a'>b</a>"
+    );
+    let sheet = sheet_of(&typeset_as(Format::Html, &source, Some(dir.path().to_owned())));
+    assert_eq!(sheet.text, "A\n\n\"text\"\n\n\n\n\n\nCannot find none.png\n\nwords\n\nb");
+    assert_eq!(sheet.form.pictures.iter().map(|(_, p)| p.width).collect::<Vec<_>>(), [6., 1.]);
+    assert_eq!(sheet.form.anchors, [("a".to_owned(), 0)]);
+    assert_eq!(sheet.form.sources.iter().map(|(_, line)| *line).collect::<Vec<_>>(), [0, 1, 2, 3, 5]);
+    assert!(
+        sheet
+            .spans
+            .iter()
+            .any(|(at, face)| *face == style::Face::String && sheet.text[at.clone()] == *"\"text\"")
+    );
 }
 
 /// 言葉は、名前でも拡張子でも書ける。知らない言葉は、色を付けずに出す。

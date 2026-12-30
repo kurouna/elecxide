@@ -2,6 +2,7 @@
 
 mod anything;
 mod blocks;
+mod foreign;
 mod hidden;
 mod inline;
 mod lines;
@@ -25,13 +26,12 @@ fn all(blocks: &[Block]) -> String {
 }
 
 fn shape_of(block: &Block) -> String {
-    let id = block.id.as_ref().map(|id| format!("#{id}")).unwrap_or_default();
+    let ids: String = block.ids.iter().map(|id| format!("#{id}")).collect();
     let content = match &block.content {
         Content::Heading { level, text } => format!("h{level}({})", text.text),
         Content::Paragraph(text) => format!("p({})", text.text),
         Content::Code { language, text, .. } => format!("code:{language}({text})"),
         Content::Quote(blocks) => format!("quote({})", all(blocks)),
-        Content::Group(blocks) => format!("group({})", all(blocks)),
         Content::List { first, is_loose, items } => {
             let mark = |check| match check {
                 None => "",
@@ -50,9 +50,9 @@ fn shape_of(block: &Block) -> String {
         }
         Content::Figure { images, text } => format!("img({}={})", text.text, images.join(",")),
         Content::Rule => "hr".into(),
-        Content::Picture(_) | Content::Notice(_) => unreachable!("読み手は作らない"),
+        Content::Picture(_) | Content::Notice(_) | Content::Group(_) => unreachable!("読み手は作らない"),
     };
-    content + &id
+    content + &ids
 }
 
 fn assert_shapes(cases: &[(&str, &str)]) {
@@ -77,10 +77,20 @@ fn each_rich(blocks: &[Block], visit: &mut dyn FnMut(&Rich)) {
                 visit(text);
             }
             Content::Code { text, .. } => visit(&Rich::plain(text.clone())),
-            Content::Quote(blocks) | Content::Group(blocks) => each_rich(blocks, visit),
+            Content::Quote(blocks) => each_rich(blocks, visit),
             Content::List { items, .. } => items.iter().for_each(|i| each_rich(&i.blocks, visit)),
             Content::Table { rows, .. } => rows.iter().flat_map(|r| &r.cells).for_each(&mut *visit),
             _ => {}
         }
     }
+}
+
+/// 木の深さ。
+fn depth(blocks: &[Block]) -> usize {
+    let inner = |block: &Block| match &block.content {
+        Content::Quote(blocks) => depth(blocks),
+        Content::List { items, .. } => items.iter().map(|item| depth(&item.blocks)).max().unwrap_or(0),
+        _ => 0,
+    };
+    blocks.iter().map(|block| 1 + inner(block)).max().unwrap_or(0)
 }

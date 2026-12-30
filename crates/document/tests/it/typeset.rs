@@ -33,14 +33,17 @@ fn shown(sheet: &Sheet) -> Vec<String> {
 fn blocks_are_separated_by_a_blank_line() {
     let heading = Block {
         line: 0,
-        id: Some("a".into()),
+        ids: vec!["a".into(), "b".into()],
         content: Content::Heading { level: 1, text: Rich::plain("A") },
     };
     let sheet = set(vec![heading, p("one\ntwo"), Block::new(9, Content::Rule)]);
     assert_eq!(shown(&sheet), ["A", "", "one", "two", "", ""]);
     assert!(sheet.form.looks[0].size > 1. && sheet.form.looks[0].is_underlined);
     assert_eq!(sheet.form.looks[5].kind, LineKind::Rule);
-    assert_eq!((sheet.spans, sheet.form.anchors), (vec![(0..1, Face::Heading)], vec![("a".to_owned(), 0)]));
+    assert_eq!(
+        (sheet.spans, sheet.form.anchors),
+        (vec![(0..1, Face::Heading)], vec![("a".to_owned(), 0), ("b".to_owned(), 0)])
+    );
 }
 
 #[test]
@@ -203,6 +206,10 @@ fn the_source_lines_never_go_back() {
     let at = |line, text: &str| Block { line, ..p(text) };
     let sheet = set(vec![at(0, "a"), at(4, "b"), at(2, "note"), at(6, "c")]);
     assert_eq!(sheet.form.sources, [(0, 0), (2, 4), (6, 6)]);
+    // 1 行に詰めて書いたものは、その行の始まりが、最初のものに当たる
+    let sheet = set(vec![at(0, "a"), at(0, "b"), at(3, "c"), at(3, "d")]);
+    assert_eq!(sheet.form.sources, [(0, 0), (4, 3)]);
+    assert_eq!((sheet.form.around(0.), sheet.form.around(3.)), ((0, 4, 0.), (4, 4, 0.)));
 }
 
 fn block() -> impl Strategy<Value = Block> {
@@ -246,6 +253,7 @@ proptest! {
         }
         prop_assert!(sheet.form.links.is_sorted_by_key(|(at, _)| at.start));
         for (n, code) in sheet.form.codes.iter().enumerate() {
+            prop_assert!(!code.lines.is_empty(), "空のコードにも、写すボタンを置く行がある");
             prop_assert!(sheet.form.looks[code.lines.clone()].iter().all(|l| l.kind == LineKind::Code(n)));
         }
         prop_assert!(sheet.form.looks.iter().all(|l| l.bars.iter().all(|bar| *bar < l.indent)));

@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use constants::preview::ITEM_MARKS;
 use style::Face;
 
 use crate::Picture;
@@ -16,14 +17,14 @@ pub struct Document {
 pub struct Block {
     /// 元の本文の、0 から始まる行。元の本文と一緒に送るのに使う。
     pub line: usize,
-    /// 文書の中のリンクの行き先になる名前。
-    pub id: Option<String>,
+    /// 文書の中のリンクの行き先になる名前。1 つに限ると、2 つ目のために木を深くすることになる。
+    pub ids: Vec<String>,
     pub content: Content,
 }
 
 impl Block {
     pub fn new(line: usize, content: Content) -> Self {
-        Self { line, id: None, content }
+        Self { line, ids: Vec::new(), content }
     }
 }
 
@@ -78,6 +79,18 @@ pub struct Item {
     pub blocks: Vec<Block>,
 }
 
+impl Item {
+    /// 項目の頭に置く印。後ろの空白まで。`number` は番号を付けるときの番号、`depth` は外にある並びの数。
+    pub fn mark(&self, number: Option<u64>, depth: usize) -> String {
+        match (self.check, number) {
+            (Some(true), _) => "☑ ".into(),
+            (Some(false), _) => "☐ ".into(),
+            (None, Some(number)) => format!("{number}. "),
+            (None, None) => format!("{} ", ITEM_MARKS[depth.min(ITEM_MARKS.len() - 1)]),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct TableRow {
     pub line: usize,
@@ -109,6 +122,15 @@ impl Rich {
 
     pub fn is_blank(&self) -> bool {
         self.text.trim().is_empty()
+    }
+
+    /// 後ろに続ける。
+    pub fn append(&mut self, more: &Self) {
+        let start = self.text.len();
+        let shift = |at: &Range<usize>| start + at.start..start + at.end;
+        self.text.push_str(&more.text);
+        self.spans.extend(more.spans.iter().map(|(at, face)| (shift(at), *face)));
+        self.links.extend(more.links.iter().map(|(at, to)| (shift(at), to.clone())));
     }
 }
 

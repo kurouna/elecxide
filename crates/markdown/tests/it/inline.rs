@@ -54,8 +54,7 @@ fn a_folded_line_is_joined() {
 
 #[test]
 fn headings_have_the_names_of_github() {
-    let ids =
-        |source: &str| -> Vec<String> { read(source).blocks.into_iter().filter_map(|b| b.id).collect() };
+    let ids = |source: &str| -> Vec<String> { read(source).blocks.into_iter().flat_map(|b| b.ids).collect() };
     for (heading, id) in [
         ("Basics", "basics"),
         ("Basics / 基本", "basics--基本"),
@@ -154,7 +153,7 @@ fn only_the_line_break_of_html_breaks_a_line() {
 }
 
 fn ids(source: &str) -> Vec<String> {
-    read(source).blocks.into_iter().filter_map(|b| b.id).collect()
+    read(source).blocks.into_iter().flat_map(|b| b.ids).collect()
 }
 
 #[test]

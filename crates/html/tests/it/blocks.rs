@@ -1,6 +1,8 @@
 //! 段落、見出し、並び、引用、コード、画像の組み立て。
 
-use super::{assert_shapes, shape};
+use constants::preview::MAX_DEPTH;
+
+use super::{assert_shapes, depth, read, shape};
 
 #[test]
 fn a_whole_page_is_read() {
@@ -65,6 +67,7 @@ fn code_is_kept_as_written() {
         ("<pre>a<br>b<b>c</b><span>d</span></pre>", "code:(a\nbcd)"),
         ("<pre><div>a</div><div>b</div></pre>", "code:(a\nb)"),
         ("<pre><ul><li>a<li>b</ul></pre>c", "code:(a\nb) p(c)"),
+        ("<xmp><b>a</b> &amp;</xmp>b", "code:(<b>a</b> &amp;) p(b)"),
         ("<pre>a<pre>b</pre>c</pre>d", "code:(a\nb\nc) p(d)"),
         ("<ul><li><pre>x</pre></ul>", "ul(li(code:(x)))"),
         ("a <code>b  c</code>", "p(a b c)"),
@@ -95,12 +98,15 @@ fn every_element_can_be_pointed_at() {
         ("<a name=a></a><h2>A</h2>", "h2(A)#a"),
         ("<p>x</p><a id=a></a><p>y</p>", "p(x) p(y)#a"),
         ("<p>x <span id=a>y</span></p><p>z</p>", "p(x y)#a p(z)"),
-        ("<div id=a><ul id=b><li id=c>x</ul></div>", "group(ul(li(p(x)#c))#b)#a"),
-        ("<table id=a><tr id=b><th>x<th>y</table>", "group(table(x|y)#b)#a"),
+        ("<div id=a><ul id=b><li id=c>x</ul></div>", "ul(li(p(x)#c))#a#b"),
+        ("<table id=a><tr id=b><th>x<th>y</table>", "table(x|y)#a#b"),
         ("<pre id=a>x</pre><hr id=b>", "code:(x)#a hr#b"),
         ("<ul id=a></ul><p>x</p>", "p(x)#a"),
         ("<p>x</p><div id=bottom></div>", "p(x)#bottom"),
         ("<p id=''>x</p>", "p(x)"),
+        ("<a id='' name=a>x</a>", "p(x)#a"),
+        ("<a id=a name=b>x</a>", "p(x)#a#b"),
+        ("<a id=a name=a>x</a>", "p(x)#a"),
     ]);
 }
 
@@ -127,14 +133,28 @@ fn missing_and_extra_ends_are_forgiven() {
     ]);
 }
 
+/// 中身の無いものに付けた名前が、いくら溜まっても、木は深くならない。
+#[test]
+fn names_do_not_nest() {
+    for part in
+        ["<blockquote><div id=a></div></blockquote>", "<table id=a></table>", "<ul id=a></ul>", "<a id=a>"]
+    {
+        let found = shape(&format!("{}<p>x", part.repeat(20_000)));
+        assert!(found.starts_with("p(x)#a"), "{part}");
+    }
+}
+
 /// 入れ子の深い文書でも、たどる側が溢れない。
 #[test]
 fn nesting_has_a_limit() {
-    let depth = 200_000;
+    let times = 200_000;
     for name in
         ["div", "blockquote", "ul", "ul><li", "table", "table><tr><td", "dl><dt", "pre", "b", "a id=x", "svg"]
     {
-        let found = shape(&format!("{}<p>x", format!("<{name}>").repeat(depth)));
+        let source = format!("{}<p>x", format!("<{name}>").repeat(times));
+        let deepest = depth(&read(&source).blocks);
+        assert!(deepest <= MAX_DEPTH + 1, "{name}: {deepest}");
+        let found = shape(&source).replace("#x", "");
         assert!(found.len() < 2000, "{name}: {}", found.len());
         assert!(found.contains('x') || name == "svg", "{name}: {found}");
     }

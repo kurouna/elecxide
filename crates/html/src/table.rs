@@ -1,6 +1,5 @@
 //! 表の欄を、段と列にそろえる。
 
-use constants::preview::ITEM_MARKS;
 use document::{Align, Block, Content, Rich, TableRow};
 use style::Face;
 
@@ -9,6 +8,8 @@ const MAX_CELLS: usize = 1 << 18;
 
 pub struct Row {
     pub line: usize,
+    /// 何番目の `thead` や `tbody` か。欄は、そこを越えて続かない。
+    pub section: usize,
     pub cells: Vec<Cell>,
 }
 
@@ -34,15 +35,15 @@ pub fn laid_out(rows: Vec<Row>) -> Result<(Content, Vec<String>), Vec<Block>> {
     let mut aligns = vec![None; columns];
     let mut ids = Vec::new();
     let mut placer = Placer::default();
-    let rows = rows.into_iter().map(|Row { line, cells }| {
+    let rows = rows.into_iter().map(|row| {
         let mut placed = vec![Rich::default(); columns];
-        placer.row(&cells, |column, cell| {
+        placer.row(&row, |column, cell| {
             aligns[column] = aligns[column].or(cell.align);
-            for block in &cell.blocks {
-                flatten(block, &mut placed[column], &mut ids);
-            }
+            let mut flat = Flat { text: Rich::default(), mark: None, depth: 0, ids: &mut ids };
+            cell.blocks.iter().for_each(|block| flat.block(block));
+            placed[column] = flat.text;
         });
-        TableRow { line, cells: placed }
+        TableRow { line: row.line, cells: placed }
     });
     let rows = rows.collect();
     let columns = aligns.into_iter().map(Option::unwrap_or_default).collect();
@@ -59,7 +60,7 @@ fn columns_of(rows: &[Row]) -> Option<usize> {
         if across.saturating_mul(rows.len()) > MAX_CELLS {
             return None;
         }
-        most = most.max(placer.row(&row.cells, |_, _| {}));
+        most = most.max(placer.row(row, |_, _| {}));
         if most.saturating_mul(rows.len()) > MAX_CELLS {
             return None;
         }
@@ -72,15 +73,19 @@ fn columns_of(rows: &[Row]) -> Option<usize> {
 struct Placer {
     /// 列ごとの、次の段から先へ続く数。
     below: Vec<usize>,
+    section: usize,
 }
 
 impl Placer {
     /// 返すのは、使った列の数。
-    fn row(&mut self, cells: &[Cell], mut place: impl FnMut(usize, &Cell)) -> usize {
+    fn row(&mut self, row: &Row, mut place: impl FnMut(usize, &Cell)) -> usize {
         let mut column = 0;
         let mut taken = std::mem::take(&mut self.below);
+        if std::mem::replace(&mut self.section, row.section) != row.section {
+            taken.clear();
+        }
         let mut below: Vec<_> = taken.iter().map(|rows| rows.saturating_sub(1)).collect();
-        for cell in cells {
+        for cell in &row.cells {
             while taken.get(column).is_some_and(|rows| *rows > 0) {
                 column += 1;
             }
@@ -90,7 +95,8 @@ impl Placer {
                 below.resize(end, 0);
                 taken.resize(end, 0);
             }
-            below[column..end].fill(cell.down - 1);
+            // 上から続く欄と重なってもよい。どちらも、書かれた段まで続く
+            below[column..end].iter_mut().for_each(|rows| *rows = (*rows).max(cell.down - 1));
             column = end;
         }
         let used = taken.iter().rposition(|rows| *rows > 0).map_or(0, |last| last + 1).max(column);
@@ -103,50 +109,57 @@ impl Placer {
 fn is_flat(block: &Block) -> bool {
     match &block.content {
         Content::Paragraph(_) | Content::Figure { .. } => true,
-        Content::Group(blocks) => blocks.iter().all(is_flat),
         Content::List { items, .. } => items.iter().all(|item| item.blocks.iter().all(is_flat)),
         _ => false,
     }
 }
 
-fn flatten(block: &Block, out: &mut Rich, ids: &mut Vec<String>) {
-    ids.extend(block.id.clone());
-    match &block.content {
-        Content::Paragraph(text) | Content::Figure { text, .. } => {
-            begin_line(out);
-            append(out, text);
-        }
-        Content::Group(blocks) => blocks.iter().for_each(|block| flatten(block, out, ids)),
-        Content::List { first, items, .. } => {
-            for (i, item) in items.iter().enumerate() {
-                begin_line(out);
-                let mark = match (item.check, first) {
-                    (Some(true), _) => "☑ ".to_owned(),
-                    (Some(false), _) => "☐ ".to_owned(),
-                    (None, Some(first)) => format!("{}. ", first.saturating_add(i as u64)),
-                    (None, None) => format!("{} ", ITEM_MARKS[0]),
-                };
-                append(
-                    out,
-                    &Rich { spans: vec![(0..mark.trim_end().len(), Face::ListMark)], ..Rich::plain(mark) },
-                );
-                item.blocks.iter().for_each(|block| flatten(block, out, ids));
+/// 欄の中身を、1 つの文字に並べる。
+struct Flat<'a> {
+    text: Rich,
+    /// 次の行の頭に置く、項目の印。
+    mark: Option<String>,
+    /// 並びの中の深さ。
+    depth: usize,
+    /// 中にあった名前。
+    ids: &'a mut Vec<String>,
+}
+
+impl Flat<'_> {
+    fn block(&mut self, block: &Block) {
+        self.ids.extend(block.ids.iter().cloned());
+        match &block.content {
+            Content::Paragraph(text) | Content::Figure { text, .. } => self.line(text),
+            Content::List { first, items, .. } => {
+                self.flush_mark();
+                for (item, n) in items.iter().zip(0u64..) {
+                    self.mark = Some(item.mark(first.map(|first| first.saturating_add(n)), self.depth));
+                    self.depth += 1;
+                    item.blocks.iter().for_each(|block| self.block(block));
+                    self.depth -= 1;
+                    self.flush_mark();
+                }
             }
+            _ => {}
         }
-        _ => {}
     }
-}
 
-/// 印の後ろなら、同じ行に続ける。
-fn begin_line(out: &mut Rich) {
-    if !out.text.is_empty() && !out.text.ends_with(' ') {
-        out.text.push('\n');
+    /// 印の横に文字が来ないなら、印だけの行にする。
+    fn flush_mark(&mut self) {
+        if let Some(mark) = &mut self.mark {
+            mark.truncate(mark.trim_end().len());
+            self.line(&Rich::default());
+        }
     }
-}
 
-fn append(to: &mut Rich, more: &Rich) {
-    let start = to.text.len();
-    to.text.push_str(&more.text);
-    to.spans.extend(more.spans.iter().map(|(at, face)| (start + at.start..start + at.end, *face)));
-    to.links.extend(more.links.iter().map(|(at, link)| (start + at.start..start + at.end, link.clone())));
+    fn line(&mut self, words: &Rich) {
+        if !self.text.text.is_empty() {
+            self.text.text.push('\n');
+        }
+        if let Some(mark) = self.mark.take() {
+            let spans = vec![(0..mark.trim_end().len(), Face::ListMark)];
+            self.text.append(&Rich { spans, ..Rich::plain(mark) });
+        }
+        self.text.append(words);
+    }
 }

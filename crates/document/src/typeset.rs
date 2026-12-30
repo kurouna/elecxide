@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use constants::preview::{HEADING_SIZES, ITEM_MARKS, MARK_COLUMNS, QUOTE_COLUMNS, UNDERLINED_LEVELS};
+use constants::preview::{HEADING_SIZES, MARK_COLUMNS, QUOTE_COLUMNS, UNDERLINED_LEVELS};
 use style::Face;
 
 use crate::{
@@ -55,7 +55,8 @@ impl Setter {
 
     fn block(&mut self, block: &Block) {
         self.came_from(block.line);
-        self.sheet.form.anchors.extend(block.id.clone().map(|id| (id, self.sheet.form.looks.len())));
+        let line = self.sheet.form.looks.len();
+        self.sheet.form.anchors.extend(block.ids.iter().map(|id| (id.clone(), line)));
         match &block.content {
             Content::Heading { level, text } => {
                 let size = HEADING_SIZES[level.saturating_sub(1).min(HEADING_SIZES.len() - 1)];
@@ -102,8 +103,9 @@ impl Setter {
         match self.sheet.form.sources.last_mut() {
             // 同じ行に当たるものが続いたら、外側の始まりを残す
             Some((last, _)) if *last == line => {}
+            // 1 行に詰めて書いたものは、最初のものがその行に当たる。
             // 脚注のように元の順と違うものは、並びを乱すので覚えない
-            Some((_, before)) if *before > source => {}
+            Some((_, before)) if *before >= source => {}
             _ => self.sheet.form.sources.push((line, source)),
         }
     }
@@ -157,7 +159,7 @@ impl Setter {
                 let first = LineLook { mark: mark.len(), ..look.clone() };
                 let mut marked = Rich { text: mark.clone(), ..Rich::default() };
                 marked.spans.extend(face.map(|face| (0..mark.trim_end().len(), face)));
-                append(&mut marked, &part);
+                marked.append(&part);
                 self.line(&marked, first);
             } else {
                 self.line(&part, look.clone());
@@ -186,12 +188,8 @@ impl Setter {
             if i > 0 && is_loose {
                 self.blank();
             }
-            let mark = match (item.check, first) {
-                (Some(true), _) => "☑ ".to_owned(),
-                (Some(false), _) => "☐ ".to_owned(),
-                (None, Some(n)) => format!("{:>digits$}. ", n.saturating_add(i as u64)),
-                (None, None) => format!("{} ", ITEM_MARKS[outer.depth.min(ITEM_MARKS.len() - 1)]),
-            };
+            let mark = item.mark(first.map(|n| n.saturating_add(i as u64)), outer.depth);
+            let mark = if item.check.is_none() { format!("{mark:>0$}", digits + ". ".len()) } else { mark };
             self.edge = Edge {
                 indent: outer.indent + first.map_or(MARK_COLUMNS, |_| width(&mark)),
                 bars: outer.bars.clone(),
@@ -220,7 +218,7 @@ impl Setter {
                 if n > 0 {
                     line.text.push('\t');
                 }
-                append(&mut line, &cell);
+                line.append(&cell);
             }
             if i == 0 {
                 line.spans.insert(0, (0..line.text.len(), Face::Strong));
@@ -270,13 +268,6 @@ fn deal<T: Clone>(
             }
         }
     }
-}
-
-fn append(to: &mut Rich, more: &Rich) {
-    let start = to.text.len();
-    to.text.push_str(&more.text);
-    to.spans.extend(more.spans.iter().map(|(at, face)| (start + at.start..start + at.end, *face)));
-    to.links.extend(more.links.iter().map(|(at, link)| (start + at.start..start + at.end, link.clone())));
 }
 
 /// 表の欄は 1 行にする。改行とタブは、どちらも 1 バイトの空白に替えられる。

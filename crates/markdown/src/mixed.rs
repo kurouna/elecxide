@@ -27,8 +27,11 @@ pub fn pieces(html: &str) -> impl Iterator<Item = Piece<'_>> {
         // 閉じない `<` は、ただの文字
         Token::Unfinished(text) => Some(Piece::Text(text.into())),
         Token::Start(tag) if tag.name == "img" => {
-            let source = tag.get("src")?;
-            Some(Piece::Image { source, label: tag.get("alt").unwrap_or_default() })
+            let label = tag.get("alt").unwrap_or_default();
+            Some(match tag.source() {
+                Some(source) => Piece::Image { source, label },
+                None => Piece::Text(label.into()),
+            })
         }
         Token::Start(tag) => between(&tag.name),
         Token::End(name) => between(&name),

@@ -91,7 +91,8 @@ impl Page<'_> {
         let mut document = (self.read)(text);
         document.each_block(&mut |block| {
             // 名前は、別の話のものと重なる。行の番号も、会話の中では意味が無い
-            (block.id, block.line) = (None, 0);
+            block.ids.clear();
+            block.line = 0;
             if let Content::Figure { text, .. } = &mut block.content {
                 // 画像を読みに行かせない
                 block.content = Content::Paragraph(std::mem::take(text));

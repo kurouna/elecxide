@@ -248,7 +248,7 @@ impl Reader {
                 let (name, text) = inline.heading();
                 let id = self.slugs.next(&name);
                 let content = Content::Heading { level: level as usize, text };
-                self.add(Block { line, id, content });
+                self.add(Block { line, ids: id.into_iter().collect(), content });
             }
             TagEnd::CodeBlock | TagEnd::MetadataBlock(_) | TagEnd::HtmlBlock => {
                 let Some(Raw { line, mut text, language }) = self.code.take() else { return };
@@ -312,7 +312,7 @@ impl Reader {
                 let number = self.notes.number(&label);
                 let mut blocks = blocks;
                 if let Some(first) = blocks.first_mut() {
-                    first.id = Some(note_id(&label));
+                    first.ids.push(note_id(&label));
                 }
                 self.notes.bodies.push((number, Item { line, check: None, blocks }));
                 return;

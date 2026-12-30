@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use memchr::memchr;
 
 use crate::entity;
+use crate::space::Space;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token<'a> {
@@ -23,8 +24,8 @@ pub enum Token<'a> {
 pub struct Tag<'a> {
     /// 小文字にそろえた名前。
     pub name: Cow<'a, str>,
-    /// `/>` で終わる、図か数式の要素。ほかの要素の `/>` は、何も閉じない。
-    pub is_empty: bool,
+    /// `/>` で終わる。HTML の要素では、何も閉じない。
+    pub has_slash: bool,
     attributes: &'a str,
 }
 
@@ -43,71 +44,85 @@ impl Tag<'_> {
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
+
+    /// 画像のある所。空なら、書いていないのと同じ。
+    pub fn source(&self) -> Option<String> {
+        self.get("src").map(|source| source.trim().to_owned()).filter(|source| !source.is_empty())
+    }
 }
 
 /// 本文を頭から切っていく。
+///
+/// どう切るかは、図や数式の中かで変わる。それは開いている要素を知る側が決めるので、覚えずに `read` で受け取る。
+/// `Iterator` として使えば、どこも HTML として切る。
 pub struct Tokens<'a> {
     scanner: Scanner<'a>,
     /// 閉じるタグまでを、ただの文字として読む要素。
     raw: Option<(Cow<'a, str>, Raw)>,
-    foreign: Foreign,
 }
 
 #[derive(Clone, Copy)]
 enum Raw {
     /// 文字参照だけは読む。
     Words,
+    Written,
     Hidden,
-}
-
-/// 図 (svg) か数式 (math) の中にいるか。中では、要素の閉じ方が変わる。
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Foreign {
-    Outside,
-    Inside,
-    /// 図の中に埋めた HTML。
-    Embedded,
 }
 
 impl<'a> Tokens<'a> {
     pub fn new(source: &'a str) -> Self {
-        Self { scanner: Scanner::new(source), raw: None, foreign: Foreign::Outside }
+        Self { scanner: Scanner::new(source), raw: None }
     }
 
-    /// 最後に返したものが、図か数式の中のものか。
-    pub fn is_foreign(&self) -> bool {
-        self.foreign != Foreign::Outside
-    }
-
-    /// 次に切る所。
-    pub fn at(&self) -> usize {
-        self.scanner.at
-    }
-
-    fn start(&mut self, name: Cow<'a, str>) -> Option<Token<'a>> {
-        let from = self.scanner.at;
-        let is_self_closing = self.scanner.finish_tag()?;
-        let attributes = &self.scanner.source[from..self.scanner.at - 1];
-        match (&*name, self.foreign) {
-            ("svg" | "math", _) if !is_self_closing => self.foreign = Foreign::Inside,
-            ("foreignobject", Foreign::Inside) if !is_self_closing => self.foreign = Foreign::Embedded,
-            // 閉じ忘れた図は、文章の要素が来たら終わる
-            (_, Foreign::Inside) if ends_drawing(&name) => self.foreign = Foreign::Outside,
-            _ => {}
+    /// 次のものと、その始まり。`space` は、今いる所。
+    pub(crate) fn read(&mut self, space: Space) -> Option<(usize, Token<'a>)> {
+        if let Some((name, kind)) = self.raw.take() {
+            let from = self.scanner.at;
+            let text = self.scanner.until_end_of(&name);
+            if !text.is_empty() {
+                let token = match kind {
+                    Raw::Words => Token::Text(entity::decoded(text, false)),
+                    Raw::Written => Token::Text(text.into()),
+                    Raw::Hidden => Token::Raw(text),
+                };
+                return Some((from, token));
+            }
         }
-        let is_foreign = self.is_foreign() || matches!(&*name, "svg" | "math");
-        if !is_foreign {
+        loop {
+            let from = self.scanner.at;
+            let text = self.scanner.until_markup();
+            if !text.is_empty() {
+                return Some((from, Token::Text(entity::decoded(text, false))));
+            }
+            if space != Space::Html
+                && let Some(text) = self.scanner.characters()
+            {
+                if text.is_empty() {
+                    continue;
+                }
+                return Some((from + CHARACTERS.len(), Token::Text(text.into())));
+            }
+            let token = match self.scanner.markup()? {
+                Markup::Comment => continue,
+                Markup::Start(name) => self.start(name, space),
+                Markup::End(name) => self.scanner.finish_tag().map(|_| Token::End(name)),
+            };
+            let token = token.unwrap_or_else(|| {
+                self.scanner.at = self.scanner.source.len();
+                Token::Unfinished(&self.scanner.source[from..])
+            });
+            return Some((from, token));
+        }
+    }
+
+    fn start(&mut self, name: Cow<'a, str>, space: Space) -> Option<Token<'a>> {
+        let from = self.scanner.at;
+        let has_slash = self.scanner.finish_tag()?;
+        let attributes = &self.scanner.source[from..self.scanner.at - 1];
+        if space.holds_html() {
             self.raw = raw_kind(&name).map(|kind| (name.clone(), kind));
         }
-        Some(Token::Start(Tag { name, is_empty: is_foreign && is_self_closing, attributes }))
-    }
-
-    fn end(&mut self, name: Cow<'a, str>) -> Option<Token<'a>> {
-        self.scanner.finish_tag()?;
-        if matches!(&*name, "svg" | "math") {
-            self.foreign = Foreign::Outside;
-        }
-        Some(Token::End(name))
+        Some(Token::Start(Tag { name, has_slash, attributes }))
     }
 }
 
@@ -115,31 +130,7 @@ impl<'a> Iterator for Tokens<'a> {
     type Item = Token<'a>;
 
     fn next(&mut self) -> Option<Token<'a>> {
-        if let Some((name, kind)) = self.raw.take() {
-            let text = self.scanner.until_end_of(&name);
-            if !text.is_empty() {
-                return Some(match kind {
-                    Raw::Words => Token::Text(entity::decoded(text, false)),
-                    Raw::Hidden => Token::Raw(text),
-                });
-            }
-        }
-        loop {
-            let text = self.scanner.until_markup();
-            if !text.is_empty() {
-                return Some(Token::Text(entity::decoded(text, false)));
-            }
-            let from = self.scanner.at;
-            let token = match self.scanner.markup()? {
-                Markup::Comment => continue,
-                Markup::Start(name) => self.start(name),
-                Markup::End(name) => self.end(name),
-            };
-            return Some(token.unwrap_or_else(|| {
-                self.scanner.at = self.scanner.source.len();
-                Token::Unfinished(&self.scanner.source[from..])
-            }));
-        }
+        self.read(Space::Html).map(|(_, token)| token)
     }
 }
 
@@ -147,58 +138,9 @@ fn raw_kind(name: &str) -> Option<Raw> {
     match name {
         "script" | "style" | "iframe" | "noembed" | "noframes" | "noscript" => Some(Raw::Hidden),
         "title" | "textarea" => Some(Raw::Words),
+        "xmp" => Some(Raw::Written),
         _ => None,
     }
-}
-
-/// 図の中には書けない要素。
-fn ends_drawing(name: &str) -> bool {
-    const NAMES: [&str; 43] = [
-        "b",
-        "big",
-        "blockquote",
-        "body",
-        "br",
-        "center",
-        "code",
-        "dd",
-        "div",
-        "dl",
-        "dt",
-        "em",
-        "embed",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "head",
-        "hr",
-        "i",
-        "img",
-        "li",
-        "listing",
-        "menu",
-        "meta",
-        "nobr",
-        "ol",
-        "p",
-        "pre",
-        "ruby",
-        "s",
-        "small",
-        "span",
-        "strong",
-        "strike",
-        "sub",
-        "sup",
-        "table",
-        "tt",
-        "u",
-        "ul",
-    ];
-    NAMES.contains(&name)
 }
 
 enum Markup<'a> {
@@ -207,6 +149,8 @@ enum Markup<'a> {
     Start(Cow<'a, str>),
     End(Cow<'a, str>),
 }
+
+const CHARACTERS: &str = "<![CDATA[";
 
 /// 文字の並びと、読んでいる所。
 struct Scanner<'a> {
@@ -252,6 +196,17 @@ impl<'a> Scanner<'a> {
         }
         self.at = self.source.len();
         &self.source[from..]
+    }
+
+    /// 図か数式の中の、`<![CDATA[` から `]]>` まで。何も読み替えない。
+    fn characters(&mut self) -> Option<&'a str> {
+        let rest = self.source[self.at..].strip_prefix(CHARACTERS)?;
+        let (text, len) = match rest.split_once("]]>") {
+            Some((text, _)) => (text, text.len() + "]]>".len()),
+            None => (rest, rest.len()),
+        };
+        self.at += CHARACTERS.len() + len;
+        Some(text)
     }
 
     /// `</name` の前まで。無ければ、終わりまで。

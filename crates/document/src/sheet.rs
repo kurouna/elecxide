@@ -28,7 +28,7 @@ pub struct Form {
     pub links: Vec<(Range<usize>, String)>,
     /// 名前と、その行。
     pub anchors: Vec<(String, usize)>,
-    /// 行と、それに当たる元の本文の行。どちらも減らない。空なら、元と同じ。
+    /// 行と、それに当たる元の本文の行。どちらも、必ず増える。空なら、元と同じ。
     pub sources: Vec<(usize, usize)>,
 }
 

@@ -2,6 +2,8 @@
 
 use style::Face;
 
+use crate::space::Space;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     /// 見せ方を持たない。知らない要素も、中の文字は見せる。
@@ -62,7 +64,16 @@ pub const LASTING: [(&str, Face); 8] = [
 ];
 
 impl Role {
-    pub fn of(name: &str) -> Self {
+    /// `space` は、要素の中 (`Space::of_child`)。図か数式の要素は、名前が同じでも HTML の見せ方をしない。
+    pub fn of(name: &str, space: Space) -> Self {
+        match (space, Self::of_html(name)) {
+            (Space::Html, role) => role,
+            (Space::Drawing, _) | (_, Self::Hidden) => Self::Hidden,
+            _ => Self::Inline,
+        }
+    }
+
+    fn of_html(name: &str) -> Self {
         if let Some(lasting) = LASTING.iter().position(|(n, _)| *n == name) {
             return Self::Lasting(lasting);
         }
@@ -99,8 +110,8 @@ impl Role {
             | "figcaption" | "figure" | "footer" | "form" | "header" | "hgroup" | "legend" | "main"
             | "nav" | "search" | "section" => Self::Block,
             // `rp` の代わりの括弧は、どの読みにも付ける
-            "script" | "style" | "template" | "noscript" | "title" | "svg" | "datalist" | "iframe"
-            | "noembed" | "noframes" | "rp" | "annotation" | "annotation-xml" => Self::Hidden,
+            "script" | "style" | "template" | "noscript" | "title" | "datalist" | "iframe" | "noembed"
+            | "noframes" | "rp" | "annotation" | "annotation-xml" => Self::Hidden,
             "br" => Self::Break,
             "hr" => Self::Rule,
             "img" | "image" => Self::Image,
@@ -110,6 +121,11 @@ impl Role {
             "html" | "head" | "body" => Self::Page,
             _ => Self::Inline,
         }
+    }
+
+    /// 中身も終わりのタグも無い。
+    pub fn is_void(self) -> bool {
+        matches!(self, Self::Break | Self::Rule | Self::Image | Self::Input | Self::Void | Self::Page)
     }
 
     /// 前後で段落が替わる。
@@ -149,7 +165,6 @@ impl Role {
             Self::Heading(_) => HEADING.into(),
             Self::Section => SECTION.into(),
             Self::Cell { .. } => CELL.into(),
-
             _ => name,
         }
     }
