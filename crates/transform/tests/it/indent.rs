@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use constants::editing::INDENT_LOOK_BACK_MAX_BYTES;
 use proptest::prelude::*;
 use serde_json::Value;
 use text::Text;
@@ -123,6 +124,41 @@ fn removing_the_indentation_of_what_was_cut() {
 fn a_huge_line_only_passes_its_indentation_on() {
     let before = "  ".to_owned() + &"{".repeat(100_000);
     assert_eq!(newline_indent(&before, "", &Dialect::C, false, TAB).inner, "  ");
+}
+
+/// 桁区切りを文字列の始まりと読むと、その行の残りの括弧を数え落とす。
+#[test]
+fn separated_digits_are_not_characters() {
+    let indented = |source: &str, dialect| {
+        let source: Vec<_> = source.split('\n').collect();
+        run(&source, 0..source.len(), dialect, TAB).join("\n")
+    };
+    for number in ["1'000", "1'000'0", "0xFF'ff", "3.14'15", "0b1'0u", "'1'", "'a'", "u8'1'", "L'('", "x1'('"]
+    {
+        for dialect in [&Dialect::C, &Dialect::CPP] {
+            let source = format!("f({number});\ng({number}, [] {{\na\n}});\nb");
+            let expected = format!("f({number});\ng({number}, [] {{\n    a\n}});\nb");
+            assert_eq!(indented(&source, dialect), expected);
+        }
+    }
+    assert_eq!(indented("echo 1'(' {\na\n}", &Dialect::HASH), "echo 1'(' {\n    a\n}", "シェルでは文字列");
+}
+
+/// Tab を押すたびに、巨大なファイルの先頭から読まない。
+#[test]
+fn only_what_is_near_is_read_before_a_line() {
+    let source = |far: usize| format!("/*\n{}{{\na", ("x".repeat(79) + "\n").repeat(far / 80 + 1));
+    let indented = |source: &str| {
+        let text = Text::from(source);
+        let last = text.line_count() - 1;
+        let edits = reindent(&text, last..last + 1, &Dialect::C, TAB);
+        apply(source, &edits).lines().last().map(str::to_owned)
+    };
+    assert_eq!(indented(&source(1000)).as_deref(), Some("a"), "コメントの中");
+    assert_eq!(indented(&source(INDENT_LOOK_BACK_MAX_BYTES)).as_deref(), Some("    a"));
+    // 直前の行が巨大なら、字下げを写すだけ
+    let huge = format!("  {}\na", "{".repeat(100_000));
+    assert_eq!(indented(&huge).as_deref(), Some("  a"));
 }
 
 /// 開く行・間の行・閉じる行と、中身を何段深くするか。

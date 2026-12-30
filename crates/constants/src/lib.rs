@@ -49,6 +49,8 @@ pub mod editing {
     pub const MAX_YANK_REPEAT: i64 = 1000;
     /// 改行のときに括弧を数える行の長さの上限。これより長い行では、前の行の字下げを写すだけにする。
     pub const INDENT_SCAN_MAX_BYTES: usize = 64 * 1024;
+    /// 行を字下げするときに、文字列やコメントの中かを知るために遡る量の上限。
+    pub const INDENT_LOOK_BACK_MAX_BYTES: usize = 512 * 1024;
     /// 選択を広げるときに括弧を探す範囲 (前後それぞれ)。
     pub const EXPAND_SCAN_BYTES: usize = 512 * 1024;
     /// 自動で保存する間隔 (分) の既定と上限。
