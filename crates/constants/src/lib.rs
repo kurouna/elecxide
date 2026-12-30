@@ -193,6 +193,8 @@ pub mod effects {
 
 /// ファイル。
 pub mod files {
+    /// 裏で起きたことを尋ねるのは、打つのがこれだけ止まってから。打ちかけの文字が答えになってしまわない。
+    pub const QUESTION_PAUSE: Duration = Duration::from_millis(1000);
     use std::time::Duration;
 
     /// 終えるとき、書き込みを待つ上限。

@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use constants::files::UTF8;
+use constants::files::{QUESTION_PAUSE, UTF8};
 use text::LineEnding;
 
 use crate::editor::Editor;
@@ -73,6 +73,8 @@ pub(crate) struct Saving {
     path: PathBuf,
     /// 書き始めたときの版。書いている間の編集は、未保存のまま残る。
     point: SavePoint,
+    /// 頼んだときの、入力の数。
+    typed: u64,
     /// 書いている間にもう一度保存した。書き終わったら続けて書く。
     again: bool,
 }
@@ -93,6 +95,10 @@ pub(crate) struct Files {
     renaming: Vec<(Request, BufferId)>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     conflicts: VecDeque<(BufferId, PathBuf)>,
+    /// 入力の数がこのままなら、もう尋ねてよい。
+    quiet_at: Option<u64>,
+    /// 打つのが止まるのを待っている。そのときの入力の数と。
+    pause: Option<(u64, Request)>,
     /// 書き終わるのを待って終了する。
     quitting: Option<Quitting>,
 }
@@ -104,10 +110,6 @@ impl Files {
 
     pub fn conflict(&self) -> Option<&Path> {
         self.conflicts.front().map(|(_, path)| path.as_path())
-    }
-
-    pub fn take_conflict(&mut self) -> Option<(BufferId, PathBuf)> {
-        self.conflicts.pop_front()
     }
 
     pub fn cancel_quit(&mut self) {
@@ -399,12 +401,19 @@ impl Editor {
             guard,
         };
         self.effects.push(Effect::Save(request, save));
-        self.files.saving.push(Saving { request, buffer: id, path, point, again: false });
+        self.files.saving.push(Saving {
+            request,
+            buffer: id,
+            path,
+            point,
+            typed: self.keyboard.typed,
+            again: false,
+        });
         Ok(())
     }
 
     fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>) {
-        let Saving { buffer: id, path, point, again, .. } = saving;
+        let Saving { buffer: id, path, point, typed, again, .. } = saving;
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
@@ -421,6 +430,7 @@ impl Editor {
             }
             Err(SaveError::Conflict) => {
                 self.files.cancel_quit();
+                self.files.quiet_at = Some(typed);
                 return self.files.conflicts.push_back((id, path));
             }
             Err(SaveError::Unencodable(chars)) => {
@@ -468,16 +478,32 @@ impl Editor {
         saving.or_else(|| self.buffers.get(id)?.path.clone())
     }
 
-    /// 上書きしてよいか尋ねる。ほかのことを打っている間は待つ。
+    /// 上書きしてよいか尋ねる。打っている間は、打ちかけの文字が答えにならないよう、止まるまで待つ。
     pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
-        let is_free =
-            self.mode.is_edit() && self.keyboard.pending.is_empty() && self.keyboard.steps.is_empty();
-        if is_free
-            && !self.files.conflicts.is_empty()
-            && let Some(command) = self.catalog.get("overwrite-changed-file")
-        {
-            self.run(command, None, Vec::new(), host);
+        let k = &self.keyboard;
+        let (typed, is_free) = (k.typed, self.mode.is_edit() && k.pending.is_empty() && k.steps.is_empty());
+        if !is_free || self.files.conflicts.is_empty() {
+            return;
         }
+        if self.files.quiet_at == Some(typed) {
+            if let Some(command) = self.catalog.get("overwrite-changed-file") {
+                self.run(command, None, Vec::new(), host);
+            }
+        } else if self.files.pause.is_none_or(|(at, _)| at != typed) {
+            if let Some((_, old)) = self.files.pause {
+                self.cancel(old);
+            }
+            let request = self.wait(QUESTION_PAUSE, |e, _, _| {
+                e.files.quiet_at = e.files.pause.take().map(|(at, _)| at);
+            });
+            self.files.pause = Some((typed, request));
+        }
+    }
+
+    /// 尋ね終えたものを取り出す。続きがあれば、すぐに尋ねてよい。
+    pub(crate) fn take_conflict(&mut self) -> Option<(BufferId, PathBuf)> {
+        self.files.quiet_at = Some(self.keyboard.typed);
+        self.files.conflicts.pop_front()
     }
 
     /// 未保存のバッファ。

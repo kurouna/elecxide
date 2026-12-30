@@ -153,12 +153,27 @@ impl Editor {
 
     /// 使う人の入力。マクロの再生と違って、記録する。
     fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        self.keyboard.typed += 1;
         self.keyboard.macros.record(input.clone());
         self.step(input, host)
     }
 
+    /// キーを打つか、カーソルか本文が変われば、カーソルを見える所に出す。境目を引いたりしただけなら、読んでいる所を動かさない。
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {
-        self.display.reveal = true;
+        let before = self.whereabouts();
+        self.display.reveal |= matches!(input, Input::Key(_) | Input::Text(_));
+        let handled = self.take(input, host);
+        self.display.reveal |= self.whereabouts() != before;
+        handled
+    }
+
+    fn whereabouts(&self) -> (WindowId, BufferId, usize, u64, bool) {
+        let (view, buffer) = (self.view(), self.buffer());
+        let is_composing = !self.keyboard.preedit.text.is_empty();
+        (self.windows.focus(), view.buffer, view.cursor, buffer.log().seq(), is_composing)
+    }
+
+    fn take(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         match input {
             Input::Key(chord) => {
                 self.keyboard.grab = None;

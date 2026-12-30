@@ -96,7 +96,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         "overwrite-changed-file",
         "Save over a file that changed on disk",
         Traits::INTERNAL,
-        |c| match c.editor.files.take_conflict() {
+        |c| match c.editor.take_conflict() {
             Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
             _ => {
                 c.echo("Not saved");
@@ -108,7 +108,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let path = ask.editor.files.conflict().map(|p| p.display().to_string()).unwrap_or_default();
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
     })])
-    .aborted(|e| _ = e.files.take_conflict()),
+    .aborted(|e| _ = e.take_conflict()),
     CommandSpec::new("save-some-buffers", "Save the modified buffers", TEXT, |c| {
         if c.arg(0) != "n" && c.editor.save_modified()? == 0 {
             c.echo("(No files need saving)");

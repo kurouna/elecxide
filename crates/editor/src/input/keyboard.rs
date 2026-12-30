@@ -14,6 +14,8 @@ use crate::input::mouse::Grab;
 #[derive(Debug, Default)]
 pub(crate) struct Keyboard {
     pub keymaps: Keymaps,
+    /// 使う人の入力の数。間に何か打ったかを見分ける。
+    pub typed: u64,
     /// キー列の途中。
     pub pending: Vec<Chord>,
     pub argument: Option<Argument>,

@@ -1,6 +1,6 @@
 //! 元: elecxzy `hooks/useBufferManager.*.test.ts`、`utils/bufferFileUtils.test.ts`、`keybinds/SaveSomeBuffersCommands.test.ts`
 
-use editor::{HostEvent, Input};
+use editor::{Action, BorderId, Edge, HostEvent, Input, Preedit};
 use testkit::{Harness, root};
 
 fn find_file(h: &mut Harness, name: &str) {
@@ -217,21 +217,64 @@ fn a_file_named_with_stars_is_not_special() {
     assert!(h.editor.buffer().is_modified());
 }
 
+fn asks_to_overwrite(h: &Harness) -> bool {
+    h.editor.prompt().is_some_and(|(label, _)| label.contains("overwrite"))
+}
+
 #[test]
 fn a_question_waits_for_the_search_to_end() {
-    for (start, end) in [("C-s", "C-g"), ("M-%", "C-g"), ("M-x", "C-g")] {
+    for start in ["C-s", "M-%", "M-x"] {
         let mut h = Harness::new("a|");
         h.type_text("b");
         h.write("test.txt", "changed");
         h.hold = true;
         h.keys("C-x C-s").keys(start);
         h.reply();
-        assert!(!h.editor.prompt().is_some_and(|(label, _)| label.contains("overwrite")), "{start}");
-        h.keys(end);
-        assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("overwrite")), "{start}");
+        h.elapse();
+        assert!(!asks_to_overwrite(&h), "{start}");
+        h.keys("C-g");
+        h.elapse();
+        assert!(asks_to_overwrite(&h), "{start}");
         h.keys("y").reply();
         assert_eq!(h.disk("test.txt"), "ab", "{start}");
     }
+}
+
+/// 保存の返事は、次の文を打っている間に届くことがある。
+#[test]
+fn typing_on_does_not_answer_a_question() {
+    let mut h = Harness::new("|");
+    h.type_text("b");
+    h.write("test.txt", "changed");
+    h.hold = true;
+    h.keys("C-x C-s").type_text(" ");
+    h.reply();
+    h.type_text("yes");
+    assert_eq!((h.text().as_str(), h.disk("test.txt")), ("b yes", "changed"));
+    h.elapse();
+    assert!(asks_to_overwrite(&h));
+}
+
+/// 境目を引いても、文字を大きくしても、離れた所を読んだままにする。
+#[test]
+fn only_keys_and_changes_bring_the_cursor_back() {
+    let mut h = Harness::new(&format!("|{}", "x\n".repeat(500)));
+    let (window, buffer) = (h.window(), h.editor.view().buffer);
+    let top = |h: &Harness| h.frame().windows[0].rows[0].line;
+    let _ = h.send(Input::Scroll { window, rows: 200. });
+    let zoom = Action::Command("text-scale-increase");
+    for input in [
+        Input::MoveTab { buffer, to: 0 },
+        Input::ResetBorder { border: BorderId::Dock(Edge::Left) },
+        Input::Preedit(Preedit::default()),
+        Input::Press { window: None, action: zoom },
+    ] {
+        let shown = format!("{input:?}");
+        let _ = h.send(input);
+        assert_eq!(top(&h), 200, "{shown}");
+    }
+    h.keys("C-f");
+    assert_eq!(top(&h), 0);
 }
 
 /// 元: elecxzy `utils/bufferFileUtils.test.ts`
