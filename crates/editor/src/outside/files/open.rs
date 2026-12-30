@@ -53,9 +53,15 @@ impl Editor {
         self.files.is_opening() || self.is_reading()
     }
 
-    /// 開くのをやめる。
-    pub fn cancel_opening(&mut self) {
+    /// 次の打鍵を、まだ渡してはいけないか。
+    pub fn is_waiting(&self) -> bool {
+        self.is_opening() || self.is_macro_waiting()
+    }
+
+    /// 待っていることをすべてやめ、残りのマクロも捨てる。
+    pub fn stop_waiting(&mut self) {
         self.files.opening = None;
+        self.quit_plugins();
         self.stop_reading();
         self.keyboard.steps.clear();
         self.keyboard.cancel();

@@ -12,6 +12,7 @@ mod macros;
 mod minibuffer;
 mod misc;
 mod panels;
+mod plugins;
 mod preview;
 mod prompt;
 mod settings;
@@ -68,6 +69,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     find::COMMANDS,
     lists::COMMANDS,
     panels::COMMANDS,
+    &[plugins::COMMANDS],
     preview::COMMANDS,
     files::COMMANDS,
     shell::COMMANDS,
@@ -91,6 +93,7 @@ pub(crate) struct Features {
     pub(crate) panels: panel::Panels,
     pub(crate) tree: file_tree::Tree,
     outline: outline::Outline,
+    plugins: plugins::Plugins,
     pub(crate) previews: preview::Previews,
     project: project::Project,
     registers: register::Registers,
@@ -107,6 +110,7 @@ impl Features {
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
         self.previews.forget(id);
+        self.plugins.forget(id);
         self.release(id);
     }
 
@@ -151,17 +155,21 @@ pub const LAYERS: &[Layer] = &[
     preview::LAYER,
 ];
 
-/// 名前からコマンドを引く表。拡張のコマンドも同じ表に入る。
+/// 名前からコマンドを引く表。プラグインのコマンドも同じ表に入る。
 #[derive(Debug)]
 pub struct Catalog {
     commands: BTreeMap<&'static str, &'static CommandSpec>,
+    /// 足したコマンドの説明。読み直すと変わる。
+    docs: BTreeMap<&'static str, String>,
+    /// これまでに足したことのあるコマンド。読み直すたびに作っては溜まるので、同じ名前なら前のものを使う。
+    made: BTreeMap<&'static str, &'static CommandSpec>,
 }
 
 impl Default for Catalog {
     fn default() -> Self {
         let mut commands: BTreeMap<_, _> = settings::COMMANDS.iter().map(|c| (c.name, c)).collect();
         commands.extend(BUILT_IN.iter().copied().flatten().copied().flatten().map(|c| (c.name, c)));
-        Self { commands }
+        Self { commands, docs: BTreeMap::new(), made: BTreeMap::new() }
     }
 }
 
@@ -170,14 +178,39 @@ impl Catalog {
         self.commands.get(name).copied()
     }
 
-    /// 拡張のコマンドを足す。組み込みのコマンドは置き換えられない。
-    pub(crate) fn add(&mut self, spec: CommandSpec) -> bool {
-        if self.commands.contains_key(spec.name) {
-            return false;
+    /// 使う人に見せる説明。
+    pub fn doc(&self, spec: &CommandSpec) -> &str {
+        self.docs.get(spec.name).map_or(spec.doc, String::as_str)
+    }
+
+    /// コマンドを足す。もうある名前は置き換えられない。
+    pub(crate) fn add(
+        &mut self,
+        name: &str,
+        doc: String,
+        make: impl FnOnce(&'static str) -> CommandSpec,
+    ) -> Result<&'static str, String> {
+        if self.docs.contains_key(name) {
+            return Err("another plugin already has this command".into());
         }
-        // 拡張は起動時に 1 度だけ読むので、終わりまで持ち続けてよい
-        self.commands.insert(spec.name, Box::leak(Box::new(spec)));
-        true
+        if self.commands.contains_key(name) {
+            return Err("already a built-in command".into());
+        }
+        let spec = match self.made.get(name) {
+            Some(spec) => *spec,
+            None => &*Box::leak(Box::new(make(String::leak(name.to_owned())))),
+        };
+        self.made.insert(spec.name, spec);
+        self.docs.insert(spec.name, doc);
+        self.commands.insert(spec.name, spec);
+        Ok(spec.name)
+    }
+
+    /// 足したコマンドをすべて外す。
+    pub(crate) fn remove_added(&mut self) {
+        for name in std::mem::take(&mut self.docs).into_keys() {
+            self.commands.remove(name);
+        }
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &'static CommandSpec> {

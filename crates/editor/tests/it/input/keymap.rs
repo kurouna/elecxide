@@ -67,11 +67,11 @@ fn user_bindings() {
     assert_eq!(
         errors,
         [
-            "keybinds.json: unknown command(s): nope",
             "keybinds.json: invalid key sequence(s): \"S-1\"",
             "keybinds.json: value must be a string for key(s): \"C-t\"",
         ]
     );
+    assert_eq!(maps.unknown().as_deref(), Some("keybinds.json: unknown command(s): nope"));
     assert!(maps.apply_user("{", known)[0].starts_with("keybinds.json: invalid JSON ("));
     assert_eq!(maps.apply_user("[]", known), ["keybinds.json: top-level must be an object"]);
 }

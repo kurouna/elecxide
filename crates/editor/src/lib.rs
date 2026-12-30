@@ -30,7 +30,7 @@ pub use event::{
     Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
     SearchSummary, Store, Symbol, Task,
 };
-pub use extension::{Edits, Invocation};
+pub use extension::Edits;
 pub use input::completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};
 pub use input::key::{Chord, Key, describe};
 pub use input::keymap::{Keymap, Keymaps, Layer, Lookup};

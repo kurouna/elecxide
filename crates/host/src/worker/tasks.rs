@@ -15,7 +15,7 @@ use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
-use crate::{files, folders, search};
+use crate::{files, folders, plugins, search};
 
 /// `work` が途中で落ちても、最後の返事を 1 つ返す。頼んだ側が、来ない返事を待ち続けない。
 pub fn to_the_end(send: impl Fn(Reply, bool), work: impl FnOnce(&dyn Fn(Reply, bool))) {
@@ -75,6 +75,7 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         }
         Task::Run(run) => send(Reply::Ran(gather::run(run, control)), true),
         Task::Shell { dir } => live::run(dir, program, control, send),
+        Task::Plugin(order) => send(Reply::Plugin(plugins::run(order, control)), true),
         Task::Grep(query) => {
             let summary = search::grep(query, control, |files| send(Reply::Matches(files), false));
             send(Reply::Searched(summary), true);

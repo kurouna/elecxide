@@ -42,6 +42,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() },
         Task::CompareFolders { old: root.clone(), new: root.clone() },
         typeset_task("# a"),
+        Task::Plugin(plugin::Order::Load { dir: root.clone() }),
         Task::Stat(vec![root]),
     ] {
         assert_eq!(replies(&task), [true], "{task:?}");

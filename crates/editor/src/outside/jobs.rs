@@ -96,6 +96,11 @@ impl Editor {
         !awaited.is_empty()
     }
 
+    /// `owner` のバッファが消えたら、仕事をやめる。
+    pub(crate) fn belongs_to(&mut self, request: Request, owner: BufferId) {
+        self.jobs.running.entry(request).and_modify(|job| job.owner = Some(owner));
+    }
+
     /// バッファのファイルを裏で読む。読んでいる途中なら、重ねては頼まない。
     pub(crate) fn load(&mut self, id: BufferId, path: PathBuf, receiver: Receiver) {
         if !self.is_loading(id) {

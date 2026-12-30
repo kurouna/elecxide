@@ -8,6 +8,7 @@ mod input;
 mod lists;
 mod monkey;
 mod outside;
+mod plugins;
 mod preview;
 mod settings;
 mod shell;

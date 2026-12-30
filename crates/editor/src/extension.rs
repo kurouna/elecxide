@@ -1,38 +1,20 @@
-//! 外からの操作の受け口。拡張 (プラグイン) と AI エージェントのためのもので、使う人の打鍵の途中には割り込まない。
-//!
-//! 実行のしかた (WebAssembly など) はここでは決めない。決めるのは次の 2 つだけ:
-//! 足したコマンドは `Effect::Invoke` で外へ頼むことと、返ってきた編集は 1 回の undo になること。
+//! 外からの操作の受け口。プラグインと AI エージェントのためのもので、使う人の打鍵の途中には割り込まない。
 
 use std::ops::Range;
 
-use text::Text;
-
-use crate::command::{CommandResult, CommandSpec, Traits};
+use crate::command::CommandResult;
 use crate::editor::Editor;
-use crate::event::{Effect, Outcome, Request};
+use crate::event::{Outcome, Request};
 use crate::model::buffer::BufferId;
 use crate::model::doc::{Doc, Point};
 use crate::model::undo::EditKind;
 use crate::model::view::View;
 use crate::outside::host::Host;
 
-/// 拡張に渡す、頼んだ時点の写し。
-#[derive(Clone, Debug)]
-pub struct Invocation {
-    pub request: Request,
-    pub command: &'static str,
-    pub buffer: BufferId,
-    /// `text` の版。返す編集に付ける。
-    pub seq: u64,
-    pub text: Text,
-    pub cursor: usize,
-    pub selection: Option<Range<usize>>,
-}
-
 /// ある版の本文に対する編集。範囲は重ならないこと。
 #[derive(Clone, Debug)]
 pub struct Edits {
-    /// 頼まれて返すなら `Invocation` の番号。自分から加えるなら、好きな番号。
+    /// `Effect::Edited` に付けて返す、好きな番号。
     pub request: Request,
     pub buffer: BufferId,
     pub seq: u64,
@@ -71,7 +53,7 @@ impl Editor {
         match result {
             Err(reason) => Outcome::Failed(reason),
             Ok(()) if !is_done => Outcome::Failed(format!("{name} needs the keyboard")),
-            Ok(()) if self.is_opening() => Outcome::Working,
+            Ok(()) if self.is_opening() || self.is_running_plugin() => Outcome::Working,
             Ok(()) => Outcome::Done(said),
         }
     }
@@ -84,29 +66,6 @@ impl Editor {
             || !(k.pending.is_empty() && k.steps.is_empty() && k.preedit.text.is_empty())
             || k.argument.is_some()
             || k.quoting.is_some()
-    }
-
-    /// 拡張のコマンドを足す。`M-x` にもキー割り当てにも、組み込みと同じように使える。
-    pub fn register_command(&mut self, name: String, doc: String) -> CommandResult {
-        let spec = CommandSpec::new(String::leak(name), String::leak(doc), Traits::EDITS, |c| {
-            let request = c.editor.request();
-            let command = c.command;
-            let mut doc = c.doc();
-            let invocation = Invocation {
-                request,
-                command,
-                buffer: doc.view.buffer,
-                seq: doc.buffer.log().seq(),
-                text: doc.text().clone(),
-                cursor: doc.cursor(),
-                selection: doc.selection(),
-            };
-            doc.clear_mark();
-            c.editor.effects.push(Effect::Invoke(invocation));
-            Ok(())
-        });
-        let name = spec.name;
-        if self.catalog.add(spec) { Ok(()) } else { Err(format!("{name} is already defined")) }
     }
 
     /// 編集をまとめて 1 回の undo として加える。

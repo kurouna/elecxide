@@ -1325,6 +1325,7 @@ dependencies = [
  "constants",
  "document",
  "git",
+ "plugin",
  "proptest",
  "serde_json",
  "settings",
@@ -2487,6 +2488,7 @@ dependencies = [
  "mermaid",
  "notify",
  "platform",
+ "plugin",
  "proptest",
  "serde_json",
  "settings",
@@ -2496,6 +2498,7 @@ dependencies = [
  "tempfile",
  "testkit",
  "text",
+ "wasm",
 ]
 
 [[package]]

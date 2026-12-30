@@ -18,6 +18,7 @@ bitflags.workspace = true
 constants.workspace = true
 document.workspace = true
 serde_json.workspace = true
+plugin.workspace = true
 settings.workspace = true
 shell.workspace = true
 style.workspace = true

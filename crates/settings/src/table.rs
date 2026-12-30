@@ -1,6 +1,7 @@
 use constants::editing::{
     AUTO_SAVE_MAX, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
 };
+use constants::plugin;
 use constants::shell::{CONFIRM_CHARS_MAX, TIMEOUT_MAX};
 use serde_json::Value;
 use style::Theme;
@@ -170,6 +171,12 @@ pub const SECTIONS: &[Section] = &[
             Lines(field!(agents)), "your own ACP agents, as names and command lines"),
         setting("agentTrustedFolders", "agent-trusted-folders", "Agent trusted folders", &[],
             Folders(field!(agent_folders)), "the folders where the agent may work"),
+    ]},
+    Section { title: "Plugins", settings: &[
+        setting("enablePlugins", "enable-plugins", "Plugins", &["toggle-plugins"],
+            Flag(field!(enable_plugins)), "whether the plugins in the plugins folder add commands"),
+        setting("pluginTimeout", "plugin-timeout", "Plugin timeout", &[],
+            Number(field!(plugin_timeout), 1, plugin::TIMEOUT_MAX), "how many seconds a plugin may take"),
     ]},
     Section { title: "Cursor & effects", settings: &[
         setting("cursorShape", "cursor-shape", "Cursor shape", &[],

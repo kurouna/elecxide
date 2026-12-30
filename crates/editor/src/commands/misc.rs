@@ -14,7 +14,7 @@ use crate::model::language::Language;
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).latin().about(|ask, name| {
     let e = ask.editor;
-    let doc = e.catalog.get(name).map(|spec| spec.doc.to_owned()).unwrap_or_default();
+    let doc = e.catalog.get(name).map(|spec| e.catalog.doc(spec).to_owned()).unwrap_or_default();
     let keys = e.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(name);
     [doc, keys.into_iter().next().unwrap_or_default()]
 })];

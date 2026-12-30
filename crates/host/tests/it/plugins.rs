@@ -1,0 +1,341 @@
+//! プラグインを、本物の仕組みで動かす。フォルダを読む所から、編集器の本文が変わる所まで。
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use constants::plugin::{MAX_FILE_BYTES, MAX_FILES, POLL};
+use editor::{Reply, Task};
+use host::plugins::within::or_leave;
+use host::process::control::Control;
+use host::worker::tasks;
+use plugin::{Answer, Found, Input, Order};
+use tempfile::TempDir;
+
+use crate::session::{Running, start};
+
+const ON: (&str, &str) = ("config.json", r#"{"enablePlugins": true, "pluginTimeout": 1}"#);
+
+/// `run` の中身だけを書いたプラグイン。`output` は 1024 番地に置いてある。
+fn wat(command: &str, output: &str, body: &str) -> String {
+    let quoted = |s: &str| s.replace('\\', "\\5c").replace('"', "\\22");
+    let describe = format!(r#"{{"commands":[{{"name":"{command}"}}]}}"#);
+    let packed = |at: u64, len: usize| at << 32 | len as u64;
+    let body = body.replace("ANSWER", &format!("(i64.const {})", packed(1024, output.len())));
+    format!(
+        r#"(module (memory (export "memory") 2)
+          (data (i32.const 16) "{}") (data (i32.const 1024) "{}")
+          (func (export "abi") (result i32) (i32.const 1))
+          (func (export "alloc") (param i32) (result i32) (i32.const 8192))
+          (func (export "describe") (result i64) (i64.const {}))
+          (func (export "run") (param i32 i32) (result i64) {body}))"#,
+        quoted(&describe),
+        quoted(output),
+        packed(16, describe.len()),
+    )
+}
+
+/// 有効にして始め、読み終わるのを待つ。
+fn with(plugins: &[(&str, &str)], text: &str) -> Running {
+    let mut r = start(&[ON, ("a.txt", text)], &["a.txt"]);
+    fs::create_dir(r.dir.path().join("plugins")).expect("folder");
+    for (name, content) in plugins {
+        fs::write(r.dir.path().join("plugins").join(name), content).expect("write");
+    }
+    r.until("ファイルを読む", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.run("reload-plugins");
+    r.until("プラグインを読む", |s| s.editor().message().is_some_and(|m| m.contains("loaded")));
+    r
+}
+
+impl Running {
+    fn run(&mut self, command: &str) {
+        self.session.handle_command(command, &mut self.host);
+    }
+
+    fn message(&self) -> String {
+        self.session.editor().message().unwrap_or_default().to_owned()
+    }
+
+    /// 実行して、知らせが出るまで待つ。
+    fn told(&mut self, command: &str) -> String {
+        self.run(command);
+        let head = format!("[{command}]");
+        self.until(command, |s| s.editor().message().is_some_and(|m| m.starts_with(&head)));
+        self.message()
+    }
+}
+
+/// 裏の仕事を、その場で動かす。
+fn ask(order: Order, control: &Control) -> Answer {
+    let said = std::cell::RefCell::new(Vec::new());
+    tasks::run(&Task::Plugin(order), None, control, |reply, _| said.borrow_mut().push(reply));
+    match said.into_inner().pop() {
+        Some(Reply::Plugin(answer)) => answer,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn load(dir: &Path) -> Vec<Found> {
+    match ask(Order::Load { dir: dir.to_owned() }, &Control::default()) {
+        Answer::Loaded(found) => found.expect("folder"),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn folder(files: &[(&str, &str)]) -> TempDir {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, content) in files {
+        fs::write(dir.path().join(name), content).expect("write");
+    }
+    dir
+}
+
+fn input(text: &str) -> Box<Input> {
+    Box::new(Input {
+        command: "test".into(),
+        text: text.into(),
+        cursor: 0,
+        selection: None,
+        file_name: None,
+        language: "Text".into(),
+    })
+}
+
+#[test]
+fn nothing_happens_while_plugins_are_off() {
+    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
+    r.until("読む", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.keys("x");
+    r.run("debug-plugins");
+    assert!(r.text().contains("Plugins are disabled"));
+    assert!(!r.dir.path().join("plugins").exists(), "フォルダも作らない");
+}
+
+/// 初めて有効にしたときの見本が、そのまま動く。
+#[test]
+fn the_sample_works_the_first_time() {
+    let mut r = start(&[("a.txt", "a b")], &["a.txt"]);
+    r.until("読む", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.run("enable-plugins");
+    r.until("読み込み", |s| s.editor().message() == Some("1 plugin loaded"));
+    assert_eq!(r.told("hello-world"), "[hello-world] Hello, World!");
+    assert_eq!(r.text(), "Hello, World!a b");
+    r.keys("C-/");
+    assert_eq!(r.text(), "a b");
+    let sample = r.dir.path().join("plugins/hello-world.wat");
+    fs::remove_file(&sample).expect("remove");
+    r.run("reload-plugins");
+    r.until("読み直し", |s| s.editor().message() == Some("0 plugins loaded"));
+    assert!(!sample.exists(), "消した見本は、作り直さない");
+}
+
+/// 大きな本文を渡しても、見本の `alloc` は足りるだけ広げる。
+#[test]
+fn the_sample_takes_a_large_text() {
+    let sample = include_str!("../../../../examples/plugins/hello-world.wat");
+    let mut r = with(&[("hello-world.wat", sample)], &"あいう\n".repeat(100_000));
+    assert_eq!(r.told("hello-world"), "[hello-world] Hello, World!");
+    assert!(r.text().starts_with("Hello, World!あいう\n"));
+}
+
+#[test]
+fn a_plugin_starts_with_the_editor() {
+    let good = wat("shout", r#"{"message":"hi"}"#, "ANSWER");
+    let mut r = start(&[ON], &[]);
+    fs::create_dir(r.dir.path().join("plugins")).expect("folder");
+    fs::write(r.dir.path().join("plugins/a.wat"), good).expect("write");
+    r.keys("x");
+    r.until("読み込み", |s| s.editor().commands().get("shout").is_some());
+    assert_eq!(r.message(), "", "うまくいったら黙っている");
+    assert_eq!(r.told("shout"), "[shout] hi");
+}
+
+#[test]
+fn bad_plugins_are_told_and_the_editor_goes_on() {
+    let good = wat("good", r#"{"edits":[{"text":"ok "}],"message":"ok"}"#, "ANSWER");
+    let mut r = with(
+        &[
+            ("broken.wat", "(module (oops))"),
+            ("crash.wat", &wat("crash", "", "unreachable")),
+            ("endless.wat", &wat("endless", "", "(loop (br 0)) (i64.const 0)")),
+            ("garbage.wat", &wat("garbage", "not json", "ANSWER")),
+            ("good.wat", &good),
+            (
+                "hungry.wat",
+                &wat("hungry", "", "(loop (drop (memory.grow (i32.const 99))) (br 0)) (i64.const 0)"),
+            ),
+            ("misplaced.wat", &wat("misplaced", r#"{"edits":[{"start":9,"end":99,"text":""}]}"#, "ANSWER")),
+            ("needs.wat", r#"(module (import "env" "open" (func)))"#),
+            ("wild.wat", &wat("wild", "", "(i64.const -1)")),
+        ],
+        "text",
+    );
+    assert!(r.message().starts_with("7 plugins loaded — 2 issues: broken.wat:"), "{}", r.message());
+    for (command, said) in [
+        ("crash", "crashed"),
+        ("endless", "It did not finish within 1 s"),
+        ("garbage", "not valid JSON"),
+        ("hungry", "memory"),
+        ("misplaced", "outside the text"),
+        ("wild", "It returned"),
+    ] {
+        let told = r.told(command);
+        assert!(told.contains(said), "{command}: {told}");
+        assert_eq!(r.text(), "text", "{command}");
+    }
+    r.told("good");
+    assert_eq!(r.text(), "ok text");
+    r.run("debug-plugins");
+    r.until("一覧", |s| s.editor().buffer().name == "*Plugin Report*");
+    let report = r.text();
+    assert!(report.contains("[loaded] good.wat") && report.contains("[error] broken.wat"), "{report}");
+    assert!(report.contains("env.open"), "{report}");
+}
+
+#[test]
+fn c_g_stops_an_endless_plugin_and_a_macro_waiting_for_it() {
+    let endless = wat("endless", "", "(loop (br 0)) (i64.const 0)");
+    let quick = wat("quick", r#"{"edits":[{"text":"q"}]}"#, "ANSWER");
+    let mut r = with(&[("a.wat", &endless), ("b.wat", &quick)], "");
+    r.keys("C-x (");
+    r.run("quick");
+    r.until("終わる", |s| s.editor().buffer().text().len() == 1);
+    r.keys("- C-x )");
+    r.run("endless");
+    r.keys("C-g");
+    assert_eq!(r.message(), "Canceled");
+}
+
+/// マクロの中のプラグインを待つ間に打った文字は、終わってから入る。
+#[test]
+fn typing_waits_for_a_macro_with_a_plugin() {
+    let quick = wat("quick", r#"{"edits":[{"text":"q"}]}"#, "ANSWER");
+    let mut r = with(&[("b.wat", &quick)], "");
+    r.keys("C-x ( M-x q u i c k Enter");
+    r.until("終わる", |s| s.editor().buffer().text().len() == 1);
+    r.keys("- C-x ) C-u 5 C-x e z");
+    r.until("すべて終わる", |s| s.editor().buffer().text().to_string().ends_with('z'));
+    assert_eq!(r.text(), "q-q-q-q-q-q-z");
+}
+
+#[test]
+fn a_key_for_a_plugin_command_works() {
+    let quick = wat("quick", r#"{"edits":[{"text":"q"}]}"#, "ANSWER");
+    let mut r = start(&[ON, ("keybinds.json", r#"{"C-c q": "quick"}"#)], &[]);
+    fs::create_dir(r.dir.path().join("plugins")).expect("folder");
+    fs::write(r.dir.path().join("plugins/a.wat"), quick).expect("write");
+    r.keys("x");
+    r.until("読み込み", |s| s.editor().commands().get("quick").is_some());
+    assert_eq!(r.message(), "", "足されたコマンドは、誤りに数えない");
+    r.keys("C-c q");
+    r.until("終わる", |s| s.editor().buffer().text().to_string() == "xq");
+}
+
+#[test]
+fn only_plain_files_of_a_known_kind_are_read_in_order() {
+    let good = wat("a", "{}", "ANSWER");
+    let dir = folder(&[("b.wat", &good), ("a.WAT", &good), ("c.ts", "x"), ("wat", "x")]);
+    fs::create_dir(dir.path().join("d.wat")).expect("folder");
+    let files: Vec<_> = load(dir.path()).into_iter().map(|f| f.file).collect();
+    assert_eq!(files, ["a.WAT", "b.wat"]);
+}
+
+#[test]
+fn large_and_many_files_are_refused() {
+    let dir = folder(&[]);
+    let file = fs::File::create(dir.path().join("large.wasm")).expect("file");
+    file.set_len(MAX_FILE_BYTES + 1).expect("length");
+    let found = load(dir.path());
+    assert!(found[0].plugin.as_ref().expect_err("large").contains("larger than"));
+    for n in 0..=MAX_FILES {
+        fs::write(dir.path().join(format!("{n:03}.wat")), "x").expect("write");
+    }
+    let found = load(dir.path());
+    assert_eq!(found.len(), MAX_FILES + 1);
+    let last = found.last().expect("last").plugin.as_ref().expect_err("too many");
+    assert!(last.contains("Only the first"), "{last}");
+}
+
+/// 名乗るところで終わらないファイルが、ほかのファイルを巻き込まない。
+#[test]
+fn an_endless_description_is_stopped() {
+    let good = wat("a", "{}", "ANSWER");
+    let stuck = good.replace("(memory (export", "(start $s) (func $s (loop (br 0))) (memory (export");
+    let dir = folder(&[("a.wat", &stuck), ("b.wat", &good)]);
+    let found = load(dir.path());
+    let said = found[0].plugin.as_ref().expect_err("endless");
+    assert!(said.contains("did not finish"), "{said}");
+    assert!(found[1].plugin.is_ok());
+}
+
+/// ネットワークの上のフォルダには、触るだけで認証情報が渡る。
+#[test]
+fn a_folder_on_a_network_is_not_touched() {
+    let start = Instant::now();
+    for order in [
+        Order::Load { dir: "//server/share/plugins".into() },
+        Order::Locate { dir: "//server/share/plugins".into() },
+    ] {
+        let said = match ask(order, &Control::default()) {
+            Answer::Loaded(Err(said)) | Answer::Located(Err(said)) => said,
+            other => panic!("{other:?}"),
+        };
+        assert!(said.contains("network"), "{said}");
+    }
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn locating_points_into_the_folder() {
+    let dir = folder(&[]);
+    let locate = |dir: &Path| match ask(Order::Locate { dir: dir.to_owned() }, &Control::default()) {
+        Answer::Located(found) => found,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(locate(dir.path()).as_deref(), Ok(dir.path()));
+    fs::write(dir.path().join("a.wat"), "x").expect("write");
+    assert_eq!(locate(dir.path()), Ok(dir.path().join("a.wat")));
+    let said = locate(&dir.path().join("none")).expect_err("missing");
+    assert!(said.contains("enable-plugins"), "{said}");
+}
+
+/// 動いている間に止めると、時間切れを待たずに終わる。
+#[test]
+fn stopping_does_not_wait_for_the_limit() {
+    let dir = folder(&[("a.wat", &wat("a", "", "(loop (br 0)) (i64.const 0)"))]);
+    let (_, program) = load(dir.path()).remove(0).plugin.expect("loaded");
+    let control = Control::default();
+    let order = Order::Run { program, input: input(""), limit: crate::LIMIT };
+    let start = Instant::now();
+    let answer = std::thread::scope(|scope| {
+        let running = scope.spawn(|| ask(order, &control));
+        std::thread::sleep(POLL * 5);
+        control.stop();
+        running.join().expect("no panic")
+    });
+    assert!(matches!(&answer, Answer::Ran(Err(said)) if said == "Canceled"), "{answer:?}");
+    assert!(start.elapsed() < crate::LIMIT);
+}
+
+/// 機械語に直すのは途中で止められない。終わらないものは置いて、先へ進む。
+#[test]
+fn what_cannot_be_stopped_is_left_behind() {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let stuck = move || {
+        _ = wait.recv();
+        Ok(())
+    };
+    let said = or_leave(POLL, &Control::default(), stuck).expect_err("too long");
+    assert!(said.contains("to compile"), "{said}");
+    drop(release);
+    assert_eq!(or_leave(crate::LIMIT, &Control::default(), || Ok(1)), Ok(1));
+    let broken: Result<(), _> = or_leave(crate::LIMIT, &Control::default(), || panic!("on purpose"));
+    assert!(broken.is_err(), "落ちても、編集器は続く");
+    let (_release, wait) = std::sync::mpsc::channel::<()>();
+    let stopped = or_leave(crate::LIMIT, &crate::stopped(), move || {
+        _ = wait.recv();
+        Ok(())
+    });
+    assert_eq!(stopped, Err("Canceled".into()));
+}

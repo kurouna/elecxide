@@ -50,7 +50,8 @@ fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
         .iter()
         .filter(|s| !s.traits.contains(Traits::INTERNAL))
         .filter_map(|s| {
-            let everything = format!("{} {}", s.name, s.doc.to_lowercase());
+            let doc = c.editor.catalog.doc(s);
+            let everything = format!("{} {}", s.name, doc.to_lowercase());
             let rank = match words.first() {
                 _ if !words.iter().all(|w| everything.contains(w)) => return None,
                 Some(first) if !words.iter().all(|w| s.name.contains(w)) => 2 + usize::from(first.is_empty()),
@@ -58,22 +59,22 @@ fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
                 _ => 0,
             };
             let keys = c.editor.keys_of(s.name);
-            Some((rank, s, if keys.is_empty() { "M-x".into() } else { keys.join(", ") }))
+            Some((rank, s, doc.to_owned(), if keys.is_empty() { "M-x".into() } else { keys.join(", ") }))
         })
         .collect();
     if found.is_empty() {
         return Err(format!("No command matches \"{query}\""));
     }
-    found.sort_by_key(|(rank, s, _)| (*rank, s.name));
+    found.sort_by_key(|(rank, s, ..)| (*rank, s.name));
 
     let widest = |max: usize, widths: &mut dyn Iterator<Item = usize>| widths.max().unwrap_or(0).min(max);
-    let key_width = widest(APROPOS_KEY_COLUMNS, &mut found.iter().map(|(_, _, k)| display_width(k, 1)));
-    let name_width = widest(APROPOS_NAME_COLUMNS, &mut found.iter().map(|(_, s, _)| s.name.len()));
+    let key_width = widest(APROPOS_KEY_COLUMNS, &mut found.iter().map(|(.., k)| display_width(k, 1)));
+    let name_width = widest(APROPOS_NAME_COLUMNS, &mut found.iter().map(|(_, s, ..)| s.name.len()));
     let buffer = c.editor.source_buffer();
     let mut page = Page::default();
-    for (_, s, keys) in &found {
-        let line = format!("{keys:key_width$}  {:name_width$}  {}", s.name, s.doc);
-        let at = line.len() - s.doc.len() - 2 - s.name.len().max(name_width);
+    for (_, s, doc, keys) in &found {
+        let line = format!("{keys:key_width$}  {:name_width$}  {doc}", s.name);
+        let at = line.len() - doc.len() - 2 - s.name.len().max(name_width);
         let spans = [(0..keys.len(), Face::Keyword), (at..at + s.name.len(), Face::Function)];
         page.line(&line, spans, Some(Target::Command { name: s.name, buffer }));
     }
