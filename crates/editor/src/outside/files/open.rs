@@ -48,6 +48,11 @@ impl Editor {
         self.files.opening = Some(Opening { request, plan });
     }
 
+    /// 打ったのに、まだ渡していないものがあるかを知らせる。ある間は、裏で起きたことを尋ねない。
+    pub fn note_held(&mut self, is_held: bool) {
+        self.keyboard.is_held = is_held;
+    }
+
     /// ファイルを開いている途中か。
     pub fn is_opening(&self) -> bool {
         self.files.is_opening() || self.is_reading()

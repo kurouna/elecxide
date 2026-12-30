@@ -16,6 +16,8 @@ pub(crate) struct Keyboard {
     pub keymaps: Keymaps,
     /// 使う人の入力の数。間に何か打ったかを見分ける。
     pub typed: u64,
+    /// まだ届いていない打鍵があるか。
+    pub is_held: bool,
     /// キー列の途中。
     pub pending: Vec<Chord>,
     pub argument: Option<Argument>,

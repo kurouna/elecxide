@@ -5,7 +5,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use editor::{Action, Bottom, Chord, Handled, HostEvent, Input};
 use host::input_method::{Engine, Reply, StartEngine};
@@ -580,6 +580,27 @@ fn the_question_of_closing_is_answered_while_a_file_is_still_opening() {
     let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
     r.until("問い", |s| s.editor().prompt().is_some());
     assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("nb", 0));
+}
+
+/// 待たせている打鍵は、後から出る問いを見ずに打ったもの。上書きの問いは、それを入れ終えて、手が止まってから出す。
+#[test]
+fn keys_typed_ahead_do_not_answer_a_question() {
+    let (engine, go) = slow_engine();
+    let mut r = start_with(&[("a.txt", "one")], &["a.txt"], engine);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    let path = r.dir.path().join("a.txt");
+    fs::write(&path, "changed by others").expect("write");
+    r.keys("x C-x C-s C-\\ y");
+    let quiet = Instant::now() + constants::files::QUESTION_PAUSE * 2;
+    while let Some(left) = quiet.checked_duration_since(Instant::now()) {
+        let _ = r.woken.recv_timeout(left);
+        r.session.poll(&mut r.host);
+        assert!(r.session.editor().prompt().is_none(), "待たせている打鍵がある間は、尋ねない");
+    }
+    go.send(()).expect("engine");
+    r.until("問い", |s| s.editor().prompt().is_some());
+    assert_eq!(r.text(), "xYone");
+    assert_eq!(fs::read_to_string(&path).expect("read"), "changed by others");
 }
 
 /// 閉じる直前に覚えたものも、書き終えてから終わる。

@@ -243,7 +243,7 @@ impl Session {
             Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
                 return Handled::No;
             }
-            input => self.held.push_back(Held::Input(input)),
+            input => self.hold(Held::Input(input)),
         }
         Handled::Yes
     }
@@ -251,7 +251,7 @@ impl Session {
     /// 名前でコマンドを実行する。
     pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
         if self.is_waiting() && !self.is_answering() {
-            return self.held.push_back(Held::Command(name.to_owned()));
+            return self.hold(Held::Command(name.to_owned()));
         }
         self.run_command(name, host);
         self.release(host);
@@ -297,9 +297,15 @@ impl Session {
         self.held.is_empty() && self.editor.prompt().is_some() && !self.conversion.is_awaited()
     }
 
+    fn hold(&mut self, held: Held) {
+        self.held.push_back(held);
+        self.editor.note_held(true);
+    }
+
     /// 待つのをやめ、待たせていた分を捨てる。
     fn give_up(&mut self, host: &mut dyn Host) {
         self.held.clear();
+        self.editor.note_held(false);
         self.conversion.give_up();
         self.editor.cancel_opening();
         self.finish(host);
@@ -310,6 +316,7 @@ impl Session {
         while !self.is_waiting()
             && let Some(held) = self.held.pop_front()
         {
+            self.editor.note_held(!self.held.is_empty());
             match held {
                 Held::Input(input) => self.type_again(input, host),
                 Held::Command(name) => self.run_command(&name, host),

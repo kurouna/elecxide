@@ -121,6 +121,11 @@ impl Editor {
     /// 上書きしてよいか尋ねる。打っている間は、打ちかけの文字が答えにならないよう、止まるまで待つ。
     pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
         let k = &self.keyboard;
+        if k.is_held {
+            // 待たされている打鍵は、問いを見ずに打ったもの。届き終えてから、止まるのを待ち直す
+            self.files.quiet_at = None;
+            return;
+        }
         let (typed, is_free) = (k.typed, self.mode.is_edit() && k.pending.is_empty() && k.steps.is_empty());
         if !is_free || self.files.conflicts.is_empty() {
             return;
