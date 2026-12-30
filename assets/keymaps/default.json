@@ -322,6 +322,8 @@
     "p": "previous-line",
     "j": "next-line",
     "k": "previous-line",
+    "Home": "beginning-of-buffer",
+    "End": "end-of-buffer",
     "s": "panel-toggle-pin",
     "q": "panel-leave",
     "C-g": "panel-leave",

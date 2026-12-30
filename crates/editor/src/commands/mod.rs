@@ -71,7 +71,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     preview::COMMANDS,
     files::COMMANDS,
     shell::COMMANDS,
-    &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, window::COMMANDS],
+    &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, misc::MODES, window::COMMANDS],
 ];
 
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。

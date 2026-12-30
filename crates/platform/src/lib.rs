@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 #[cfg(unix)]
 mod unix;
@@ -87,6 +88,17 @@ pub fn is_exact(path: &Path) -> bool {
 /// OS のファイルの一覧で見せる。
 pub fn reveal(path: &Path) {
     os::reveal(&plain_path(path));
+}
+
+/// `new` の中身で `target` を置き換える。`target` は、もうあること。
+///
+/// 名前を付け替えるだけだと、`target` に付いていたもの (所有者、読み書きの権利、隠しの印、作った日時、代替データストリーム) が消える。
+pub fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
+    // Windows の置き換えは何段かに分かれていて、同じ所で 2 つ重なると、途中のファイルを残す
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    // 引き継げないファイルシステムもある。中身を保存できないより、印を失うほうがよい
+    os::replace_file(new, target).or_else(|_| std::fs::rename(new, target))
 }
 
 /// ごみ箱に入れる。

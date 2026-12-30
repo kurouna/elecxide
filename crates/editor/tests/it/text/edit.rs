@@ -99,6 +99,23 @@ fn rust(before: &str, keys: &str) -> String {
     h.state()
 }
 
+/// 同じ文字に置き換えただけなら、変えたことにしない。
+#[test]
+fn nothing_changed_is_not_a_change() {
+    for (before, keys, command) in
+        [("a |b", "", "just-one-space"), ("|ABC", "", "upcase-word"), ("|a\nb\n", "C-x h", "sort-lines")]
+    {
+        let mut h = Harness::new(before);
+        if !keys.is_empty() {
+            h.keys(keys);
+        }
+        h.command(command);
+        assert!(!h.editor.buffer().is_modified(), "{command}");
+    }
+    // 変わる所と変わらない所が混ざっていても、変わる所は変わる
+    check("|aB", "M-u", "AB|");
+}
+
 #[test]
 fn comments() {
     assert_eq!(rust("  a|b", "M-;"), "  // a|b");
@@ -108,6 +125,8 @@ fn comments() {
     // 1 行でもコメントでなければ、全部をコメントにする
     assert_eq!(rust("¦// a\nb|", "M-;"), "// // a\n// b|");
     assert_eq!(rust("a|\nb\nc", "C-x C-; C-x C-;"), "// a\n// b\n|c");
+    // 選んでいれば、その行だけを変えて動かない
+    assert_eq!(rust("¦a\nb|\nc", "C-x C-;"), "// a\n// b|\nc");
     let mut h = Harness::default();
     h.open("a.html", "a|b");
     assert_eq!(h.keys("M-;").text(), "<!-- ab -->");

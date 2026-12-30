@@ -5,6 +5,7 @@ mod display;
 mod extension;
 mod find;
 mod input;
+mod language;
 mod lists;
 mod monkey;
 mod outside;

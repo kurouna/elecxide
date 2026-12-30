@@ -8,7 +8,7 @@ use transform::{
     sort_lines, trailing_whitespace,
 };
 
-use crate::command::{CommandResult, CommandSpec, Context, Prefix, repeated};
+use crate::command::{CommandResult, CommandSpec, Context, Prefix, counted, repeated};
 use crate::commands::prompt;
 use crate::commands::text::motion::indentation_end;
 use crate::commands::text::rectangle;
@@ -226,10 +226,6 @@ fn align_regexp(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
-fn counted(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
-}
-
 // --- コメント ---
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -254,7 +250,10 @@ fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
     };
     let last = doc.text().line_count();
     let here = doc.text().line_of(doc.cursor());
-    let lines = selected_lines(&doc).unwrap_or(if whole_lines && count < 0 {
+    let selected = selected_lines(&doc);
+    // 選んでいれば、その行だけに働いて動かない
+    let advances = whole_lines && selected.is_none();
+    let lines = selected.unwrap_or(if whole_lines && count < 0 {
         here.saturating_add_signed(count as isize + 1)..here + 1
     } else if whole_lines {
         here..(here + count.max(1) as usize).min(last)
@@ -280,7 +279,7 @@ fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
     doc.transaction(|doc| {
         // 印の前なら動かず、後ろなら文字に付いて動く
         doc.edit(&edits, EditKind::Comment, Point::Before);
-        if whole_lines {
+        if advances {
             // 続けて押すとブロックを進めるよう、次の行へ移る
             let target = if count < 0 { lines.start.saturating_sub(1) } else { lines.end.min(last - 1) };
             let at = doc.text().line_start(target);

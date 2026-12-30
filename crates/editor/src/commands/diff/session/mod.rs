@@ -189,14 +189,14 @@ impl Editor {
 
     /// 比べているペインを選んでいれば、そこで効くキー。
     pub(crate) fn diff_layer(&self) -> Option<Layer> {
-        let session = self.features.diff.session.as_ref().filter(|_| self.mode.is_edit())?;
+        let session = self.features.diff.session.as_ref()?;
         self.side_here().ok()?;
         Some(if session.is_editing { EDIT_LAYER } else { LAYER })
     }
 
     /// 文字のキーで動く所なので、打っても本文に入れない。
     pub(crate) fn refuses_text(&self) -> bool {
-        self.diff_layer() == Some(LAYER)
+        self.mode.is_edit() && self.diff_layer() == Some(LAYER)
     }
 
     pub(super) fn set_editing(&mut self, is_editing: bool) -> CommandResult {

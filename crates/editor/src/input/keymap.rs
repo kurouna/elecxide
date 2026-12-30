@@ -133,6 +133,16 @@ impl Keymaps {
         self.layers.get(layer.0).unwrap_or(&EMPTY)
     }
 
+    /// 重ねた層で、コマンドを実行するキー。上の層が別のことに使うキーは入らない。短いものから。
+    pub(crate) fn keys_of(&self, stack: &[Layer], command: &str) -> Vec<String> {
+        let all = stack.iter().rev().flat_map(|layer| self.layer(*layer).iter());
+        let mut keys: Vec<_> = all.filter(|(_, c)| *c == command).map(|(keys, _)| keys).collect();
+        keys.retain(|keys| self.lookup(stack, keys).0 == Lookup::Command(command));
+        keys.sort_by_key(|keys| keys.len());
+        keys.dedup();
+        keys.into_iter().map(describe).collect()
+    }
+
     /// 上の層から順に引く。返す層は、割り当てが見つかった層。
     pub fn lookup(&self, stack: &[Layer], keys: &[Chord]) -> (Lookup<'_>, Layer) {
         for &layer in stack.iter().rev() {

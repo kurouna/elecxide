@@ -5,7 +5,7 @@ use constants::compare::MAX_BYTES;
 use style::Face;
 
 use super::{Found, OWNER};
-use crate::command::CommandResult;
+use crate::command::{CommandResult, counted};
 use crate::display::blocks::{BlockRow, Side};
 use crate::editor::{Block, Editor};
 use crate::event::{Reply, Task};
@@ -87,7 +87,7 @@ impl Editor {
             if count > 0 {
                 self.go_to_difference(0);
             }
-            self.echo(format!("{} ({keys})", counted(count)));
+            self.echo(format!("{} ({keys})", number_of(count)));
         }
     }
 
@@ -116,12 +116,8 @@ impl Editor {
     }
 }
 
-fn counted(differences: usize) -> String {
-    match differences {
-        0 => "No differences".into(),
-        1 => "1 difference".into(),
-        n => format!("{n} differences"),
-    }
+fn number_of(differences: usize) -> String {
+    if differences == 0 { "No differences".into() } else { counted(differences, "difference") }
 }
 
 /// 相手にだけある行の分の、空の段。

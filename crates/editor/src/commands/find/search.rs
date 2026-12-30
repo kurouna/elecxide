@@ -39,9 +39,11 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         },
     ),
     CommandSpec::new("isearch-yank-word", "Add the next word to the search string", INTERNAL, |c| {
+        // 後ろ向きでは、カーソルは一致の始まりにある
+        let found = c.editor.mode.search().and_then(|s| s.at());
         let doc = c.doc();
-        let end = doc.text().next_word_end(doc.cursor());
-        let word = doc.text().slice(doc.cursor()..end).into_owned();
+        let start = found.map_or(doc.cursor(), |found| found.end);
+        let word = doc.text().slice(start..doc.text().next_word_end(start)).into_owned();
         c.editor.extend_search(&word);
         Ok(())
     }),

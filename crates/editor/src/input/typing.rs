@@ -68,17 +68,22 @@ impl Editor {
 
     /// キーを引く層。後のものほど優先する。
     fn layers(&self) -> Vec<Layer> {
-        let own = self.buffer().layer.filter(|_| self.mode.is_edit());
+        let own = self.mode.is_edit().then(|| self.buffer_layers());
+        let mode = self.mode.layers().iter().copied();
+        mode.chain(own.into_iter().flatten()).chain(self.suggestion_layer()).collect()
+    }
+
+    /// 今のバッファだけで効く層。
+    fn buffer_layers(&self) -> impl Iterator<Item = Layer> {
+        let own = self.buffer().layer;
         let shared = own.filter(|l| self.buffer().is_panel_list() && *l != commands::PANEL_LAYER);
-        let own = shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own);
-        self.mode
-            .layers()
-            .iter()
-            .copied()
-            .chain(own)
-            .chain(self.diff_layer())
-            .chain(self.suggestion_layer())
-            .collect()
+        shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own).chain(self.diff_layer())
+    }
+
+    /// 今のバッファで、コマンドを実行するキー。短いものから。尋ねている間も、答えは本文でのもの。
+    pub(crate) fn keys_of(&self, command: &str) -> Vec<String> {
+        let layers: Vec<_> = [Layer::GLOBAL].into_iter().chain(self.buffer_layers()).collect();
+        self.keyboard.keymaps.keys_of(&layers, command)
     }
 
     fn run_bound(&mut self, name: &str, layer: Layer, host: &mut dyn Host) {

@@ -266,7 +266,7 @@ impl Editor {
         let Some(buffer) = self.buffers.get_mut(id) else { return };
         let encoding = buffer.encoding.clone();
         buffer.reset(text, encoding);
-        buffer.set_language(Language::named(program.language));
+        buffer.set_language(Language::of_name(program.language));
         (buffer.layer, buffer.truncate_lines, buffer.last_point) = (Some(LAYER), None, 0);
         self.windows.restart(id, &self.buffers[id]);
         self.visit(id, Pane::Beside { stay: true }, None);

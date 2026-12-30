@@ -7,7 +7,7 @@ use serde_json::json;
 use settings::Setting;
 use style::Face;
 
-use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, counted};
 use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git_panel::{GIT, GitItem, GitRow};
 use crate::commands::{INTERNAL, NONE, prompt};
@@ -107,7 +107,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             .and_then(|(_, status)| status)
             .map_or_else(|| (0, None), |status| (status.entries.len(), status.branch.clone()));
         c.editor.write_message(root);
-        let files = if count == 1 { "1 file".to_owned() } else { format!("{count} files") };
+        let files = counted(count, "file");
         let place = branch.map(|b| format!(" on {b}")).unwrap_or_default();
         c.echo(format!("Commit {files}{place}: type a message"));
         Ok(())

@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
-use host::files::{create, list, load, rename, save};
+use editor::{DirEntry, FileState, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
+use host::files::{create, list, load, rename, save, state};
 use text::LineEnding;
 
 fn request(path: &Path, text: &str, guard: SaveGuard) -> SaveRequest {
@@ -177,4 +177,30 @@ fn renaming_a_link_does_not_replace_its_target() {
     assert!(!other.exists() || rename(&link, &other).is_err(), "大文字と小文字だけの違い");
     assert_eq!(fs::read_to_string(&file).expect("read"), "a");
     assert!(fs::symlink_metadata(&file).expect("metadata").is_file(), "リンクに置き換わらない");
+}
+
+/// 保存で変わるのは中身だけ。作った日時も、利用者の付けた印も残る。
+#[cfg(windows)]
+#[test]
+fn saving_keeps_what_belongs_to_the_file() {
+    use std::os::windows::fs::MetadataExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("a.txt");
+    fs::write(&file, "old").expect("write");
+    // 代替データストリーム。インターネットから来た印などが入る
+    let stream = dir.path().join("a.txt:mark");
+    fs::write(&stream, "kept").expect("write a stream");
+    let hide = std::process::Command::new("attrib").arg("+h").arg(&file).status().expect("attrib");
+    assert!(hide.success());
+    let before = fs::metadata(&file).expect("metadata");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+
+    let saved = save(&request(&file, "new", SaveGuard::Overwrite)).expect("saved");
+    let after = fs::metadata(&file).expect("metadata");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "new");
+    assert_eq!(fs::read_to_string(&stream).expect("the stream"), "kept");
+    assert_eq!(after.file_attributes() & 0x2, 0x2, "隠しファイルのまま");
+    assert_eq!(after.creation_time(), before.creation_time());
+    assert_eq!(FileState::Present(saved.stamp), state(&file), "自分の書いたものだと分かる");
+    assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 1, "一時ファイルを残さない");
 }

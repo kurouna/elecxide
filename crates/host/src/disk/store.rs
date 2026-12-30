@@ -38,9 +38,10 @@ pub(crate) fn remember(path: &Path, key: &str, value: Value) -> Result<(), Strin
     };
     map.insert(key.into(), value);
     let json = format!("{:#}\n", Value::Object(map));
-    let written = path
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| files::replace(path, json.as_bytes(), fs::metadata(path).ok().as_ref()));
+    let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
+        files::replace(path, json.as_bytes(), fs::metadata(path).ok().as_ref(), |new, path| {
+            fs::rename(new, path)
+        })
+    });
     written.map(|_| ()).map_err(|e| format!("{name}: {e}"))
 }

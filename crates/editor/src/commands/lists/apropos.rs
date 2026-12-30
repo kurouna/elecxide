@@ -4,11 +4,10 @@ use constants::listing::{APROPOS_KEY_COLUMNS, APROPOS_NAME_COLUMNS};
 use style::Face;
 use text::display_width;
 
-use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Traits};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Traits, counted};
 use crate::commands::NONE;
 use crate::commands::lists::listing::LISTS;
 use crate::commands::prompt;
-use crate::editor::Editor;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};
 
@@ -33,12 +32,6 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[ArgSpec::new(prompt::COMMAND, |_| "Where is command: ".into()).latin()]),
 ];
 
-impl Editor {
-    fn keys_of(&self, command: &str) -> Vec<String> {
-        self.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(command)
-    }
-}
-
 /// 名前か説明に、すべての語を含むコマンド。名前の頭に合うもの、名前に合うもの、説明に合うものの順。
 fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
     let query = query.trim();
@@ -53,7 +46,7 @@ fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
             let everything = format!("{} {}", s.name, s.doc.to_lowercase());
             let rank = match words.first() {
                 _ if !words.iter().all(|w| everything.contains(w)) => return None,
-                Some(first) if !words.iter().all(|w| s.name.contains(w)) => 2 + usize::from(first.is_empty()),
+                Some(_) if !words.iter().all(|w| s.name.contains(w)) => 2,
                 Some(first) if !s.name.starts_with(first) => 1,
                 _ => 0,
             };
@@ -77,7 +70,7 @@ fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
         let spans = [(0..keys.len(), Face::Keyword), (at..at + s.name.len(), Face::Function)];
         page.line(&line, spans, Some(Target::Command { name: s.name, buffer }));
     }
-    let count = if found.len() == 1 { "1 command".into() } else { format!("{} commands", found.len()) };
+    let count = counted(found.len(), "command");
     c.echo(if query.is_empty() { count } else { format!("{count} matching \"{query}\"") });
     c.editor.show_listing(title, LAYER, page);
     Ok(())

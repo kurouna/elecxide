@@ -17,6 +17,9 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::Storage::FileSystem::{
+    REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+};
 use windows_sys::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
     ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmReleaseContext,
@@ -206,6 +209,19 @@ pub(crate) fn reveal(path: &Path) {
     select.push("\"");
     // 開けなくても、編集には差し支えない
     let _ = Command::new("explorer.exe").raw_arg(select).spawn();
+}
+
+fn wide(path: &Path) -> Vec<u16> {
+    path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
+    let (new, target) = (wide(&std::path::absolute(new)?), wide(&std::path::absolute(target)?));
+    let flags = REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS;
+    use std::ptr::null;
+    // SAFETY: どちらの名前も NUL で終わり、呼び出しの間生きている。写しを残さないなら、3 つ目は NULL でよい。
+    let done = unsafe { ReplaceFileW(target.as_ptr(), new.as_ptr(), null(), flags, null(), null()) };
+    if done == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// ごみ箱に入れる。ごみ箱に入れられず消えてしまうときは、OS が確かめる。

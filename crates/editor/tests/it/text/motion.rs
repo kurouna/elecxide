@@ -89,6 +89,16 @@ fn recentering() {
     assert_eq!(first_line(&h), 99);
     h.keys("C-u - C-l");
     assert_eq!(first_line(&h), 99 - 23);
+    h.keys("C-u C-l");
+    assert_eq!(first_line(&h), 99 - 11, "数を打たなければ、真ん中");
+}
+
+#[test]
+fn a_number_before_the_command_is_not_asked_again() {
+    check("|a\nb\nc", "C-u 3 M-g g", "a\nb\n|c");
+    check("|abcde", "C-u 3 M-g c", "ab|cde");
+    // 数を打っていなければ尋ねる
+    check("|a\nb\nc", "C-u M-g g 2 Enter", "a\n|b\nc");
 }
 
 #[test]

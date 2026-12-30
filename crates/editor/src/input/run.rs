@@ -63,10 +63,13 @@ impl Editor {
         mut args: Vec<String>,
     ) -> Result<Vec<String>, Vec<String>> {
         while let Some(arg) = spec.args.get(args.len()) {
-            if (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args, subject }) {
+            let number = prefix.and_then(Prefix::typed).filter(|_| arg.takes_prefix);
+            let is_needed =
+                || (arg.needed)(&Ask { editor: self, command: spec, prefix, args: &args, subject });
+            if number.is_none() && is_needed() {
                 return Err(args);
             }
-            args.push(String::new());
+            args.push(number.map(|n| n.to_string()).unwrap_or_default());
         }
         Ok(args)
     }

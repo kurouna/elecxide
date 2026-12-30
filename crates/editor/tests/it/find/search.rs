@@ -79,6 +79,13 @@ fn growing_with_the_next_word() {
     let mut h = Harness::new("|foo bar foo bar");
     h.keys("C-s f C-w C-s");
     assert_eq!(h.state(), "foo bar foo| bar");
+    // 後ろ向きでは、カーソルは一致の始まりにある
+    let mut h = Harness::new("foo bar|");
+    h.keys("C-r f o C-w");
+    assert!(echo(&h).ends_with(": foo"), "{}", echo(&h));
+    h.keys("C-w");
+    assert!(echo(&h).ends_with(": foo bar"), "{}", echo(&h));
+    assert_eq!(h.state(), "|foo bar");
 }
 
 #[test]

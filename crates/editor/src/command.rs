@@ -200,6 +200,8 @@ pub struct ArgSpec {
     pub(crate) pause: Option<Duration>,
     /// 日本語の無い名前を尋ねる。変換を通さずに打つ。
     pub(crate) is_latin: bool,
+    /// 前置引数に数を打ってあれば、尋ねずにそれを使う。
+    pub(crate) takes_prefix: bool,
 }
 
 impl Source {
@@ -233,6 +235,7 @@ impl ArgSpec {
             details: None,
             pause: None,
             is_latin: false,
+            takes_prefix: false,
         }
     }
 
@@ -276,6 +279,11 @@ impl ArgSpec {
         self
     }
 
+    pub(crate) const fn or_prefix(mut self) -> Self {
+        self.takes_prefix = true;
+        self
+    }
+
     pub(crate) const fn pause(mut self, pause: Duration) -> Self {
         self.pause = Some(pause);
         self
@@ -297,6 +305,16 @@ impl Prefix {
             Self::Universal(n) | Self::Number(n) => n.clamp(-MAX_REPEAT, MAX_REPEAT),
         }
     }
+
+    /// 打った数。`C-u` だけなら無い。
+    pub fn typed(self) -> Option<i64> {
+        matches!(self, Self::Number(_)).then(|| self.value())
+    }
+}
+
+/// `1 line` や `2 lines` のような、数えたもの。
+pub(crate) fn counted(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// 前置引数の回数だけ並べる。回数の掛かる文字列は、必ずここで作る。

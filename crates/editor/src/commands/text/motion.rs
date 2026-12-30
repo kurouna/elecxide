@@ -51,12 +51,14 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Source::Text("number"),
         |_| "Goto line: ".into(),
     )
-    .check(check_number)]),
+    .check(check_number)
+    .or_prefix()]),
     CommandSpec::new("goto-char", "Go to a character position", NONE, goto_char).args(&[ArgSpec::new(
         Source::Text("number"),
         |_| "Goto char: ".into(),
     )
-    .check(check_number)]),
+    .check(check_number)
+    .or_prefix()]),
     CommandSpec::new("move-to-column", "Go to a column of this line", NONE, |c| {
         let column = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
         let tab_width = c.editor.settings().tab_width;
@@ -66,7 +68,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         doc.set_cursor(at);
         Ok(())
     })
-    .args(&[ArgSpec::new(Source::Text("number"), |_| "Move to column: ".into()).check(check_number)]),
+    .args(&[ArgSpec::new(Source::Text("number"), |_| "Move to column: ".into())
+        .check(check_number)
+        .or_prefix()]),
 ];
 
 fn check_number(_: &Ask<'_>, typed: String) -> Result<String, String> {
@@ -213,9 +217,9 @@ fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
     Ok(())
 }
 
-/// 引数なしは中央、0 以上は上から数えた段、負は下から。
+/// 数を打たなければ中央、0 以上は上から数えた段、負は下から。
 fn recenter(c: &mut Context<'_>) -> CommandResult {
-    let n = c.number();
+    let n = c.prefix.and_then(Prefix::typed);
     c.on_screen(|rows, view| {
         let last = (rows.screen.rows as i64 - 1).max(0);
         let row = match n {

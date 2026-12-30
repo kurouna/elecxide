@@ -9,13 +9,12 @@ use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::event::Effect;
 use crate::input::argument::Argument;
-use crate::input::keymap::Layer;
-use crate::model::language::Language;
+use crate::model::language::{LANGUAGES, Language};
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).latin().about(|ask, name| {
     let e = ask.editor;
     let doc = e.catalog.get(name).map(|spec| spec.doc.to_owned()).unwrap_or_default();
-    let keys = e.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(name);
+    let keys = e.keys_of(name);
     [doc, keys.into_iter().next().unwrap_or_default()]
 })];
 
@@ -50,10 +49,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("text-scale-increase", "Make the text larger", NONE, |c| scale(c, 1)),
     CommandSpec::new("text-scale-decrease", "Make the text smaller", NONE, |c| scale(c, -1)),
     CommandSpec::new("set-highlight-mode", "Set the mode of this buffer", TEXT, |c| {
-        let language = Language::all().iter().find(|l| l.name == c.arg(0)).ok_or("[No match]")?;
-        c.doc().buffer.set_language(language);
-        c.echo(format!("Mode: {}", language.name));
-        Ok(())
+        set_mode(c, Language::all().iter().find(|l| l.name == c.arg(0)))
     })
     .args(&[ArgSpec::new(MODE, |_| "Mode: ".into())]),
     CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", TEXT, |c| {
@@ -97,3 +93,38 @@ fn scale(c: &mut Context<'_>, direction: i64) -> CommandResult {
     c.echo(format!("{} set to {size}", setting.label));
     Ok(())
 }
+
+fn set_mode(c: &mut Context<'_>, language: Option<&'static Language>) -> CommandResult {
+    let language = language.ok_or("[No match]")?;
+    c.doc().buffer.set_language(language);
+    c.echo(format!("Mode: {}", language.name));
+    Ok(())
+}
+
+const fn count_modes() -> usize {
+    let (mut n, mut i) = (0, 0);
+    while i < LANGUAGES.len() {
+        n += LANGUAGES[i].modes.len();
+        i += 1;
+    }
+    n
+}
+
+/// `python-mode` のような、モードの名前のコマンド。言語の表から作るので、言語を足せばコマンドも増える。
+pub(super) const MODES: &[CommandSpec] = &{
+    const FIRST: CommandSpec =
+        CommandSpec::new("", "Highlight and comment this buffer in that language", TEXT, |c| {
+            set_mode(c, Language::all().iter().find(|l| l.modes.contains(&c.command)))
+        });
+    let mut all = [FIRST; count_modes()];
+    let (mut n, mut i) = (0, 0);
+    while i < LANGUAGES.len() {
+        let mut j = 0;
+        while j < LANGUAGES[i].modes.len() {
+            all[n].name = LANGUAGES[i].modes[j];
+            (n, j) = (n + 1, j + 1);
+        }
+        i += 1;
+    }
+    all
+};

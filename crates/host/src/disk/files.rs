@@ -66,7 +66,10 @@ pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
     }
     let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
     let bytes = codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)?;
-    let meta = replace(&target, &bytes, now.as_ref()).map_err(failed)?;
+    let put = |new: &Path, target: &Path| {
+        if now.is_some() { platform::replace_file(new, target) } else { fs::rename(new, target) }
+    };
+    let meta = replace(&target, &bytes, now.as_ref(), put).map_err(failed)?;
     Ok(SavedFile { stamp: stamp(&meta) })
 }
 
@@ -112,7 +115,14 @@ fn temporary_beside(target: &Path) -> io::Result<(PathBuf, File)> {
 }
 
 /// 同じフォルダの一時ファイルに書き、ディスクに届いてから置き換える。
-pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io::Result<Metadata> {
+///
+/// 替えるのは `put`。利用者のファイルなら、付いている印も残すもの (`platform::replace_file`) を渡す。
+pub(crate) fn replace(
+    target: &Path,
+    bytes: &[u8],
+    old: Option<&Metadata>,
+    put: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> io::Result<Metadata> {
     if old.is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
     }
@@ -129,8 +139,10 @@ pub(crate) fn replace(target: &Path, bytes: &[u8], old: Option<&Metadata>) -> io
         drop(file);
         // 置き換えた後に見ると、その間にほかが書いたものを、自分の書いたものと取り違える
         let written = fs::metadata(&temporary)?;
-        fs::rename(&temporary, target)?;
-        Ok(written)
+        put(&temporary, target)?;
+        // 引き継ぐものがあると、OS が書いた日時を進める。中身が自分のものなら、それが今の様子
+        let now = fs::metadata(target).ok().filter(|now| stamp(now) != stamp(&written));
+        Ok(now.filter(|_| fs::read(target).is_ok_and(|now| now == bytes)).unwrap_or(written))
     })();
     if written.is_err() {
         let _ = fs::remove_file(&temporary);

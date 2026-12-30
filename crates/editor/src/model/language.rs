@@ -18,7 +18,10 @@ pub enum Blocks {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Language {
     pub name: &'static str,
+    /// このモードにするコマンドの名前。
+    pub(crate) modes: &'static [&'static str],
     extensions: &'static [&'static str],
+    /// 拡張子より先に決める、ファイルの名前。小文字で書く。
     file_names: &'static [&'static str],
     pub line_comment: Option<&'static str>,
     pub block_comment: Option<(&'static str, &'static str)>,
@@ -28,6 +31,7 @@ pub struct Language {
 
 const fn language(
     name: &'static str,
+    modes: &'static [&'static str],
     extensions: &'static [&'static str],
     line_comment: Option<&'static str>,
     block_comment: Option<(&'static str, &'static str)>,
@@ -36,49 +40,122 @@ const fn language(
     let hash = matches!(line_comment, Some(mark) if mark.as_bytes()[0] == b'#');
     let dialect = if hash { &Dialect::HASH } else { &Dialect::C };
     let blocks = Blocks::Unknown;
-    Language { name, extensions, file_names: &[], line_comment, block_comment, blocks, dialect }
+    Language { name, modes, extensions, file_names: &[], line_comment, block_comment, blocks, dialect }
 }
 
 const SLASH: Option<&str> = Some("//");
 const HASH: Option<&str> = Some("#");
+const DASH: Option<&str> = Some("--");
+const SEMI: Option<&str> = Some(";");
+const PERCENT: Option<&str> = Some("%");
 const C_BLOCK: Option<(&str, &str)> = Some(("/*", "*/"));
 const XML_BLOCK: Option<(&str, &str)> = Some(("<!--", "-->"));
 
 /// 先頭は、どれにも当てはまらないファイル。
-static LANGUAGES: &[Language] = &[
-    language("Text", &["txt"], None, None),
-    language("Rust", &["rs"], SLASH, C_BLOCK).brackets(&Dialect::RUST),
-    language("JavaScript", &["js", "mjs", "cjs", "jsx"], SLASH, C_BLOCK).brackets(&Dialect::JAVASCRIPT),
-    language("TypeScript", &["ts", "mts", "cts"], SLASH, C_BLOCK).brackets(&Dialect::JAVASCRIPT),
-    language("TSX", &["tsx"], SLASH, C_BLOCK).brackets(&Dialect::JAVASCRIPT),
-    language("JSON", &["json", "jsonc"], SLASH, None).brackets(&Dialect::JAVASCRIPT),
-    language("Python", &["py", "pyw"], HASH, None).colons(),
-    language("C", &["c", "h"], SLASH, C_BLOCK).brackets(&Dialect::C),
-    language("C++", &["cpp", "cc", "cxx", "hpp", "hh"], SLASH, C_BLOCK).brackets(&Dialect::CPP),
-    language("C#", &["cs"], SLASH, C_BLOCK).brackets(&Dialect::CSHARP),
-    language("Java", &["java"], SLASH, C_BLOCK).brackets(&Dialect::C),
-    language("Go", &["go"], SLASH, C_BLOCK).brackets(&Dialect::GO),
-    language("Kotlin", &["kt", "kts"], SLASH, C_BLOCK).brackets(&Dialect::C),
-    language("Swift", &["swift"], SLASH, C_BLOCK).brackets(&Dialect::SWIFT),
-    language("Dart", &["dart"], SLASH, C_BLOCK).brackets(&Dialect::C),
-    language("PHP", &["php"], SLASH, C_BLOCK).brackets(&Dialect::PHP),
-    language("Protocol Buffers", &["proto"], SLASH, C_BLOCK).brackets(&Dialect::C),
-    language("SCSS", &["scss"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
-    language("Less", &["less"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
-    language("HTML", &["html", "htm"], None, XML_BLOCK),
-    language("XML", &["xml", "svg", "xaml"], None, XML_BLOCK),
-    language("CSS", &["css"], None, C_BLOCK).brackets(&Dialect::CSS),
-    language("Markdown", &["md", "markdown"], None, XML_BLOCK),
-    language("TOML", &["toml"], HASH, None),
-    language("YAML", &["yaml", "yml"], HASH, None).colons(),
-    language("Shell", &["sh", "bash", "zsh"], HASH, None),
-    language("PowerShell", &["ps1", "psm1"], HASH, Some(("<#", "#>"))),
-    language("SQL", &["sql"], Some("--"), C_BLOCK),
-    language("Lua", &["lua"], Some("--"), None),
-    language("Ruby", &["rb"], HASH, None),
-    language("Emacs Lisp", &["el"], Some(";;"), None),
-    Language { file_names: &["Makefile", "makefile"], ..language("Makefile", &["mk"], HASH, None) },
-    Language { file_names: &["Dockerfile"], ..language("Dockerfile", &[], HASH, None) },
+pub(crate) const LANGUAGES: &[Language] = &[
+    language("Text", &["fundamental-mode", "text-mode", "plaintext-mode"], &["txt"], None, None),
+    language("Rust", &["rust-mode"], &["rs"], SLASH, C_BLOCK).brackets(&Dialect::RUST),
+    language("JavaScript", &["javascript-mode"], &["js", "mjs", "cjs", "jsx"], SLASH, C_BLOCK)
+        .brackets(&Dialect::JAVASCRIPT),
+    language("TypeScript", &["typescript-mode"], &["ts", "mts", "cts"], SLASH, C_BLOCK)
+        .brackets(&Dialect::JAVASCRIPT),
+    language("TSX", &["tsx-mode"], &["tsx"], SLASH, C_BLOCK).brackets(&Dialect::JAVASCRIPT),
+    language(
+        "JSON",
+        &["json-mode"],
+        &["json", "jsonc", "json5", "geojson", "webmanifest", "code-workspace"],
+        SLASH,
+        None,
+    )
+    .brackets(&Dialect::JAVASCRIPT),
+    language("Python", &["python-mode"], &["py", "pyw", "pyi"], HASH, None).colons(),
+    language("C", &["c-mode"], &["c", "h"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language(
+        "C++",
+        &["cpp-mode"],
+        &["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h++", "inl"],
+        SLASH,
+        C_BLOCK,
+    )
+    .brackets(&Dialect::CPP),
+    language("C#", &["csharp-mode"], &["cs", "csx"], SLASH, C_BLOCK).brackets(&Dialect::CSHARP),
+    language("Java", &["java-mode"], &["java"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Go", &["go-mode"], &["go"], SLASH, C_BLOCK).brackets(&Dialect::GO),
+    language("Kotlin", &["kotlin-mode"], &["kt", "kts"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Swift", &["swift-mode"], &["swift"], SLASH, C_BLOCK).brackets(&Dialect::SWIFT),
+    language("Dart", &["dart-mode"], &["dart"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("PHP", &["php-mode"], &["php", "phtml"], SLASH, C_BLOCK).brackets(&Dialect::PHP),
+    language("Protocol Buffers", &["protobuf-mode", "proto-mode"], &["proto"], SLASH, C_BLOCK)
+        .brackets(&Dialect::C),
+    language("SCSS", &["scss-mode"], &["scss"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
+    language("Less", &["less-mode", "less-css-mode"], &["less"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
+    language("HTML", &["html-mode"], &["html", "htm", "xhtml"], None, XML_BLOCK),
+    language(
+        "XML",
+        &["xml-mode", "svg-mode"],
+        &[
+            "xml", "svg", "xaml", "xsd", "xsl", "xslt", "plist", "resx", "csproj", "vbproj", "fsproj",
+            "props", "targets",
+        ],
+        None,
+        XML_BLOCK,
+    ),
+    language("CSS", &["css-mode"], &["css"], None, C_BLOCK).brackets(&Dialect::CSS),
+    language("Markdown", &["markdown-mode"], &["md", "markdown", "mdown", "mkd"], None, XML_BLOCK),
+    language("TOML", &["toml-mode"], &["toml"], HASH, None),
+    language("YAML", &["yaml-mode"], &["yaml", "yml"], HASH, None).colons(),
+    language("Shell", &["bash-mode", "sh-mode"], &["sh", "bash", "zsh", "ksh"], HASH, None),
+    language("PowerShell", &["powershell-mode"], &["ps1", "psm1", "psd1"], HASH, Some(("<#", "#>"))),
+    language("SQL", &["sql-mode"], &["sql", "ddl"], DASH, C_BLOCK),
+    language("Lua", &["lua-mode"], &["lua"], DASH, None),
+    language("Ruby", &["ruby-mode"], &["rb", "rake", "gemspec"], HASH, None),
+    language("Emacs Lisp", &["emacs-lisp-mode", "elisp-mode"], &["el"], Some(";;"), None),
+    language("Makefile", &["makefile-mode"], &["mk", "mak"], HASH, None).named(&["makefile", "gnumakefile"]),
+    language("Dockerfile", &["dockerfile-mode"], &["dockerfile"], HASH, None)
+        .named(&["dockerfile", "containerfile"]),
+    // ここから下は、色分けの文法をまだ持たない。コメントの操作だけが効く
+    language("AsciiDoc", &["adoc-mode", "asciidoc-mode"], &["adoc", "asciidoc"], SLASH, None),
+    language("Apache", &["apache-mode"], &[], HASH, None).named(&[".htaccess"]),
+    language("Batch", &["bat-mode", "batch-mode", "cmd-mode"], &["bat", "cmd"], Some("REM"), None),
+    language("Clojure", &["clojure-mode"], &["clj", "cljs", "cljc", "edn"], SEMI, None),
+    language("CMake", &["cmake-mode"], &["cmake"], HASH, None).named(&["cmakelists.txt"]),
+    language("CoffeeScript", &["coffee-mode", "coffeescript-mode"], &["coffee", "cson", "iced"], HASH, None),
+    language("Conf", &["conf-mode"], &["conf"], HASH, None).named(&[".env", ".gitignore", ".gitattributes"]),
+    language("Crystal", &["crystal-mode"], &["cr"], HASH, None),
+    language("Diff", &["diff-mode", "patch-mode"], &["diff", "patch"], None, None),
+    language("Elixir", &["elixir-mode"], &["ex", "exs"], HASH, None),
+    language("Erlang", &["erlang-mode"], &["erl", "hrl"], PERCENT, None),
+    language("F#", &["fsharp-mode"], &["fs", "fsx", "fsi"], SLASH, Some(("(*", "*)"))),
+    language(
+        "GLSL",
+        &["glsl-mode"],
+        &["glsl", "vert", "frag", "comp", "geom", "tesc", "tese"],
+        SLASH,
+        C_BLOCK,
+    )
+    .brackets(&Dialect::C),
+    language("GraphQL", &["graphql-mode"], &["graphql", "gql"], HASH, None),
+    language("Groovy", &["groovy-mode", "gradle-mode"], &["groovy", "gradle"], SLASH, C_BLOCK)
+        .brackets(&Dialect::C),
+    language("Haskell", &["haskell-mode"], &["hs", "lhs"], DASH, Some(("{-", "-}"))),
+    language("INI", &["ini-mode"], &["ini", "cfg"], SEMI, None).named(&[".editorconfig"]),
+    language("Julia", &["julia-mode"], &["jl"], HASH, None),
+    language("LaTeX", &["latex-mode", "tex-mode"], &["tex", "ltx", "sty", "cls"], PERCENT, None),
+    language("Lisp", &["lisp-mode"], &["lisp", "cl", "lsp"], Some(";;"), None),
+    language("Nginx", &["nginx-mode"], &[], HASH, None).named(&["nginx.conf"]),
+    language("Nim", &["nim-mode"], &["nim", "nims"], HASH, None),
+    language("Nix", &["nix-mode"], &["nix"], HASH, C_BLOCK),
+    language("Objective-C", &["objc-mode", "objective-c-mode"], &["m", "mm"], SLASH, C_BLOCK)
+        .brackets(&Dialect::C),
+    language("OCaml", &["ocaml-mode", "tuareg-mode"], &["ml", "mli"], None, Some(("(*", "*)"))),
+    language("Perl", &["perl-mode"], &["pl", "pm"], HASH, None),
+    language("Properties", &["properties-mode"], &["properties"], HASH, None),
+    language("R", &["r-mode"], &["r"], HASH, None),
+    language("Sass", &["sass-mode"], &["sass"], SLASH, None),
+    language("Scala", &["scala-mode"], &["scala", "sc"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Verilog", &["verilog-mode"], &["v", "sv", "svh"], SLASH, C_BLOCK),
+    language("VHDL", &["vhdl-mode"], &["vhdl", "vhd"], DASH, None),
+    language("Vim", &["vim-mode", "vimrc-mode"], &["vim"], Some("\""), None).named(&[".vimrc", ".gvimrc"]),
 ];
 
 impl Language {
@@ -90,6 +167,10 @@ impl Language {
         Self { blocks: Blocks::Colons, ..self }
     }
 
+    const fn named(self, file_names: &'static [&'static str]) -> Self {
+        Self { file_names, ..self }
+    }
+
     pub fn plain() -> &'static Self {
         &LANGUAGES[0]
     }
@@ -99,7 +180,7 @@ impl Language {
     }
 
     /// 名前から。無ければ、ただの文字。
-    pub(crate) fn named(name: &str) -> &'static Self {
+    pub(crate) fn of_name(name: &str) -> &'static Self {
         LANGUAGES.iter().find(|l| l.name == name).unwrap_or(Self::plain())
     }
 
@@ -111,11 +192,11 @@ impl Language {
     }
 
     pub fn of_path(path: &Path) -> &'static Self {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-        LANGUAGES
-            .iter()
-            .find(|l| l.file_names.contains(&&*name) || l.extensions.contains(&&*extension))
+        let by_name = LANGUAGES.iter().find(|l| l.file_names.contains(&&*name));
+        by_name
+            .or_else(|| LANGUAGES.iter().find(|l| l.extensions.contains(&&*extension)))
             .unwrap_or(Self::plain())
     }
 }

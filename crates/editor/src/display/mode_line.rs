@@ -5,6 +5,7 @@ use std::path::Path;
 use constants::display::{COLUMN_SCAN_BYTES, SELECTION_COUNT_BYTES};
 use text::Wrap;
 
+use crate::command::counted;
 use crate::display::Rows;
 use crate::editor::Editor;
 use crate::event::Action;
@@ -247,9 +248,8 @@ impl ModeLine {
 
 impl std::fmt::Display for Selected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let many = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-        let lines = (self.lines > 1 || self.chars.is_none()).then(|| many(self.lines, "line"));
-        let shown = lines.into_iter().chain(self.chars.map(|n| many(n, "char")));
+        let lines = (self.lines > 1 || self.chars.is_none()).then(|| counted(self.lines, "line"));
+        let shown = lines.into_iter().chain(self.chars.map(|n| counted(n, "char")));
         write!(f, "({})", shown.collect::<Vec<_>>().join(", "))
     }
 }

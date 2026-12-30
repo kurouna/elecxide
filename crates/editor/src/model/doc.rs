@@ -109,7 +109,7 @@ impl Doc<'_> {
         let edits: Vec<_> = edits
             .iter()
             .map(|(range, with)| (self.text().clip(range.clone()), normalized(with.as_ref())))
-            .filter(|(range, with)| !range.is_empty() || !with.is_empty())
+            .filter(|(range, with)| !is_same(self.text(), range, with))
             .collect();
         let before = self.text().floor(self.view.cursor);
         if edits.is_empty() {
@@ -228,6 +228,17 @@ impl Doc<'_> {
     pub fn selection(&self) -> Option<Range<usize>> {
         self.region().filter(|r| !r.is_empty() && !self.view.is_rectangle())
     }
+}
+
+/// `range` の文字が、もう `with` と同じか。変わらないものを加えると、触っていないファイルに未保存の印が付く。
+fn is_same(text: &Text, range: &Range<usize>, with: &str) -> bool {
+    let mut left = with;
+    range.len() == with.len()
+        && text.chunks(range.clone()).all(|chunk| {
+            let rest = left.strip_prefix(chunk);
+            left = rest.unwrap_or_default();
+            rest.is_some()
+        })
 }
 
 fn normalized(s: &str) -> Cow<'_, str> {

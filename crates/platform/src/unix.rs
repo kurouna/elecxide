@@ -1,6 +1,8 @@
 //! macOS と Linux で同じもの。
 
-use std::fs::FileType;
+use std::fs::{self, FileType};
+use std::io;
+use std::os::unix::fs::{MetadataExt, chown};
 use std::path::Path;
 
 use raw_window_handle::HasWindowHandle;
@@ -19,6 +21,16 @@ pub fn is_literal(_name: &str) -> bool {
 
 pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {
     file_type.is_symlink() && path.is_dir()
+}
+
+pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
+    let (old, made) = (fs::metadata(target)?, fs::metadata(new)?);
+    if (old.uid(), old.gid()) != (made.uid(), made.gid()) {
+        // 権利が無ければ、自分のものになる。持ち主を変えると、実行の印が落ちることがある
+        let _ = chown(new, Some(old.uid()), Some(old.gid()));
+        fs::set_permissions(new, old.permissions())?;
+    }
+    fs::rename(new, target)
 }
 
 pub fn request_redraw(_window: &impl HasWindowHandle) {}
