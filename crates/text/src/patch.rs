@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use constants::text::{SPLICE_MAX_EDITS, SPLICE_MAX_GAP};
 
+use crate::walk::Walk;
 use crate::{LineCol, Text};
 
 /// 1 か所の置き換え。位置はどれも、編集の前の本文でのもの。
@@ -92,16 +93,17 @@ impl Text {
     pub fn edit<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) -> Patch {
         debug_assert!(edits.windows(2).all(|w| w[0].0.end <= w[1].0.start), "sorted and disjoint");
         let mut patch = Patch::default();
+        let mut places = Walk::new(self);
         for (range, with) in edits {
             let with = with.as_ref();
-            let start_at = self.line_col(range.start);
+            let start_at = places.line_col(range.start);
             patch.push(Change {
                 start: range.start,
                 old_end: range.end,
                 new_end: range.start + with.len(),
                 start_at,
-                old_end_at: self.line_col(range.end),
-                new_end_at: advance(start_at, with),
+                old_end_at: places.line_col(range.end),
+                new_end_at: start_at.after(with),
             });
         }
         self.splice(edits);
@@ -135,16 +137,5 @@ impl Text {
             copied = range.end;
         }
         self.replace(whole, &joined);
-    }
-}
-
-/// `s` を入れた後の終わりの行と桁。
-fn advance(at: LineCol, s: &str) -> LineCol {
-    match s.rfind('\n') {
-        None => LineCol { line: at.line, col: at.col + s.len() },
-        Some(last) => LineCol {
-            line: at.line + memchr::memchr_iter(b'\n', s.as_bytes()).count(),
-            col: s.len() - last - 1,
-        },
     }
 }

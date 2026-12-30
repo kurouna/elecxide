@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use constants::text::{SPLICE_MAX_EDITS, SPLICE_MAX_GAP};
+use constants::text::{MAX_PIECE_BYTES, SPLICE_MAX_EDITS, SPLICE_MAX_GAP};
 use proptest::prelude::*;
 use text::{Bias, Text};
 
@@ -117,4 +117,26 @@ fn far_edits_do_not_copy_what_lies_between() {
     let mut text = Text::from("a  ".repeat(1000));
     text.edit(&edits);
     assert_eq!((text.to_string(), text.piece_count() < 4), ("b  ".repeat(1000), true));
+}
+
+/// 塊をいくつもまたぐ本文でも、編集の行と桁は、1 か所ずつ調べたのと同じ。
+#[test]
+fn places_are_right_across_chunks() {
+    let lines = MAX_PIECE_BYTES / 4;
+    let mut text = Text::from("日本\n\n語x\n".repeat(lines));
+    // 小さな塊も混ぜる
+    for at in (1..40).map(|i| i * 997) {
+        text.replace(at..at, "\n入");
+    }
+    assert!(text.piece_count() > 10);
+    for step in [1, 7, 500, MAX_PIECE_BYTES + 1] {
+        let ends: Vec<_> =
+            (0..=text.len()).step_by(step).map(|at| text.floor(at)).chain([text.len()]).collect();
+        let edits: Vec<_> = ends.windows(2).step_by(2).map(|w| (w[0]..w[1], "a\nb")).collect();
+        let patch = text.clone().edit(&edits);
+        for change in patch.changes() {
+            assert_eq!(change.start_at, text.line_col(change.start), "{}", change.start);
+            assert_eq!(change.old_end_at, text.line_col(change.old_end), "{}", change.old_end);
+        }
+    }
 }

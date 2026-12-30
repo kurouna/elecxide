@@ -9,6 +9,19 @@ pub struct LineCol {
     pub col: usize,
 }
 
+impl LineCol {
+    /// ここに `s` を置いたときの、その終わり。
+    pub(crate) fn after(self, s: &str) -> Self {
+        match memchr::memrchr(b'\n', s.as_bytes()) {
+            None => Self { line: self.line, col: self.col + s.len() },
+            Some(last) => Self {
+                line: self.line + memchr::memchr_iter(b'\n', s.as_bytes()).count(),
+                col: s.len() - last - 1,
+            },
+        }
+    }
+}
+
 /// 本文。`clone()` は O(1) で、写しは元の編集の影響を受けない。
 ///
 /// 範囲外の位置は末尾へ、文字の途中の位置は文字の先頭へ丸める。

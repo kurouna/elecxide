@@ -11,6 +11,7 @@ mod piece_tree;
 mod search;
 mod sentence;
 mod text;
+mod walk;
 mod width;
 mod word;
 mod wrap;
