@@ -112,6 +112,77 @@ fn rules_in_a_style_are_followed() {
     assert!(!is_read(prefixed));
 }
 
+/// 描く側は、名前空間の頭を見ずに属性を探し、CSS の名前には全角の空白も使える。同じ名前の属性が並んでいれば、どちらも読む。
+#[test]
+fn names_the_drawer_finds_are_not_missed() {
+    let masks = |id: &str, class: &str, css: &str| {
+        let one = |(name, next): (&str, &str)| {
+            format!("<mask {}><path {}/></mask>", id.replace('@', name), class.replace('@', next))
+        };
+        let rings = [("a", "b"), ("b", "c"), ("c", "a")].map(one).concat();
+        format!("<style>{css}</style>{rings}<path {}/>", class.replace('@', "a"))
+    };
+    let rules = |name: &str| {
+        ["a", "b", "c"].map(|one| format!(".{}{{mask:url(#{one})}}", name.replace('@', one))).concat()
+    };
+    for body in [
+        masks("xml:id='@' id='x'", "mask='url(#@)'", ""),
+        masks("id='@' xml:id='x'", "mask='url(#@)'", ""),
+        masks("id='@'", "xml:class='@' class='x'", &rules("@")),
+        masks("id='@'", "class='@' xml:class='x'", &rules("@")),
+        masks("id='@'", "class='x\u{3000}@'", &rules("x\u{3000}@")),
+        masks("id='@'", "class='@'", &format!("{}<?x?>", rules("@"))),
+        masks("id='@'", "class='@'", &format!("<?x?>{}", rules("@"))),
+        masks("id='@'", "class='@'", &format!(".z{{fill:red}}<?x a='<style>'?>{}", rules("@"))),
+        masks("id='@'", "class='@'", &format!("<?x?><![CDATA[{}]]>", rules("@"))),
+    ] {
+        assert!(!is_read(&body), "{body}");
+    }
+    // 注釈の中の宣言を、本物と取り違えない
+    let hidden = "<g style='fill:/*;mask:url(#x)*/url(#a)'><pattern id='a'><path/></pattern></g>";
+    assert!(!is_read(hidden));
+}
+
+/// `<use>` が写したものは、`<use>` の色や印を受け継ぐ。写した先の深さと数だけ、参照の先も描かれる。
+#[test]
+fn what_a_copy_inherits_is_counted() {
+    let chain = |n: usize, shape: &str, one: &str| {
+        let part = |i: usize| one.replace('@', &i.to_string()).replace('$', &(i + 1).to_string());
+        let last = one.split_once('>').map_or("", |(_, inside)| inside.rsplit_once("</").expect("an end").0);
+        format!("<defs>{shape}</defs>{}{}", (0..n).map(part).collect::<String>(), last.replace('$', "0"))
+    };
+    let two = format!("<g id='x'>{SHAPE}{SHAPE}</g>");
+    let (open, close) = ("<g>".repeat(100), "</g>".repeat(100));
+    let deep = format!("<g id='x'>{open}{SHAPE}{close}</g>");
+    let named = "<g id='x' mask='inherit'><g mask='inherit'/><g mask='inherit'/></g>";
+    let corners = "M0 0".to_owned() + &"h1".repeat(100);
+    let lent = "<marker id='x'><path fill='context-fill'/><g fill='context-fill'><path/></g></marker>";
+    let fill = "<pattern id='a@'><use href='#x' fill='url(#a$)'/></pattern>";
+    let mask = "<mask id='a@'><use href='#x' mask='url(#a$)'/></mask>";
+    let mid = format!("<marker id='a@'><path d='{corners}' marker-mid='url(#a$)'/></marker>");
+    let copied = "<marker id='a@'><use href='#x' style='marker:url(#a$)'/></marker>";
+    let context = "<pattern id='a@'><path fill='url(#a$)' marker-start='url(#x)'/></pattern>";
+    let line = format!("<path id='x' d='{corners}'/>");
+    for (shape, one, few, many) in [
+        (two.as_str(), fill, 8, 30),
+        (named, mask, 8, 30),
+        ("", mid.as_str(), 2, 4),
+        (line.as_str(), copied, 2, 4),
+        (lent, context, 6, 30),
+        // 1 段ごとに 100 個の入れ子を通る
+        (deep.as_str(), fill, 100, MAX_DRAWING_LEVELS / 50),
+    ] {
+        assert!(is_read(&chain(few, shape, one)), "{one}");
+        assert!(!is_read(&chain(many, shape, one)), "{one}");
+    }
+    // ふつうの図は、たくさん写しても断らない
+    let icons =
+        "<symbol id='x'><path/><path/></symbol><linearGradient id='g'><stop/><stop/></linearGradient>";
+    let line = "<path d='".to_owned() + &"L1.5-2.5".repeat(20_000) + "' marker-mid='url(#m)'/>";
+    assert!(is_read(&format!("{icons}<g fill='url(#g)'>{}</g>", "<use href='#x'/>".repeat(5000))));
+    assert!(is_read(&format!("<marker id='m'><path/><path/></marker>{line}")));
+}
+
 /// よくある書き方。どれも、終わらないように見えてはいけない。
 #[test]
 fn ordinary_drawings_are_read() {

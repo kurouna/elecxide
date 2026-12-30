@@ -109,7 +109,9 @@ fn every_item_has_its_own_names() {
 fn what_is_shown_can_be_typed_back() {
     let mut changed = Settings::default();
     let json = r#"{"fontFamily": "JetBrains Mono, Consolas", "mozcProfileDir": "/tmp/a b", "tabWidth": 8,
-        "theme": "gruvbox", "killRegionDwim": true, "displayDateTimeFormat": "HH:mm "}"#;
+        "theme": "gruvbox", "killRegionDwim": true, "displayDateTimeFormat": "HH:mm ",
+        "agentServers": {"Mine": "\"a b\" --x; y", "default": "z"},
+        "agentTrustedFolders": ["/work;old", " /b ", "[c]"], "gitTrustedRepositories": ["/a", "/b c"]}"#;
     assert_eq!(changed.read(json), [""; 0]);
     for settings in [Settings::default(), changed] {
         for s in Setting::all() {
@@ -142,6 +144,8 @@ fn any_value() -> impl Strategy<Value = Value> {
         ".{0,12}".prop_map(Value::from),
         Just(json!(null)),
         Just(json!([1])),
+        prop::collection::vec("[a ;/\\[]{0,3}", 0..3).prop_map(Value::from),
+        prop::collection::btree_map(" ?a?", " ?a?", 0..3).prop_map(|lines| json!(lines)),
     ]
 }
 
@@ -153,6 +157,8 @@ proptest! {
             if s.set(&mut settings, &value).is_none() {
                 prop_assert_eq!(&settings, &Settings::default());
             }
+            let kept = s.get(&settings);
+            prop_assert_eq!(s.parse(&s.show(&kept)), Ok(kept), "{}", s.key);
             // 打ち込めた値は、必ず入る
             if let Ok(value) = s.parse(&typed) {
                 prop_assert!(s.set(&mut settings, &value).is_some(), "{} {typed:?}", s.key);
@@ -193,5 +199,50 @@ fn agents_are_written_as_names_and_lines() {
     for wrong in [json!("mine"), json!(["mine"]), json!({ "Mine": 1 })] {
         assert!(setting.set(&mut settings, &wrong).is_none(), "{wrong}");
     }
-    assert_eq!(settings.agents.len(), 1, "断った値は、入れない");
+    // 名前の無いものは選べず、行の無いものは起こせない
+    for wrong in
+        [json!({ "": "mine" }), json!({ " ": "mine" }), json!({ "Mine": "" }), json!({ "A": "a", "B": " " })]
+    {
+        assert!(setting.set(&mut settings, &wrong).is_none(), "{wrong}");
+        assert!(setting.parse(&wrong.to_string()).is_err(), "{wrong}");
+    }
+    assert_eq!(
+        settings.agents,
+        [("Mine".to_owned(), "mine --acp".to_owned())].into(),
+        "断った値は、入れない"
+    );
+
+    assert_eq!(setting.parse(r#" {"Mine": "a; b"} "#), Ok(json!({ "Mine": "a; b" })));
+    assert_eq!(setting.show(&json!({ "Mine": "a; b" })), r#"{"Mine":"a; b"}"#);
+    assert_eq!((setting.parse("default"), setting.show(&json!({}))), (Ok(json!({})), "default".into()));
+    for wrong in ["mine --acp", "[]", "{", ""] {
+        assert_eq!(
+            setting.parse(wrong),
+            Err(r#"Write it as {"name": "command line"}"#.to_owned()),
+            "{wrong}"
+        );
+    }
+}
+
+/// 使う人が選ぶまで、どのフォルダでもエージェントを働かせない。
+#[test]
+fn an_agent_is_named_but_trusted_nowhere() {
+    let standard = |key: &str| Setting::find(key).expect(key).standard();
+    assert_eq!(standard("agent"), json!("Claude"));
+    assert_eq!(standard("agentTrustedFolders"), json!([]));
+    assert_eq!(standard("agentServers"), json!({}));
+}
+
+/// 区切りの文字を名前に含むフォルダを、2 つのフォルダに分けて信頼しない。
+#[test]
+fn folders_are_written_with_marks_between() {
+    let setting = Setting::find("agentTrustedFolders").expect("a setting");
+    assert_eq!(setting.show(&json!(["/a", "/b c"])), "/a; /b c");
+    assert_eq!(setting.parse("/a; /b c;"), Ok(json!(["/a", "/b c"])));
+    assert_eq!(setting.show(&json!(["/work;old"])), r#"["/work;old"]"#);
+    assert_eq!(setting.parse(r#"["/work;old"]"#), Ok(json!(["/work;old"])));
+    let mut settings = Settings::default();
+    for wrong in [json!([""]), json!([" "]), json!("/a")] {
+        assert!(setting.set(&mut settings, &wrong).is_none(), "{wrong}");
+    }
 }

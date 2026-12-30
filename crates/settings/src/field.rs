@@ -34,7 +34,7 @@ pub(crate) enum Kind {
     /// CSS の `font-family` と同じ書き方。
     Fonts(Field<Vec<String>>),
     Path(Field<Option<PathBuf>>),
-    /// フォルダの並び。打ち込むときと見せるときは `;` で区切る。
+    /// フォルダの並び。打ち込むときと見せるときは `;` で区切る。それで書けない名前があれば、JSON のまま。
     Folders(Field<Vec<PathBuf>>),
     /// 名前と、起動する行。打ち込むときと見せるときも、JSON のまま。行には、どんな区切りの文字も入りうる。
     Lines(Field<BTreeMap<String, String>>),
@@ -60,6 +60,12 @@ fn joined(fonts: &[String]) -> String {
 /// 書体の並びを人に見せる。
 pub fn show_fonts(fonts: &[String]) -> String {
     if fonts.is_empty() { UNSET.into() } else { joined(fonts) }
+}
+
+/// 打ち込んだフォルダの並び。`;` を名前に含むものは、JSON で書く。
+fn typed_folders(typed: &str) -> Vec<String> {
+    let names = || typed.split(FOLDER_MARK).map(str::trim).filter(|n| !n.is_empty()).map(str::to_owned);
+    serde_json::from_str(typed).unwrap_or_else(|_| names().collect())
 }
 
 /// 名前も行も、空ではいけない。
@@ -118,7 +124,7 @@ impl Kind {
                 *(f.get_mut)(settings) = (!path.is_empty()).then(|| path.into());
             }
             Self::Folders(f) => {
-                let names = value.as_array()?.iter().map(|v| v.as_str());
+                let names = value.as_array()?.iter().map(|v| v.as_str().filter(|n| !n.trim().is_empty()));
                 *(f.get_mut)(settings) = names.map(|n| n.map(PathBuf::from)).collect::<Option<_>>()?;
             }
             Self::Lines(f) => *(f.get_mut)(settings) = lines(value)?,
@@ -150,8 +156,9 @@ impl Kind {
             Self::Fonts(_) | Self::Path(_) => Ok(word.into()),
             Self::Folders(_) if word == UNSET => Ok(Value::Array(Vec::new())),
             Self::Folders(_) => {
-                let names = word.split(FOLDER_MARK).map(str::trim).filter(|n| !n.is_empty());
-                Ok(names.collect::<Vec<_>>().into())
+                let names = typed_folders(word);
+                let has_blank = names.iter().any(|n| n.trim().is_empty());
+                if has_blank { Err("A folder has no name".into()) } else { Ok(names.into()) }
             }
             Self::Lines(_) if word == UNSET => Ok(Value::Object(Map::new())),
             Self::Lines(_) => {
@@ -169,7 +176,9 @@ impl Kind {
             Value::Object(all) if all.is_empty() => UNSET.into(),
             Value::Array(all) => {
                 let names: Vec<_> = all.iter().filter_map(Value::as_str).collect();
-                names.join(&format!("{FOLDER_MARK} "))
+                let joined = names.join(&format!("{FOLDER_MARK} "));
+                let is_plain = joined != UNSET && typed_folders(&joined) == names;
+                if is_plain { joined } else { value.to_string() }
             }
             Value::String(s) => s.clone(),
             other => other.to_string(),

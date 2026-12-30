@@ -11,7 +11,7 @@ use constants::display::{DOCK_SHARE_RANGE, DOCK_SHARES, WINNER_RING_MAX};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::buffers::Buffers;
 use crate::model::view::View;
-use crate::window::layout::{Axis, Layout, Rearrange, Rect, WindowId};
+use crate::window::layout::{Axis, Layout, Rearrange, Rect, Weight, WindowId};
 
 #[derive(Debug)]
 struct Window {
@@ -236,7 +236,7 @@ impl Windows {
     pub(crate) fn dock(&mut self, edge: Edge, id: BufferId, buffer: &Buffer, share: f32) -> WindowId {
         let new = self.open(View::new(id, buffer));
         let dock = &mut self.docks[edge as usize].layout;
-        let new_one = Layout { weight: share, ..Layout::window(new) };
+        let new_one = Layout { weight: Weight::new(share), ..Layout::window(new) };
         *dock = Some(match dock.take() {
             Some(layout) => layout.append(Axis::Column, new_one),
             None => new_one,

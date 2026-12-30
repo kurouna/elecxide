@@ -112,6 +112,8 @@ pub mod display {
     pub const WINNER_RING_MAX: usize = 50;
     /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。
     pub const MIN_WINDOW_WEIGHT: f32 = 0.1;
+    /// これより大きい重みにもしない。兄弟の分を足しても、割合が求まるようにする。
+    pub const MAX_WINDOW_WEIGHT: f32 = 1000.;
     /// 画面送りで、前の画面から残す行数。
     pub const PAGE_OVERLAP_ROWS: usize = 2;
     /// 1 段に載せる本文のバイト数。これより長い行は、カーソルのある付近だけを出す。
@@ -454,6 +456,8 @@ pub mod preview {
 
     /// これより大きい本文は、プレビューしない。
     pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+    /// 1 つの表の、段と列を掛けた数の上限。
+    pub const MAX_TABLE_CELLS: usize = 1 << 18;
     /// 1 つの絵の、中身の大きさと画素の数の上限。
     pub const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
     pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
@@ -468,10 +472,11 @@ pub mod preview {
     pub const MAX_DRAWING_ELEMENTS: usize = 1_000_000;
     /// SVG の中の参照の上限。ふつうは要素の数より少ない。
     pub const MAX_DRAWING_LINKS: usize = 4_000_000;
-    /// SVG を画素にする間に使えるスタック。ふつうの分と、いちばん深いものの分。
+    /// SVG を画素にする間に使えるスタック。深さによらない分と、1 段ごとの分。
     ///
-    /// 描く側は再帰でたどり、いちばん重い要素は 1 つで 4.5 KB 使う (開発用のビルドの実測)。使うまでメモリは減らない。
-    pub const DRAWING_STACK: usize = 4 * 1024 * 1024 + MAX_DRAWING_LEVELS * 16 * 1024;
+    /// 描く側は再帰でたどり、いちばん重い要素は 1 つで 4.5 KB 使う (開発用のビルドの実測)。
+    pub const DRAWING_STACK: usize = 4 * 1024 * 1024;
+    pub const DRAWING_STACK_PER_LEVEL: usize = 16 * 1024;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
     /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。

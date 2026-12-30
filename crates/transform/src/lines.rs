@@ -32,6 +32,7 @@ pub enum Duplicates {
 /// 端が行の途中のとき、範囲の外の文字のせいで消えることはない。`Keep` は範囲に丸ごと入る行だけを調べ、
 /// `Flush` は範囲に丸ごと入る一致だけを見る。
 pub fn filter_lines(text: &Text, range: Range<usize>, pattern: &Pattern, filter: Filter) -> Vec<usize> {
+    let range = text.clip(range);
     let is_removed = |line: &usize| {
         let at = text.line_range(*line);
         // 範囲が行頭で終わるなら、その行には掛かっていない
@@ -120,6 +121,7 @@ pub fn sort_lines(text: &Text, lines: Range<usize>, reverse: bool) -> Edits {
 
 /// 行末の空白を消す。範囲が行の途中で終わるなら、その行の空白は行末のものではないので残す。
 pub fn trailing_whitespace(text: &Text, range: Range<usize>) -> Edits {
+    let range = text.clip(range);
     let source = text.slice(range.clone());
     let mut start = range.start;
     let mut edits = Edits::new();

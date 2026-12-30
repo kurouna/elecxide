@@ -12,7 +12,7 @@ use crate::event::{OpenError, Reply};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::outside::jobs::Answer;
 use crate::outside::paths;
-use crate::window::layout::{Axis, Content, Layout, WindowId};
+use crate::window::layout::{Axis, Content, Layout, Weight, WindowId};
 
 const SESSION: &str = "session";
 
@@ -71,20 +71,20 @@ impl Editor {
         match &layout.content {
             Content::Window(id) => {
                 let buffer = self.windows.view(*id).map(|v| &self.buffers[v.buffer]);
-                json!({ "weight": layout.weight, "file": buffer.and_then(kept_path) })
+                json!({ "weight": layout.weight.get(), "file": buffer.and_then(kept_path) })
             }
             Content::Split(axis, children) => {
                 let children: Vec<_> = children.iter().map(|c| self.layout_value(c)).collect();
                 let name = if *axis == Axis::Row { "row" } else { "column" };
-                json!({ "weight": layout.weight, name: children })
+                json!({ "weight": layout.weight.get(), name: children })
             }
         }
     }
 
     /// ペインの番号は、`shown` の何番目か。
     fn parse_layout(&mut self, value: &Value, shown: &mut Vec<BufferId>) -> Option<Layout> {
-        let weight = value.get("weight").and_then(Value::as_f64).unwrap_or(1.) as f32;
-        let weight = if weight.is_finite() && weight > 0. { weight } else { 1. };
+        let weight = value.get("weight").and_then(Value::as_f64);
+        let weight = weight.map_or(Weight::default(), |weight| Weight::new(weight as f32));
         for (name, axis) in [("row", Axis::Row), ("column", Axis::Column)] {
             if let Some(children) = value.get(name).and_then(Value::as_array).filter(|c| c.len() > 1) {
                 let children = children.iter().map(|c| self.parse_layout(c, shown)).collect::<Option<_>>()?;

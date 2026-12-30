@@ -17,10 +17,9 @@ use constants::ui::{WINDOW_SIZE, WINDOW_TITLE};
 use futures_channel::mpsc::unbounded;
 use gpui::prelude::*;
 use gpui::{App, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use host::clipboard::Clipboard;
 use host::{Paths, Session};
 
-use draw::measure::OsClipboard;
+use draw::measure::{Board, Ours};
 use view::EditorView;
 
 /// ウィンドウを開き、閉じるまで戻らない。
@@ -29,15 +28,13 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
     // ウィンドウを作っている間に、裏でファイルを読ませる
     let session = Session::start(&paths, files, Arc::new(move || _ = wake.unbounded_send(())));
     gpui_platform::application().run(move |cx: &mut App| {
-        if let Some(clipboard) = Clipboard::of_os() {
-            cx.set_global(OsClipboard(clipboard));
-            // 手放すと、頼んだ分を書き終えるのを待つ
-            cx.on_app_quit(|cx| {
-                drop(cx.has_global::<OsClipboard>().then(|| cx.remove_global::<OsClipboard>()));
-                std::future::ready(())
-            })
-            .detach();
-        }
+        cx.set_global(Board::of_os());
+        // 手放すと、頼んだ分を書き終えるのを待つ
+        cx.on_app_quit(|cx| {
+            cx.set_global(Board::Here(Ours::default()));
+            std::future::ready(())
+        })
+        .detach();
         let (width, height) = WINDOW_SIZE;
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(width), px(height)), cx)),

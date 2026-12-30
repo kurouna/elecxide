@@ -15,7 +15,10 @@ pub use raster::first_frame;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PictureFormat {
-    Svg,
+    /// `levels` は、描く側が再帰する深さ。スタックがそれに足りないと、溢れて編集器ごと落ちる。
+    Svg {
+        levels: usize,
+    },
     Png,
     Jpeg,
     Gif,
@@ -56,9 +59,10 @@ impl Picture {
         if raster::head(bytes).is_some() {
             return Self::raster(PictureSource::Bytes(bytes.into()), bytes);
         }
-        let (svg, (width, height)) = svg::read(std::str::from_utf8(bytes).ok()?)?;
+        let svg::Drawing { svg, size: (width, height), levels } =
+            svg::read(std::str::from_utf8(bytes).ok()?)?;
         let source = PictureSource::Bytes(svg.as_bytes().into());
-        Some(Self { format: PictureFormat::Svg, source, width, height })
+        Some(Self { format: PictureFormat::Svg { levels }, source, width, height })
     }
 
     /// 頭だけを読んだファイル。SVG は頭だけでは安全か分からないので `None`。

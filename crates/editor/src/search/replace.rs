@@ -112,7 +112,8 @@ impl QueryReplace {
     ) -> Option<(Match, Asked)> {
         let mut at = pattern.find_forward(text, from)?;
         if skip_empty && at.is_empty() && at.start == from {
-            at = pattern.find_forward(text, text.next_grapheme(from)?)?;
+            // まとめて置き換えるときと同じく、1 文字ずつ進む
+            at = pattern.find_forward(text, from + text.char_at(from)?.len_utf8())?;
         }
         // 前後の行の頭と終わりを条件にする正規表現もあるので、行ごと渡して展開する
         let start = text.line_start(text.line_of(at.start));

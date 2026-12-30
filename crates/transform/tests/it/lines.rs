@@ -115,3 +115,21 @@ proptest! {
         prop_assert_eq!(apply(&source, &sort_lines(&text, 0..text.line_count(), reverse)), lines.join("\n"));
     }
 }
+
+proptest! {
+    /// 範囲の端が文字の途中でも、消す所は文字の境に載り、範囲に掛かる行に収まる。
+    #[test]
+    fn ranges_may_end_inside_a_character(source in "[aあ \t\u{3000}\n]{0,24}", a in 0usize..60, b in 0usize..60) {
+        let text = Text::from(source.as_str());
+        let range = a.min(b)..a.max(b);
+        for filter in [Keep, Flush] {
+            let pattern = Pattern::regexp("あ|^$", true).expect("valid");
+            let whole = text.clip(range.clone());
+            let found = filter_lines(&text, range.clone(), &pattern, filter);
+            prop_assert_eq!(found, filter_lines(&text, whole, &pattern, filter));
+        }
+        for (gone, _) in trailing_whitespace(&text, range) {
+            prop_assert!(source.get(gone.clone()).is_some_and(|s| !s.is_empty() && s.trim().is_empty()), "{:?}", gone);
+        }
+    }
+}

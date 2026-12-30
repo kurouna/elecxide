@@ -103,6 +103,15 @@ fn shifting_by_columns() {
     assert_eq!(run("\ta\n\t\tb", -4), "a\n\tb");
 }
 
+/// 幅の無いタブでは桁を作れないので、空白で作る。
+#[test]
+fn a_tab_without_width_is_not_used() {
+    let text = Text::from("\ta {\nb\n}");
+    assert_eq!(shift(&text, 0..1, 2, 0), [(0..1, "   ".to_owned())]);
+    assert_eq!(reindent(&text, 0..3, &Dialect::JAVASCRIPT, 0), [(0..1, String::new())]);
+    assert_eq!(newline_indent("\ta {", "}", &Dialect::JAVASCRIPT, false, 0).inner, " ");
+}
+
 #[test]
 fn removing_the_indentation_of_what_was_cut() {
     assert_eq!(deindent("a\n    b\n      c\n  d", 4, TAB), "a\nb\n  c\nd");

@@ -11,7 +11,7 @@ use ui_gpui::layout::rasters::{Rasters, Wanted};
 
 fn picture() -> Arc<Picture> {
     Arc::new(Picture {
-        format: PictureFormat::Svg,
+        format: PictureFormat::Svg { levels: 1 },
         source: PictureSource::Bytes(Arc::from(&b""[..])),
         width: 1.,
         height: 1.,
@@ -193,7 +193,7 @@ fn pixels_follow_the_scale_of_the_screen() {
         let want = of(&Arc::new(Picture { format, source, width: 400., height: 200. }), 50., 25., scale);
         (want.width, want.height)
     };
-    let svg = [1., 1.25, 1.5, 2.].map(|scale| sides(PictureFormat::Svg, scale));
+    let svg = [1., 1.25, 1.5, 2.].map(|scale| sides(PictureFormat::Svg { levels: 1 }, scale));
     assert_eq!(svg, [(50, 25), (63, 31), (75, 38), (100, 50)]);
     let photo = [1., 1.25, 2., 2.5].map(|scale| sides(PictureFormat::Png, scale));
     assert_eq!(photo, [(50, 25), (100, 50), (100, 50), (200, 100)], "見える大きさを下回らない");
@@ -265,7 +265,8 @@ fn a_deep_drawing_does_not_overflow() {
 }
 
 fn whole(inside: &str) -> String {
-    format!("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'>{inside}</svg>")
+    let spaces = "xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'";
+    format!("<svg {spaces} width='8' height='8'>{inside}</svg>")
 }
 
 /// 断られたものは `None`。
@@ -296,6 +297,23 @@ fn the_deepest_drawing_does_not_overflow() {
     }
 }
 
+/// `<use>` が写したものは、`<use>` の塗りを受け継ぐ。写した先の深さの分も、描く側は再帰する。
+#[test]
+fn a_deep_copy_does_not_overflow() {
+    const NESTED: usize = 100;
+    let shape = format!("{}<path d='M0 0h8v8'/>{}", "<g>".repeat(NESTED), "</g>".repeat(NESTED));
+    let chain = |count: usize| {
+        let one = |n: usize| {
+            let paint = format!("<use href='#x' fill='url(#a{})'/>", n + 1);
+            format!("<pattern id='a{n}' width='1' height='1'>{paint}</pattern>")
+        };
+        let patterns: String = (0..count).map(one).collect();
+        is_drawn(&whole(&format!("<g id='x'>{shape}</g>{patterns}<use href='#x' fill='url(#a0)'/>")))
+    };
+    let most = MAX_DRAWING_LEVELS / (NESTED + 1);
+    assert_eq!((chain(most / 2), chain(most * 2)), (Some(true), None));
+}
+
 /// 大きいだけで浅い図は、上限の近くまで描ける。
 #[test]
 fn a_large_flat_drawing_is_drawn() {
@@ -313,7 +331,7 @@ proptest! {
     #[test]
     fn what_is_read_is_drawn_to_the_end(
         parts in prop::collection::vec(
-            (0usize..8, prop::collection::vec((0usize..5, 0usize..14, 0usize..12), 0..3), 0usize..14, 0usize..12),
+            (0usize..8, prop::collection::vec((0usize..6, 0usize..18, 0usize..12), 0..3), 0usize..18, 0usize..12),
             1..7,
         ),
         rules in prop::collection::vec((0usize..6, 0usize..14, 0usize..12), 0..3),
@@ -331,6 +349,11 @@ proptest! {
             9 => "mask='inherit' clip-path='inherit'".to_owned(),
             10 => format!("class='c{to}'"),
             11 => format!("style='mask:url(#a{to});stroke:url(#a{to})'"),
+            // 描く側は、名前空間の違う属性も同じ名前として探す
+            12 => format!("xml:class='c{to}' class='x'"),
+            13 => format!("style='fill:/*;mask:url(#x)*/url(#a{to})'"),
+            14 => "fill='context-fill' stroke='context-stroke'".to_owned(),
+            15 => format!("marker-mid='url(#a{to})'"),
             _ => String::new(),
         };
         let css = |&(on, way, to): &(usize, usize, usize)| {
@@ -345,6 +368,7 @@ proptest! {
                 1 => format!("<use {refers} href='#a{to}'/>").replacen("href", "x", usize::from(way == 7)),
                 2 => format!("<g {refers}><path d='M0 0h8v8'/><path d='M0 0h4v4'/></g>"),
                 3 => format!("<text {refers}>x<tspan>y</tspan></text>"),
+                4 => format!("<use {refers} xlink:href='#a{to}'/><path d='M0 0h1v1h1v1h1v1z' {refers}/>"),
                 _ => format!("<g {refers}><g><use href='#a{to}'/></g></g>"),
             }
         };
@@ -354,7 +378,8 @@ proptest! {
             let kind = ["g", "mask", "clipPath", "pattern", "marker", "symbol", "linearGradient", "g"][*kind];
             let inside: String = shapes.iter().map(shape).collect();
             let refers = refers(*way, *to);
-            body += &format!("<{kind} id='a{i}' width='4' height='4' markerWidth='4' markerHeight='4' {refers}>{inside}");
+            let id = if way % 3 == 0 { "xml:id" } else { "id" };
+            body += &format!("<{kind} {id}='a{i}' width='4' height='4' markerWidth='4' markerHeight='4' {refers}>{inside}");
             // ときどき、次のものを中に入れる
             let is_open = to % 2 == 0;
             let end = format!("</{kind}>");
