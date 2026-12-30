@@ -225,6 +225,11 @@ impl Editor {
         self.windows.forget(id, instead, &self.buffers[instead]);
     }
 
+    /// 範囲を書き換えられなくする。
+    pub fn protect(&mut self, id: BufferId, range: std::ops::Range<usize>) {
+        self.buffers.get_mut(id).into_iter().for_each(|b| b.protect(range.clone()));
+    }
+
     /// 編集に、表示していないものも含めてすべてのビューを追い付かせる。
     pub(crate) fn follow_edits(&mut self) {
         self.windows.catch_up(&self.buffers);

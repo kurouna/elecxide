@@ -66,6 +66,10 @@ pub struct Buffer {
     /// 一覧なら、行ごとの行き先。
     pub(crate) listing: Option<Listing>,
     pub(crate) highlights: Highlights,
+    /// 書き換えられない範囲。
+    protected: Vec<Span>,
+    /// 書き換えを断った。
+    refused: bool,
     text: Text,
     log: ChangeLog,
     markers: Markers,
@@ -100,6 +104,8 @@ impl Buffer {
             layer: None,
             listing: None,
             highlights: Highlights::default(),
+            protected: Vec::new(),
+            refused: false,
             text: normalize_newlines(content).into(),
             log: ChangeLog::default(),
             markers: Markers::default(),
@@ -195,12 +201,44 @@ impl Buffer {
         self.encoding = encoding;
         self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
         self.text = normalize_newlines(content).into();
+        self.protected.clear();
         self.log.reset();
         self.highlights = Highlights::default();
         self.history = History::new(max_undo);
         self.last_point = self.text.floor(self.last_point);
         self.markers.follow(|at, _| self.text.floor(at));
         self.saved = self.save_point();
+    }
+
+    /// 範囲を書き換えられなくする。頭に入れることも断り、終わりに続けて打つことは断らない。
+    ///
+    /// 前の編集を戻すと範囲が崩れるので、undo の記録は捨てる。
+    pub fn protect(&mut self, range: Range<usize>) {
+        let range = self.markers.span(range);
+        self.protected.push(range);
+        self.history.forget();
+    }
+
+    /// 範囲の持ち主として書く。undo には残らず、前の編集も戻せなくなる。
+    pub fn write_as_owner<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) {
+        self.history.forget();
+        self.apply(edits);
+    }
+
+    /// 使う人の編集を受け付けるか。
+    pub(crate) fn permits<S>(&mut self, edits: &[(Range<usize>, S)]) -> bool {
+        let covers = |p: Range<usize>, r: &Range<usize>| {
+            !p.is_empty() && r.start < p.end && (p.start < r.end || p.start == r.start)
+        };
+        let is_covered = |(r, _): &(Range<usize>, S)| self.protected.iter().any(|p| covers(p.range(), r));
+        let refused = edits.iter().any(is_covered);
+        self.refused |= refused;
+        !refused
+    }
+
+    /// 前に呼んでから、書き換えを断ったか。
+    pub fn take_refusal(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
     }
 
     /// 本文を変えるただ 1 つの入口。必ず記録を残し、印を動かす。

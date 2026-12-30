@@ -108,8 +108,9 @@ settings → style    effects → style    transform → text → constants
 
 - `Layer` を enum から名前 (`&'static str` の newtype) に替え、使う機能のファイルで定義する。標準のキー割り当て (JSON) と名前が合うかは試験で見る。
 - `Buffer.layer: Option<Layer>`。`Listing` は行き先だけを持つ。
-- `Buffer.protected: Vec<Span>`。本文を書き換える唯一の口 `Buffer::apply` で断る (undo も外からの編集もここを通る)。
-  持ち主が書くときは `apply_as_owner`。範囲の端に続けて打つのは断らない。
+- `Buffer.protected: Vec<Span>`。使う人の編集は `Doc::edit` で、1 つでも掛かれば丸ごと断る (外からの編集もここを通る)。
+  範囲の頭に入れるのは断り、終わりに続けて打つのは断らない。
+- 持ち主は `write_as_owner` で書く。守った時と持ち主が書いた時に undo の記録を捨てるので、undo で範囲が崩れることは無い。
 
 ## F. 描画と演出
 

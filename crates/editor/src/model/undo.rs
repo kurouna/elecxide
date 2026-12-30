@@ -146,6 +146,15 @@ impl History {
         self.trim();
     }
 
+    /// すべて忘れる。
+    pub fn forget(&mut self) {
+        self.finish_group();
+        self.done.clear();
+        self.undone.clear();
+        (self.bytes, self.base) = (0, self.next_id);
+        self.next_id += 1;
+    }
+
     fn trim(&mut self) {
         // 大きな編集でも、直前の 1 回は必ず戻せる
         while self.done.len() > self.max || self.bytes > UNDO_MAX_BYTES && self.done.len() > 1 {

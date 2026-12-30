@@ -467,7 +467,7 @@ impl Editor {
         if !spec.traits.contains(Traits::TRANSPARENT) {
             self.keyboard.last_command = Some(spec);
         }
-        result
+        if self.doc().buffer.take_refusal() { Err(commands::PROTECTED.into()) } else { result }
     }
 
     /// 失敗を知らせる。マクロの途中なら残りをやめる。

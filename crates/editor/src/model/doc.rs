@@ -110,6 +110,9 @@ impl Doc<'_> {
         if edits.is_empty() {
             return self.set_cursor(if let Point::At(at) = point { at } else { before });
         }
+        if !self.buffer.permits(&edits) {
+            return;
+        }
         let mut op = Op::new(self.text(), &edits, before);
         let after = self.apply(&edits, point);
         self.set_cursor(after);

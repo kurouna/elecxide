@@ -97,6 +97,6 @@ impl Editor {
         doc.break_undo();
         doc.edit(&edits, EditKind::Paste, Point::Before);
         doc.break_undo();
-        Ok(())
+        if doc.buffer.take_refusal() { Err(crate::commands::PROTECTED.into()) } else { Ok(()) }
     }
 }

@@ -41,6 +41,7 @@ use crate::model::buffer::BufferId;
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
+pub(crate) const PROTECTED: &str = "Text is read-only";
 pub(crate) const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 /// 途中の操作をやめるキー。開いている途中やキー列の途中など、割り当てを引けない所でも効く。
