@@ -1,7 +1,7 @@
 //! 元: elecxzy `utils/{editorGeometry,scrollbar}.test.ts`
 
 use editor::{Bottom, Cells, Cursor, Frame, ModeLine, Rect, Row, WindowFrame, WindowId};
-use ui_gpui::geometry::{Geometry, Hit};
+use ui_gpui::geometry::{CaretRow, Geometry, Hit};
 
 const G: Geometry = Geometry { height: 120., line_height: 10. };
 const CELLS: Cells = Cells { tab_width: 4 };
@@ -12,6 +12,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         id: WindowId(7),
         is_active: true,
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
+        fonts: Vec::new(),
         gutter: 5.,
         rows: vec![row(3, "abc"), row(4, "あいう")],
         hidden: 0.5,
@@ -45,7 +46,7 @@ fn points_map_to_panes() {
 #[test]
 fn the_caret_is_where_the_text_is() {
     let f = frame(None);
-    assert_eq!(G.caret_row(&f, &CELLS), Some(("あいう", 3, 5., 5.)));
+    assert_eq!(G.caret_row(&f, &CELLS), Some(CaretRow { text: "あいう", byte: 3, x: 5., y: 5., fonts: &[] }));
     let bottom = Bottom::Prompt {
         label: "Find: ".into(),
         input: Row { text: "x".into(), ..Row::default() },
@@ -53,7 +54,10 @@ fn the_caret_is_where_the_text_is() {
         notice: None,
         popup: Default::default(),
     };
-    assert_eq!(G.caret_row(&Frame { bottom, ..f }, &CELLS), Some(("x", 1, 6., 110.)));
+    assert_eq!(
+        G.caret_row(&Frame { bottom, ..f }, &CELLS),
+        Some(CaretRow { text: "x", byte: 1, x: 6., y: 110., fonts: &[] })
+    );
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
 use constants::ui::{MIN_THUMB_HEIGHT, SCROLLBAR_WIDTH};
-use editor::{Bottom, Frame, Rect, TextMeasure, WindowFrame, WindowId};
+use editor::{Bottom, Cursor, Frame, Rect, TextMeasure, WindowFrame, WindowId};
 
 /// ウィンドウの中のペインの配置。
 #[derive(Clone, Copy, Debug)]
@@ -19,6 +19,18 @@ pub enum Hit {
         window: WindowId,
         grab: f32,
     },
+}
+
+/// 打った文字が入る段と、その左上。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaretRow<'a> {
+    pub text: &'a str,
+    /// 段の中のカーソルの位置。
+    pub byte: usize,
+    pub x: f32,
+    pub y: f32,
+    /// 段の書体。空なら設定に従う。
+    pub fonts: &'a [String],
 }
 
 impl Geometry {
@@ -66,18 +78,15 @@ impl Geometry {
         Some(Hit::Text(w.id))
     }
 
-    /// 打った文字が入る段の文字列、その段でのカーソルの位置、段の左端と上端。
-    pub fn caret_row<'f>(
-        &self,
-        frame: &'f Frame,
-        measure: &dyn TextMeasure,
-    ) -> Option<(&'f str, usize, f32, f32)> {
+    /// 打った文字が入る段。
+    pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
         if let Bottom::Prompt { label, input, cursor, .. } = &frame.bottom {
-            return Some((&input.text, *cursor, measure.x_at(label, label.len()), self.bottom_y()));
+            let x = measure.x_at(label, label.len());
+            return Some(CaretRow { text: &input.text, byte: *cursor, x, y: self.bottom_y(), fonts: &[] });
         }
         let w = frame.windows.iter().find(|w| w.is_active)?;
-        let cursor = w.cursor?;
-        let row = &w.rows[cursor.row];
-        Some((&row.text, cursor.byte, w.rect.x + w.gutter - row.scroll_x, self.row_y(w, cursor.row)))
+        let Cursor { row, byte } = w.cursor?;
+        let (y, row) = (self.row_y(w, row), &w.rows[row]);
+        Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
     }
 }

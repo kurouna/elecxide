@@ -257,7 +257,7 @@ impl Editor {
     /// キーを引く層。後のものほど優先する。
     fn layers(&self) -> Vec<Layer> {
         let own = self.buffer().layer.filter(|_| self.mode.is_edit());
-        self.mode.layers().iter().copied().chain(own).collect()
+        self.mode.layers().iter().copied().chain(own).chain(self.suggestion_layer()).collect()
     }
 
     fn run_bound(&mut self, name: &str, layer: Layer, host: &mut dyn Host) {
@@ -399,7 +399,7 @@ impl Editor {
     ) -> Option<R> {
         let layout = self.layout(Place::Window(window), measure);
         let view = self.windows.view_mut(window)?;
-        Some(body(&Rows::new(self.buffers[view.buffer].text(), layout, measure), view))
+        Some(body(&Rows::new(self.buffers[view.buffer].text(), layout), view))
     }
 
     // --- コマンド ---
@@ -459,6 +459,7 @@ impl Editor {
         }
         if !spec.traits.contains(Traits::TRANSPARENT) {
             self.keyboard.last_command = Some(spec);
+            self.suggest_after(spec);
         }
         if self.doc().buffer.take_refusal() { Err(commands::PROTECTED.into()) } else { result }
     }

@@ -8,7 +8,7 @@ use text::{Text, Wrap, wrap_breaks};
 
 use super::blocks::{BlockRow, Blocks, Side};
 use super::line::{Inline, Line};
-use crate::host::TextMeasure;
+use crate::host::Measure;
 use crate::model::view::Anchor;
 
 /// 本文を出す場所。
@@ -16,6 +16,8 @@ use crate::model::view::Anchor;
 pub(crate) struct Screen {
     /// 見える段の数 (端数あり)。
     pub rows: f32,
+    /// 本文の左の余白。
+    pub gutter: f32,
     /// 余白を除いた幅。
     pub width: f32,
     pub wrap: Option<Wrap>,
@@ -23,8 +25,9 @@ pub(crate) struct Screen {
 }
 
 /// 本文を段に並べる材料。作るのは `Editor` だけなので、描画もクリックも移動も同じ段を見る。
-#[derive(Clone, Debug)]
-pub(crate) struct Layout {
+#[derive(Clone)]
+pub(crate) struct Layout<'a> {
+    pub measure: Measure<'a>,
     pub screen: Screen,
     /// 位置の順。
     pub inlines: Vec<Inline>,
@@ -98,7 +101,7 @@ struct Segment {
 /// 代わりに、区切りの所では段が短くなる。
 pub(crate) struct Rows<'a> {
     pub text: &'a Text,
-    pub measure: &'a dyn TextMeasure,
+    pub measure: Measure<'a>,
     pub screen: Screen,
     inlines: Vec<Inline>,
     blocks: Blocks,
@@ -108,8 +111,8 @@ pub(crate) struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    pub fn new(text: &'a Text, layout: Layout, measure: &'a dyn TextMeasure) -> Self {
-        let Layout { screen, inlines, blocks } = layout;
+    pub fn new(text: &'a Text, layout: Layout<'a>) -> Self {
+        let Layout { measure, screen, inlines, blocks } = layout;
         let cell = measure.advance(" ");
         // 行末のカーソルを置く 1 桁を残す。狭すぎるペインでは、折り返しても読めないので切る
         let width = screen.width - cell;

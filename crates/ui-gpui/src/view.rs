@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use constants::ui::{LINE_HEIGHT, WINDOW_TITLE};
+use constants::ui::WINDOW_TITLE;
 use editor::{Frame, Handled, Host, HostEvent, Input, WindowId};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
@@ -32,7 +32,7 @@ pub(crate) struct EditorView {
     size: Size<Pixels>,
     /// 今の見た目を作った設定。
     shown_by: Settings,
-    installed_fonts: Vec<String>,
+    installed_fonts: Rc<[String]>,
     /// いつも今の状態のもの。状態を変えたら `update` が作り直す。
     pub(crate) frame: Rc<Frame>,
     title: String,
@@ -47,11 +47,11 @@ impl EditorView {
         cx: &mut Context<Self>,
     ) -> Self {
         let settings = session.editor().settings().clone();
-        let installed_fonts = cx.text_system().all_font_names();
-        let metrics = metrics_for(&settings, &installed_fonts, window);
+        let installed_fonts: Rc<[String]> = cx.text_system().all_font_names().into();
+        let metrics = Metrics::new(window.text_system().clone(), installed_fonts.clone(), &settings);
         let theme = settings.theme();
         color_title_bar(&theme, window);
-        let fonts = Input::Host(HostEvent::Fonts(installed_fonts.clone()));
+        let fonts = Input::Host(HostEvent::Fonts(installed_fonts.to_vec()));
         let _ = session.handle(fonts, &mut UiHost { metrics: &metrics, cx });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -134,7 +134,7 @@ impl EditorView {
         }
         let text = |s: &Settings| (s.font_size, s.tab_width, s.fonts.clone());
         if text(new) != text(&old) {
-            self.metrics = metrics_for(new, &self.installed_fonts, window);
+            self.metrics = Metrics::new(window.text_system().clone(), self.installed_fonts.clone(), new);
             self.resize(cx);
         }
     }
@@ -228,16 +228,6 @@ impl EditorView {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
     }
-}
-
-/// 設定の書体のうち入っているものと、OS ごとの標準で組む。
-fn metrics_for(settings: &Settings, installed: &[String], window: &Window) -> Metrics {
-    let standard = platform::FONTS.iter().map(|f| (*f).to_owned());
-    let families = settings.fonts.iter().cloned().chain(standard);
-    let families: Vec<_> = families.filter(|f| installed.binary_search(f).is_ok()).collect();
-    let font_size = settings.font_size as f32;
-    let line_height = (font_size * LINE_HEIGHT).round();
-    Metrics::new(window.text_system().clone(), &families, font_size, line_height, settings.tab_width)
 }
 
 fn color_title_bar(theme: &Theme, window: &Window) {

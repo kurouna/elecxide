@@ -59,6 +59,8 @@ pub struct Buffer {
     pub truncate_lines: Option<bool>,
     /// 単語単位で折り返し、`C-a` `C-e` `C-k` も段を単位にする。
     pub visual_line: bool,
+    /// このバッファだけの書体。空なら設定に従う。
+    pub fonts: Vec<String>,
     /// 最後に見ていたビューのカーソル。別のペインで開いたときの初期位置。
     pub last_point: usize,
     /// このバッファだけのキー。
@@ -100,6 +102,7 @@ impl Buffer {
             stamp: None,
             truncate_lines: None,
             visual_line: false,
+            fonts: Vec::new(),
             last_point: 0,
             layer: None,
             listing: None,

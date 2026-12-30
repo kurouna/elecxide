@@ -55,8 +55,10 @@ pub mod editing {
         &["YYYY-MM-DD", DATETIME_FORMAT, "HH:mm", "YYYY-MM-DD HH:mm:ss", "YYYY[年]M[月]D[日]"];
     /// ミニバッファの履歴の件数 (種類ごと)。
     pub const PROMPT_HISTORY_MAX: usize = 100;
-    /// 動的補完で候補を探す範囲 (前後それぞれ)。
-    pub const DABBREV_SCAN_BYTES: usize = 512 * 1024;
+    /// 打ちながら続きを見せ始める、語の長さ。
+    pub const COMPLETION_PREFIX_MIN: usize = 3;
+    /// 補完の候補を探す範囲 (前後それぞれ)。
+    pub const COMPLETION_SCAN_BYTES: usize = 512 * 1024;
 }
 
 /// 画面。

@@ -2,12 +2,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use constants::ui::ADVANCE_CACHE_MAX;
+use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
 use editor::{DateTime, Host, TextMeasure};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
     UnderlineStyle, WindowTextSystem, black, font, px,
 };
+use settings::Settings;
 use style::Style;
 
 use crate::glyphs::Glyphs;
@@ -22,20 +23,56 @@ pub(crate) struct Metrics {
     tab_width: usize,
     /// 測ったことのある書記素の幅。写しどうしで共有する。
     advances: Rc<RefCell<HashMap<String, f32>>>,
+    /// 入っている書体の名前。並べてある。
+    installed: Rc<[String]>,
+    /// バッファの書体に替えたもの。写しどうしで共有する。
+    others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
+}
+
+/// 入っているものを、`chosen`、`rest`、OS ごとの標準の順に使う。先頭に無い文字は、続く書体で出す。
+fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
+    let standard = platform::FONTS.iter().map(|f| (*f).to_owned());
+    let all = chosen.iter().chain(rest).cloned().chain(standard);
+    let mut families = all.filter(|f| installed.binary_search(f).is_ok());
+    let mut font = font(families.next().unwrap_or_default());
+    font.fallbacks = Some(FontFallbacks::from_fonts(families.collect()));
+    font
 }
 
 impl Metrics {
-    /// `families` の先頭を使い、残りは足りない文字の代わりに使う。
-    pub fn new(
-        text_system: Rc<WindowTextSystem>,
-        families: &[String],
-        font_size: f32,
-        line_height: f32,
-        tab_width: usize,
-    ) -> Self {
-        let mut font = font(families.first().cloned().unwrap_or_default());
-        font.fallbacks = Some(FontFallbacks::from_fonts(families.iter().skip(1).cloned().collect()));
-        Self { text_system, font, font_size: px(font_size), line_height, tab_width, advances: Rc::default() }
+    /// 設定の書体で組む。
+    pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
+        let font_size = settings.font_size as f32;
+        Self {
+            text_system,
+            font: font_of(&settings.fonts, &[], &installed),
+            font_size: px(font_size),
+            line_height: (font_size * LINE_HEIGHT).round(),
+            tab_width: settings.tab_width,
+            advances: Rc::default(),
+            installed,
+            others: Rc::default(),
+        }
+    }
+
+    /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
+    pub fn of(&self, families: &[String]) -> Self {
+        if families.is_empty() {
+            return self.clone();
+        }
+        let make = || Self {
+            font: font_of(families, &self.families(), &self.installed),
+            advances: Rc::default(),
+            others: Rc::default(),
+            ..self.clone()
+        };
+        self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
+    }
+
+    /// 使う順に並べた書体。
+    fn families(&self) -> Vec<String> {
+        let fallbacks = self.font.fallbacks.iter().flat_map(|f| f.fallback_list().iter().cloned());
+        [self.font.family.to_string()].into_iter().chain(fallbacks).collect()
     }
 
     pub fn glyphs<'a>(&self, line: &'a str) -> Glyphs<'a> {
@@ -98,6 +135,10 @@ impl TextMeasure for Metrics {
         advances.insert(grapheme.to_owned(), width);
         width
     }
+
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        Some(Rc::new(self.of(families)))
+    }
 }
 
 /// 編集器に貸す外の世界。
@@ -117,6 +158,10 @@ impl TextMeasure for UiHost<'_> {
 
     fn advance(&self, grapheme: &str) -> f32 {
         self.metrics.advance(grapheme)
+    }
+
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        self.metrics.in_fonts(families)
     }
 }
 

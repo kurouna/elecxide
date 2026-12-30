@@ -3,11 +3,12 @@
 mod apropos;
 mod bookmark;
 mod buffer_menu;
+mod completion;
 mod consult;
-mod dabbrev;
 mod edit;
 mod file;
 mod fill;
+mod font;
 mod grep;
 mod indent;
 mod jump;
@@ -64,8 +65,9 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     edit::COMMANDS,
     lines::COMMANDS,
     fill::COMMANDS,
+    font::COMMANDS,
     indent::COMMANDS,
-    dabbrev::COMMANDS,
+    completion::COMMANDS,
     kill::COMMANDS,
     mark::COMMANDS,
     rectangle::COMMANDS,
@@ -91,7 +93,7 @@ const BUILT_IN: &[&[CommandSpec]] = &[
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
-    dabbrev: Option<dabbrev::Dabbrev>,
+    dabbrev: Option<completion::Dabbrev>,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
     grep: grep::Grep,
@@ -101,6 +103,7 @@ pub(crate) struct Features {
     registers: register::Registers,
     /// `next-error` がたどる一覧。
     results: Option<BufferId>,
+    suggestion: Option<completion::Suggestion>,
     yank: Option<kill::Yank>,
 }
 
@@ -122,6 +125,7 @@ pub const LAYERS: &[Layer] = &[
     apropos::LAYER,
     bookmark::LAYER,
     buffer_menu::LAYER,
+    completion::LAYER,
     grep::LAYER,
     indent::LAYER,
     occur::LAYER,

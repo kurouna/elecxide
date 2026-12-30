@@ -1,9 +1,11 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
 use editor::{
-    Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply, SearchSummary, Task,
+    Block, BlockRow, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply,
+    SearchSummary, Side, Task,
 };
 use proptest::prelude::*;
+use settings::Settings;
 use testkit::{Harness, root};
 
 const KEYS: &[&str] = &[
@@ -154,8 +156,20 @@ fn answer_tasks(h: &mut Harness) {
 
 proptest! {
     #[test]
-    fn random_keys_keep_the_editor_sound(keys in prop::collection::vec(0..KEYS.len() + 8, 0..120)) {
+    fn random_keys_keep_the_editor_sound(
+        keys in prop::collection::vec(0..KEYS.len() + 8, 0..120),
+        (line_wrapping, completion_preview, line_numbers): (bool, bool, bool),
+        blocks in prop::collection::vec((0..5usize, any::<bool>()), 0..4),
+    ) {
         let mut h = Harness::new("fn main() {\n    let 日本 = \"語\"; // |x\n}\n\n(a [b] c)\r\n");
+        let settings = Settings { line_wrapping, completion_preview, line_numbers, ..Settings::default() };
+        h.editor.configure(settings);
+        let blocks = blocks.into_iter().map(|(line, above)| Block {
+            line,
+            side: if above { Side::Above } else { Side::Below },
+            rows: vec![BlockRow { text: "足した段".into(), ..BlockRow::default() }; 2],
+        });
+        h.editor.set_blocks(h.window(), blocks.collect());
         for k in keys {
             match KEYS.get(k) {
                 Some(key) => _ = h.keys(key),

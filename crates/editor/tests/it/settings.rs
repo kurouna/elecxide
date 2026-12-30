@@ -1,9 +1,9 @@
 //! 元: elecxzy `keybinds/ConfigCommands.test.ts`、`utils/minibufferUtils.test.ts`
 
-use editor::{Effect, Store};
+use editor::{Effect, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
-use testkit::Harness;
+use testkit::{Harness, WIDE_FONT};
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
     let kept = |e: &Effect| match e {
@@ -137,4 +137,30 @@ fn installed_fonts_are_offered() {
     assert_eq!(h.editor.settings().fonts, ["Mine", "Alpha Mono"]);
     h.command("set-default-font").type_text("default").keys("Enter");
     assert_eq!(h.editor.settings().fonts, [""; 0]);
+}
+
+#[test]
+fn a_buffer_can_have_its_own_font() {
+    let mut h = Harness::new(&format!("|{}\nnext", "a".repeat(100)));
+    h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
+    h.keys("C-x 2");
+    h.command("get-font");
+    assert_eq!(h.message(), "Buffer font: default (Default)");
+    h.command("set-font").type_text("beta").keys("Down Enter");
+    assert_eq!(h.message(), "Buffer font set to \"Beta Mono\"");
+    let shape = |h: &Harness| {
+        let windows = h.frame().windows;
+        windows.iter().map(|w| (w.fonts.join(","), w.gutter, w.rows[0].text.len())).collect::<Vec<_>>()
+    };
+    let wide = (WIDE_FONT.to_owned(), 1., 38);
+    assert_eq!(shape(&h), [wide.clone(), wide.clone()], "倍の幅の文字は半分で折り返す");
+    let window = h.window();
+    let _ = h.send(Input::Click { window, x: 7.5, y: 0.5, extend: false, clicks: 1 });
+    assert_eq!(h.editor.view().cursor(), 3);
+
+    h.open("other.txt", &format!("|{}", "b".repeat(100)));
+    assert_eq!(shape(&h).iter().filter(|w| **w == wide).count(), 1, "ほかのバッファは元のまま");
+    h.command("set-font").type_text("beta").keys("Down Enter");
+    h.command("set-font").keys("Enter");
+    assert_eq!(h.message(), "Buffer font reset to default");
 }

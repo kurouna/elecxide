@@ -50,6 +50,8 @@ named! {
         CurrentLine = "current-line",
         Preedit = "preedit",
         PreeditTarget = "preedit-target",
+        /// 本文にまだ無い、補完の続き。
+        Suggestion = "suggestion",
         // ミニバッファ
         Prompt = "prompt",
         Selected = "selected",

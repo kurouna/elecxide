@@ -30,6 +30,8 @@ pub struct WindowFrame {
     pub id: WindowId,
     pub is_active: bool,
     pub rect: Rect,
+    /// 本文だけの書体。空なら設定に従う。
+    pub fonts: Vec<String>,
     /// 本文の左の余白 (行番号を含む)。
     pub gutter: f32,
     pub rows: Vec<Row>,
@@ -157,7 +159,7 @@ impl Editor {
         let ranges = self.windows.ids().into_iter().filter_map(|id| {
             let view = self.windows.view(id)?;
             let layout = self.layout(Place::Window(id), measure);
-            let rows = Rows::new(self.buffers[view.buffer].text(), layout, measure);
+            let rows = Rows::new(self.buffers[view.buffer].text(), layout);
             let first = rows.top(&view.top);
             let (last, _) = rows.walk(&first, rows.screen.rows.ceil() as i64);
             Some((
@@ -192,14 +194,15 @@ impl Editor {
         let view = self.windows.view(id)?;
         let buffer = &self.buffers[view.buffer];
         let is_active = id == self.windows.active();
-        let visual = Rows::new(buffer.text(), self.layout(Place::Window(id), measure), measure);
+        let visual = Rows::new(buffer.text(), self.layout(Place::Window(id), measure));
         let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
         let labels = self.labels(id, buffer.text(), &rows);
         Some(WindowFrame {
             id,
             is_active,
             rect,
-            gutter: self.gutter(buffer, measure),
+            fonts: buffer.fonts.clone(),
+            gutter: visual.screen.gutter,
             rows,
             hidden: view.top.hidden as f32,
             cursor,
@@ -395,7 +398,7 @@ impl Editor {
 
     fn bottom(&self, measure: &dyn TextMeasure) -> Bottom {
         if let Some(mb) = self.mode.prompt() {
-            let visual = Rows::new(mb.buffer.text(), self.layout(Place::Field, measure), measure);
+            let visual = Rows::new(mb.buffer.text(), self.layout(Place::Field, measure));
             let at = visual.row_at(mb.view.cursor);
             let shown = visual.shown(&at, mb.view.cursor);
             let marks = Marks { region: mb.view.region(mb.buffer.text()), ..Marks::default() };

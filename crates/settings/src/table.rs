@@ -91,6 +91,8 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(electric_indent)), "whether new lines are indented"),
         setting("autoFillMode", "auto-fill-mode", "Auto Fill Mode", &["auto-fill-mode"],
             Flag(field!(auto_fill)), "whether lines are broken at the wrap column as you type"),
+        setting("completionPreviewMode", "completion-preview-mode", "Completion Preview Mode", &["completion-preview-mode"],
+            Flag(field!(completion_preview)), "whether the rest of a nearby word is shown as you type"),
         setting("wrapColumn", "wrap-column", "Wrap column", &[],
             Number(field!(wrap_column), 1, WRAP_COLUMN_MAX), "the column at which paragraphs are wrapped"),
         setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],

@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
@@ -37,6 +38,25 @@ impl TextMeasure for FakeHost {
 
     fn byte_at(&self, line: &str, x: f32) -> usize {
         self.measure.byte_at(line, x)
+    }
+
+    /// `WIDE_FONT` なら、どの文字も倍の幅にする。
+    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        (families == [WIDE_FONT]).then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
+    }
+}
+
+pub const WIDE_FONT: &str = "Beta Mono";
+
+struct Doubled(Cells);
+
+impl TextMeasure for Doubled {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.0.x_at(line, byte) * 2.
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.0.byte_at(line, x / 2.)
     }
 }
 
@@ -90,7 +110,7 @@ impl Harness {
             current_dir: root(),
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
-            fonts: vec!["Alpha Mono".into(), "Beta Mono".into()],
+            fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],
         };
         let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap");
         let measure = Cells { tab_width: settings.tab_width };

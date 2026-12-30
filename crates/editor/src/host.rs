@@ -1,5 +1,8 @@
 //! `Editor` が呼び出しの間だけ借りる、外の世界。
 
+use std::ops::Deref;
+use std::rc::Rc;
+
 use text::{byte_at_column, column_at_byte};
 use transform::DateTime;
 
@@ -11,6 +14,35 @@ pub trait TextMeasure {
     /// 書記素 1 つの幅。何度も呼ばれるので、描く側は覚えておく。
     fn advance(&self, grapheme: &str) -> f32 {
         self.x_at(grapheme, grapheme.len())
+    }
+    /// 別の書体での実測。書体を選べない所では、今の書体のまま。
+    fn in_fonts(&self, _families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+        None
+    }
+}
+
+/// 借りた実測か、バッファの書体に替えたもの。
+#[derive(Clone)]
+pub(crate) enum Measure<'a> {
+    Given(&'a dyn TextMeasure),
+    Own(Rc<dyn TextMeasure>),
+}
+
+impl<'a> Measure<'a> {
+    pub fn new(measure: &'a dyn TextMeasure, families: &[String]) -> Self {
+        let own = if families.is_empty() { None } else { measure.in_fonts(families) };
+        own.map_or(Self::Given(measure), Self::Own)
+    }
+}
+
+impl<'a> Deref for Measure<'a> {
+    type Target = dyn TextMeasure + 'a;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Given(measure) => *measure,
+            Self::Own(measure) => &**measure,
+        }
     }
 }
 

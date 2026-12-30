@@ -312,7 +312,7 @@ impl Context<'_> {
         let host: &dyn TextMeasure = self.host;
         let layout = self.editor.layout(self.editor.input_place(), host);
         let doc = self.editor.doc();
-        body(&Rows::new(doc.buffer.text(), layout, host), doc.view)
+        body(&Rows::new(doc.buffer.text(), layout), doc.view)
     }
 
     /// `n` 回。2 回以上なら 1 回の undo にまとめる。

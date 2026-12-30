@@ -12,7 +12,7 @@ use crate::display::{Blocks, Inline, Layout, Screen};
 use crate::environment::Environment;
 use crate::event::{Effect, Store};
 use crate::files::Files;
-use crate::host::TextMeasure;
+use crate::host::{Measure, TextMeasure};
 use crate::input::keyboard::Keyboard;
 use crate::input::keymap::Keymaps;
 use crate::input::mode::Mode;
@@ -293,7 +293,7 @@ impl Editor {
     }
 
     /// 本文を段に並べる材料。
-    pub(crate) fn layout(&self, place: Place, measure: &dyn TextMeasure) -> Layout {
+    pub(crate) fn layout<'a>(&self, place: Place, measure: &'a dyn TextMeasure) -> Layout<'a> {
         let window = match place {
             Place::Window(window) => window,
             Place::Field => self.windows.active(),
@@ -302,6 +302,9 @@ impl Editor {
         let width = rects.iter().find(|(id, _)| *id == window).map_or(0., |(_, r)| r.width);
         let view = self.windows.view(window).unwrap_or(self.windows.active_view());
         let buffer = &self.buffers[view.buffer];
+        let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
+        let measure = Measure::new(measure, fonts);
+        let gutter = self.gutter(buffer, &*measure);
         // 折り返すと桁がそろわないので、矩形を選ぶ間は折り返さない
         let wrap = if place == Place::Field || view.is_rectangle() {
             None
@@ -312,19 +315,27 @@ impl Editor {
         };
         let screen = Screen {
             rows: self.rows_of(window),
-            width: width - self.gutter(buffer, measure),
+            gutter,
+            width: width - gutter,
             wrap,
             tab_width: self.settings().tab_width,
         };
         let blocks = if place == Place::Field { &[][..] } else { &view.blocks };
         let blocks = blocks.iter().map(|b| (buffer.text().line_of(b.line.at()), b.side, b.rows.clone()));
-        Layout { screen, inlines: self.inlines(place), blocks: Blocks::new(blocks) }
+        Layout { measure, screen, inlines: self.inlines(place), blocks: Blocks::new(blocks) }
     }
 
     /// 本文に差し込んで見せる文字。
     fn inlines(&self, place: Place) -> Vec<Inline> {
         let preedit = &self.keyboard.preedit;
-        if place != self.input_place() || preedit.text.is_empty() {
+        if place != self.input_place() {
+            return Vec::new();
+        }
+        if let Some(rest) = self.suggestion() {
+            let spans = vec![(0..rest.len(), Face::Suggestion)];
+            return vec![Inline { at: self.view().cursor, text: rest.into(), spans, caret: None }];
+        }
+        if preedit.text.is_empty() {
             return Vec::new();
         }
         let len = preedit.text.len();

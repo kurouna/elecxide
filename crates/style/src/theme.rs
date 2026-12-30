@@ -95,7 +95,12 @@ impl Theme {
     }
 
     pub fn style(&self, face: Face) -> Style {
-        self.faces.get(&face).copied().unwrap_or_default()
+        let absent = || match face {
+            // 本文と見間違えないよう、行番号と同じ薄さにする
+            Face::Suggestion => Style { color: Some(self.color(Part::LineNumber)), ..Style::default() },
+            _ => Style::default(),
+        };
+        self.faces.get(&face).copied().unwrap_or_else(absent)
     }
 
     pub fn is_dark(&self) -> bool {

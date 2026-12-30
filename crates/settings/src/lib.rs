@@ -7,5 +7,6 @@ mod field;
 mod table;
 mod values;
 
+pub use field::{font_names, show_fonts};
 pub use table::{SECTIONS, Section, Setting};
 pub use values::{InputMethod, Settings};

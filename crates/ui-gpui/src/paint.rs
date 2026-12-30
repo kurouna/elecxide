@@ -10,6 +10,7 @@ use style::{Color, Face, Part, Style, Theme, segments};
 use crate::geometry::Geometry;
 use crate::measure::Metrics;
 
+#[derive(Clone)]
 pub(crate) struct Painter {
     pub frame: Rc<Frame>,
     pub theme: Rc<Theme>,
@@ -33,7 +34,10 @@ impl Painter {
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
         for w in &self.frame.windows {
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
-                self.window(w, window, cx);
+                // 書体が違うのは本文だけで、モードラインはどのペインも同じにする
+                Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, window, cx);
+                let body = self.geometry.body(w);
+                self.mode_line(w, body.y + body.height, window, cx);
             });
         }
         self.bottom(window, cx);
@@ -125,7 +129,6 @@ impl Painter {
             let border = Rect { width: BORDER, ..w.rect };
             window.paint_quad(fill(bounds(border), hsla(self.theme.color(Part::PopupBorder))));
         }
-        self.mode_line(w, body.y + body.height, window, cx);
     }
 
     fn row(&self, row: &Row, x: f32, y: f32, color: Color, window: &mut Window, cx: &mut App) {
@@ -219,13 +222,15 @@ impl Painter {
     }
 
     fn preedit_popup(&self, popup: &Popup, window: &mut Window, cx: &mut App) {
-        let Some((row, cursor, x, y)) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
+        let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
         let widest =
             popup.items.iter().map(|s| self.metrics.x_at(s, s.len())).fold(MIN_POPUP_WIDTH, f32::max);
         let (width, height) = (widest + PADDING * 2., popup.items.len() as f32 * self.line_height());
-        let below = y + self.line_height();
-        let y = if below + height <= self.geometry.height { below } else { (y - height).max(0.) };
-        let x = (x + self.metrics.x_at(row, cursor)).min(self.width - width).max(0.);
+        let below = caret.y + self.line_height();
+        let y = if below + height <= self.geometry.height { below } else { (caret.y - height).max(0.) };
+        let x = (caret.x + self.metrics.of(caret.fonts).x_at(caret.text, caret.byte))
+            .min(self.width - width)
+            .max(0.);
         self.popup(popup, Rect { x, y, width, height }, window, cx);
     }
 

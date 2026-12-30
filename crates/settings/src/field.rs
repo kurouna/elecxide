@@ -36,6 +36,23 @@ pub(crate) enum Kind {
 /// 空の書体や置き場所を、打ち込むときと見せるときの言葉。
 const UNSET: &str = "default";
 
+/// 書体の並びを読む。書き方は CSS の `font-family` と同じ。
+pub fn font_names(spec: &str) -> Vec<String> {
+    let names = spec.split(',').map(|s| s.trim().trim_matches(['"', '\'']).trim());
+    names.filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+/// `font_names` で読める形にする。
+fn joined(fonts: &[String]) -> String {
+    let quoted = |name: &String| if name.contains(' ') { format!("\"{name}\"") } else { name.clone() };
+    fonts.iter().map(quoted).collect::<Vec<_>>().join(", ")
+}
+
+/// 書体の並びを人に見せる。
+pub fn show_fonts(fonts: &[String]) -> String {
+    if fonts.is_empty() { UNSET.into() } else { joined(fonts) }
+}
+
 impl Kind {
     pub fn get(&self, settings: &Settings) -> Value {
         match self {
@@ -43,11 +60,7 @@ impl Kind {
             Self::Number(f, ..) => (*(f.get)(settings)).into(),
             Self::Text(f) => (f.get)(settings).as_str().into(),
             Self::Choice { get, .. } => get(settings).into(),
-            Self::Fonts(f) => {
-                let quoted =
-                    |name: &String| if name.contains(' ') { format!("\"{name}\"") } else { name.clone() };
-                (f.get)(settings).iter().map(quoted).collect::<Vec<_>>().join(", ").into()
-            }
+            Self::Fonts(f) => joined((f.get)(settings)).into(),
             Self::Path(f) => {
                 (f.get)(settings).as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()).into()
             }
@@ -69,8 +82,7 @@ impl Kind {
                 set(settings, names().into_iter().find(|name| *name == wanted)?);
             }
             Self::Fonts(f) => {
-                let names = value.as_str()?.split(',').map(|s| s.trim().trim_matches(['"', '\'']).trim());
-                *(f.get_mut)(settings) = names.filter(|s| !s.is_empty()).map(str::to_owned).collect();
+                *(f.get_mut)(settings) = font_names(value.as_str()?);
             }
             Self::Path(f) => {
                 let path = value.as_str()?.trim();

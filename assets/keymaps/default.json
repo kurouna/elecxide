@@ -238,6 +238,9 @@
     "M-p": "listing-previous",
     "q": "quit-window"
   },
+  "completion-preview": {
+    "Tab": "completion-preview-insert"
+  },
   "grep": {
     "Enter": "listing-visit",
     "f": "listing-visit",

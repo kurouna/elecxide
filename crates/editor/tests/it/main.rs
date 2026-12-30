@@ -1,3 +1,4 @@
+mod completion;
 mod consult;
 mod edit;
 mod extension;

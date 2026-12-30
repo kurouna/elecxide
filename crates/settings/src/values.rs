@@ -41,6 +41,7 @@ pub struct Settings {
     pub electric_indent: bool,
     /// 打っている行が `wrap_column` を越えたら折る。
     pub auto_fill: bool,
+    pub completion_preview: bool,
     /// 選択が無いときの `C-w` で、前の単語を消す。
     pub kill_region_dwim: bool,
     /// 切り取った文字から、切り取り始めた桁ぶんの字下げを除く。
@@ -79,6 +80,7 @@ impl Default for Settings {
             electric_pair: false,
             electric_indent: false,
             auto_fill: false,
+            completion_preview: false,
             kill_region_dwim: false,
             kill_ring_deindent: false,
             clipboard_integration: true,
