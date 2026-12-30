@@ -1,7 +1,8 @@
-//! フォルダごとに裏で調べることと、その答え。
+//! 裏で調べることと、その答え。ふつうはフォルダごとに覚える。
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::event::Request;
 
@@ -14,23 +15,26 @@ struct Known<T> {
 }
 
 #[derive(Debug)]
-pub(crate) struct Lookup<T> {
-    all: BTreeMap<PathBuf, Known<T>>,
+pub(crate) struct Lookup<T, K = PathBuf> {
+    all: BTreeMap<K, Known<T>>,
     /// 答えが変わるたびに増える。
     pub version: u64,
     /// 調べ直すことになるたびに増える。
     pub doubts: u64,
 }
 
-impl<T> Default for Lookup<T> {
+impl<T, K> Default for Lookup<T, K> {
     fn default() -> Self {
         Self { all: BTreeMap::new(), version: 0, doubts: 0 }
     }
 }
 
-impl<T: PartialEq> Lookup<T> {
-    pub fn get(&self, dir: &Path) -> Option<&T> {
-        self.all.get(dir)?.answer.as_ref()
+impl<T: PartialEq, K: Ord> Lookup<T, K> {
+    pub fn get<Q: Ord + ?Sized>(&self, key: &Q) -> Option<&T>
+    where
+        K: Borrow<Q>,
+    {
+        self.all.get(key)?.answer.as_ref()
     }
 
     pub fn answers(&self) -> impl Iterator<Item = &T> {
@@ -38,13 +42,21 @@ impl<T: PartialEq> Lookup<T> {
     }
 
     /// まだ知らないか、古くなっていて、頼んでもいない。
-    pub fn wants(&self, dir: &Path) -> bool {
-        self.all.get(dir).is_none_or(|k| k.asked.is_none() && k.is_stale)
+    pub fn wants<Q: Ord + ?Sized>(&self, key: &Q) -> bool
+    where
+        K: Borrow<Q>,
+    {
+        self.all.get(key).is_none_or(|k| k.asked.is_none() && k.is_stale)
     }
 
-    pub fn asked(&mut self, dir: PathBuf, request: Request) {
-        let known = self.all.entry(dir).or_insert(Known { answer: None, asked: None, is_stale: false });
+    pub fn asked(&mut self, key: K, request: Request) {
+        let known = self.all.entry(key).or_insert(Known { answer: None, asked: None, is_stale: false });
         (known.asked, known.is_stale) = (Some(request), false);
+    }
+
+    /// この頼みごとで調べているもの。
+    pub fn asked_for(&self, request: Request) -> Option<&K> {
+        self.all.iter().find(|(_, k)| k.asked == Some(request)).map(|(key, _)| key)
     }
 
     pub fn answered(&mut self, request: Request, answer: T) {

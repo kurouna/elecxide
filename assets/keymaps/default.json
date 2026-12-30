@@ -47,6 +47,7 @@
     "C-c 2": "set-cursor-vfx-cyber-trace",
     "C-c 3": "set-cursor-vfx-elenyan",
     "C-c w": "toggle-workspace-sidebar",
+    "C-c g": "toggle-git-sidebar",
     "C-,": "toggle-workspace-sidebar",
     "C-c o": "outline-view",
     "C-c u": "browse-undo-history",
@@ -316,6 +317,32 @@
     "m": "panel-toggle-bookmark",
     "e": "panel-reveal",
     "Q": "close-workspace"
+  },
+  "git-panel": {
+    "c": "git-commit",
+    "P": "git-push",
+    "F": "git-pull",
+    "R": "git-discard",
+    "t": "git-tag",
+    "T": "git-push-tags",
+    "g": "git-reload",
+    "e": "panel-reveal"
+  },
+  "git-commit": {
+    "C-c C-c": "git-commit-finish",
+    "C-c C-p": "git-commit-and-push",
+    "C-c C-k": "git-commit-cancel"
+  },
+  "git-diff": {
+    "Enter": "listing-visit",
+    "f": "listing-visit",
+    "n": "diff-next-hunk",
+    "p": "diff-previous-hunk",
+    "j": "next-line",
+    "k": "previous-line",
+    "Space": "scroll-up-command",
+    "Backspace": "scroll-down-command",
+    "q": "quit-window"
   },
   "buffer-menu": {
     "Enter": "listing-visit",

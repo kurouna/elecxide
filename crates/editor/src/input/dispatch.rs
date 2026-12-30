@@ -115,7 +115,7 @@ impl Editor {
             && self.keyboard.quoting.is_none()
             && !asks_for_a_key
             // 一覧のキーは文字なので、変換を通すと効かなくなる
-            && !(self.mode.is_edit() && self.buffer().layer.is_some())
+            && !(self.mode.is_edit() && self.buffer().listing.is_some())
     }
 
     fn drain(&mut self, host: &mut dyn Host) {

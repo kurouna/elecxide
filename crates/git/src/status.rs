@@ -22,6 +22,22 @@ impl Change {
         }
     }
 
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Conflicted => "In conflict",
+            Self::Modified => "Modified",
+            Self::Added => "Added",
+            Self::Deleted => "Deleted",
+            Self::Renamed => "Renamed",
+            Self::Untracked => "Not tracked yet",
+        }
+    }
+
+    /// 最後のコミットに無いファイルか。
+    pub fn is_new(self) -> bool {
+        matches!(self, Self::Added | Self::Untracked)
+    }
+
     /// git の書く 1 文字から。
     pub(crate) fn of(letter: char) -> Self {
         match letter {
@@ -39,11 +55,15 @@ pub struct Entry {
     /// 作業ツリーのいちばん上からのパス。`/` 区切り。
     pub path: String,
     pub change: Change,
+    /// 名前を変えたのなら、元のパス。
+    pub from: Option<String>,
 }
 
 /// `git status --porcelain=v2 --branch -z` の結果。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    /// 今のコミット。まだ 1 つも無ければ `None`。
+    pub commit: Option<String>,
     /// 今のブランチ。どのブランチでもなければ `None`。
     pub branch: Option<String>,
     /// 追っているブランチ。
@@ -63,6 +83,7 @@ impl Status {
             let Some((kind, rest)) = record.split_once(' ') else { continue };
             // 空白で区切った欄が決まった数だけ続き、残りがパス
             let path = |fields: usize| rest.splitn(fields + 1, ' ').nth(fields).map(str::to_owned);
+            let mut from = None;
             let found = match kind {
                 "#" => {
                     status.header(rest);
@@ -71,14 +92,14 @@ impl Status {
                 "1" => path(7).map(|p| (p, Self::ordinary(rest))),
                 "2" => {
                     // 元の名前は、次の記録として続く
-                    records.next();
+                    from = records.next().map(str::to_owned);
                     path(8).map(|p| (p, Change::Renamed))
                 }
                 "u" => path(9).map(|p| (p, Change::Conflicted)),
                 "?" => Some((rest.to_owned(), Change::Untracked)),
                 _ => None,
             };
-            status.entries.extend(found.map(|(path, change)| Entry { path, change }));
+            status.entries.extend(found.map(|(path, change)| Entry { path, change, from }));
         }
         status.entries.sort_by(|a, b| a.path.cmp(&b.path));
         status
@@ -87,6 +108,7 @@ impl Status {
     fn header(&mut self, line: &str) {
         let Some((name, value)) = line.split_once(' ') else { return };
         match name {
+            "branch.oid" => self.commit = Some(value.to_owned()).filter(|c| c != "(initial)"),
             "branch.head" => self.branch = Some(value.to_owned()).filter(|b| b != "(detached)"),
             "branch.upstream" => self.upstream = Some(value.into()),
             "branch.ab" => {

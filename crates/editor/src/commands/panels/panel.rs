@@ -12,14 +12,14 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
-use crate::commands::panels::{files, outline, undo};
+use crate::commands::panels::{files, git_panel, outline, undo};
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
 use crate::event::Effect;
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::listing::{Listing, Page, Target};
+use crate::model::listing::{GitItem, Listing, Page, Target};
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 use crate::window::windows::Edge;
@@ -36,6 +36,7 @@ pub(crate) const WIDTHS: &str = "panelWidths";
 /// サイドバーの種類。並びは、起動したときに出す順。
 const PANELS: &[&PanelSpec] = &[
     &files::FILES,
+    &git_panel::GIT,
     &bookmark::BOOKMARKS,
     &outline::OUTLINE,
     &undo::HISTORY,
@@ -159,6 +160,8 @@ pub(in crate::commands) fn path_here(editor: &Editor) -> Option<PathBuf> {
     match &editor.item_here()?.target {
         Target::File { path, .. } => Some(path.clone()),
         Target::Folder(path) => Some(path.clone()),
+        Target::Git { root, item: GitItem::File { commit: None, path, .. } } => Some(root.join(path)),
+        Target::Git { root, item: GitItem::Repository } => Some(root.clone()),
         _ => None,
     }
 }

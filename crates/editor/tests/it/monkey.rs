@@ -161,6 +161,7 @@ fn answer_tasks(h: &mut Harness) {
             Task::Create { .. } | Task::Trash(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
             }
+            Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),
             Task::Project { .. } => {
                 [false, true].map(|is_last| (Reply::Project(Project::default()), is_last))
             }

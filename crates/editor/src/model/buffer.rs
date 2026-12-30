@@ -40,6 +40,8 @@ pub enum BufferKind {
     File,
     /// `*scratch*`。変更しても保存を求めない。
     Scratch,
+    /// コミットの説明のような、ほかのことに使う短い文。保存を求めない。
+    Note,
     /// 編集器が作って見せる一覧。
     Listing,
     /// サイドバーの中身。バッファの一覧にも、使った順にも、外からも見えない。
@@ -171,6 +173,12 @@ impl Buffer {
         }
     }
 
+    /// ファイルにはしない、短い文を書く所。`layer` は、書き終えるためのキー。
+    pub(crate) fn note(name: String, layer: Layer, line_ending: LineEnding) -> Self {
+        let buffer = Self::new(name, String::new(), UTF8.into(), line_ending);
+        Self { kind: BufferKind::Note, layer: Some(layer), ..buffer }
+    }
+
     /// サイドバーの中身。
     pub(crate) fn panel(title: &str, line_ending: LineEnding) -> Self {
         Self { kind: BufferKind::Panel, ..Self::listing(title, line_ending) }
@@ -182,6 +190,12 @@ impl Buffer {
         self.reset(content, UTF8.into());
         self.highlights = Highlights::new(self.log.seq(), spans);
         (self.layer, self.listing) = (Some(layer), Some(listing));
+    }
+
+    /// 一覧の、最初の項目の行頭。
+    pub(crate) fn first_item(&self) -> usize {
+        let first = self.listing.as_ref().and_then(|l| l.get(0)).map_or(0, |(line, _)| line);
+        self.text().line_start(first)
     }
 
     /// 一覧の終わりに続ける。

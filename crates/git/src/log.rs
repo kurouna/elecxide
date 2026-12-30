@@ -15,6 +15,27 @@ pub struct Commit {
     pub subject: String,
 }
 
+impl Commit {
+    /// `3 days ago` を `3d` のように縮める。
+    pub fn short_age(&self) -> String {
+        const UNITS: &[(&str, &str)] = &[
+            ("sec", "s"),
+            ("min", "m"),
+            ("hour", "h"),
+            ("day", "d"),
+            ("week", "w"),
+            ("month", "mo"),
+            ("year", "y"),
+        ];
+        let mut words = self.age.split([' ', ',']);
+        let (number, unit) = (words.next().unwrap_or(""), words.next().unwrap_or(""));
+        UNITS
+            .iter()
+            .find(|(name, _)| unit.starts_with(name))
+            .map_or(String::new(), |(_, u)| format!("{number}{u}"))
+    }
+}
+
 /// `LOG_FORMAT` で書かれた記録。
 pub fn commits(output: &str) -> Vec<Commit> {
     let records = output.split('\u{1e}').map(|r| r.trim_start_matches('\n')).filter(|r| !r.is_empty());

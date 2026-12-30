@@ -1,6 +1,8 @@
 //! 元: elecxzy `electron/main/{gitHead,GitService}.test.ts`
 
-use git::{Change, Head, Status, commits, file_changes, gitdir};
+mod safety;
+
+use git::{Change, Commit, Head, LineKind, Status, commits, diff_lines, file_changes, gitdir};
 use proptest::prelude::*;
 
 #[test]
@@ -65,9 +67,40 @@ fn history() {
     assert_eq!(shown, [(Change::Modified, "a.rs"), (Change::Renamed, "new.rs"), (Change::Added, "b.rs")]);
 }
 
+#[test]
+fn ages_are_short() {
+    let short = |age: &str| Commit { age: age.into(), ..Commit::default() }.short_age();
+    assert_eq!(
+        ["3 days ago", "1 year, 2 months ago", "5 months ago", "2 minutes ago"].map(short),
+        ["3d", "1y", "5mo", "2m"]
+    );
+    assert_eq!(short("in the future"), "");
+}
+
+#[test]
+fn a_diff_knows_the_lines_of_the_new_text() {
+    let output = "diff --git a/x b/x\nindex 1..2 100644\n--- a/x\n+++ b/x\n@@ -3,3 +4,3 @@ fn f()\n a\n--- b\n+++ c\n d\n@@ -20 +21,0 @@\n-e\n\\ No newline at end of file\n";
+    let lines: Vec<_> = diff_lines(output).map(|l| (l.kind, l.text, l.line)).collect();
+    use LineKind::{Added, Context, Note, Place, Removed};
+    let expected = [
+        (Place, "@@ -3,3 +4,3 @@ fn f()", Some(3)),
+        (Context, " a", Some(3)),
+        (Removed, "--- b", Some(4)),
+        (Added, "+++ c", Some(4)),
+        (Context, " d", Some(5)),
+        (Place, "@@ -20 +21,0 @@", Some(20)),
+        (Removed, "-e", Some(20)),
+        (Note, "\\ No newline at end of file", None),
+    ];
+    assert_eq!(lines, expected);
+    let binary: Vec<_> =
+        diff_lines("diff --git a/x b/x\nBinary files a/x and b/x differ\n").map(|l| l.kind).collect();
+    assert_eq!(binary, [Note]);
+}
+
 proptest! {
     #[test]
     fn nothing_panics(s in "[#12u?MRA .+\\-\u{0}\u{1e}\u{1f}a-z0-9\n]{0,80}") {
-        let _ = (Head::parse(&s), gitdir(&s), Status::parse(&s), commits(&s), file_changes(&s));
+        let _ = (Head::parse(&s), gitdir(&s), Status::parse(&s), commits(&s), file_changes(&s), diff_lines(&s).count());
     }
 }

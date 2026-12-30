@@ -1,6 +1,7 @@
 mod background;
 mod codec;
 mod files;
+mod git_process;
 mod input_method;
 mod repository;
 mod search;

@@ -6,7 +6,7 @@ use style::Theme;
 
 use crate::field::{Field, Kind};
 use crate::values::{Crt, InputMethod, Settings};
-use Kind::{Choice, Flag, Fonts, Number, Path, Text};
+use Kind::{Choice, Flag, Folders, Fonts, Number, Path, Text};
 
 /// 設定の 1 項目。
 #[derive(Debug)]
@@ -151,6 +151,8 @@ pub const SECTIONS: &[Section] = &[
     Section { title: "Files", settings: &[
         setting("savePlaceMode", "save-place-mode", "Save Place Mode", &["save-place-mode"],
             Flag(field!(save_place)), "whether a reopened file starts where you left it"),
+        setting("gitTrustedRepositories", "git-trusted-repositories", "Trusted Git repositories", &[],
+            Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
     ]},
     Section { title: "Cursor & effects", settings: &[
         setting("smoothCursor", "smooth-cursor", "Smooth cursor", &[],

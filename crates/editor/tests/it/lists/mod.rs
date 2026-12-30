@@ -1,3 +1,4 @@
+mod git;
 mod listing;
 mod outline;
 mod panels;

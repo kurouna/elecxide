@@ -1,6 +1,7 @@
 //! 一覧のバッファを見せる、行を選ぶ、結果を順に訪ねる。何の一覧かは知らない。
 
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Traits};
+use crate::commands::panels::git_actions;
 use crate::commands::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::editor::Editor;
 use crate::input::keymap::Layer;
@@ -154,13 +155,13 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             c.editor.visit(buffer, pane, Some(&Spot::At(at)));
         }
         Target::File { path, spot } => {
-            if spot.is_some() {
+            if c.editor.buffers[list].listing.as_ref().is_some_and(|l| l.is_results) {
                 c.editor.features.results = Some(list);
             }
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
-        Target::Run { .. } | Target::Folder(_) | Target::Symbol { .. } => {}
+        Target::Run { .. } | Target::Folder(_) | Target::Symbol { .. } | Target::Git { .. } => {}
     }
     Ok(())
 }
@@ -170,6 +171,9 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
     if let Target::Folder(_) = target {
         c.editor.toggle_fold();
         return Ok(());
+    }
+    if let Target::Git { root, item } = target {
+        return git_actions::choose(c, &root, item, stay);
     }
     let target = c.editor.symbol_place(&target).unwrap_or(target);
     let pane = if stay { Pane::Peek } else { Pane::Here };
@@ -183,7 +187,7 @@ fn choose(c: &mut Context<'_>, target: Target, stay: bool) -> CommandResult {
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
         }
         Target::Command { .. } | Target::Run { .. } if stay => return Err("Nothing to show".into()),
-        Target::Folder(_) | Target::Symbol { .. } => {}
+        Target::Folder(_) | Target::Symbol { .. } | Target::Git { .. } => {}
         Target::Command { name, .. } => run_named(c, name, Vec::new())?,
         Target::Run { name, arg } => run_named(c, name, vec![arg])?,
     }
@@ -235,16 +239,21 @@ impl Editor {
 
     /// 一覧を別のペインに出して選ぶ。同じ名前の一覧があれば中身を入れ替える。
     pub(in crate::commands) fn show_listing(&mut self, name: &str, layer: Layer, page: Page) -> BufferId {
+        let id = self.fill_listing(name, layer, page);
+        self.select_window_for(id);
+        self.show_buffer(id);
+        let at = self.buffers[id].first_item();
+        self.doc().set_cursor(at);
+        id
+    }
+
+    /// 一覧を作るか、同じ名前の一覧の中身を入れ替える。まだ見せない。
+    pub(in crate::commands) fn fill_listing(&mut self, name: &str, layer: Layer, page: Page) -> BufferId {
         let old = self.buffers.find(|b| b.kind == BufferKind::Listing && b.name == name);
         let id = old.unwrap_or_else(|| self.buffers.add(Buffer::listing(name, self.env.line_ending)));
         let Some(buffer) = self.buffers.get_mut(id) else { return id };
         buffer.fill(page, layer);
-        let first = buffer.listing.as_ref().and_then(|l| l.get(0)).map_or(0, |(line, _)| line);
-        let at = buffer.text().line_start(first);
         self.follow_edits();
-        self.select_window_for(id);
-        self.show_buffer(id);
-        self.doc().set_cursor(at);
         id
     }
 

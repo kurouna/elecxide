@@ -15,7 +15,7 @@ impl Editor {
     pub(crate) fn look_around(&mut self) {
         let shown = self.windows.ids().into_iter().filter_map(|id| self.windows.view(id));
         let dirs = shown.filter_map(|v| self.buffers[v.buffer].dir());
-        let wanted = dirs.filter(|d| self.projects.wants(d) && !paths::is_network(&d.to_string_lossy()));
+        let wanted = dirs.filter(|d| self.projects.wants(*d) && !paths::is_network(&d.to_string_lossy()));
         for dir in wanted.map(Path::to_owned).collect::<std::collections::BTreeSet<_>>() {
             let request = self.start(Task::Project { dir: dir.clone() }, None, |e, answer, _| {
                 if let Reply::Project(project) = answer.reply {

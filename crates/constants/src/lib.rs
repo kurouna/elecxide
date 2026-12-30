@@ -249,6 +249,20 @@ pub mod files {
 
 /// git。
 pub mod git {
+    use std::time::Duration;
+
+    /// git から受け取る出力の上限。
+    pub const OUTPUT_MAX: u64 = 16 * 1024 * 1024;
+    /// 差分で、変わった所の前後に見せる行の数。
+    pub const DIFF_CONTEXT: usize = 3;
+    /// サイドバーに並べる、変わったファイルとコミットの数。
+    pub const CHANGES_MAX: usize = 1000;
+    pub const LOG_COUNT: usize = 200;
+    /// 止められていないかを見る間隔。
+    pub const POLL: Duration = Duration::from_millis(100);
+    /// 手元だけで済む操作と、ほかの計算機とやり取りする操作を待つ時間。
+    pub const READ_TIMEOUT: Duration = Duration::from_secs(60);
+    pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(600);
     /// ブランチの名前が長ければ、ここで切って見せる。
     pub const LABEL_CHARS: usize = 24;
     pub const SHORT_ID_CHARS: usize = 7;

@@ -20,7 +20,7 @@ use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{files as file_tree, outline, panel};
+use panels::{files as file_tree, git_actions, git_panel, outline, panel};
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
@@ -66,6 +66,7 @@ pub(crate) struct Features {
     dabbrev: Option<completion::Dabbrev>,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
+    pub(crate) git: git_panel::Git,
     grep: grep::Grep,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
@@ -84,6 +85,7 @@ impl Features {
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
+        self.git.forget(id);
         self.results.take_if(|r| *r == id);
     }
 }
@@ -96,6 +98,9 @@ pub const LAYERS: &[Layer] = &[
     Layer::REPLACE,
     Layer::JUMP,
     apropos::LAYER,
+    git_actions::DIFF_LAYER,
+    git_actions::MESSAGE_LAYER,
+    git_panel::LAYER,
     bookmark::LAYER,
     buffer_menu::LAYER,
     completion::LAYER,

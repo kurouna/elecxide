@@ -79,6 +79,8 @@ pub struct Settings {
     // ファイル
     /// ファイルを開き直したら、前にいた位置から始める。
     pub save_place: bool,
+    /// git に設定のコマンドを実行させてよい保管庫。
+    pub trusted_repositories: Vec<PathBuf>,
 
     // カーソルと演出
     pub smooth_cursor: bool,
@@ -126,6 +128,7 @@ impl Default for Settings {
             case_sensitive_search: false,
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
+            trusted_repositories: Vec::new(),
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),
             crt: Crt::Auto,

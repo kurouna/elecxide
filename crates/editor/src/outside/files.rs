@@ -309,7 +309,8 @@ impl Editor {
     }
 
     /// 外で何かが変わったかもしれない。
-    fn touched(&mut self) {
+    pub(crate) fn touched(&mut self) {
+        self.doubt_changes();
         self.projects.doubt();
         self.features.tree.listed.doubt();
         self.check_files();

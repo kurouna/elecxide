@@ -1,0 +1,151 @@
+//! git に頼むことと、そのための引数。
+
+use constants::git::DIFF_CONTEXT;
+
+use crate::log::LOG_FORMAT;
+
+/// 作業ツリーのいちばん上で行うこと。パスはそこからの、`/` 区切りのもの。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Operation {
+    /// `Status::parse` で読む。
+    Status,
+    /// `commits` で読む。
+    Log {
+        count: usize,
+    },
+    /// コミットで変わったファイル。`file_changes` で読む。
+    Files {
+        commit: String,
+    },
+    /// 1 つのファイルの差分。`commit` が無ければ、作業ツリーと最後のコミットの間。
+    Diff {
+        commit: Option<String>,
+        path: String,
+        is_new: bool,
+    },
+    /// すべての変更を記録する。
+    Commit {
+        message: String,
+    },
+    /// 今のブランチを送る。`publish` は、送り先の決まっていないブランチの名前。
+    Push {
+        publish: Option<String>,
+    },
+    Pull,
+    /// 最後のコミットの中身に戻す。
+    Restore {
+        path: String,
+    },
+    /// 記録する予定から外す。ファイルは残す。`from` は、名前を変える前のもの。それは元に戻す。
+    Forget {
+        path: String,
+        from: Option<String>,
+    },
+    /// 最後のコミットに、軽いタグを付ける。
+    Tag {
+        name: String,
+    },
+    PushTags,
+}
+
+/// git を 1 回動かす分。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    pub args: Vec<String>,
+    /// 標準入力に渡すもの。
+    pub input: Option<String>,
+    /// 違いを見つけたときも、失敗の印を返す。
+    pub tells_differences: bool,
+}
+
+/// 記号を特別扱いさせない。
+fn exact(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
+fn step<S: Into<String>>(args: impl IntoIterator<Item = S>) -> Step {
+    Step { args: args.into_iter().map(Into::into).collect(), input: None, tells_differences: false }
+}
+
+fn restore(path: &str) -> Step {
+    step(["restore", "--source=HEAD", "--staged", "--worktree", "--", &exact(path)])
+}
+
+impl Operation {
+    /// 順に動かす。途中で失敗したら、そこでやめる。
+    pub fn steps(&self) -> Vec<Step> {
+        match self {
+            Self::Status => {
+                vec![step(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])]
+            }
+            Self::Log { count } => {
+                vec![step(["log", &format!("-n{count}"), &format!("--format={LOG_FORMAT}")])]
+            }
+            Self::Files { commit } => vec![step([
+                "show",
+                "--format=",
+                "--name-status",
+                "-z",
+                "-M",
+                "-m",
+                "--first-parent",
+                commit,
+                "--",
+            ])],
+            Self::Diff { commit: Some(commit), path, .. } => vec![step([
+                "show",
+                "--format=",
+                "-m",
+                "--first-parent",
+                "--no-color",
+                &format!("-U{DIFF_CONTEXT}"),
+                commit,
+                "--",
+                &exact(path),
+            ])],
+            Self::Diff { commit: None, path, is_new: true, .. } => {
+                let args = ["diff", "--no-color", "--no-index", "--", "/dev/null", path];
+                vec![Step { tells_differences: true, ..step(args) }]
+            }
+            Self::Diff { commit: None, path, .. } => {
+                vec![step(["diff", "--no-color", &format!("-U{DIFF_CONTEXT}"), "HEAD", "--", &exact(path)])]
+            }
+            Self::Commit { message } => {
+                vec![
+                    step(["add", "-A"]),
+                    Step { input: Some(message.clone()), ..step(["commit", "-F", "-"]) },
+                ]
+            }
+            Self::Push { publish: None } => vec![step(["push"])],
+            Self::Push { publish: Some(branch) } => {
+                vec![step(["push", "-u", "origin", &format!("refs/heads/{branch}:refs/heads/{branch}")])]
+            }
+            Self::Pull => vec![step(["pull", "--no-edit"])],
+            Self::Restore { path } => vec![restore(path)],
+            Self::Forget { path, from } => {
+                let forget = step(["rm", "--cached", "--force", "--quiet", "--", &exact(path)]);
+                from.iter().map(|from| restore(from)).chain([forget]).collect()
+            }
+            Self::Tag { name } => vec![step(["tag", "--", name])],
+            Self::PushTags => vec![step(["push", "--tags"])],
+        }
+    }
+
+    /// 保管庫を変えないか。変えるものは、信頼した保管庫でだけ行う。
+    pub fn is_read(&self) -> bool {
+        matches!(self, Self::Status | Self::Log { .. } | Self::Files { .. } | Self::Diff { .. })
+    }
+
+    /// ほかの計算機とやり取りするので、長くかかりうる。
+    pub fn is_remote(&self) -> bool {
+        matches!(self, Self::Push { .. } | Self::Pull | Self::PushTags)
+    }
+}
+
+/// 失敗したときの出力から、1 行で伝えるもの。
+pub fn reason(stderr: &str) -> String {
+    let lines = || stderr.lines().map(str::trim).filter(|l| !l.is_empty());
+    let marks = ["fatal:", "error:", "! [", "CONFLICT"];
+    let told = lines().find(|l| marks.iter().any(|m| l.starts_with(m)));
+    told.or(lines().next()).unwrap_or("git failed without saying why").to_owned()
+}

@@ -3,6 +3,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use git::Change;
+
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
 use crate::outside::files::Spot;
@@ -40,6 +42,28 @@ pub(crate) enum Target {
     },
     /// 下の行を開け閉めする行。
     Folder(PathBuf),
+    Git {
+        root: PathBuf,
+        item: GitItem,
+    },
+}
+
+/// Git サイドバーの行。パスは `root` からの、`/` 区切りのもの。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GitItem {
+    /// 今のブランチの行。
+    Repository,
+    Changes,
+    History,
+    Commit(String),
+    File {
+        /// 無ければ、まだ記録していない変更。
+        commit: Option<String>,
+        path: String,
+        change: Change,
+        /// 名前を変える前のもの。
+        from: Option<String>,
+    },
 }
 
 /// 項目。

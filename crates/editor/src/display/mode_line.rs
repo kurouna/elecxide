@@ -132,7 +132,7 @@ impl ModeLine {
     }
 
     fn right(&self) -> Vec<Segment> {
-        let branch = self.branch.as_ref().map(|b| Segment::plain(3, b));
+        let branch = self.branch.as_ref().map(|b| Segment::plain(3, b).runs("toggle-git-sidebar"));
         let wrap = self.wrap.map(|wrap| {
             let is_word = wrap == WRAPS_WORDS;
             Segment::plain(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })

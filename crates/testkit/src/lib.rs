@@ -91,8 +91,12 @@ pub struct Harness {
     pub effects: Vec<Effect>,
     /// どのフォルダも、ここにいる作業ツリーとする。
     pub head: Option<git::Head>,
+    /// git の代わり。頼まれたことと、信頼した保管庫かを受け取る。
+    pub git: Option<Box<FakeGit>>,
     clock: u64,
 }
+
+pub type FakeGit = dyn FnMut(&git::Operation, bool) -> Result<String, String>;
 
 /// 試験のファイルを置くフォルダ。
 pub fn root() -> PathBuf {
@@ -124,6 +128,7 @@ impl Harness {
             held: Vec::new(),
             effects: Vec::new(),
             head: None,
+            git: None,
             clock: 0,
         }
     }
@@ -276,6 +281,7 @@ impl Harness {
                         _,
                         Task::ListDir { .. }
                         | Task::Project { .. }
+                        | Task::Git { .. }
                         | Task::Create { .. }
                         | Task::Trash(_)
                         | Task::Stat(_)
@@ -368,8 +374,13 @@ impl Harness {
                 let reply = Reply::Loaded(self.load(&path));
                 HostEvent::Reply { request, reply, done: true }
             }
+            Effect::Start(request, Task::Git { is_trusted, operation, .. }) => {
+                let reply = self.git.as_mut().map_or(Err("No git".into()), |git| git(&operation, is_trusted));
+                HostEvent::Reply { request, reply: Reply::Git(reply), done: true }
+            }
             Effect::Start(request, Task::Project { .. }) => {
-                let project = Project { root: root(), git_dir: None, head: self.head.clone() };
+                let git_dir = self.git.as_ref().map(|_| root().join(".git"));
+                let project = Project { root: root(), git_dir, head: self.head.clone() };
                 HostEvent::Reply { request, reply: Reply::Project(project), done: true }
             }
             _ => return,

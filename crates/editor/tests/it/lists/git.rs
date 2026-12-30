@@ -1,0 +1,279 @@
+//! Git サイドバー。元: elecxzy `src/utils/gitActions.test.ts`、`components/GitSidebar*.dom.test.tsx`
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use editor::{Bottom, HostEvent, Input, WindowFrame};
+use git::Operation;
+use settings::Settings;
+use testkit::{Harness, root};
+
+/// 頼まれた書き込みと、`status` の答え。
+#[derive(Default)]
+struct Repository {
+    status: String,
+    /// `status` を断る理由。信頼すれば断らない。
+    refuses: Option<String>,
+    fails: Option<String>,
+    written: Vec<Operation>,
+    logs: usize,
+}
+
+type Shared = Rc<RefCell<Repository>>;
+
+const CLEAN: &str = "# branch.oid 1\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -0\0";
+const CHANGED: &str = "1 .M N... 1 1 1 a a src/one.rs\u{0}1 A. N... 1 1 1 a a new.rs\0? test.txt\0";
+
+fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Result<String, String> {
+    let mut r = repository.borrow_mut();
+    if !operation.is_read() {
+        assert!(is_trusted, "{operation:?}");
+        r.written.push(operation.clone());
+        return r.fails.clone().map_or(Ok(String::new()), Err);
+    }
+    match operation {
+        Operation::Status => match r.refuses.clone().filter(|_| !is_trusted) {
+            Some(reason) => Err(reason),
+            None => Ok(r.status.clone()),
+        },
+        Operation::Log { .. } => {
+            r.logs += 1;
+            Ok("aaaaaaaaaa\u{1f}aaaaaaa\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main\u{1f}feat: two\u{1e}\nbb\u{1f}b\u{1f}Me\u{1f}3 weeks ago\u{1f}\u{1f}one\u{1e}".into())
+        }
+        Operation::Files { .. } => Ok("M\0src/one.rs\0".into()),
+        _ => Ok("--- a/x\n+++ b/x\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n@@ -9 +9 @@\n-d\n+e\n".into()),
+    }
+}
+
+fn harness(is_trusted: bool) -> (Harness, Shared) {
+    let trusted_repositories = if is_trusted { vec![root()] } else { Vec::new() };
+    let mut h = Harness::with_settings(Settings { trusted_repositories, ..Settings::default() });
+    let repository = Shared::default();
+    repository.borrow_mut().status = [CLEAN, CHANGED].concat();
+    let shared = repository.clone();
+    h.git = Some(Box::new(move |operation, is_trusted| answer(&shared, operation, is_trusted)));
+    h.open("src/one.rs", "1\n2\n3\n4|");
+    h.open("test.txt", "|test");
+    h.keys("C-c g");
+    (h, repository)
+}
+
+fn panel(h: &Harness) -> Option<WindowFrame> {
+    h.frame().windows.into_iter().find(|w| w.is_panel && w.mode_line.name == "Git")
+}
+
+fn lines(h: &Harness) -> Vec<String> {
+    let rows = panel(h).expect("panel").rows.into_iter();
+    rows.map(|r| r.text + &r.tail.map(|(tail, _)| format!("|{tail}")).unwrap_or_default()).collect()
+}
+
+fn line(h: &Harness) -> String {
+    let w = panel(h).expect("panel");
+    w.rows[w.cursor.expect("cursor").row].text.trim().to_owned()
+}
+
+fn bottom(h: &Harness) -> String {
+    match h.frame().bottom {
+        Bottom::Echo(s) => s,
+        Bottom::Prompt { label, .. } => label,
+    }
+}
+
+/// `text` で始まる行へ動く。
+fn go_to(h: &mut Harness, text: &str) {
+    h.keys("M-<");
+    for _ in 0..30 {
+        if line(h).trim_start_matches(['▸', '▾', ' ']).starts_with(text) {
+            return;
+        }
+        h.keys("j");
+    }
+    panic!("no {text}: {:?}", lines(h));
+}
+
+/// 外で何か変わった。
+fn touch(h: &mut Harness) {
+    let _ = h.send(Input::Host(HostEvent::Touched));
+}
+
+fn buffer_name(h: &Harness) -> String {
+    h.editor.buffer().name.clone()
+}
+
+#[test]
+fn changes_and_history_are_listed() {
+    let (h, _) = harness(false);
+    let expected = [
+        "  main|↑1",
+        "▾ Changes|3",
+        "    new.rs|A",
+        "    one.rs  src|M",
+        "    test.txt|U",
+        "▾ History|",
+        "  ▸ feat: two|↑ 2d",
+        "  ▸ one|3w",
+    ];
+    assert_eq!(lines(&h), expected);
+    assert_eq!((line(&h).as_str(), bottom(&h).as_str()), ("test.txt", "Not tracked yet: test.txt"));
+}
+
+#[test]
+fn a_commit_opens_to_its_files() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "feat");
+    assert_eq!(bottom(&h), "aaaaaaa (HEAD -> main) Me, 2 days ago: feat: two");
+    h.keys("Enter");
+    assert_eq!(lines(&h)[6..8], ["  ▾ feat: two|↑ 2d", "      one.rs  src|M"]);
+    h.keys("j Space");
+    let frame = h.frame();
+    let text = frame.windows.iter().find(|w| !w.is_panel).expect("text");
+    assert_eq!(text.rows[0].text, "src/one.rs  aaaaaaa");
+    assert!(panel(&h).expect("panel").is_active, "見るだけ");
+    h.keys("q");
+    assert_eq!(buffer_name(&h), "test.txt", "やめれば元に戻る");
+}
+
+#[test]
+fn a_diff_leads_to_the_text() {
+    let (mut h, _) = harness(false);
+    go_to(&mut h, "one.rs");
+    h.keys("Enter");
+    assert_eq!((buffer_name(&h).as_str(), panel(&h).is_none()), ("*Git Diff*", true));
+    h.keys("n n");
+    assert_eq!(h.state(), "src/one.rs\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n|@@ -9 +9 @@\n-d\n+e");
+    h.keys("n p j j j Enter");
+    assert_eq!((buffer_name(&h).as_str(), h.state().as_str()), ("one.rs", "1\n2\n|3\n4"));
+}
+
+#[test]
+fn a_message_is_written_in_a_buffer() {
+    let (mut h, repository) = harness(true);
+    h.keys("c");
+    assert_eq!(buffer_name(&h), "*Git Commit*");
+    assert!(h.editor.accepts_text());
+    h.keys("C-c C-c");
+    assert_eq!(bottom(&h), "Type a message first");
+    h.type_text("feat: 三");
+    h.keys("C-c C-p");
+    let expected = [Operation::Commit { message: "feat: 三".into() }, Operation::Push { publish: None }];
+    assert_eq!(repository.borrow().written, expected);
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("test.txt", "Pushed"));
+}
+
+#[test]
+fn a_failed_commit_keeps_the_message() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().fails = Some("error: hook".into());
+    h.keys("c");
+    h.type_text("x");
+    h.keys("C-c C-c");
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("*Git Commit*", "error: hook"));
+    h.keys("C-c g c");
+    assert_eq!(h.state(), "x|", "続きから書ける");
+    h.keys("C-c C-k");
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("test.txt", "Commit canceled"));
+    assert_eq!(repository.borrow().written.len(), 1);
+}
+
+#[test]
+fn writing_asks_for_trust_once() {
+    let (mut h, repository) = harness(false);
+    h.keys("s P");
+    assert!(bottom(&h).starts_with("Trust work?"), "{}", bottom(&h));
+    h.keys("n");
+    assert_eq!(bottom(&h), "Not trusted: nothing was done");
+    h.keys("P y");
+    assert_eq!(repository.borrow().written, [Operation::Push { publish: None }]);
+    assert_eq!(h.editor.settings().trusted_repositories, [root()]);
+    h.keys("P");
+    assert_eq!(repository.borrow().written.len(), 2, "もう尋ねない");
+}
+
+#[test]
+fn a_repository_that_could_run_programs_is_not_read() {
+    let (mut h, repository) = harness(false);
+    h.keys("C-c g");
+    repository.borrow_mut().refuses = Some("Not trusted: x".into());
+    touch(&mut h);
+    h.keys("C-c g");
+    assert_eq!(lines(&h), ["Not trusted: x", "  Trust this repository"]);
+    h.keys("M-> Enter y");
+    assert_eq!(h.editor.settings().trusted_repositories, [root()]);
+    h.keys("C-c g");
+    assert_eq!(lines(&h)[0], "  main|↑1");
+}
+
+#[test]
+fn a_change_can_be_thrown_away() {
+    let (mut h, repository) = harness(true);
+    go_to(&mut h, "one.rs");
+    h.keys("R");
+    assert_eq!(bottom(&h), "Discard the changes of src/one.rs? (y or n) ");
+    h.keys("n");
+    assert!(repository.borrow().written.is_empty());
+    h.keys("R y");
+    assert_eq!(repository.borrow().written, [Operation::Restore { path: "src/one.rs".into() }]);
+    go_to(&mut h, "test.txt");
+    h.keys("R y");
+    assert_eq!(repository.borrow().written.len(), 1, "git は使わない");
+    assert!(!h.files.contains_key(&root().join("test.txt")));
+    go_to(&mut h, "new.rs");
+    h.files.insert(root().join("new.rs"), h.files[&root().join("src/one.rs")].clone());
+    h.keys("R y");
+    let forget = Operation::Forget { path: "new.rs".into(), from: None };
+    assert_eq!(repository.borrow().written.last(), Some(&forget));
+    assert!(!h.files.contains_key(&root().join("new.rs")), "記録から外して、ごみ箱へ");
+}
+
+#[test]
+fn throwing_away_a_new_file_needs_no_trust() {
+    let (mut h, _) = harness(false);
+    h.keys("R");
+    assert_eq!(bottom(&h), "Move test.txt to the trash? (y or n) ");
+    h.keys("y");
+    assert!(!h.files.contains_key(&root().join("test.txt")));
+    assert!(h.editor.settings().trusted_repositories.is_empty());
+}
+
+#[test]
+fn what_cannot_be_done_says_so() {
+    let (mut h, repository) = harness(true);
+    h.keys("s M-<");
+    h.keys("R");
+    assert_eq!(bottom(&h), "No changed file on this line");
+    repository.borrow_mut().status = "# branch.oid 1\0# branch.head (detached)\0".into();
+    h.keys("g c");
+    assert_eq!(bottom(&h), "Nothing to commit");
+    h.keys("P");
+    assert_eq!(bottom(&h), "Not on a branch");
+    h.keys("F");
+    assert_eq!(bottom(&h), "This branch does not follow a remote branch");
+    h.keys("t");
+    h.type_text("v1");
+    h.keys("Enter T");
+    assert_eq!(repository.borrow().written, [Operation::Tag { name: "v1".into() }, Operation::PushTags]);
+}
+
+#[test]
+fn history_is_read_again_only_when_it_moved() {
+    let (mut h, repository) = harness(false);
+    assert_eq!(repository.borrow().logs, 1);
+    repository.borrow_mut().status = CLEAN.into();
+    touch(&mut h);
+    assert_eq!((lines(&h)[1].as_str(), repository.borrow().logs), ("▾ Changes|0", 1));
+    repository.borrow_mut().status = CLEAN.replace("oid 1", "oid 2");
+    touch(&mut h);
+    assert_eq!(repository.borrow().logs, 2);
+}
+
+#[test]
+fn nothing_runs_while_hidden() {
+    let (mut h, repository) = harness(false);
+    h.keys("C-c g");
+    repository.borrow_mut().status = CLEAN.replace("oid 1", "oid 2");
+    touch(&mut h);
+    assert_eq!(repository.borrow().logs, 1);
+    let mut h = Harness::new("|test");
+    h.keys("C-c g");
+    assert_eq!(lines(&h), ["Not in a Git repository"]);
+}

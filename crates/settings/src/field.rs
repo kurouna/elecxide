@@ -33,10 +33,14 @@ pub(crate) enum Kind {
     /// CSS の `font-family` と同じ書き方。
     Fonts(Field<Vec<String>>),
     Path(Field<Option<PathBuf>>),
+    /// フォルダの並び。打ち込むときと見せるときは `;` で区切る。
+    Folders(Field<Vec<PathBuf>>),
 }
 
 /// 空の書体や置き場所を、打ち込むときと見せるときの言葉。
 const UNSET: &str = "default";
+
+const FOLDER_MARK: char = ';';
 
 /// 書体の並びを読む。書き方は CSS の `font-family` と同じ。
 pub fn font_names(spec: &str) -> Vec<String> {
@@ -63,6 +67,9 @@ impl Kind {
             Self::Text(f) => (f.get)(settings).as_str().into(),
             Self::Choice { get, .. } => get(settings).into(),
             Self::Fonts(f) => joined((f.get)(settings)).into(),
+            Self::Folders(f) => {
+                (f.get)(settings).iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().into()
+            }
             Self::Path(f) => {
                 (f.get)(settings).as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()).into()
             }
@@ -95,6 +102,10 @@ impl Kind {
                 let path = value.as_str()?.trim();
                 *(f.get_mut)(settings) = (!path.is_empty()).then(|| path.into());
             }
+            Self::Folders(f) => {
+                let names = value.as_array()?.iter().map(|v| v.as_str());
+                *(f.get_mut)(settings) = names.map(|n| n.map(PathBuf::from)).collect::<Option<_>>()?;
+            }
         }
         Some(())
     }
@@ -121,6 +132,11 @@ impl Kind {
             }
             Self::Fonts(_) | Self::Path(_) if word == UNSET => Ok("".into()),
             Self::Fonts(_) | Self::Path(_) => Ok(word.into()),
+            Self::Folders(_) if word == UNSET => Ok(Value::Array(Vec::new())),
+            Self::Folders(_) => {
+                let names = word.split(FOLDER_MARK).map(str::trim).filter(|n| !n.is_empty());
+                Ok(names.collect::<Vec<_>>().into())
+            }
         }
     }
 
@@ -128,6 +144,11 @@ impl Kind {
         match value {
             Value::Bool(on) => if *on { "on" } else { "off" }.into(),
             Value::String(s) if s.is_empty() => UNSET.into(),
+            Value::Array(all) if all.is_empty() => UNSET.into(),
+            Value::Array(all) => {
+                let names: Vec<_> = all.iter().filter_map(Value::as_str).collect();
+                names.join(&format!("{FOLDER_MARK} "))
+            }
             Value::String(s) => s.clone(),
             other => other.to_string(),
         }

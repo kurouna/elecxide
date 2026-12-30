@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use git::Operation;
 use serde_json::Value;
 use style::Face;
 use text::{LineEnding, Pattern, Text};
@@ -174,6 +175,13 @@ pub enum Task {
     },
     /// ごみ箱に入れる。
     Trash(PathBuf),
+    /// git を動かす。`root` は作業ツリーのいちばん上。
+    Git {
+        root: PathBuf,
+        /// 使う人が信頼した保管庫か。書き込む操作は、そうでなければ断られる。
+        is_trusted: bool,
+        operation: Operation,
+    },
     /// ファイルの今の様子を見る。
     Stat(Vec<PathBuf>),
     /// 裏で読む。使う人が待つなら `Effect::Open`。
@@ -378,6 +386,8 @@ pub enum Reply {
     States(Vec<FileState>),
     /// `Task::Create` と `Task::Trash` の返事。手を付けたパスか、できなかった理由。
     Done(Result<PathBuf, String>),
+    /// 標準出力か、1 行で伝える失敗の理由。
+    Git(Result<String, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
     /// `Effect::Timer` の時間が来た。
