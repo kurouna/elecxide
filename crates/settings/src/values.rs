@@ -14,6 +14,16 @@ pub enum InputMethod {
     Mozc,
 }
 
+/// ブラウン管の見た目を重ねるか。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Crt {
+    /// 配色に合わせる。
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 /// すべての設定の、今の値。既定値は elecxzy に合わせる。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -58,6 +68,12 @@ pub struct Settings {
     /// ファイルを開き直したら、前にいた位置から始める。
     pub save_place: bool,
 
+    // カーソルと演出
+    pub smooth_cursor: bool,
+    /// カーソルに付いて動く演出の名前。
+    pub cursor_vfx: String,
+    pub crt: Crt,
+
     // 日本語入力
     pub input_method: InputMethod,
     pub mozc_helper: Option<PathBuf>,
@@ -92,6 +108,9 @@ impl Default for Settings {
             case_sensitive_search: false,
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
+            smooth_cursor: false,
+            cursor_vfx: effects::OFF.into(),
+            crt: Crt::Auto,
             input_method: InputMethod::Os,
             mozc_helper: None,
             mozc_profile: None,
@@ -139,6 +158,15 @@ impl Settings {
             theme.apply(spec);
         }
         theme
+    }
+
+    /// ブラウン管の見た目を重ねるか。`theme` は、今の配色。
+    pub fn shows_crt(&self, theme: &Theme) -> bool {
+        match self.crt {
+            Crt::Auto => theme.is_crt,
+            Crt::On => true,
+            Crt::Off => false,
+        }
     }
 }
 

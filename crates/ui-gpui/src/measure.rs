@@ -104,6 +104,16 @@ impl Metrics {
         self.text_system.shape_line(text.to_owned().into(), self.font_size, &runs, None)
     }
 
+    /// 同じ組み方か。
+    pub fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.others, &other.others)
+    }
+
+    /// 大きさだけを替えて、飾りなしで組む。
+    pub fn shape_at(&self, font_size: Pixels, text: &str) -> ShapedLine {
+        Self { font_size, ..self.clone() }.shape(text, &[(text.len(), Style::default())], black())
+    }
+
     fn plain(&self, glyphs: &Glyphs<'_>) -> ShapedLine {
         self.shape(&glyphs.text, &[(glyphs.text.len(), Style::default())], black())
     }

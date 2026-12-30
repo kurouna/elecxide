@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use constants::ui::{BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING};
+use constants::ui::{BORDER, FAINT, MIN_POPUP_WIDTH, PADDING};
 use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
@@ -16,11 +16,10 @@ pub(crate) struct Painter {
     pub theme: Rc<Theme>,
     pub metrics: Metrics,
     pub geometry: Geometry,
-    pub width: f32,
     pub preedit_popup: Option<Popup>,
 }
 
-fn hsla(color: Color) -> Hsla {
+pub(crate) fn hsla(color: Color) -> Hsla {
     gpui::rgba(color.0).into()
 }
 
@@ -29,8 +28,18 @@ pub(crate) fn bounds(r: Rect) -> Bounds<Pixels> {
 }
 
 impl Painter {
+    /// `paint` が同じ絵になる。
+    pub fn looks_like(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.theme, &other.theme)
+            && self.geometry == other.geometry
+            && self.metrics.is(&other.metrics)
+            && self.frame == other.frame
+    }
+
+    /// 本文。打っている所のカーソルと候補は、上の層が描く。
     pub fn paint(&self, window: &mut Window, cx: &mut App) {
-        let all = Rect { x: 0., y: 0., width: self.width, height: self.geometry.height };
+        let Geometry { width, height, .. } = self.geometry;
+        let all = Rect { x: 0., y: 0., width, height };
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
         for w in &self.frame.windows {
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
@@ -42,9 +51,26 @@ impl Painter {
         }
         self.frame.tabs.iter().for_each(|bar| self.tabs(bar, window, cx));
         self.bottom(window, cx);
+    }
+
+    /// 本文に重ねる候補。
+    pub fn popups(&self, window: &mut Window, cx: &mut App) {
+        if let Bottom::Prompt { popup, .. } = &self.frame.bottom
+            && !popup.items.is_empty()
+        {
+            let height = popup.items.len() as f32 * self.line_height();
+            let y = self.geometry.bottom_y() - height;
+            self.popup(popup, Rect { x: 0., y, width: self.geometry.width, height }, window, cx);
+        }
         if let Some(popup) = &self.preedit_popup {
             self.preedit_popup(popup, window, cx);
         }
+    }
+
+    /// 決まった大きさの絵文字。
+    pub fn emoji(&self, s: &str, x: f32, y: f32, size: f32, window: &mut Window, cx: &mut App) {
+        let shaped = self.metrics.shape_at(px(size), s);
+        self.text(&shaped, x, y, window, cx);
     }
 
     fn line_height(&self) -> f32 {
@@ -79,16 +105,10 @@ impl Painter {
                 {
                     window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
                 }
-                // 横に送った段が、行番号の上に出ないようにする
-                let left = if row.scroll_x > 0. { w.rect.x + w.gutter } else { w.rect.x };
-                let text = Rect { x: left, width: (body.x + body.width - left).max(0.), ..body };
+                let text = self.geometry.row_clip(w, row);
                 window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
                     let x = w.rect.x + w.gutter - row.scroll_x;
                     self.row(row, x, y, self.theme.color(Part::Foreground), window, cx);
-                    if let Some(cursor) = w.cursor.filter(|c| c.row == i) {
-                        let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
-                        self.cursor(row, cursor.byte, x, y, is_typing, w.mode_line.is_overwrite, window);
-                    }
                 });
                 if let Some(number) = row.number {
                     let number = number.to_string();
@@ -103,6 +123,12 @@ impl Painter {
                         cx,
                     );
                 }
+            }
+            let is_typing = w.is_active && !matches!(self.frame.bottom, Bottom::Prompt { .. });
+            if let Some(row) = self.geometry.cursor_row(w).filter(|_| !is_typing) {
+                let cursor = self.geometry.cursor(&row, w.mode_line.is_overwrite, &self.metrics);
+                let color = hsla(self.theme.color(Part::Cursor)).opacity(FAINT);
+                window.paint_quad(fill(bounds(cursor), color));
             }
             for label in &w.labels {
                 let x = w.rect.x + w.gutter - w.rows[label.row].scroll_x;
@@ -156,29 +182,6 @@ impl Painter {
         self.text(&shaped, x, y, window, cx);
     }
 
-    #[expect(clippy::too_many_arguments, reason = "描く場所と状態だけで、まとめる意味のある組が無い")]
-    fn cursor(
-        &self,
-        row: &Row,
-        byte: usize,
-        x: f32,
-        y: f32,
-        is_active: bool,
-        block: bool,
-        window: &mut Window,
-    ) {
-        let left = x + self.metrics.x_at(&row.text, byte);
-        let next = row.text[byte..].chars().next().map_or(byte, |c| byte + c.len_utf8());
-        let width = match self.metrics.x_at(&row.text, next) - self.metrics.x_at(&row.text, byte) {
-            _ if !block => CURSOR_WIDTH,
-            w if w > 0. => w,
-            _ => self.metrics.x_at("0", 1),
-        };
-        let color = hsla(self.theme.color(Part::Cursor));
-        let color = if is_active && !block { color } else { color.opacity(FAINT) };
-        window.paint_quad(fill(bounds(self.line(left, y, width)), color));
-    }
-
     fn mode_line(&self, w: &WindowFrame, y: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
         let (background, foreground) = if w.is_active {
@@ -220,23 +223,18 @@ impl Painter {
         let y = self.geometry.bottom_y();
         let color = self.theme.color(Part::MinibufferForeground);
         window.paint_quad(fill(
-            bounds(self.line(0., y, self.width)),
+            bounds(self.line(0., y, self.geometry.width)),
             hsla(self.theme.color(Part::MinibufferBackground)),
         ));
         match &self.frame.bottom {
             Bottom::Echo(message) => _ = self.label(message, 0., y, color, window, cx),
-            Bottom::Prompt { label, input, cursor, notice, popup } => {
+            Bottom::Prompt { label, input, notice, .. } => {
                 let prompt = self.theme.style(Face::Prompt).color.unwrap_or(color);
                 let x = self.label(label, 0., y, prompt, window, cx);
                 self.row(input, x, y, color, window, cx);
-                self.cursor(input, *cursor, x, y, true, false, window);
                 if let Some(notice) = notice {
                     let end = x + self.metrics.x_at(&input.text, input.text.len());
                     self.label(&format!("  {notice}"), end, y, prompt, window, cx);
-                }
-                if !popup.items.is_empty() {
-                    let height = popup.items.len() as f32 * self.line_height();
-                    self.popup(popup, Rect { x: 0., y: y - height, width: self.width, height }, window, cx);
                 }
             }
         }
@@ -250,7 +248,7 @@ impl Painter {
         let below = caret.y + self.line_height();
         let y = if below + height <= self.geometry.height { below } else { (caret.y - height).max(0.) };
         let x = (caret.x + self.metrics.of(caret.fonts).x_at(caret.text, caret.byte))
-            .min(self.width - width)
+            .min(self.geometry.width - width)
             .max(0.);
         self.popup(popup, Rect { x, y, width, height }, window, cx);
     }

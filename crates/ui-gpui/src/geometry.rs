@@ -1,14 +1,17 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
-use constants::ui::{BORDER_GRIP, MIN_THUMB_HEIGHT, PADDING, SCROLLBAR_WIDTH, TAB_TITLE_WIDTH};
+use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, SCROLLBAR_WIDTH, TAB_TITLE_WIDTH};
 use editor::{
-    Action, Axis, Border, Bottom, BufferId, Cursor, Frame, Rect, Segment, TabBar, TextMeasure, WindowFrame,
-    WindowId,
+    Action, Axis, Border, Bottom, BufferId, Cursor, Frame, Rect, Row, Segment, TabBar, TextMeasure,
+    WindowFrame, WindowId,
 };
 
+use crate::follow::Place;
+
 /// ウィンドウの中のペインの配置。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Geometry {
+    pub width: f32,
     pub height: f32,
     pub line_height: f32,
     /// タブの並びを左へずらす幅。
@@ -44,6 +47,19 @@ pub struct CaretRow<'a> {
     pub y: f32,
     /// 段の書体。空なら設定に従う。
     pub fonts: &'a [String],
+}
+
+/// カーソルと、そのまわり。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CaretPlace {
+    pub place: Place,
+    pub rect: Rect,
+    /// 上書きの間は、文字にかぶせる。
+    pub is_block: bool,
+    /// カーソルが見えてよい範囲。
+    pub clip: Rect,
+    /// 演出が動いてよい範囲。
+    pub pane: Rect,
 }
 
 /// タブ 1 つの置き場所。
@@ -186,15 +202,60 @@ impl Geometry {
         Some(Hit::Text(w.id))
     }
 
+    /// 段の中のカーソル。`x` と `y` は、段の左上。
+    pub fn cursor(&self, row: &CaretRow<'_>, is_block: bool, measure: &dyn TextMeasure) -> Rect {
+        let CaretRow { text, byte, x, y, fonts } = *row;
+        let own = measure.in_fonts(fonts);
+        let measure = own.as_deref().unwrap_or(measure);
+        let left = measure.x_at(text, byte);
+        let next = text[byte..].chars().next().map_or(byte, |c| byte + c.len_utf8());
+        let width = match measure.x_at(text, next) - left {
+            _ if !is_block => CURSOR_WIDTH,
+            w if w > 0. => w,
+            _ => measure.x_at("0", 1),
+        };
+        Rect { x: x + left, y, width, height: self.line_height }
+    }
+
+    /// ペインの中の、カーソルのある段。
+    pub fn cursor_row<'f>(&self, w: &'f WindowFrame) -> Option<CaretRow<'f>> {
+        let Cursor { row, byte } = w.cursor?;
+        let (y, row) = (self.row_y(w, row), &w.rows[row]);
+        Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
+    }
+
+    /// 横に送った段が、行番号の上に出ない範囲。
+    pub fn row_clip(&self, w: &WindowFrame, row: &Row) -> Rect {
+        let body = self.body(w);
+        let left = if row.scroll_x > 0. { w.rect.x + w.gutter } else { w.rect.x };
+        Rect { x: left, width: (body.x + body.width - left).max(0.), ..body }
+    }
+
+    /// 打った文字が入る所のカーソル。
+    pub fn caret(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<CaretPlace> {
+        let row = self.caret_row(frame, measure)?;
+        if matches!(frame.bottom, Bottom::Prompt { .. }) {
+            let line = Rect { x: 0., y: self.bottom_y(), width: self.width, height: self.line_height };
+            let rect = self.cursor(&row, false, measure);
+            return Some(CaretPlace { place: Place::Prompt, rect, is_block: false, clip: line, pane: line });
+        }
+        let w = frame.windows.iter().find(|w| w.is_active)?;
+        let is_block = w.mode_line.is_overwrite;
+        Some(CaretPlace {
+            place: Place::Pane(w.id, w.buffer),
+            rect: self.cursor(&row, is_block, measure),
+            is_block,
+            clip: self.row_clip(w, &w.rows[w.cursor?.row]),
+            pane: self.body(w),
+        })
+    }
+
     /// 打った文字が入る段。
     pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
         if let Bottom::Prompt { label, input, cursor, .. } = &frame.bottom {
             let x = measure.x_at(label, label.len());
             return Some(CaretRow { text: &input.text, byte: *cursor, x, y: self.bottom_y(), fonts: &[] });
         }
-        let w = frame.windows.iter().find(|w| w.is_active)?;
-        let Cursor { row, byte } = w.cursor?;
-        let (y, row) = (self.row_y(w, row), &w.rows[row]);
-        Some(CaretRow { text: &row.text, byte, x: w.rect.x + w.gutter - row.scroll_x, y, fonts: &w.fonts })
+        self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }
 }

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use settings::{InputMethod, Setting, Settings};
-use style::{Color, Part};
+use settings::{Crt, InputMethod, Setting, Settings};
+use style::{Color, Part, Theme};
 
 #[test]
 fn known_items_are_read() {
@@ -46,6 +46,33 @@ fn colours_are_kept_for_each_theme() {
 
     let wrong = s.read_colors(r#"{"nord": {"ui": {"cursor": "red"}}, "nrod": {}}"#);
     assert_eq!(wrong, ["nord: invalid color: ui.cursor", "nrod: unknown theme"]);
+}
+
+/// 元: elecxzy `utils/crtEffect.test.ts`
+#[test]
+fn the_crt_follows_the_theme_unless_told_otherwise() {
+    let (plain, terminal) = (Theme::named("nord"), Theme::named("terminal-amber"));
+    let shown = |json: &str| {
+        let mut s = Settings::default();
+        assert_eq!(s.read(json), [""; 0]);
+        (s.shows_crt(&plain), s.shows_crt(&terminal))
+    };
+    assert_eq!(shown("{}"), (false, true));
+    assert_eq!(shown(r#"{"crtEffect": "auto"}"#), (false, true));
+    assert_eq!(shown(r#"{"crtEffect": "on"}"#), (true, true));
+    assert_eq!(shown(r#"{"crtEffect": false}"#), (false, false));
+    let mut s = Settings::default();
+    s.read(r#"{"crtEffect": true}"#);
+    assert_eq!(s.crt, Crt::On);
+}
+
+#[test]
+fn some_choices_have_their_own_command() {
+    let of = |key: &str, choice| Setting::find(key).expect(key).shortcut(choice);
+    assert_eq!(of("theme", "nord").as_deref(), Some("nord-theme"));
+    assert_eq!(of("cursorVfx", "Light Particle").as_deref(), Some("set-cursor-vfx-light-particle"));
+    assert_eq!(of("crtEffect", "on"), None);
+    assert_eq!(of("lineWrapping", "on"), None);
 }
 
 #[test]

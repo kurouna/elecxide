@@ -77,18 +77,30 @@ fn tests_are_separated_from_sources() {
     only_in(&["testkit"], &["#[cfg(test)]", "#[test]"]);
 }
 
+/// 1 つのファイルの行数の上限。近づいたら、役割ごとに分ける。
+const LINES_MAX: usize = 1000;
+
+#[test]
+fn no_file_grows_huge() {
+    let lines = |s: &str| s.lines().count();
+    let huge = sources().into_iter().filter(|(_, s)| lines(s) > LINES_MAX);
+    let huge: Vec<_> = huge.map(|(path, s)| (path, lines(&s))).collect();
+    assert!(huge.is_empty(), "{LINES_MAX} 行を超えている: {huge:?}");
+}
+
 /// クレートごとの、使ってよいこのリポジトリのクレート。
 const MAY_USE: &[(&str, &[&str])] = &[
     ("constants", &[]),
     ("text", &["constants"]),
     ("style", &["constants"]),
     ("transform", &["constants", "text"]),
-    ("settings", &["constants", "style"]),
+    ("settings", &["constants", "effects", "style"]),
+    ("effects", &["constants", "style"]),
     ("syntax", &["constants", "style", "text"]),
     ("platform", &[]),
     ("editor", &["constants", "settings", "style", "text", "transform"]),
     ("host", &["constants", "editor", "platform", "settings", "syntax", "text"]),
-    ("ui-gpui", &["constants", "editor", "host", "platform", "settings", "style"]),
+    ("ui-gpui", &["constants", "editor", "effects", "host", "platform", "settings", "style"]),
     ("app", &["host", "platform", "ui-gpui"]),
     ("testkit", &["editor", "settings", "text"]),
 ];

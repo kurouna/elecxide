@@ -1,21 +1,22 @@
 //! 元: elecxzy `utils/{editorGeometry,scrollbar}.test.ts`
 
-use constants::ui::PADDING;
+use constants::ui::{CURSOR_WIDTH, PADDING};
 use editor::{
-    Axis, Border, BorderId, Bottom, Cells, Cursor, Edge, Frame, ModeLine, Rect, Row, TabBar, WindowFrame,
-    WindowId,
+    Axis, Border, BorderId, Bottom, BufferId, Cells, Cursor, Edge, Frame, ModeLine, Rect, Row, TabBar,
+    WindowFrame, WindowId,
 };
 use settings::Settings;
 use testkit::Harness;
 use ui_gpui::geometry::{CaretRow, Geometry, Hit};
 
-const G: Geometry = Geometry { height: 120., line_height: 10., tab_scroll: 0. };
+const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
 
 fn frame(scroll: Option<(f64, f64)>) -> Frame {
     let row = |line, text: &str| Row { line, text: text.into(), ..Row::default() };
     let window = WindowFrame {
         id: WindowId(7),
+        buffer: BufferId(1),
         is_active: true,
         is_panel: false,
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
@@ -143,4 +144,22 @@ fn tabs_are_hit_and_dropped() {
         [drop(0.), drop(middle(1)), drop(middle(2) - 1.), drop(middle(2) + 1.), drop(1e6)],
         [0, 1, 1, 2, 5]
     );
+}
+
+#[test]
+fn the_caret_stays_inside_its_pane() {
+    let mut f = frame(None);
+    let caret = G.caret(&f, &CELLS).expect("caret");
+    assert_eq!(caret.rect, Rect { x: 7., y: 5., width: CURSOR_WIDTH, height: 10. });
+    assert_eq!((caret.clip, caret.pane), (G.body(&f.windows[0]), G.body(&f.windows[0])));
+    // 横に送ったら、行番号の上には出さない
+    f.windows[0].rows[1].scroll_x = 4.;
+    assert_eq!(G.caret(&f, &CELLS).expect("caret").clip.x, 5.);
+    // 上書きなら文字の幅、行の終わりでは数字の幅
+    f.windows[0].mode_line.is_overwrite = true;
+    assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 2.);
+    f.windows[0].cursor = Some(Cursor { row: 0, byte: 3 });
+    assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.width, 1.);
+    f.windows[0].cursor = None;
+    assert_eq!(G.caret(&f, &CELLS), None);
 }

@@ -1,3 +1,4 @@
+use constants::effects::{CRT_EDGE, CRT_SCANLINE};
 use proptest::prelude::*;
 use serde_json::json;
 use style::{Color, Face, Part, Theme};
@@ -18,6 +19,37 @@ fn contrast_goes_from_one_to_twenty_one() {
     assert_eq!(black.contrast(black), 1.);
     assert!((black.contrast(white) - 21.).abs() < 0.01);
     assert_eq!(black.contrast(white), white.contrast(black));
+}
+
+#[test]
+fn terminal_themes_imitate_a_crt() {
+    for name in Theme::names() {
+        assert_eq!(Theme::named(name).is_crt, name.starts_with("terminal-"), "{name}");
+    }
+    let mut theme = Theme::named("terminal-green");
+    assert_eq!(theme.apply(&json!({"crt": false})), [""; 0]);
+    assert!(!theme.is_crt);
+    assert_eq!(theme.apply(&json!({"crt": "yes"})), ["invalid value: crt"]);
+}
+
+/// 走査線と周辺の暗がりを重ねても、本文が読める。
+#[test]
+fn text_stays_readable_behind_the_glass() {
+    let shade = 1. - (1. - CRT_SCANLINE) * (1. - CRT_EDGE) * (1. - CRT_EDGE);
+    for name in Theme::names() {
+        let theme = Theme::named(name);
+        let text = theme.color(Part::Foreground).under(Color(0xFF).faded(shade));
+        let contrast = text.contrast(theme.color(Part::Background).under(Color(0xFF).faded(shade)));
+        assert!(contrast >= 4.5, "{name}: {contrast}");
+    }
+}
+
+#[test]
+fn a_colour_can_be_laid_over_another() {
+    let (white, black) = (Color(0xFFFF_FFFF), Color(0xFF));
+    assert_eq!(white.under(black), black);
+    assert_eq!(white.under(black.faded(0.)), white);
+    assert_eq!(white.under(black.faded(0.4)), Color(0x9999_99FF));
 }
 
 #[test]

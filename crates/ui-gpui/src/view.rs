@@ -7,9 +7,9 @@ use editor::{
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use gpui::{
-    Context, CursorStyle, ExternalPaths, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollDelta, ScrollEvent, Size, Window,
-    canvas, div, prelude::*, size,
+    Context, CursorStyle, Entity, ExternalPaths, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, Role, ScrollDelta,
+    ScrollEvent, Size, StyleRefinement, Window, canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
 use settings::Settings;
@@ -17,8 +17,10 @@ use style::{Part, Theme};
 
 use crate::geometry::{Geometry, Hit, contains};
 use crate::keys;
+use crate::layers::{CursorLayer, TextLayer};
 use crate::measure::{Metrics, UiHost};
 use crate::paint::{Painter, bounds};
+use crate::speech::{Notice, Speech};
 
 /// ボタンを押したまま動かしているもの。
 #[derive(Clone)]
@@ -40,6 +42,8 @@ pub(crate) struct EditorView {
     installed_fonts: Rc<[String]>,
     /// いつも今の状態のもの。状態を変えたら `update` が作り直す。
     pub(crate) frame: Rc<Frame>,
+    text: Entity<TextLayer>,
+    cursor: Entity<CursorLayer>,
     title: String,
     drag: Option<Drag>,
     /// タブの並びを左へずらす幅。
@@ -80,11 +84,22 @@ impl EditorView {
             });
             asked.is_err()
         });
+        cx.observe_window_activation(window, |view, _, cx| view.show_layers(cx)).detach();
+        let (frame, theme) = (Rc::new(session.frame(&metrics)), Rc::new(theme));
+        let painter = Painter {
+            frame: frame.clone(),
+            theme: theme.clone(),
+            metrics: metrics.clone(),
+            geometry: Geometry { width: 0., height: 0., line_height: metrics.line_height, tab_scroll: 0. },
+            preedit_popup: None,
+        };
         Self {
-            theme: Rc::new(theme),
+            text: cx.new(|_| TextLayer::new(painter.clone())),
+            cursor: cx.new(|cx| CursorLayer::new(painter, cx)),
+            theme,
             shown_by: settings,
             installed_fonts,
-            frame: Rc::new(session.frame(&metrics)),
+            frame,
             session,
             focus,
             metrics,
@@ -96,8 +111,8 @@ impl EditorView {
     }
 
     pub(crate) fn geometry(&self) -> Geometry {
-        let (height, line_height) = (self.size.height.into(), self.metrics.line_height);
-        Geometry { height, line_height, tab_scroll: self.tab_scroll }
+        let (width, height) = (self.size.width.into(), self.size.height.into());
+        Geometry { width, height, line_height: self.metrics.line_height, tab_scroll: self.tab_scroll }
     }
 
     /// 状態を変えるただ 1 つの道。変えた後の表示を作り、すぐに描かせる。
@@ -119,6 +134,7 @@ impl EditorView {
         }
         self.follow_settings(window, cx);
         self.show_frame();
+        self.show_layers(cx);
         let title = self.title();
         if title != self.title {
             window.set_window_title(&title);
@@ -139,6 +155,19 @@ impl EditorView {
             let reveal = !old.tabs.as_ref().is_some_and(is_same);
             self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, reveal);
         }
+    }
+
+    /// 今の表示を 2 枚の層に渡す。
+    fn show_layers(&mut self, cx: &mut Context<Self>) {
+        let painter = Painter {
+            frame: self.frame.clone(),
+            theme: self.theme.clone(),
+            metrics: self.metrics.clone(),
+            geometry: self.geometry(),
+            preedit_popup: self.session.editor().preedit_popup(),
+        };
+        self.text.update(cx, |layer, cx| layer.show(&painter, cx));
+        self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));
     }
 
     /// 変わった設定を見た目に移す。文字の寸法が変われば、画面に入る段の数も数え直させる。
@@ -287,7 +316,7 @@ impl EditorView {
         if let Some(bar) = frame.tabs.as_ref().filter(|bar| contains(bar.rect, x, y)) {
             self.tab_scroll += rows * self.metrics.line_height;
             self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, false);
-            cx.notify();
+            self.show_layers(cx);
         } else if let Some(id) = self.pane_at(x, y) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
@@ -333,18 +362,17 @@ impl Render for EditorView {
             self.size = window.viewport_size();
             self.resize(cx);
             self.show_frame();
+            self.show_layers(cx);
         }
-        let painter = Painter {
-            frame: self.frame.clone(),
-            theme: self.theme.clone(),
-            metrics: self.metrics.clone(),
-            geometry: self.geometry(),
-            width: self.size.width.into(),
-            preedit_popup: self.session.editor().preedit_popup(),
-        };
+        // 読み上げるソフトが動いていなければ、作らない
+        let speech = if window.is_a11y_active() { Speech::of(&self.frame) } else { Speech::default() };
         let pointers = self.pointers();
         let (view, focus) = (cx.entity(), self.focus.clone());
         div()
+            .id("editor")
+            .role(Role::MultilineTextInput)
+            .aria_label(speech.place)
+            .aria_value(speech.line)
             .size_full()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
@@ -367,10 +395,13 @@ impl Render for EditorView {
                             window.set_cursor_style(*style, hitbox);
                         }
                         window.handle_input(&focus, gpui::ElementInputHandler::new(bounds, view), cx);
-                        painter.paint(window, cx);
                     },
                 )
+                .absolute()
                 .size_full(),
             )
+            .child(self.text.clone().cached(StyleRefinement::default().absolute().size_full()))
+            .child(self.cursor.clone())
+            .child(Notice(speech.note))
     }
 }

@@ -1,5 +1,6 @@
 {
   "extends": "slate-dark",
+  "crt": true,
   "ui": {
     "background": "#100b02",
     "foreground": "#ffb000",

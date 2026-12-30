@@ -1,0 +1,92 @@
+//! 表示の移り変わりから、カーソルと演出の動きを求める。
+
+use editor::{Cells, Frame, Input};
+use effects::{Point, Seen};
+use style::Color;
+use testkit::Harness;
+use ui_gpui::follow::{Place, Shown, seen};
+use ui_gpui::geometry::Geometry;
+
+const G: Geometry = Geometry { width: 100., height: 220., line_height: 10., tab_scroll: 0. };
+const CELLS: Cells = Cells { tab_width: 4 };
+
+fn harness(lines: usize) -> Harness {
+    let text: Vec<_> = (0..lines).map(|n| format!("line {n}")).collect();
+    let mut h = Harness::new(&format!("|{}", text.join("\n")));
+    let _ = h.send(Input::Resize { width: G.width, height: G.height, line_height: G.line_height });
+    h
+}
+
+fn follow(old: &Frame, new: &Frame) -> Seen<Place> {
+    let shown = |frame| Shown { frame, geometry: G };
+    seen(Some(shown(old)), shown(new), &CELLS, Color(0xFF)).expect("カーソル")
+}
+
+/// `keys` の前後の表示。
+fn after(h: &mut Harness, keys: &str) -> Seen<Place> {
+    let old = h.frame();
+    h.keys(keys);
+    follow(&old, &h.frame())
+}
+
+fn now(h: &Harness) -> Seen<Place> {
+    follow(&h.frame(), &h.frame())
+}
+
+#[test]
+fn moving_the_cursor_moves_no_text() {
+    let mut h = harness(100);
+    let before = now(&h).caret.expect("見える");
+    let seen = after(&mut h, "C-n C-f");
+    assert_eq!(seen.shift, Point::default());
+    assert_eq!(seen.caret.expect("見える") - before, Point::new(1., 10.));
+}
+
+#[test]
+fn a_scroll_carries_the_text() {
+    let mut h = harness(100);
+    h.keys("M-g g").type_text("50").keys("Enter C-l");
+    let old = h.frame();
+    let _ = h.send(Input::Scroll { window: h.window(), rows: 3. });
+    assert_eq!(follow(&old, &h.frame()).shift, Point::new(0., -30.));
+}
+
+#[test]
+fn a_far_jump_carries_it_off_the_screen() {
+    let mut h = harness(1000);
+    let down = after(&mut h, "M->");
+    assert!(down.shift.y <= -G.height, "{:?}", down.shift);
+    let up = after(&mut h, "M-<");
+    assert!(up.shift.y >= G.height, "{:?}", up.shift);
+}
+
+#[test]
+fn a_new_line_at_the_bottom_scrolls() {
+    let mut h = harness(100);
+    h.keys("M->");
+    let seen = after(&mut h, &["Enter"; 20].join(" "));
+    let rows = -seen.shift.y / G.line_height;
+    assert!(rows > 0. && rows <= 20. && rows.fract() == 0., "{rows}");
+}
+
+#[test]
+fn the_prompt_and_other_buffers_are_other_places() {
+    let mut h = harness(10);
+    let text = now(&h).key;
+    assert!(matches!(text, Place::Pane(..)));
+    let asked = after(&mut h, "M-x");
+    assert_eq!((asked.key, asked.shift), (Place::Prompt, Point::default()));
+    assert_eq!(asked.scene.pane.height, G.line_height);
+    assert_eq!(after(&mut h, "C-g").key, text);
+    h.keys("C-x b").type_text("*scratch*");
+    assert_ne!(after(&mut h, "Enter").key, text);
+}
+
+#[test]
+fn a_split_pane_has_its_own_place() {
+    let mut h = harness(10);
+    let first = after(&mut h, "C-x 2");
+    let other = after(&mut h, "C-x o");
+    assert_ne!(first.key, other.key);
+    assert!(other.scene.pane.y > first.scene.pane.y);
+}

@@ -27,6 +27,8 @@ pub(crate) enum Kind {
         get: fn(&Settings) -> &str,
         /// 渡すのは `names` にあるものだけ。
         set: fn(&mut Settings, &'static str),
+        /// 値を 1 つずつ選ぶコマンドの、値の名前の前と後。
+        commands: Option<(&'static str, &'static str)>,
     },
     /// CSS の `font-family` と同じ書き方。
     Fonts(Field<Vec<String>>),
@@ -78,7 +80,12 @@ impl Kind {
                 *(f.get_mut)(settings) = value.as_str().filter(|s| !s.trim().is_empty())?.to_owned();
             }
             Self::Choice { names, set, .. } => {
-                let wanted = value.as_str()?;
+                // elecxzy が真偽で書いた項目も読む
+                let wanted = match value {
+                    Value::Bool(true) => "on",
+                    Value::Bool(false) => "off",
+                    other => other.as_str()?,
+                };
                 set(settings, names().into_iter().find(|name| *name == wanted)?);
             }
             Self::Fonts(f) => {

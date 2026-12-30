@@ -113,6 +113,35 @@ fn a_change_made_while_choosing_is_not_lost() {
 }
 
 #[test]
+fn every_effect_has_its_command_and_key() {
+    let mut h = Harness::new("|");
+    for (key, name) in [("1", "Light Particle"), ("2", "Cyber Trace"), ("3", "Elenyan"), ("0", "off")] {
+        h.keys(&format!("C-c {key}"));
+        assert_eq!(
+            (h.message(), &*h.editor.settings().cursor_vfx),
+            (&*format!("Cursor VFX set to {name}"), name)
+        );
+    }
+    h.command("set-cursor-vfx").type_text("cyber").keys("Enter");
+    assert_eq!(h.editor.settings().cursor_vfx, "Cyber Trace");
+}
+
+#[test]
+fn the_crt_is_turned_to_the_other_look() {
+    let mut h = Harness::new("|");
+    let shown = |h: &Harness| h.editor.settings().shows_crt(&h.editor.settings().theme());
+    h.command("terminal-green-theme");
+    assert!(shown(&h));
+    h.command("crt-effect-mode");
+    assert_eq!((h.message(), shown(&h)), ("CRT screen effect set to off", false));
+    h.command("crt-effect-mode");
+    assert!(shown(&h));
+    h.command("set-crt-effect-mode").type_text("auto").keys("Enter");
+    h.command("nord-theme");
+    assert!(!shown(&h));
+}
+
+#[test]
 fn every_theme_has_its_command() {
     let mut h = Harness::new("|");
     for name in style::Theme::names() {

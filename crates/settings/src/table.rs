@@ -5,7 +5,7 @@ use serde_json::Value;
 use style::Theme;
 
 use crate::field::{Field, Kind};
-use crate::values::{InputMethod, Settings};
+use crate::values::{Crt, InputMethod, Settings};
 use Kind::{Choice, Flag, Fonts, Number, Path, Text};
 
 /// 設定の 1 項目。
@@ -48,8 +48,31 @@ const fn setting(
     Setting { key, command, label, toggles, doc, kind }
 }
 
-const THEME: Kind =
-    Choice { names: || Theme::names().collect(), get: |s| &s.theme, set: |s, name| s.theme = name.into() };
+const THEME: Kind = Choice {
+    names: || Theme::names().collect(),
+    get: |s| &s.theme,
+    set: |s, name| s.theme = name.into(),
+    commands: Some(("", "-theme")),
+};
+
+const CURSOR_VFX: Kind = Choice {
+    names: || effects::names().collect(),
+    get: |s| &s.cursor_vfx,
+    set: |s, name| s.cursor_vfx = name.into(),
+    commands: Some(("set-cursor-vfx-", "")),
+};
+
+const CRT_CHOICES: &[(&str, Crt)] = &[("auto", Crt::Auto), ("on", Crt::On), ("off", Crt::Off)];
+
+const CRT: Kind = Choice {
+    names: || CRT_CHOICES.iter().map(|(name, _)| *name).collect(),
+    get: |s| CRT_CHOICES.iter().find(|(_, c)| *c == s.crt).map_or("", |(name, _)| name),
+    set: |s, name| {
+        let found = CRT_CHOICES.iter().find(|(n, _)| *n == name);
+        s.crt = found.map_or(s.crt, |(_, crt)| *crt);
+    },
+    commands: None,
+};
 
 const INPUT_METHODS: &[(&str, InputMethod)] = &[("os", InputMethod::Os), ("mozc", InputMethod::Mozc)];
 
@@ -60,6 +83,7 @@ const INPUT_METHOD: Kind = Choice {
         let found = INPUT_METHODS.iter().find(|(n, _)| *n == name);
         s.input_method = found.map_or(s.input_method, |(_, method)| *method);
     },
+    commands: None,
 };
 
 #[rustfmt::skip]
@@ -116,6 +140,14 @@ pub const SECTIONS: &[Section] = &[
         setting("savePlaceMode", "save-place-mode", "Save Place Mode", &["save-place-mode"],
             Flag(field!(save_place)), "whether a reopened file starts where you left it"),
     ]},
+    Section { title: "Cursor & effects", settings: &[
+        setting("smoothCursor", "smooth-cursor", "Smooth cursor", &[],
+            Flag(field!(smooth_cursor)), "whether the cursor glides to its new place"),
+        setting("cursorVfx", "cursor-vfx", "Cursor VFX", &[],
+            CURSOR_VFX, "the visual effect that follows the cursor"),
+        setting("crtEffect", "crt-effect-mode", "CRT screen effect", &[],
+            CRT, "whether the window looks like a CRT; auto follows the theme"),
+    ]},
     Section { title: "Japanese input", settings: &[
         setting("japaneseInputMethod", "japanese-input-method", "Japanese input method", &[],
             INPUT_METHOD, "how Japanese is typed"),
@@ -168,6 +200,12 @@ impl Setting {
     /// 書体の名前の並びか。
     pub fn is_fonts(&self) -> bool {
         matches!(self.kind, Fonts(_))
+    }
+
+    /// 値を 1 つずつ選ぶコマンドの名前。無い項目もある。
+    pub fn shortcut(&self, choice: &str) -> Option<String> {
+        let Choice { commands: Some((before, after)), .. } = &self.kind else { return None };
+        Some(format!("{before}{}{after}", choice.to_lowercase().replace(' ', "-")))
     }
 
     /// 選べる値。自由に書けるものなら空。

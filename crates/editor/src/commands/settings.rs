@@ -3,7 +3,6 @@
 use std::sync::LazyLock;
 
 use settings::{Setting, Settings};
-use style::Theme;
 
 use super::NONE;
 use super::prompt::matching;
@@ -11,20 +10,32 @@ use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpe
 
 /// `config.json` の名前。
 const THEME: &str = "theme";
+const CRT: &str = "crtEffect";
+
+/// 選べる値の 1 つに替えるコマンドの、名前と行き先。
+static SHORTCUTS: LazyLock<Vec<(&'static str, &'static Setting, &'static str)>> = LazyLock::new(|| {
+    let of = |s: &'static Setting| {
+        let named = move |choice| Some((&*s.shortcut(choice)?.leak(), s, choice));
+        s.choices().into_iter().filter_map(named)
+    };
+    Setting::all().flat_map(of).collect()
+});
 
 /// `set-` `get-` と切り替え、配色ごとのコマンド。同じ名前のコマンドがほかにあれば、そちらを使う。
 pub(super) static COMMANDS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
     let named = |prefix: &str, name: &str| -> &'static str { format!("{prefix}{name}").leak() };
-    let mut commands =
-        vec![CommandSpec::new("default-theme", "Go back to the standard color theme", NONE, default_theme)];
+    let mut commands = vec![
+        CommandSpec::new("default-theme", "Go back to the standard color theme", NONE, default_theme),
+        CommandSpec::new("crt-effect-mode", "Toggle the CRT screen effect", NONE, toggle_crt),
+    ];
     for s in Setting::all() {
         let set = CommandSpec::new(named("set-", s.command), named("Set ", s.doc), NONE, set).args(VALUE);
         let get = CommandSpec::new(named("get-", s.command), named("Show ", s.doc), NONE, get);
         commands.extend([set, get]);
         commands.extend(s.toggles.iter().map(|t| CommandSpec::new(t, named("Toggle ", s.doc), NONE, toggle)));
     }
-    commands.extend(Theme::names().map(|name| {
-        CommandSpec::new(named(name, "-theme"), named("Use the color theme ", name), NONE, use_theme)
+    commands.extend(SHORTCUTS.iter().map(|(name, s, choice)| {
+        CommandSpec::new(name, format!("Set {} to {choice}", s.doc).leak(), NONE, choose)
     }));
     commands
 });
@@ -98,18 +109,26 @@ fn toggle(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
-fn use_theme(c: &mut Context<'_>) -> CommandResult {
-    let name = c.command.trim_end_matches("-theme").to_owned();
-    change_theme(c, name)
+fn choose(c: &mut Context<'_>) -> CommandResult {
+    let (_, s, choice) = SHORTCUTS.iter().find(|(name, ..)| *name == c.command).ok_or("No such setting")?;
+    change(c, s, choice);
+    Ok(())
 }
 
 fn default_theme(c: &mut Context<'_>) -> CommandResult {
-    change_theme(c, Settings::default().theme)
+    change(c, Setting::find(THEME).ok_or("No such setting")?, &Settings::default().theme);
+    Ok(())
 }
 
-fn change_theme(c: &mut Context<'_>, name: String) -> CommandResult {
-    let s = Setting::find(THEME).ok_or("No such setting")?;
-    c.echo(format!("{} set to {name}", s.label));
-    c.editor.change_setting(s, name.into());
+fn change(c: &mut Context<'_>, s: &'static Setting, value: &str) {
+    c.echo(format!("{} set to {value}", s.label));
+    c.editor.change_setting(s, value.into());
+}
+
+/// 今の見た目を逆にする。
+fn toggle_crt(c: &mut Context<'_>) -> CommandResult {
+    let settings = c.editor.settings();
+    let value = if settings.shows_crt(&settings.theme()) { "off" } else { "on" };
+    change(c, Setting::find(CRT).ok_or("No such setting")?, value);
     Ok(())
 }

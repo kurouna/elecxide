@@ -1059,6 +1059,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "effects"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "style",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4330,6 +4339,7 @@ name = "settings"
 version = "0.1.0"
 dependencies = [
  "constants",
+ "effects",
  "proptest",
  "serde_json",
  "style",
@@ -5108,6 +5118,7 @@ version = "0.1.0"
 dependencies = [
  "constants",
  "editor",
+ "effects",
  "futures-channel",
  "futures-util",
  "gpui",

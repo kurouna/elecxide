@@ -12,6 +12,7 @@ doctest = false
 [dependencies]
 constants.workspace = true
 editor.workspace = true
+effects.workspace = true
 futures-channel.workspace = true
 futures-util.workspace = true
 gpui.workspace = true

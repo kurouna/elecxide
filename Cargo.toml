@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 constants = { path = "crates/constants" }
+effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
 host = { path = "crates/host" }
 platform = { path = "crates/platform" }

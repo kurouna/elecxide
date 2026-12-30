@@ -37,6 +37,8 @@ const BUILT_IN: &[(&str, &str)] = built_in![
 pub struct Theme {
     parts: BTreeMap<Part, Color>,
     faces: BTreeMap<Face, Style>,
+    /// ブラウン管の画面をまねた配色。
+    pub is_crt: bool,
 }
 
 impl Theme {
@@ -59,6 +61,11 @@ impl Theme {
         let mut problems = Vec::new();
         if let Some(parent) = spec["extends"].as_str() {
             *self = Self::named(parent);
+        }
+        match &spec["crt"] {
+            Value::Null => {}
+            Value::Bool(on) => self.is_crt = *on,
+            _ => problems.push("invalid value: crt".into()),
         }
         for (name, value) in entries(&spec["ui"]) {
             match (Part::named(name), value.as_str().and_then(Color::parse)) {

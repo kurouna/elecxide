@@ -32,6 +32,7 @@ pub struct Frame {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WindowFrame {
     pub id: WindowId,
+    pub buffer: BufferId,
     pub is_active: bool,
     /// サイドバーの中身。
     pub is_panel: bool,
@@ -292,6 +293,7 @@ impl Editor {
         let labels = self.labels(id, buffer.text(), &rows);
         Some(WindowFrame {
             id,
+            buffer: view.buffer,
             is_active,
             is_panel: buffer.kind == BufferKind::Panel,
             rect,

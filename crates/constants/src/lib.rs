@@ -164,6 +164,33 @@ pub mod ui {
     pub const MIN_POPUP_WIDTH: f32 = 120.;
 }
 
+/// カーソルの点滅と演出。
+pub mod effects {
+    use std::time::Duration;
+
+    /// 動きを数える単位。画面の速さによらず同じ速さに見せる。
+    pub const TICK: Duration = Duration::from_nanos(16_666_667);
+    /// 点いている間と、消えている間。
+    pub const BLINK_HALF: Duration = Duration::from_millis(600);
+    /// これだけまたたいたら、点いたまま止まる。
+    pub const BLINK_COUNT: u32 = 10;
+    /// 滑らかに動くときの、着くまでの長さ。
+    pub const GLIDE: Duration = Duration::from_millis(90);
+    /// 1 度に出す粒の数。
+    pub const PARTICLES_MAX: usize = 250;
+    /// これより明るい地では、濃い色の粒にする。
+    pub const LIGHT_BACKGROUND: f32 = 0.5;
+    /// ブラウン管の走査線の濃さ。上げると、本文が読みにくくなる。
+    pub const CRT_SCANLINE: f32 = 0.14;
+    /// 周辺の暗がりの、縁での濃さ。角では 2 つ重なる。
+    pub const CRT_EDGE: f32 = 0.06;
+    /// 暗がりの幅。ウィンドウの幅と高さに対する割合。
+    pub const CRT_EDGE_WIDTH: f32 = 0.18;
+    pub const CAT_WIDTH: f32 = 56.;
+    /// 猫が、止まってから眠るまで。
+    pub const DOZE_AFTER: Duration = Duration::from_secs(180);
+}
+
 /// ファイル。
 pub mod files {
     use std::time::Duration;

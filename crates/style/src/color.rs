@@ -24,6 +24,22 @@ impl Color {
         [r, g, b]
     }
 
+    /// 濃さを `by` 倍にする。
+    pub fn faded(self, by: f32) -> Self {
+        let alpha = (self.0 & 0xFF) as f32 * by.clamp(0., 1.);
+        Self(self.0 & !0xFF | alpha.round() as u32)
+    }
+
+    /// 上に `over` を重ねた色。
+    pub fn under(self, over: Self) -> Self {
+        let alpha = (over.0 & 0xFF) as f32 / 255.;
+        let (below, above) = (self.0.to_be_bytes(), over.0.to_be_bytes());
+        let mix = |n: usize| {
+            (f32::from(below[n]) + (f32::from(above[n]) - f32::from(below[n])) * alpha).round() as u8
+        };
+        Self(u32::from_be_bytes([mix(0), mix(1), mix(2), below[3]]))
+    }
+
     /// 明るさ。黒が 0、白が 1。透けは見ない。
     pub fn luminance(self) -> f32 {
         let [r, g, b] = self.rgb().map(|c| {
