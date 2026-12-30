@@ -158,7 +158,7 @@ proptest! {
     #[test]
     fn random_keys_keep_the_editor_sound(
         keys in prop::collection::vec(0..KEYS.len() + 8, 0..120),
-        (line_wrapping, completion_preview, line_numbers): (bool, bool, bool),
+        (line_wrapping, completion_preview, line_numbers) in any::<(bool, bool, bool)>(),
         blocks in prop::collection::vec((0..5usize, any::<bool>()), 0..4),
     ) {
         let mut h = Harness::new("fn main() {\n    let 日本 = \"語\"; // |x\n}\n\n(a [b] c)\r\n");
