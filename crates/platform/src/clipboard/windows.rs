@@ -1,4 +1,5 @@
 use std::io;
+use std::ptr::NonNull;
 
 use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL};
 use windows_sys::Win32::System::DataExchange::{
@@ -30,23 +31,39 @@ impl Drop for Opened {
     }
 }
 
+/// 固定している間だけ、OS のメモリの中身に触れる。
+struct Locked {
+    memory: HGLOBAL,
+    start: NonNull<u16>,
+}
+
+impl Locked {
+    /// `memory` は、`Locked` より長く生きているもの。
+    fn new(memory: HGLOBAL) -> io::Result<Self> {
+        // SAFETY: 生きているメモリ。NULL なら NULL が返る。
+        let start = NonNull::new(unsafe { GlobalLock(memory) }.cast());
+        start.map(|start| Self { memory, start }).ok_or_else(io::Error::last_os_error)
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // SAFETY: 作るときに 1 度固定した。
+        unsafe { GlobalUnlock(self.memory) };
+    }
+}
+
 /// OS に渡せるメモリ。渡すまでは、こちらが放す。
 struct Memory(HGLOBAL);
 
 impl Memory {
     fn new(units: &[u16]) -> io::Result<Self> {
-        // SAFETY: 大きさは 0 でない。失敗は次で確かめる。
+        // SAFETY: 大きさは 0 でない。失敗すれば NULL が返り、固定できない。
         let memory = Self(unsafe { GlobalAlloc(GMEM_MOVEABLE, size_of_val(units)) });
-        // SAFETY: 今確保したもの。確保に失敗していれば NULL が返る。
-        let to = unsafe { GlobalLock(memory.0) }.cast::<u16>();
-        if to.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: `to` は `units` と同じ大きさで、重ならない。書き終えたら固定を外す。
-        unsafe {
-            to.copy_from_nonoverlapping(units.as_ptr(), units.len());
-            GlobalUnlock(memory.0);
-        }
+        let to = Locked::new(memory.0)?;
+        // SAFETY: `to` は `units` と同じ大きさで、重ならない。
+        unsafe { to.start.as_ptr().copy_from_nonoverlapping(units.as_ptr(), units.len()) };
+        drop(to);
         Ok(memory)
     }
 
@@ -77,27 +94,20 @@ pub fn clipboard_version() -> Option<u32> {
 
 /// 文字が無ければ `None`。
 pub fn read_clipboard() -> io::Result<Option<String>> {
+    let _opened = Opened::new()?;
+    // 開いてから確かめる。その前だと、間に別のアプリが文字でないものを写す
     // SAFETY: 番号を渡すだけ。
     if unsafe { IsClipboardFormatAvailable(TEXT) } == 0 {
         return Ok(None);
     }
-    let _opened = Opened::new()?;
-    // SAFETY: 開いている間は、OS の持つメモリが生きている。
+    // SAFETY: 開いている。返るメモリは OS のもので、閉じるまで生きている。
     let memory = unsafe { GetClipboardData(TEXT) };
-    // SAFETY: 上で得たもの。NULL なら NULL が返る。
-    let from = unsafe { GlobalLock(memory) }.cast::<u16>();
-    if from.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: 固定している間、OS の言う大きさまで読める。写してから固定を外す。
-    let text = unsafe {
-        let units = std::slice::from_raw_parts(from, GlobalSize(memory) / size_of::<u16>());
-        let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
-        let text = String::from_utf16_lossy(&units[..end]);
-        GlobalUnlock(memory);
-        text
-    };
-    Ok(Some(text))
+    let from = Locked::new(memory)?;
+    // SAFETY: 固定している間、OS の言う大きさまで読める。
+    let units =
+        unsafe { std::slice::from_raw_parts(from.start.as_ptr(), GlobalSize(memory) / size_of::<u16>()) };
+    let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
+    Ok(Some(String::from_utf16_lossy(&units[..end])))
 }
 
 /// 文字を入れ、入れた後の番号を返す。すぐに別のアプリが写していれば `None`。
@@ -124,7 +134,7 @@ pub fn write_clipboard(text: &str) -> io::Result<Option<u32>> {
 
 /// 自分が入れたことを示す形式。同じ名前なら、いつも同じ番号が返る。
 fn mark_format() -> io::Result<u32> {
-    let name: Vec<u16> = "gpuixzy\0".encode_utf16().collect();
+    let name: Vec<u16> = crate::APP_NAME.encode_utf16().chain([0]).collect();
     // SAFETY: 名前は NUL で終わり、呼び出しの間生きている。
     match unsafe { RegisterClipboardFormatW(name.as_ptr()) } {
         0 => Err(io::Error::last_os_error()),

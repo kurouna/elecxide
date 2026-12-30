@@ -1,11 +1,12 @@
 //! 本物のクリップボードには触らず、応答の遅い代わりのもので確かめる。
 
 use std::io;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use constants::clipboard::{FINISH_LIMIT, READ_LIMIT};
 use host::clipboard::{Board, Clipboard};
 
 #[derive(Default)]
@@ -16,6 +17,8 @@ struct Fake {
     /// この回数だけ、ほかのアプリが開いていて使えない。
     busy: AtomicU32,
     writes: AtomicU32,
+    /// 立っている間、応答しない。
+    stuck: AtomicBool,
 }
 
 impl Fake {
@@ -26,6 +29,9 @@ impl Fake {
 
     fn open(&self) -> io::Result<()> {
         thread::sleep(self.delay);
+        while self.stuck.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(5));
+        }
         let left = self.busy.load(Ordering::SeqCst);
         self.busy.store(left.saturating_sub(1), Ordering::SeqCst);
         if left > 0 { Err(io::Error::from(io::ErrorKind::PermissionDenied)) } else { Ok(()) }
@@ -111,4 +117,28 @@ fn a_failed_write_is_still_the_newest() {
     clipboard.write("new".into());
     assert_eq!(clipboard.read_others(), None);
     assert_eq!(finish(clipboard, &fake).as_deref(), Some("old"));
+}
+
+/// 前に写したアプリが応答しなければ、貼り付けも終了も、決めた時間で諦める。
+#[test]
+fn an_application_that_never_answers_is_not_waited_for_long() {
+    let fake = Arc::new(Fake { stuck: true.into(), ..Fake::default() });
+    fake.copied_elsewhere("theirs");
+    let clipboard = Clipboard::new(fake.clone());
+    let start = Instant::now();
+    assert_eq!(clipboard.read_others(), None);
+    let waited = start.elapsed();
+    assert!(waited >= READ_LIMIT && waited < crate::LIMIT, "{waited:?}");
+    // 応答があれば、次には読める
+    fake.stuck.store(false, Ordering::SeqCst);
+    assert_eq!(clipboard.read_others().as_deref(), Some("theirs"));
+
+    fake.stuck.store(true, Ordering::SeqCst);
+    clipboard.write("mine".into());
+    let start = Instant::now();
+    drop(clipboard);
+    let waited = start.elapsed();
+    assert!(waited >= FINISH_LIMIT && waited < crate::LIMIT, "{waited:?}");
+    assert_eq!(fake.text().as_deref(), Some("theirs"));
+    fake.stuck.store(false, Ordering::SeqCst);
 }
