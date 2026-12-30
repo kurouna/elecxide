@@ -461,10 +461,11 @@ pub mod preview {
     pub const MAX_DRAWING_ELEMENTS: usize = 1_000_000;
     /// SVG の中の参照の上限。ふつうは要素の数より少ない。
     pub const MAX_DRAWING_LINKS: usize = 4_000_000;
-    /// SVG を画素にする間に使えるスタック。ふつうの分と、いちばん深いものの分。
+    /// SVG を画素にする間に使えるスタック。深さによらない分と、1 段ごとの分。
     ///
-    /// 描く側は再帰でたどり、いちばん重い要素は 1 つで 4.5 KB 使う (開発用のビルドの実測)。使うまでメモリは減らない。
-    pub const DRAWING_STACK: usize = 4 * 1024 * 1024 + MAX_DRAWING_LEVELS * 16 * 1024;
+    /// 描く側は再帰でたどり、いちばん重い要素は 1 つで 4.5 KB 使う (開発用のビルドの実測)。
+    pub const DRAWING_STACK: usize = 4 * 1024 * 1024;
+    pub const DRAWING_STACK_PER_LEVEL: usize = 16 * 1024;
     /// 図に描ける、書かれたものの大きさ。
     pub const MAX_DIAGRAM_BYTES: usize = 64 * 1024;
     /// 1 つの図を描くのを待つ時間と、描く間に使えるスタック。

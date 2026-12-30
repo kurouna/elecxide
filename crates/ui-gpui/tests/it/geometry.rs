@@ -437,7 +437,7 @@ fn a_picture_is_placed_from_its_first_row() {
     let mut f = frame(None);
     let w = &mut f.windows[0];
     (w.edge, w.rect.x) = (6., 20.);
-    let format = PictureFormat::Svg;
+    let format = PictureFormat::Svg { levels: 1 };
     let source = PictureSource::Bytes(std::sync::Arc::from(&b""[..]));
     let picture = std::sync::Arc::new(Picture { format, source, width: 60., height: 90. });
     let at =

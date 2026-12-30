@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::thread;
 
-use constants::preview::{DRAWING_STACK, MAX_DRAWN_SIDE};
+use constants::preview::{DRAWING_STACK, DRAWING_STACK_PER_LEVEL, MAX_DRAWN_SIDE};
 use editor::{Frame, Picture, PictureFormat};
 use gpui::{DevicePixels, Image, ImageFormat, RenderImage, Size, SvgRenderer, SvgSize, size};
 use host::worker::preview::figures::load;
@@ -21,7 +21,7 @@ pub fn of(picture: &Arc<Picture>, width: f32, height: f32, scale: f32) -> Wanted
     let side = |side: f32| (side * scale).round().max(1.) as u32;
     let shown = (side(width), side(height));
     let (width, height) = match picture.format {
-        PictureFormat::Svg => (shown.0.min(MAX_DRAWN_SIDE), shown.1.min(MAX_DRAWN_SIDE)),
+        PictureFormat::Svg { .. } => (shown.0.min(MAX_DRAWN_SIDE), shown.1.min(MAX_DRAWN_SIDE)),
         _ => {
             let whole = (picture.width as u32, picture.height as u32);
             halved(whole, halvings(whole, shown))
@@ -31,14 +31,20 @@ pub fn of(picture: &Arc<Picture>, width: f32, height: f32, scale: f32) -> Wanted
 }
 
 /// スタックが溢れない所で描く。溢れると、編集器ごと終わる。深すぎるものは、[`Picture::read`] が断っている。
-fn draw(svg: &[u8], to: Size<DevicePixels>, renderer: &SvgRenderer) -> Option<Arc<RenderImage>> {
+fn draw(
+    svg: &[u8],
+    levels: usize,
+    to: Size<DevicePixels>,
+    renderer: &SvgRenderer,
+) -> Option<Arc<RenderImage>> {
+    let stack = DRAWING_STACK + levels * DRAWING_STACK_PER_LEVEL;
     thread::scope(|scope| {
         let work = || {
             let svg = renderer.parse_svg(svg).ok()?;
             renderer.render_parsed(&svg, SvgSize::ExactSize(to)).ok()
         };
         // 途中で止まっても、その絵が出ないだけにする
-        thread::Builder::new().stack_size(DRAWING_STACK).spawn_scoped(scope, work).ok()?.join().ok()?
+        thread::Builder::new().stack_size(stack).spawn_scoped(scope, work).ok()?.join().ok()?
     })
 }
 
@@ -50,9 +56,9 @@ pub fn make(want: &Wanted, renderer: SvgRenderer) -> Option<Arc<RenderImage>> {
         PictureFormat::Jpeg => ImageFormat::Jpeg,
         PictureFormat::Gif => ImageFormat::Gif,
         PictureFormat::Webp => ImageFormat::Webp,
-        PictureFormat::Svg => {
+        PictureFormat::Svg { levels } => {
             let to = size(DevicePixels(want.width as i32), DevicePixels(want.height as i32));
-            return draw(&bytes, to, &renderer);
+            return draw(&bytes, levels, to, &renderer);
         }
     };
     let whole = Image::from_bytes(format, bytes).to_image_data(renderer.clone()).ok()?;

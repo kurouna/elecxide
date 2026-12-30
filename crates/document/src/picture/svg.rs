@@ -2,18 +2,26 @@
 
 use constants::preview::MAX_DRAWING_DEPTH;
 
-use super::markup::{Attribute, Tag, each_tag};
+use super::markup::{Attribute, Piece, Tag, each_piece};
 use super::{depth, embedded};
 
-/// 描くだけで外のファイルに触らない SVG と、その大きさ。
+/// 描くだけで外のファイルに触らない SVG。
+pub(super) struct Drawing {
+    pub svg: String,
+    pub size: (f32, f32),
+    /// 描く側が再帰する深さ。
+    pub levels: usize,
+}
+
 ///
 /// 描く側 (usvg) が外を読みに行くのは、`<image>` と `<feImage>` の `href` だけ。そこに書かれた場所をそのまま開くので、
 /// `\\host\…` なら、開いただけで相手の PC に名乗ってしまう。そこには埋め込んだ写真だけを残し、ほかの要素にも、文書の中を指す
 /// `href` だけを残す。スタイルの `url(…)` と `@import`、`<!DOCTYPE … SYSTEM …>` は、描く側が読みに行かない。
-pub(super) fn read(svg: &str) -> Option<(String, (f32, f32))> {
+pub(super) fn read(svg: &str) -> Option<Drawing> {
     let (mut kept, mut from) = (String::with_capacity(svg.len()), 0);
     let (mut root, mut deepest) = (None, 0);
-    each_tag(svg, &mut |tag| {
+    each_piece(svg, &mut |piece| {
+        let Piece::Open(tag) = piece else { return };
         for Attribute { at, .. } in
             tag.attributes.iter().filter(|a| a.name == "href" && !is_inside(tag.name, a.value))
         {
@@ -24,8 +32,8 @@ pub(super) fn read(svg: &str) -> Option<(String, (f32, f32))> {
         root.get_or_insert_with(|| size(&tag));
     })?;
     kept.push_str(&svg[from..]);
-    let size = root.flatten().filter(|_| deepest <= MAX_DRAWING_DEPTH && depth::is_bounded(svg))?;
-    Some((kept, size))
+    let size = root.flatten().filter(|_| deepest <= MAX_DRAWING_DEPTH)?;
+    Some(Drawing { levels: depth::levels(svg)?, svg: kept, size })
 }
 
 /// 描いても、文書の外に触らない行き先か。
