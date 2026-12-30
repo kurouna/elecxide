@@ -97,10 +97,8 @@ fn only_the_model_and_the_mode_are_shown_and_the_mode_stays_longest() {
         right.into_iter().map(|s| s.text).collect::<Vec<_>>()
     };
     assert_eq!(shown(u8::MAX), ["The x", "The y", "Enter send"]);
-    assert_eq!(
-        (shown(3), shown(2)),
-        (vec!["The x".to_owned(), "The y".to_owned()], vec!["The y".to_owned()])
-    );
+    // 止め方や送り方は、モデルの名前より大事
+    assert_eq!((shown(3).join(" "), shown(2).join(" ")), ("The y Enter send".into(), "The y".into()));
     h.command("agent-set-option").type_text("EFFORT").keys("Enter").type_text("The y").keys("Enter");
     assert_eq!(told(&h), [Wish::Turn { knob: "effort".into(), value: "y".into() }], "ほかのものも選べる");
 }

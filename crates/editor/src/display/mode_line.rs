@@ -95,7 +95,7 @@ pub struct ModeLine {
     pub is_panel: bool,
     /// 出したままにするか。サイドバーのいちばん上のペインだけが持つ。
     pub pinned: Option<bool>,
-    /// ここで選べる設定の、今の値と、選ぶコマンド。狭ければ、最後のものを残して省く。
+    /// ここで選べる設定の、今の値と、選ぶコマンド。狭ければ、最後のものを残して、`actions` より先に省く。
     pub choices: Vec<(&'static str, String)>,
     /// 作って見せる一覧。文字コードや言語は意味が無いので出さない。
     pub is_list: bool,
@@ -143,10 +143,10 @@ impl ModeLine {
             Segment::new(rank, Tone::Quiet, text).after("  ").runs(command)
         };
         let last = self.choices.len().saturating_sub(1);
-        let rank_of = |i: usize| if i == last { rank::PLACE } else { rank::MODE };
+        let rank_of = |i: usize| if i == last { rank::PLACE } else { rank::CONTEXT };
         let mut right: Vec<_> =
             self.choices.iter().enumerate().map(|(i, c)| segment(rank_of(i), c)).collect();
-        right.extend(self.actions.iter().map(|a| segment(rank::CONTEXT, a)));
+        right.extend(self.actions.iter().map(|a| segment(rank::MODE, a)));
         if let Some(is_pinned) = self.pinned {
             let (pin, tone) = if is_pinned { ("pinned", Tone::Plain) } else { ("pin", Tone::Quiet) };
             right.push(Segment::new(rank::PLACE, tone, pin).after("  ").runs("panel-toggle-pin"));
