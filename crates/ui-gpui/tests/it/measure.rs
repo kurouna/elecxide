@@ -28,7 +28,7 @@ fn every_row_has_its_letters_on_the_same_line() {
             let whole = metrics(fonts, font_size);
             let arial = whole.of(&["Arial".to_owned()]);
             // 見出しの大きさでも
-            for m in [arial.scaled(1.5), arial, whole.scaled(1.3), whole] {
+            for m in [arial.scaled(1.5), arial.scaled(1.), whole.scaled(1.3), whole.scaled(1.)] {
                 let line_at = |text: &str| {
                     let shaped = m.shape(text, &[(text.len(), Style::default())], black());
                     let (ascent, descent) = (f32::from(shaped.ascent), f32::from(shaped.descent));

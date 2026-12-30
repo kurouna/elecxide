@@ -16,7 +16,7 @@ use gpui::{
 };
 use style::{Color, Face, Part, Style, Theme, segments};
 
-use crate::draw::measure::{Metrics, places};
+use crate::draw::measure::{Metrics, Shaper, places};
 use crate::layout::geometry::{CUT, Geometry, Piece, copy_label};
 
 #[derive(Clone)]
@@ -42,20 +42,20 @@ pub(crate) fn bounds(r: Rect) -> Bounds<Pixels> {
 
 /// 段の一部を組む。`styles` は段の全体のもので、返すのは一部の分の、描く文字の長さと見た目。
 fn shape(
-    metrics: &Metrics,
+    shaper: &Shaper,
     text: &str,
     part: Range<usize>,
     styles: &[(Range<usize>, Style)],
     color: Hsla,
 ) -> (ShapedLine, Vec<(usize, Style)>) {
-    let glyphs = metrics.glyphs(&text[part.clone()]);
+    let glyphs = shaper.glyphs(&text[part.clone()]);
     let runs = styles.iter().filter_map(|(at, style)| {
         let (start, end) = (at.start.max(part.start), at.end.min(part.end));
         let shown = |at: usize| glyphs.to_shown(at - part.start);
         (start < end).then(|| (shown(end) - shown(start), *style))
     });
     let runs: Vec<_> = runs.collect();
-    (metrics.shape(&glyphs.text, &runs, color), runs)
+    (shaper.shape(&glyphs.text, &runs, color), runs)
 }
 
 impl Painter {
@@ -312,11 +312,12 @@ impl Painter {
         let styles = segments(row.text.len(), &row.spans, &self.theme).into_iter();
         let styles: Vec<_> = styles.map(|(at, style)| (at, Style { color: None, ..style })).collect();
         let ink = hsla(self.theme.color(Part::Background));
-        let metrics = self.metrics.of(caret.fonts).scaled(row.arrangement.size);
+        let metrics = self.metrics.of(caret.fonts);
+        let shaper = metrics.scaled(row.arrangement.size);
         window.with_content_mask(Some(ContentMask { bounds: bounds(at) }), |window| {
             for (part, x) in row.arrangement.parts(row.text.len()) {
-                let shaped = shape(&metrics, &row.text, part, &styles, ink).0;
-                self.glyphs(&shaped, caret.x + x, caret.y + metrics.drop_of(&shaped), window, cx);
+                let shaped = shape(&shaper, &row.text, part, &styles, ink).0;
+                self.glyphs(&shaped, caret.x + x, caret.y + shaper.drop_of(&shaped), window, cx);
             }
         });
     }
@@ -324,11 +325,11 @@ impl Painter {
     fn row(&self, row: &Row, x: f32, y: f32, color: Color, window: &mut Window, cx: &mut App) {
         row.strokes.iter().for_each(|stroke| self.stroke(stroke, x, y, window));
         let segments = segments(row.text.len(), &row.spans, &self.theme);
-        let metrics = self.metrics.scaled(row.arrangement.size);
+        let shaper = self.metrics.scaled(row.arrangement.size);
         let mut end = x;
         for (part, left) in row.arrangement.parts(row.text.len()) {
             let x = x + left;
-            let (shaped, runs) = shape(&metrics, &row.text, part, &segments, hsla(color));
+            let (shaped, runs) = shape(&shaper, &row.text, part, &segments, hsla(color));
             // 字を飾るだけの段が多いので、要るときだけ求める
             let places = std::cell::LazyCell::new(|| places(&shaped));
             let mut start = 0;
@@ -341,7 +342,7 @@ impl Painter {
                 }
             }
             end = x + f32::from(shaped.width());
-            self.glyphs(&shaped, x, y + metrics.drop_of(&shaped), window, cx);
+            self.glyphs(&shaped, x, y + shaper.drop_of(&shaped), window, cx);
         }
         if row.region_continues
             && let Some(background) = self.theme.style(Face::Region).background

@@ -1,6 +1,7 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ops::Range;
+use std::ops::{Deref, Range};
 use std::rc::Rc;
 
 use constants::ui::{ADVANCE_CACHE_MAX, BORDER, LINE_HEIGHT};
@@ -16,9 +17,9 @@ use style::Style;
 use crate::layout::glyphs::Glyphs;
 use crate::layout::places::Places;
 
-/// 文字の組み方と、その実測。
+/// 文字の組み方。
 #[derive(Clone)]
-pub struct Metrics {
+pub struct Shaper {
     text_system: Rc<WindowTextSystem>,
     font: Font,
     font_size: Pixels,
@@ -26,6 +27,12 @@ pub struct Metrics {
     /// 先頭の書体の、文字の並ぶ線から上と下の高さ。どの段も、これだけの段の線にそろえる。
     reach: (f32, f32),
     tab_width: usize,
+}
+
+/// 文字の組み方と、その実測の控え。
+#[derive(Clone)]
+pub struct Metrics {
+    shaper: Shaper,
     /// 測ったことのある書記素の幅。写しどうしで共有する。
     advances: Rc<RefCell<HashMap<String, f32>>>,
     /// 入っている書体の名前。並べてある。
@@ -63,59 +70,23 @@ pub fn places(shaped: &ShapedLine) -> Places {
     Places::new(&shaped.text, shaped.width().into(), glyphs)
 }
 
-impl Metrics {
-    /// 設定の書体で組む。
-    pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
-        let font_size = settings.font_size as f32;
-        Self {
-            text_system,
-            font: font_of(&settings.fonts, &[], &installed),
-            font_size: px(font_size),
-            line_height: (font_size * LINE_HEIGHT).round(),
-            reach: (0., 0.),
-            tab_width: settings.tab_width,
-            advances: Rc::default(),
-            installed,
-            chosen: Rc::default(),
-            others: Rc::default(),
-        }
-        .with_reach()
-    }
-
+impl Shaper {
     fn with_reach(self) -> Self {
         // 書体そのものの寸法は、組んだ段の寸法と下の符号が違うので、実際に組んで測る
         let shaped = self.shape("0", &[(1, Style::default())], black());
         Self { reach: reach_of(&shaped), ..self }
     }
 
-    /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
-    pub fn of(&self, families: &[String]) -> Self {
-        if families.is_empty() || *self.chosen == *families {
-            return self.clone();
-        }
-        let make = || {
-            let font = font_of(families, &self.families(), &self.installed);
-            let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
-            Self { font, chosen, advances, others, ..self.clone() }.with_reach()
-        };
-        self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
-    }
-
     /// 大きさだけを替えたもの。段の高さは変えない。
-    pub fn scaled(&self, size: f32) -> Self {
+    ///
+    /// 段を描くたびに呼ぶ。組むだけで測らないので、実測の控えは持たせない。
+    pub fn scaled(&self, size: f32) -> Cow<'_, Self> {
         if size == 1. {
-            return self.clone();
+            return Cow::Borrowed(self);
         }
-        let (advances, others) = Default::default();
         // 書体の寸法は大きさに比例する。見出しを描くたびに測り直さない
         let reach = (self.reach.0 * size, self.reach.1 * size);
-        Self { font_size: self.font_size * size, reach, advances, others, ..self.clone() }
-    }
-
-    /// 使う順に並べた書体。
-    fn families(&self) -> Vec<String> {
-        let fallbacks = self.font.fallbacks.iter().flat_map(|f| f.fallback_list().iter().cloned());
-        [self.font.family.to_string()].into_iter().chain(fallbacks).collect()
+        Cow::Owned(Self { font_size: self.font_size * size, reach, ..self.clone() })
     }
 
     pub fn glyphs<'a>(&self, line: &'a str) -> Glyphs<'a> {
@@ -152,14 +123,59 @@ impl Metrics {
         baseline(self.reach, self.line_height) - baseline(reach_of(shaped), self.line_height)
     }
 
-    /// 同じ組み方か。
-    pub fn is(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.others, &other.others)
-    }
-
     /// 大きさだけを替えて、飾りなしで組む。
     pub fn shape_at(&self, font_size: Pixels, text: &str) -> ShapedLine {
         Self { font_size, ..self.clone() }.shape(text, &[(text.len(), Style::default())], black())
+    }
+}
+
+impl Deref for Metrics {
+    type Target = Shaper;
+
+    fn deref(&self) -> &Shaper {
+        &self.shaper
+    }
+}
+
+impl Metrics {
+    /// 設定の書体で組む。
+    pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
+        let font_size = settings.font_size as f32;
+        let shaper = Shaper {
+            text_system,
+            font: font_of(&settings.fonts, &[], &installed),
+            font_size: px(font_size),
+            line_height: (font_size * LINE_HEIGHT).round(),
+            reach: (0., 0.),
+            tab_width: settings.tab_width,
+        };
+        let (advances, chosen, others) = Default::default();
+        Self { shaper: shaper.with_reach(), advances, installed, chosen, others }
+    }
+
+    /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
+    pub fn of(&self, families: &[String]) -> Self {
+        if families.is_empty() || *self.chosen == *families {
+            return self.clone();
+        }
+        let make = || {
+            let font = font_of(families, &self.families(), &self.installed);
+            let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
+            let shaper = Shaper { font, ..self.shaper.clone() }.with_reach();
+            Self { shaper, chosen, advances, others, installed: self.installed.clone() }
+        };
+        self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
+    }
+
+    /// 使う順に並べた書体。
+    fn families(&self) -> Vec<String> {
+        let fallbacks = self.font.fallbacks.iter().flat_map(|f| f.fallback_list().iter().cloned());
+        [self.font.family.to_string()].into_iter().chain(fallbacks).collect()
+    }
+
+    /// 同じ組み方か。
+    pub fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.others, &other.others)
     }
 
     fn plain(&self, glyphs: &Glyphs<'_>) -> ShapedLine {

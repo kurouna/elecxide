@@ -124,7 +124,10 @@ impl Text {
     fn splice_near<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) {
         let (Some((first, _)), Some((last, _))) = (edits.first(), edits.last()) else { return };
         let whole = first.start..last.end;
-        let mut joined = String::with_capacity(whole.len());
+        // 消す分は要らない。離れた 1 か所だけの組なら、入れる分だけになる
+        let len: usize = edits.iter().map(|(_, with)| with.as_ref().len()).sum();
+        let gaps: usize = edits.windows(2).map(|w| w[1].0.start - w[0].0.end).sum();
+        let mut joined = String::with_capacity(len + gaps);
         let mut copied = whole.start;
         for (range, with) in edits {
             joined.extend(self.chunks(copied..range.start));
