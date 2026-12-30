@@ -3,7 +3,7 @@ use constants::ui::WINDOW_TITLE;
 use super::{INTERNAL, NONE, TRANSPARENT, prompt};
 use crate::command::{ArgSpec, CommandSpec};
 use crate::event::Effect;
-use crate::input::dispatch::Argument;
+use crate::input::argument::Argument;
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into())];
 
@@ -16,13 +16,13 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(COMMAND),
     CommandSpec::new("keyboard-quit", "Cancel the current operation", NONE, |c| {
         c.doc().clear_mark();
-        c.editor.macros.recording = None;
+        c.editor.keyboard.macros.cancel();
         Err("Quit".into())
     }),
     CommandSpec::new("universal-argument", "Give a number to the next command", TRANSPARENT, |c| {
         let argument = Argument::universal(c.prefix);
         c.echo(argument.label());
-        c.editor.argument = Some(argument);
+        c.editor.keyboard.argument = Some(argument);
         Ok(())
     }),
     CommandSpec::new("version", "Show the version", NONE, |c| {

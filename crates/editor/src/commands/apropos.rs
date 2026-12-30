@@ -12,6 +12,8 @@ use crate::editor::Editor;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};
 
+pub(super) const LAYER: Layer = Layer("apropos");
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("apropos-command", "List the commands matching some words", LISTS, |c| {
         let query = c.arg(0).to_owned();
@@ -33,7 +35,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 
 impl Editor {
     fn keys_of(&self, command: &str) -> Vec<String> {
-        self.keymaps.layer(Layer::Global).keys_of(command)
+        self.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(command)
     }
 }
 
@@ -77,6 +79,6 @@ fn list(c: &mut Context<'_>, title: &str, query: &str) -> CommandResult {
     }
     let count = if found.len() == 1 { "1 command".into() } else { format!("{} commands", found.len()) };
     c.echo(if query.is_empty() { count } else { format!("{count} matching \"{query}\"") });
-    c.editor.show_listing(title, Layer::Apropos, page);
+    c.editor.show_listing(title, LAYER, page);
     Ok(())
 }

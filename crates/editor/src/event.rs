@@ -106,7 +106,7 @@ pub enum Effect {
         value: Value,
     },
     ToggleInputMethod,
-    /// `after` だけ経ったら `HostEvent::Elapsed` を返す。
+    /// `after` だけ経ったら `Reply::Elapsed` を返す。
     Timer {
         request: Request,
         after: Duration,
@@ -149,8 +149,8 @@ pub struct FileList {
     pub root: PathBuf,
     /// `/` 区切りの、`root` からのパス。
     pub files: Vec<String>,
-    /// 最後なら、上限で止めたかどうか。
-    pub end: Option<bool>,
+    /// 上限で止めた。
+    pub is_cut: bool,
 }
 
 /// 1 つのファイルの一致。
@@ -283,6 +283,19 @@ pub struct DirEntry {
     pub is_dir: bool,
 }
 
+/// 裏の仕事の結果。何度かに分けて届くことがある。
+#[derive(Clone, Debug)]
+pub enum Reply {
+    /// `Task::ListFiles` で見つけた分。
+    Files(FileList),
+    /// `Task::Grep` で見つけた分。
+    Matches(Vec<FileMatches>),
+    /// `Task::Grep` のまとめ。
+    Searched(SearchSummary),
+    /// `Effect::Timer` の時間が来た。
+    Elapsed,
+}
+
 #[derive(Clone, Debug)]
 pub enum HostEvent {
     Opened(Request, Result<LoadedFile, OpenError>),
@@ -297,14 +310,12 @@ pub enum HostEvent {
         language: &'static str,
         spans: Vec<(Range<usize>, Face)>,
     },
-    /// `Task::ListFiles` で見つけた分。
-    Files(Request, FileList),
-    /// `Task::Grep` で見つけた分。
-    Matches(Request, Vec<FileMatches>),
-    /// `Task::Grep` が終わった。
-    Searched(Request, SearchSummary),
-    /// `Effect::Timer` の時間が来た。
-    Elapsed(Request),
+    /// 裏の仕事からの返事。`done` なら、これが最後。
+    Reply {
+        request: Request,
+        reply: Reply,
+        done: bool,
+    },
     /// 拡張や AI エージェントからの編集。
     Edits(Edits),
     Message(String),

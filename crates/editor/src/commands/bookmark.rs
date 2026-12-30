@@ -11,6 +11,8 @@ use crate::input::completion;
 use crate::input::keymap::Layer;
 use crate::model::listing::{Page, Target};
 
+pub(super) const LAYER: Layer = Layer("bookmarks");
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("recentf-open-files", "Open a recent file", NONE, |c| {
         let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
@@ -44,14 +46,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         mark(c, &path, false);
         let message = c.editor.message().map(str::to_owned);
         if c.editor.memory.bookmarks.is_empty() {
-            c.editor.show_listing(TITLE, Layer::Bookmarks, Page::default());
+            c.editor.show_listing(TITLE, LAYER, Page::default());
         } else {
             list(c)?;
         }
         let mut doc = c.doc();
         let at = doc.text().line_start(line.min(doc.text().line_count() - 1));
         doc.set_cursor(at);
-        c.editor.echo = message;
+        c.editor.notes.echo = message;
         Ok(())
     }),
 ];
@@ -93,6 +95,6 @@ fn list(c: &mut Context<'_>) -> CommandResult {
             Some(Target::File { path, spot: None }),
         );
     }
-    c.editor.show_listing(TITLE, Layer::Bookmarks, page);
+    c.editor.show_listing(TITLE, LAYER, page);
     Ok(())
 }

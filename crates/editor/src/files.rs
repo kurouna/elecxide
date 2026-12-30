@@ -1,5 +1,6 @@
 //! 開く・保存・終了の進行。実際の読み書きは `Effect` で頼み、返事を `HostEvent` で受け取る。
 
+use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -74,6 +75,49 @@ pub(crate) struct Saving {
     again: bool,
 }
 
+/// 進行中の読み書き。
+#[derive(Debug, Default)]
+pub(crate) struct Files {
+    opening: Option<Opening>,
+    saving: Vec<Saving>,
+    /// 名前を変えている途中のバッファ。
+    renaming: Vec<(Request, BufferId)>,
+    /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
+    conflicts: VecDeque<(BufferId, PathBuf)>,
+    /// 書き終わるのを待って終了する。
+    quitting: bool,
+}
+
+impl Files {
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    pub fn conflict(&self) -> Option<&Path> {
+        self.conflicts.front().map(|(_, path)| path.as_path())
+    }
+
+    pub fn take_conflict(&mut self) -> Option<(BufferId, PathBuf)> {
+        self.conflicts.pop_front()
+    }
+
+    /// 書き終わったら終える。
+    pub fn quit(&mut self) {
+        self.quitting = true;
+    }
+
+    pub fn cancel_quit(&mut self) {
+        self.quitting = false;
+    }
+
+    /// 終えてよくなった。1 度だけ真を返す。
+    pub fn take_quit(&mut self) -> bool {
+        let is_ready = self.quitting && self.saving.is_empty() && self.renaming.is_empty();
+        self.quitting &= !is_ready;
+        is_ready
+    }
+}
+
 impl Editor {
     /// ファイルを開く。もう開いていれば、そのバッファを表示する。
     pub fn open(&mut self, path: impl Into<PathBuf>) {
@@ -87,20 +131,17 @@ impl Editor {
     }
 
     pub(crate) fn buffer_visiting(&self, path: &Path) -> Option<BufferId> {
-        self.buffers
-            .iter()
-            .find(|(_, b)| b.path.as_deref().is_some_and(|p| paths::same_file(p, path, &self.env)))
-            .map(|(id, _)| *id)
+        self.buffers.find(|b| b.path.as_deref().is_some_and(|p| paths::same_file(p, path, &self.env)))
     }
 
     pub(crate) fn start_opening(&mut self, plan: OpenPlan) {
-        if self.opening.is_some() {
-            return self.steps.push_back(Step::Open(plan));
+        if self.files.opening.is_some() {
+            return self.keyboard.steps.push_back(Step::Open(plan));
         }
         if let &OpenUse::Visit { read_only, pane, ref spot } = &plan.usage
             && let Some(id) = self.buffer_visiting(&plan.path)
         {
-            if read_only && let Some(buffer) = self.buffers.get_mut(&id) {
+            if read_only && let Some(buffer) = self.buffers.get_mut(id) {
                 buffer.read_only = true;
             }
             return self.visit(id, pane, spot.as_ref());
@@ -108,13 +149,13 @@ impl Editor {
         let request = self.request();
         self.echo(format!("Opening {}…", plan.path.display()));
         self.effects.push(Effect::Open { request, path: plan.path.clone() });
-        self.opening = Some(Opening { request, plan });
+        self.files.opening = Some(Opening { request, plan });
     }
 
     pub(crate) fn cancel_opening(&mut self) {
-        self.opening = None;
-        self.steps.clear();
-        self.cancel_keys();
+        self.files.opening = None;
+        self.keyboard.steps.clear();
+        self.keyboard.cancel();
         self.echo("Quit");
     }
 
@@ -155,8 +196,8 @@ impl Editor {
         doc.push_mark();
         doc.set_cursor(at);
         let locus = doc.buffer.span(found);
-        self.locus = Some((id, locus));
-        self.reveals.push(self.windows.active());
+        self.display.locus = Some((id, locus));
+        self.display.reveals.push(self.windows.active());
     }
 
     /// そのバッファを見せるペインを選ぶ。もう見せているペイン、別のペイン、無ければ下に分けたペイン。
@@ -187,20 +228,20 @@ impl Editor {
     pub(crate) fn host_event(&mut self, event: HostEvent, host: &mut dyn Host) {
         match event {
             HostEvent::Opened(request, result) => {
-                if let Some(opening) = self.opening.take_if(|o| o.request == request) {
-                    self.reveal = true;
+                if let Some(opening) = self.files.opening.take_if(|o| o.request == request) {
+                    self.display.reveal = true;
                     self.opened(opening.plan, result);
                 }
             }
             HostEvent::Saved(request, result) => {
-                if let Some(at) = self.saving.iter().position(|s| s.request == request) {
-                    let saving = self.saving.remove(at);
+                if let Some(at) = self.files.saving.iter().position(|s| s.request == request) {
+                    let saving = self.files.saving.remove(at);
                     self.saved(saving, result);
                 }
             }
             HostEvent::Renamed(request, result) => {
-                if let Some(at) = self.renaming.iter().position(|(r, _)| *r == request) {
-                    let (_, id) = self.renaming.remove(at);
+                if let Some(at) = self.files.renaming.iter().position(|(r, _)| *r == request) {
+                    let (_, id) = self.files.renaming.remove(at);
                     self.renamed(id, result);
                 }
             }
@@ -214,8 +255,8 @@ impl Editor {
                 }
             }
             HostEvent::Highlighted { buffer, seq, language, spans } => {
-                if self.buffers.get(&buffer).is_some_and(|b| b.language.name == language) {
-                    self.highlights.insert(buffer, Highlights::new(seq, spans));
+                if let Some(buffer) = self.buffers.get_mut(buffer).filter(|b| b.language.name == language) {
+                    buffer.highlights = Highlights::new(seq, spans);
                 }
             }
             HostEvent::Edits(edits) => {
@@ -223,15 +264,12 @@ impl Editor {
                     self.fail(reason);
                 }
             }
-            HostEvent::Files(request, list) => self.files_found(request, list),
-            HostEvent::Matches(request, files) => self.matches_found(request, files),
-            HostEvent::Searched(request, summary) => self.searched(request, &summary),
-            HostEvent::Elapsed(request) => self.paused(request, host),
+            HostEvent::Reply { request, reply, done } => self.answered(request, reply, done, host),
             HostEvent::Message(message) => self.echo(message),
             HostEvent::CloseRequested => {
                 self.close_minibuffer();
                 self.finish_mode();
-                self.cancel_keys();
+                self.keyboard.cancel();
                 if let Some(quit) = self.catalog.get("quit") {
                     self.run(quit, None, Vec::new(), host);
                 }
@@ -242,7 +280,7 @@ impl Editor {
     // --- 開く ---
 
     fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
-        self.echo = None;
+        self.notes.echo = None;
         let shown = plan.path.display().to_string();
         let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),
@@ -274,7 +312,7 @@ impl Editor {
         let encoding = loaded.as_ref().map_or(UTF8.into(), |l| l.encoding.clone());
         let mut buffer = Buffer::new("", content, encoding, self.env.line_ending, self.options.max_undo);
         buffer.set_path(path.to_owned());
-        buffer.name = self.unique_name(&buffer.name, None);
+        buffer.name = self.buffers.unique_name(&buffer.name, None);
         buffer.read_only = read_only;
         if let Some(loaded) = loaded {
             buffer.stamp = Some(loaded.stamp);
@@ -291,20 +329,19 @@ impl Editor {
         }
         if is_new {
             self.echo("(New file)");
-        } else if is_mixed && self.echo.is_none() {
+        } else if is_mixed && self.notes.echo.is_none() {
             self.echo(mixed(buffer.line_ending));
         }
-        self.add_buffer(buffer)
+        self.buffers.add(buffer)
     }
 
     fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
         let max_undo = self.options.max_undo;
-        let Some(buffer) = self.buffers.get_mut(&id) else { return };
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
         let is_mixed = LineEnding::is_mixed(&loaded.content);
         buffer.reset(loaded.content, loaded.encoding, max_undo);
         buffer.stamp = Some(loaded.stamp);
         buffer.read_only = loaded.read_only || loaded.lossy;
-        self.highlights.remove(&id);
         let ending = buffer.line_ending;
         self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
     }
@@ -313,14 +350,14 @@ impl Editor {
 
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
     pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, overwrite: bool) {
-        if self.renaming.iter().any(|(_, b)| *b == id) {
+        if self.files.renaming.iter().any(|(_, b)| *b == id) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
-            self.quitting = false;
+            self.files.quitting = false;
             return self.echo("Not saved: the file is being renamed");
         }
         let request = self.request();
-        let Some(buffer) = self.buffers.get_mut(&id) else { return };
-        if let Some(saving) = self.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
             saving.again = true;
             return;
         }
@@ -338,7 +375,7 @@ impl Editor {
             guard,
         };
         self.effects.push(Effect::Save(request, save));
-        self.saving.push(Saving { request, buffer: id, path, point, again: false });
+        self.files.saving.push(Saving { request, buffer: id, path, point, again: false });
     }
 
     fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>) {
@@ -346,10 +383,10 @@ impl Editor {
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
-                if self.buffers.get(&id).is_some_and(|b| b.path.as_ref() != Some(&path)) {
+                if self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path)) {
                     self.set_path(id, path.clone());
                 }
-                if let Some(buffer) = self.buffers.get_mut(&id) {
+                if let Some(buffer) = self.buffers.get_mut(id) {
                     buffer.stamp = Some(file.stamp);
                     buffer.mark_saved(point);
                 }
@@ -360,27 +397,26 @@ impl Editor {
                 return self.echo(format!("Wrote {shown}"));
             }
             Err(SaveError::Conflict) => {
-                self.quitting = false;
-                return self.conflicts.push_back((id, path));
+                self.files.quitting = false;
+                return self.files.conflicts.push_back((id, path));
             }
             Err(SaveError::Unencodable(chars)) => {
-                let encoding = self.buffers.get(&id).map_or("", |b| b.encoding.as_str());
+                let encoding = self.buffers.get(id).map_or("", |b| b.encoding.as_str());
                 let chars: String = chars.into_iter().collect();
                 format!("{encoding} cannot encode {chars} (M-x set-encoding)")
             }
             Err(SaveError::Other(reason)) => reason,
         };
-        self.quitting = false;
+        self.files.quitting = false;
         self.echo(format!("Not saved: {shown}: {reason}"));
     }
 
     fn set_path(&mut self, id: BufferId, path: PathBuf) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let name = self.unique_name(&name, Some(id));
-        if let Some(buffer) = self.buffers.get_mut(&id) {
+        let name = self.buffers.unique_name(&name, Some(id));
+        if let Some(buffer) = self.buffers.get_mut(id) {
             buffer.set_path(path);
             buffer.name = name;
-            self.highlights.remove(&id);
         }
     }
 
@@ -389,7 +425,7 @@ impl Editor {
     pub(crate) fn rename(&mut self, id: BufferId, from: PathBuf, to: PathBuf) {
         let request = self.request();
         self.effects.push(Effect::Rename { request, from, to });
-        self.renaming.push((request, id));
+        self.files.renaming.push((request, id));
     }
 
     fn renamed(&mut self, id: BufferId, result: Result<Renamed, String>) {
@@ -405,15 +441,16 @@ impl Editor {
 
     /// 今のバッファを保存する先。別の名前で保存している途中なら、その新しい名前。
     pub(crate) fn destination(&self, id: BufferId) -> Option<PathBuf> {
-        let saving = self.saving.iter().rev().find(|s| s.buffer == id).map(|s| s.path.clone());
-        saving.or_else(|| self.buffers.get(&id)?.path.clone())
+        let saving = self.files.saving.iter().rev().find(|s| s.buffer == id).map(|s| s.path.clone());
+        saving.or_else(|| self.buffers.get(id)?.path.clone())
     }
 
     /// 上書きしてよいか尋ねる。ほかのことを打っている間は待つ。
     pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
-        let is_free = self.mode.is_edit() && self.pending.is_empty() && self.steps.is_empty();
+        let is_free =
+            self.mode.is_edit() && self.keyboard.pending.is_empty() && self.keyboard.steps.is_empty();
         if is_free
-            && !self.conflicts.is_empty()
+            && !self.files.conflicts.is_empty()
             && let Some(command) = self.catalog.get("overwrite-changed-file")
         {
             self.run(command, None, Vec::new(), host);
@@ -422,23 +459,23 @@ impl Editor {
 
     /// 未保存のバッファ。
     pub(crate) fn modified(&self) -> Vec<BufferId> {
-        self.buffers.iter().filter(|(_, b)| b.is_modified()).map(|(id, _)| *id).collect()
+        self.buffers.iter().filter(|(_, b)| b.is_modified()).map(|(id, _)| id).collect()
     }
 
     /// 書き換えたバッファの名前を、尋ねる文に入れる形で返す。
     pub(crate) fn modified_names(&self) -> String {
-        let names: Vec<_> = self.modified().iter().map(|id| self.buffers[id].name.clone()).collect();
+        let names: Vec<_> = self.modified().iter().map(|id| self.buffers[*id].name.clone()).collect();
         names.join(", ")
     }
 
     /// 未保存のバッファをすべて保存する。ファイルの無いバッファがあれば、どれも保存しない。
     pub(crate) fn save_modified(&mut self) -> Result<usize, String> {
         let modified = self.modified();
-        if let Some(b) = modified.iter().map(|id| &self.buffers[id]).find(|b| b.path.is_none()) {
+        if let Some(b) = modified.iter().map(|id| &self.buffers[*id]).find(|b| b.path.is_none()) {
             return Err(format!("{} has no file; save it with C-x C-w first", b.name));
         }
         for id in &modified {
-            if let Some(path) = self.buffers[id].path.clone() {
+            if let Some(path) = self.buffers[*id].path.clone() {
                 self.save(*id, path, false);
             }
         }

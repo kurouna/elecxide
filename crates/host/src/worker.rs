@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use constants::files::EXIT_TIMEOUT;
-use editor::{FileList, HostEvent, Request, SaveRequest, Task};
+use editor::{FileList, HostEvent, Reply, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
@@ -87,20 +87,20 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
 
 fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEvent>, wake: &Wake) {
     // 相手がもういなければ、読む人のいない結果になるだけ
-    let send = |event| {
-        let _ = events.send(event);
+    let send = |reply, done| {
+        let _ = events.send(HostEvent::Reply { request, reply, done });
         wake();
     };
     match task {
         Task::ListFiles { dir } => {
             let root = search::project_root(dir);
-            let list = |files, end| HostEvent::Files(request, FileList { root: root.clone(), files, end });
-            let is_cut = search::list_files(&root, stop, |files| send(list(files, None)));
-            send(list(Vec::new(), Some(is_cut)));
+            let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });
+            let is_cut = search::list_files(&root, stop, |files| send(list(files, false), false));
+            send(list(Vec::new(), is_cut), true);
         }
         Task::Grep(query) => {
-            let summary = search::grep(query, stop, |files| send(HostEvent::Matches(request, files)));
-            send(HostEvent::Searched(request, summary));
+            let summary = search::grep(query, stop, |files| send(Reply::Matches(files), false));
+            send(Reply::Searched(summary), true);
         }
     }
 }

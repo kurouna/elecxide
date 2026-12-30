@@ -52,6 +52,8 @@ pub struct CommandSpec {
     /// 実行できない理由があれば、引数を尋ねる前に断る。
     pub(crate) requires: fn(&Editor) -> CommandResult,
     pub(crate) run: fn(&mut Context<'_>) -> CommandResult,
+    /// 尋ねている途中でやめたときの後始末。
+    pub(crate) aborted: fn(&mut Editor),
 }
 
 impl CommandSpec {
@@ -61,7 +63,7 @@ impl CommandSpec {
         traits: Traits,
         run: fn(&mut Context<'_>) -> CommandResult,
     ) -> Self {
-        Self { name, doc, traits, args: &[], requires: |_| Ok(()), run }
+        Self { name, doc, traits, args: &[], requires: |_| Ok(()), run, aborted: |_| {} }
     }
 
     pub(crate) const fn args(mut self, args: &'static [ArgSpec]) -> Self {
@@ -71,6 +73,11 @@ impl CommandSpec {
 
     pub(crate) const fn requires(mut self, requires: fn(&Editor) -> CommandResult) -> Self {
         self.requires = requires;
+        self
+    }
+
+    pub(crate) const fn aborted(mut self, aborted: fn(&mut Editor)) -> Self {
+        self.aborted = aborted;
         self
     }
 }

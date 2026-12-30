@@ -8,7 +8,7 @@ mod dabbrev;
 mod edit;
 mod file;
 mod fill;
-pub(crate) mod grep;
+mod grep;
 mod indent;
 mod jump;
 mod kill;
@@ -20,7 +20,7 @@ mod minibuffer;
 mod misc;
 mod motion;
 mod occur;
-pub(crate) mod project;
+mod project;
 mod prompt;
 mod rectangle;
 mod register;
@@ -31,13 +31,13 @@ mod typing;
 mod window;
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 use crate::command::{CommandSpec, Traits};
 use crate::input::key::{Chord, Key};
+use crate::input::keymap::Layer;
+use crate::model::buffer::BufferId;
 
-pub(crate) use dabbrev::Dabbrev;
-pub(crate) use kill::Yank;
-pub(crate) use register::Register;
 pub(crate) use typing::SELF_INSERT;
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
@@ -85,6 +85,45 @@ const BUILT_IN: &[&[CommandSpec]] = &[
     macros::COMMANDS,
     minibuffer::COMMANDS,
     misc::COMMANDS,
+];
+
+/// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
+#[derive(Debug, Default)]
+pub(crate) struct Features {
+    dabbrev: Option<dabbrev::Dabbrev>,
+    /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
+    expanded: Vec<Range<usize>>,
+    grep: grep::Grep,
+    /// 前に検索した文字と、正規表現か。
+    last_search: (String, bool),
+    project: project::Project,
+    registers: register::Registers,
+    /// `next-error` がたどる一覧。
+    results: Option<BufferId>,
+    yank: Option<kill::Yank>,
+}
+
+impl Features {
+    /// 消えたバッファについて覚えていたことを捨てる。
+    pub fn forget(&mut self, id: BufferId) {
+        self.registers.forget(id);
+        self.results.take_if(|r| *r == id);
+    }
+}
+
+/// キーの層のすべて。標準の割り当てと名前が合うかを確かめるのに使う。
+pub const LAYERS: &[Layer] = &[
+    Layer::GLOBAL,
+    Layer::MINIBUFFER,
+    Layer::SEARCH,
+    Layer::REPLACE,
+    Layer::JUMP,
+    apropos::LAYER,
+    bookmark::LAYER,
+    buffer_menu::LAYER,
+    grep::LAYER,
+    indent::LAYER,
+    occur::LAYER,
 ];
 
 /// 名前からコマンドを引く表。拡張のコマンドも同じ表に入る。

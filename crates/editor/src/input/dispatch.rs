@@ -36,50 +36,6 @@ pub(crate) enum Step {
     },
 }
 
-/// 組み立て中の前置引数。
-#[derive(Clone, Debug)]
-pub(crate) struct Argument {
-    base: Prefix,
-    digits: String,
-    /// 数を打ち終えた (`C-u 4 C-u`)。次の数字は文字として扱う。
-    closed: bool,
-}
-
-impl Argument {
-    /// `C-u` を押した。押すたびに 4 倍、数を打った後なら数を確定する。
-    pub fn universal(previous: Option<Prefix>) -> Self {
-        let (base, closed) = match previous {
-            None => (Prefix::Universal(4), false),
-            Some(Prefix::Universal(n)) => (Prefix::Universal(n.saturating_mul(4)), false),
-            Some(number) => (number, true),
-        };
-        Self { base, digits: String::new(), closed }
-    }
-
-    fn push(&mut self, c: char) -> bool {
-        let accepted = !self.closed && (c.is_ascii_digit() || c == '-' && self.digits.is_empty());
-        if accepted {
-            self.digits.push(c);
-        }
-        accepted
-    }
-
-    pub fn prefix(&self) -> Prefix {
-        match self.digits.as_str() {
-            "" => self.base,
-            "-" => Prefix::Number(-1),
-            digits => Prefix::Number(digits.parse().unwrap_or(i64::MAX)),
-        }
-    }
-
-    pub fn label(&self) -> String {
-        match (self.digits.as_str(), self.base) {
-            ("", Prefix::Universal(n) | Prefix::Number(n)) => format!("C-u {n}"),
-            (digits, _) => format!("C-u {digits}"),
-        }
-    }
-}
-
 impl Editor {
     /// 入力を 1 つ処理する。印字できるキーに割り当てが無ければ `Handled::No` を返すので、
     /// 呼び出し側は続けて `Input::Text` を渡す。
@@ -91,8 +47,8 @@ impl Editor {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
                 let was_visible = self
                     .with_rows(self.windows.active(), host, |r, view| display::is_cursor_visible(r, view));
-                self.viewport = Viewport { width, height, line_height: line_height.max(1.) };
-                self.reveal |= was_visible.unwrap_or(true);
+                self.display.viewport = Viewport { width, height, line_height: line_height.max(1.) };
+                self.display.reveal |= was_visible.unwrap_or(true);
             }
             Input::Scroll { window, rows: n } => {
                 _ = self.with_rows(window, host, |rows, view| {
@@ -102,11 +58,13 @@ impl Editor {
             Input::ScrollTo { window, progress } => {
                 self.with_rows(window, host, |rows, view| display::set_progress(rows, view, progress));
             }
-            Input::Key(chord) if self.opening.is_some() && chord == commands::QUIT_KEY => {
+            Input::Key(chord) if self.files.is_opening() && chord == commands::QUIT_KEY => {
                 self.cancel_opening()
             }
-            Input::Key(chord) if self.opening.is_some() && chord.printable().is_some() => return Handled::No,
-            input if self.opening.is_some() => self.steps.push_back(Step::Typed(input)),
+            Input::Key(chord) if self.files.is_opening() && chord.printable().is_some() => {
+                return Handled::No;
+            }
+            input if self.files.is_opening() => self.keyboard.steps.push_back(Step::Typed(input)),
             input => handled = self.typed(input, host),
         }
         self.drain(host);
@@ -122,7 +80,7 @@ impl Editor {
         args: Vec<String>,
         host: &mut dyn Host,
     ) -> Outcome {
-        (self.echo, self.failure) = (None, None);
+        (self.notes.echo, self.notes.failure) = (None, None);
         match self.catalog.get(name) {
             Some(spec) => match self.checked(spec, prefix, args) {
                 Ok(args) => self.run(spec, prefix, args, host),
@@ -132,13 +90,13 @@ impl Editor {
         }
         self.drain(host);
         self.settle(host);
-        if let Some(reason) = self.failure.take() {
+        if let Some(reason) = self.notes.failure.take() {
             return Outcome::Failed(reason);
         }
         match self.mode.prompt() {
             Some(mb) => Outcome::Asking(mb.label.clone()),
-            None if self.opening.is_some() => Outcome::Working,
-            None => Outcome::Done(self.echo.clone()),
+            None if self.files.is_opening() => Outcome::Working,
+            None => Outcome::Done(self.notes.echo.clone()),
         }
     }
 
@@ -150,7 +108,7 @@ impl Editor {
             doc.set_mark(mark);
         }
         doc.set_cursor(cursor);
-        self.reveal = true;
+        self.display.reveal = true;
         self.settle(host);
     }
 
@@ -158,16 +116,16 @@ impl Editor {
     pub fn accepts_text(&self) -> bool {
         let asks_for_a_key =
             self.mode.prompt().is_some_and(|mb| matches!(mb.spec().source, Source::Key | Source::Choice(_)));
-        self.pending.is_empty()
+        self.keyboard.pending.is_empty()
             && !matches!(self.mode, Mode::Replace(_) | Mode::Jump(_))
-            && self.argument.is_none()
-            && self.quoting.is_none()
+            && self.keyboard.argument.is_none()
+            && self.keyboard.quoting.is_none()
             && !asks_for_a_key
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
-        while self.opening.is_none()
-            && let Some(step) = self.steps.pop_front()
+        while !self.files.is_opening()
+            && let Some(step) = self.keyboard.steps.pop_front()
         {
             match step {
                 Step::Input(input) => _ = self.step(input, host),
@@ -175,7 +133,7 @@ impl Editor {
                 Step::Open(plan) => self.start_opening(plan),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd { buffer, first } => {
-                    if let Some(buffer) = self.buffers.get_mut(&buffer) {
+                    if let Some(buffer) = self.buffers.get_mut(buffer) {
                         buffer.history.merge_since(first);
                     }
                 }
@@ -185,30 +143,23 @@ impl Editor {
         }
     }
 
-    /// 開いている本文の合計。
-    pub(crate) fn text_bytes(&self) -> usize {
-        self.buffers.values().map(|b| b.text().len()).sum()
-    }
-
     /// 1 回分を積む。残りは打ち終えてから積むので、回数が多くても溜まらない。
     fn replay_macro(&mut self, times: i64, limit: usize) {
         if times < 1 {
             return;
         }
-        if self.text_bytes() > limit {
+        if self.buffers.total_bytes() > limit {
             return self.echo(format!("Macro stopped: it added over {MAX_REPEAT_BYTES} bytes"));
         }
-        self.steps.push_front(Step::Macro { times: times - 1, limit });
-        for input in self.macros.last.iter().rev() {
-            self.steps.push_front(Step::Input(input.clone()));
+        self.keyboard.steps.push_front(Step::Macro { times: times - 1, limit });
+        for input in self.keyboard.macros.last().iter().rev() {
+            self.keyboard.steps.push_front(Step::Input(input.clone()));
         }
     }
 
     /// 使う人の入力。マクロの再生と違って、記録する。
     fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
-        if let Some(recording) = &mut self.macros.recording {
-            recording.push(input.clone());
-        }
+        self.keyboard.macros.record(input.clone());
         self.step(input, host)
     }
 
@@ -224,17 +175,17 @@ impl Editor {
     }
 
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {
-        self.reveal = true;
+        self.display.reveal = true;
         match input {
             Input::Key(chord) => {
-                self.grab = None;
+                self.keyboard.grab = None;
                 return self.key(chord, host);
             }
             Input::Text(s) => {
-                self.grab = None;
+                self.keyboard.grab = None;
                 self.text(&s, host);
             }
-            Input::Preedit(preedit) => self.preedit = preedit,
+            Input::Preedit(preedit) => self.keyboard.preedit = preedit,
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
             // 残りは `handle` が受ける
@@ -248,9 +199,9 @@ impl Editor {
         self.ask_about_conflicts(host);
         self.follow_edits();
         // ペインを移っただけのときも、使ったことになる
-        self.touch(self.view().buffer);
+        self.buffers.touch(self.view().buffer);
         self.refresh_minibuffer();
-        if std::mem::take(&mut self.reveal) {
+        if std::mem::take(&mut self.display.reveal) {
             let composing = self.composing().to_owned();
             self.with_rows(self.windows.active(), host, |rows, view| {
                 // 変換中の文字で伸びる段も見せる
@@ -260,12 +211,11 @@ impl Editor {
                 display::reveal_cursor(rows, view, below);
             });
         }
-        for window in std::mem::take(&mut self.reveals) {
+        for window in std::mem::take(&mut self.display.reveals) {
             self.with_rows(window, host, |rows, view| display::reveal_cursor(rows, view, 0));
         }
-        if self.quitting && self.saving.is_empty() && self.renaming.is_empty() {
-            self.quitting = false;
-            let all: Vec<_> = self.buffers.keys().copied().collect();
+        if self.files.take_quit() {
+            let all: Vec<_> = self.buffers.ids().collect();
             self.note_places(&all);
             self.effects.push(Effect::Quit);
         }
@@ -274,39 +224,36 @@ impl Editor {
     // --- キー ---
 
     fn key(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
-        self.echo = None;
+        self.notes.echo = None;
         match self.mode.prompt_mut() {
             Some(mb) => mb.notice = None,
-            None => self.locus = None,
+            None => self.display.locus = None,
         }
-        if self.quoting.is_some() {
+        if self.keyboard.quoting.is_some() {
             return self.quoted_key(chord);
         }
-        if self.pending.is_empty() {
-            if self.argument.is_none()
-                && self.mode.prompt().is_none()
-                && let Some(recording) = &self.macros.recording
-            {
-                self.macros.sequence_start = recording.len().saturating_sub(1);
+        if self.keyboard.pending.is_empty() {
+            if self.keyboard.argument.is_none() && self.mode.prompt().is_none() {
+                self.keyboard.macros.begin_sequence();
             }
-            if let (Some(argument), Some(c)) = (&mut self.argument, chord.printable())
+            if let (Some(argument), Some(c)) = (&mut self.keyboard.argument, chord.printable())
                 && argument.push(c)
             {
-                self.echo = Some(argument.label());
+                self.notes.echo = Some(argument.label());
                 return Handled::Yes;
             }
         } else if chord == commands::QUIT_KEY {
-            self.cancel_keys();
+            self.keyboard.cancel();
             self.echo("Quit");
             return Handled::Yes;
         }
-        self.pending.push(chord);
-        let (found, layer) = self.keymaps.lookup(&self.layers(), &self.pending);
+        self.keyboard.pending.push(chord);
+        let (found, layer) = self.keyboard.keymaps.lookup(&self.layers(), &self.keyboard.pending);
         match found {
-            Lookup::Prefix => self.echo = Some(describe(&self.pending) + "-"),
+            Lookup::Prefix => self.notes.echo = Some(describe(&self.keyboard.pending) + "-"),
             Lookup::Command(name) => {
                 let name = name.to_owned();
-                self.pending.clear();
+                self.keyboard.pending.clear();
                 self.run_bound(&name, layer, host);
             }
             Lookup::Unbound => return self.unbound(host),
@@ -316,29 +263,23 @@ impl Editor {
 
     /// キーを引く層。後のものほど優先する。
     fn layers(&self) -> Vec<Layer> {
-        let own = self.buffer().listing.as_ref().map(|l| l.layer).filter(|_| self.mode.is_edit());
+        let own = self.buffer().layer.filter(|_| self.mode.is_edit());
         self.mode.layers().iter().copied().chain(own).collect()
-    }
-
-    pub(crate) fn cancel_keys(&mut self) {
-        self.pending.clear();
-        self.argument = None;
-        self.quoting = None;
     }
 
     fn run_bound(&mut self, name: &str, layer: Layer, host: &mut dyn Host) {
         let Some(spec) = self.catalog.get(name) else {
-            self.argument = None;
+            self.keyboard.argument = None;
             return self.echo(format!("Unknown command: {name}"));
         };
-        if layer == Layer::Global {
+        if layer == Layer::GLOBAL {
             self.finish_mode();
         }
-        if layer == Layer::Global && self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
-            self.argument = None;
+        if layer == Layer::GLOBAL && self.mode.prompt().is_some() && !spec.traits.contains(Traits::FIELD) {
+            self.keyboard.argument = None;
             return self.notice(format!("{name} is not available in the minibuffer"));
         }
-        let prefix = self.take_prefix();
+        let prefix = self.keyboard.take_prefix();
         self.run(spec, prefix, Vec::new(), host);
     }
 
@@ -351,7 +292,7 @@ impl Editor {
     }
 
     fn unbound(&mut self, host: &mut dyn Host) -> Handled {
-        let keys = std::mem::take(&mut self.pending);
+        let keys = std::mem::take(&mut self.keyboard.pending);
         if let [chord] = keys[..] {
             if matches!(self.mode, Mode::Jump(_)) {
                 chord.printable().into_iter().for_each(|c| self.type_label(c));
@@ -368,7 +309,7 @@ impl Editor {
                 return self.shifted(chord, host);
             }
         }
-        self.argument = None;
+        self.keyboard.argument = None;
         self.echo(format!("{} is undefined", describe(&keys)));
         Handled::Yes
     }
@@ -376,7 +317,7 @@ impl Editor {
     /// 割り当ての無い Shift 付きのキーは、Shift なしの動きにする。カーソルの移動なら、動いた範囲を選ぶ。
     fn shifted(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
         let plain = Chord { shift: false, ..chord };
-        let moves = matches!(self.keymaps.lookup(&self.layers(), &[plain]), (Lookup::Command(name), _)
+        let moves = matches!(self.keyboard.keymaps.lookup(&self.layers(), &[plain]), (Lookup::Command(name), _)
             if self.catalog.get(name).is_some_and(|c| c.traits.contains(Traits::FIELD) && !c.traits.contains(Traits::EDITS)));
         if moves && self.doc().region().is_none() {
             let mut doc = self.doc();
@@ -394,7 +335,7 @@ impl Editor {
             Key::Escape => '\u{1b}',
             Key::Backspace | Key::Delete => '\u{7f}',
             _ => {
-                self.quoting = None;
+                self.keyboard.quoting = None;
                 return Handled::Yes;
             }
         };
@@ -403,7 +344,7 @@ impl Editor {
     }
 
     fn insert_quoted(&mut self, s: &str) {
-        let count = self.quoting.take().unwrap_or(1);
+        let count = self.keyboard.quoting.take().unwrap_or(1);
         let mut doc = self.doc();
         if doc.buffer.read_only {
             return self.echo(commands::READ_ONLY);
@@ -417,11 +358,11 @@ impl Editor {
     // --- 文字 ---
 
     fn text(&mut self, s: &str, host: &mut dyn Host) {
-        self.preedit = Preedit::default();
+        self.keyboard.preedit = Preedit::default();
         if s.is_empty() {
             return;
         }
-        if self.quoting.is_some() {
+        if self.keyboard.quoting.is_some() {
             return self.insert_quoted(s);
         }
         if self.accepts_text() {
@@ -436,8 +377,8 @@ impl Editor {
     }
 
     fn type_text(&mut self, s: &str, host: &mut dyn Host) {
-        self.echo = None;
-        let prefix = self.take_prefix();
+        self.notes.echo = None;
+        let prefix = self.keyboard.take_prefix();
         if self.mode.search().is_some() {
             return self.extend_search(s);
         }
@@ -465,7 +406,7 @@ impl Editor {
     ) -> Option<R> {
         let screen = self.screen(window, measure);
         let view = self.windows.view_mut(window)?;
-        Some(body(&Rows::new(self.buffers[&view.buffer].text(), screen, measure), view))
+        Some(body(&Rows::new(self.buffers[view.buffer].text(), screen, measure), view))
     }
 
     // --- コマンド ---
@@ -517,24 +458,24 @@ impl Editor {
             doc.view.goal = None;
         }
         let before = spec.traits.contains(Traits::WINDOWS).then(|| self.windows.configuration());
-        let previous = self.last_command;
+        let previous = self.keyboard.last_command;
         let result =
             (spec.run)(&mut Context { editor: self, host, prefix, args, command: spec.name, previous });
         if let Some(before) = before {
             self.windows.record(before);
         }
         if !spec.traits.contains(Traits::TRANSPARENT) {
-            self.last_command = Some(spec);
+            self.keyboard.last_command = Some(spec);
         }
         result
     }
 
     /// 失敗を知らせる。マクロの途中なら残りをやめる。
     pub(crate) fn fail(&mut self, message: String) {
-        if let Some(end) = self.steps.iter().position(|s| matches!(s, Step::MacroEnd { .. })) {
-            self.steps.drain(..end);
+        if let Some(end) = self.keyboard.steps.iter().position(|s| matches!(s, Step::MacroEnd { .. })) {
+            self.keyboard.steps.drain(..end);
         }
-        self.failure = Some(message.clone());
+        self.notes.failure = Some(message.clone());
         self.echo(message);
     }
 }

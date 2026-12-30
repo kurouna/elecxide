@@ -12,6 +12,8 @@ use crate::model::buffer::Buffer;
 use crate::model::listing::{Page, Target};
 use crate::model::marker::Marker;
 
+pub(super) const LAYER: Layer = Layer("occur");
+
 pub(super) const COMMANDS: &[CommandSpec] =
     &[CommandSpec::new("occur", "List the lines matching a string", LISTS, occur)
         .requires(not_in_listing)
@@ -21,7 +23,7 @@ fn occur(c: &mut Context<'_>) -> CommandResult {
     let query = c.arg(0).to_owned();
     let pattern = Pattern::literal(&query, c.editor.options.case_sensitive_search);
     let id = c.editor.view().buffer;
-    let Some(buffer) = c.editor.buffers.get_mut(&id) else { return Ok(()) };
+    let Some(buffer) = c.editor.buffers.get_mut(id) else { return Ok(()) };
     let (page, total) = matching_lines(buffer, &pattern, |at| Target::Place { buffer: id, at });
     let name = buffer.name.clone();
     c.echo(match total {
@@ -30,7 +32,7 @@ fn occur(c: &mut Context<'_>) -> CommandResult {
         Some(n) => format!("{n} matches for \"{query}\" in buffer {name}"),
         None => format!("Showing first {} matching lines for \"{query}\" in buffer {name}", page.len()),
     });
-    c.editor.results = Some(c.editor.show_listing("*Occur*", Layer::Occur, page));
+    c.editor.features.results = Some(c.editor.show_listing("*Occur*", LAYER, page));
     Ok(())
 }
 
@@ -41,7 +43,7 @@ fn matching_lines(
     target: impl Fn(Marker) -> Target,
 ) -> (Page, Option<usize>) {
     let text = buffer.text().clone();
-    let (mut page, mut total, mut from, mut line_end) = (Page::default(), 0, 0, None);
+    let (mut page, mut total, mut from, mut line_end) = (Page::results(), 0, 0, None);
     while let Some(found) = pattern.find_forward(&text, from) {
         total += 1;
         from = found.end;

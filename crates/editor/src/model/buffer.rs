@@ -6,6 +6,8 @@ use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
 
+use crate::input::keymap::Layer;
+use crate::model::highlight::Highlights;
 use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
@@ -59,8 +61,11 @@ pub struct Buffer {
     pub visual_line: bool,
     /// 最後に見ていたビューのカーソル。別のペインで開いたときの初期位置。
     pub last_point: usize,
+    /// このバッファだけのキー。
+    pub(crate) layer: Option<Layer>,
     /// 一覧なら、行ごとの行き先。
     pub(crate) listing: Option<Listing>,
+    pub(crate) highlights: Highlights,
     text: Text,
     log: ChangeLog,
     markers: Markers,
@@ -92,7 +97,9 @@ impl Buffer {
             truncate_lines: None,
             visual_line: false,
             last_point: 0,
+            layer: None,
             listing: None,
+            highlights: Highlights::default(),
             text: normalize_newlines(content).into(),
             log: ChangeLog::default(),
             markers: Markers::default(),
@@ -117,25 +124,30 @@ impl Buffer {
     }
 
     /// 一覧の中身を入れ替える。
-    pub(crate) fn fill(&mut self, content: String, listing: Listing, max_undo: usize) {
+    pub(crate) fn fill(&mut self, page: Page, layer: Layer, max_undo: usize) {
+        let (content, spans, listing) = page.finish();
         self.reset(content, UTF8.into(), max_undo);
-        self.listing = Some(listing);
+        self.highlights = Highlights::new(self.log.seq(), spans);
+        (self.layer, self.listing) = (Some(layer), Some(listing));
     }
 
-    /// 一覧の終わりに続ける。足した所の始まりを返す。
-    pub(crate) fn extend(&mut self, mut page: Page) -> usize {
+    /// 一覧の終わりに続ける。
+    pub(crate) fn extend(&mut self, mut page: Page) {
+        self.highlights.catch_up(&self.log);
         let (end, line) = (self.text.len(), self.text.line_count());
-        self.apply(&[(end..end, format!("\n{}", std::mem::take(&mut page.text)))]);
+        let (content, spans) = (std::mem::take(&mut page.text), std::mem::take(&mut page.spans));
+        self.apply(&[(end..end, format!("\n{content}"))]);
+        self.highlights.extend(self.log.seq(), end + 1, spans);
         if let Some(listing) = &mut self.listing {
             listing.extend(line, page);
         }
-        end + 1
     }
 
     pub fn set_path(&mut self, path: PathBuf) {
         self.name =
             path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         self.language = Language::of_path(&path);
+        self.highlights = Highlights::default();
         self.kind = BufferKind::File;
         self.path = Some(path);
     }
@@ -184,6 +196,7 @@ impl Buffer {
         self.line_ending = LineEnding::detect(&content).unwrap_or(self.line_ending);
         self.text = normalize_newlines(content).into();
         self.log.reset();
+        self.highlights = Highlights::default();
         self.history = History::new(max_undo);
         self.last_point = self.text.floor(self.last_point);
         self.markers.follow(|at, _| self.text.floor(at));
@@ -208,8 +221,9 @@ impl Buffer {
         self.markers.span(range)
     }
 
-    /// 読み手が追い付いた記録を捨てる。
-    pub(crate) fn trim_log(&mut self) {
+    /// 編集の後始末。色を今の本文に合わせ、読み手が追い付いた記録を捨てる。
+    pub(crate) fn settle(&mut self) {
+        self.highlights.catch_up(&self.log);
         self.log.trim();
     }
 }

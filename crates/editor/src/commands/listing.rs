@@ -6,8 +6,7 @@ use crate::editor::Editor;
 use crate::files::{OpenPlan, OpenUse, Pane, Spot};
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
-use crate::model::highlight::Highlights;
-use crate::model::listing::{Listing, Page, Target};
+use crate::model::listing::{Page, Target};
 
 const NO_ITEM: &str = "Nothing to visit on this line";
 
@@ -104,10 +103,10 @@ pub(super) fn step_to_item(
 /// 結果の一覧を、最後に訪ねた所から進める。一覧の中にいるなら、カーソルのある行から。
 fn step(c: &mut Context<'_>, step: Step, stay: bool) -> CommandResult {
     let active = c.editor.view().buffer;
-    let is_results = c.editor.buffer().listing.as_ref().is_some_and(Listing::is_results);
-    let list = if is_results { Some(active) } else { c.editor.results };
-    let list = list.filter(|id| c.editor.buffers.contains_key(id)).ok_or("No results to visit")?;
-    let listing = c.editor.buffers[&list].listing.as_ref().ok_or("No results to visit")?;
+    let is_results = c.editor.buffer().listing.as_ref().is_some_and(|l| l.is_results);
+    let list = if is_results { Some(active) } else { c.editor.features.results };
+    let list = list.filter(|id| c.editor.buffers.contains(*id)).ok_or("No results to visit")?;
+    let listing = c.editor.buffers[list].listing.as_ref().ok_or("No results to visit")?;
     let from = match here(c.editor).filter(|_| is_results) {
         // 開いたばかりなら、最初の項目もまだ訪ねていない
         Some(0) if listing.current.is_none() => None,
@@ -129,9 +128,9 @@ fn step(c: &mut Context<'_>, step: Step, stay: bool) -> CommandResult {
 
 /// 項目を訪ねる。`stay` なら、見せるだけで今のペインに残る。
 fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> CommandResult {
-    let target = c.editor.buffers[&list].listing.as_ref().and_then(|l| l.get(index));
+    let target = c.editor.buffers[list].listing.as_ref().and_then(|l| l.get(index));
     let (line, target) = target.map(|(line, t)| (line, t.clone())).ok_or(NO_ITEM)?;
-    let is_open = |id: &BufferId| c.editor.buffers.contains_key(id);
+    let is_open = |id: &BufferId| c.editor.buffers.contains(*id);
     if let Target::Place { buffer, .. } | Target::Buffer(buffer) | Target::Command { buffer, .. } = &target
         && !is_open(buffer)
     {
@@ -148,12 +147,12 @@ fn visit(c: &mut Context<'_>, list: BufferId, index: usize, stay: bool) -> Comma
             c.editor.run(spec, c.prefix, Vec::new(), c.host);
         }
         Target::Place { buffer, at } => {
-            c.editor.results = Some(list);
+            c.editor.features.results = Some(list);
             c.editor.visit(buffer, pane, Some(&Spot::At(at)));
         }
         Target::File { path, spot } => {
             if spot.is_some() {
-                c.editor.results = Some(list);
+                c.editor.features.results = Some(list);
             }
             let pane = if spot.is_some() { pane } else { Pane::Here };
             c.editor.start_opening(OpenPlan { path, usage: OpenUse::Visit { read_only: false, pane, spot } });
@@ -171,7 +170,7 @@ pub(super) fn item_here(editor: &Editor) -> Option<Target> {
 impl Editor {
     /// 項目を訪ねたことにし、一覧を出しているペインのカーソルを合わせる。
     fn follow(&mut self, list: BufferId, line: usize, index: usize) {
-        let Some(buffer) = self.buffers.get_mut(&list) else { return };
+        let Some(buffer) = self.buffers.get_mut(list) else { return };
         if let Some(listing) = &mut buffer.listing {
             listing.current = Some(index);
         }
@@ -179,32 +178,27 @@ impl Editor {
         for id in self.windows.ids() {
             if let Some(view) = self.windows.view_mut(id).filter(|v| v.buffer == list) {
                 view.cursor = at;
-                self.reveals.push(id);
+                self.display.reveals.push(id);
             }
         }
     }
 
     /// 一覧ではない、最後に使ったバッファ。一覧はこのバッファについて作る。
     pub(super) fn source_buffer(&self) -> BufferId {
-        let is_source = |id: &&BufferId| self.buffers[id].kind != BufferKind::Listing;
-        self.recent.iter().find(is_source).copied().unwrap_or(self.view().buffer)
+        let is_source = |id: &BufferId| self.buffers[*id].kind != BufferKind::Listing;
+        self.buffers.recent().find(is_source).unwrap_or(self.view().buffer)
     }
 
     /// 一覧を別のペインに出して選ぶ。同じ名前の一覧があれば中身を入れ替える。
     pub(super) fn show_listing(&mut self, name: &str, layer: Layer, page: Page) -> BufferId {
-        let (text, spans, listing) = page.finish(layer);
         let max_undo = self.options.max_undo;
-        let old = self.buffers.iter().find(|(_, b)| b.kind == BufferKind::Listing && b.name == name);
-        let id = match old.map(|(id, _)| *id) {
-            Some(id) => id,
-            None => self.add_buffer(Buffer::listing(name, self.env.line_ending, max_undo)),
-        };
-        let Some(buffer) = self.buffers.get_mut(&id) else { return id };
-        let first = listing.get(0).map_or(0, |(line, _)| line);
-        buffer.fill(text, listing, max_undo);
+        let old = self.buffers.find(|b| b.kind == BufferKind::Listing && b.name == name);
+        let id =
+            old.unwrap_or_else(|| self.buffers.add(Buffer::listing(name, self.env.line_ending, max_undo)));
+        let Some(buffer) = self.buffers.get_mut(id) else { return id };
+        buffer.fill(page, layer, max_undo);
+        let first = buffer.listing.as_ref().and_then(|l| l.get(0)).map_or(0, |(line, _)| line);
         let at = buffer.text().line_start(first);
-        let seq = buffer.log().seq();
-        self.highlights.insert(id, Highlights::new(seq, spans));
         self.follow_edits();
         self.select_window_for(id);
         self.show_buffer(id);
@@ -213,13 +207,10 @@ impl Editor {
     }
 
     /// 一覧の終わりに続ける。見ている位置は変えない。
-    pub(super) fn extend_listing(&mut self, id: BufferId, mut page: Page) {
-        let Some(buffer) = self.buffers.get_mut(&id).filter(|_| !page.is_empty()) else { return };
-        let spans = std::mem::take(&mut page.spans);
-        let highlights = self.highlights.entry(id).or_default();
-        highlights.catch_up(buffer.log());
-        let at = buffer.extend(page);
-        highlights.extend(buffer.log().seq(), at, spans);
+    pub(super) fn extend_listing(&mut self, id: BufferId, page: Page) {
+        if let Some(buffer) = self.buffers.get_mut(id).filter(|_| !page.is_empty()) {
+            buffer.extend(page);
+        }
     }
 }
 

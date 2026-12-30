@@ -14,6 +14,8 @@ use crate::model::undo::EditKind;
 
 const SHIFTS: Traits = EDITS.union(Traits::INTERNAL);
 
+pub(super) const LAYER: Layer = Layer("indent-rigidly");
+
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("indent-region", "Re-indent the lines in the region by their brackets", EDITS, |c| {
         let lines = lines(&c.doc());
@@ -70,7 +72,7 @@ fn rigidly(c: &mut Context<'_>) -> CommandResult {
         return shift_by(c, columns);
     }
     c.editor.mode = Mode::Transient(Transient {
-        layers: &[Layer::Global, Layer::IndentRigidly],
+        layers: &[Layer::GLOBAL, LAYER],
         hint: "Indent rigidly: Use <Left> / <Right> to shift. <Enter> to exit.",
     });
     Ok(())

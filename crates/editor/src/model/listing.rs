@@ -5,7 +5,6 @@ use std::path::PathBuf;
 
 use crate::display::face::Face;
 use crate::files::Spot;
-use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::model::marker::Marker;
 
@@ -31,8 +30,8 @@ pub(crate) enum Target {
 
 #[derive(Debug)]
 pub(crate) struct Listing {
-    /// このバッファだけのキー。
-    pub layer: Layer,
+    /// `next-error` で順に訪ねるもの。
+    pub is_results: bool,
     /// 行き先のある行と、その行き先。上から順。
     items: Vec<(usize, Target)>,
     /// 最後に訪ねた項目。
@@ -40,11 +39,6 @@ pub(crate) struct Listing {
 }
 
 impl Listing {
-    /// `next-error` で順に訪ねるもの。
-    pub fn is_results(&self) -> bool {
-        matches!(self.layer, Layer::Occur | Layer::Grep)
-    }
-
     /// `line` の行から続く項目を足す。
     pub fn extend(&mut self, line: usize, page: Page) {
         self.items.extend(page.items.into_iter().map(|(l, target)| (line + l, target)));
@@ -82,9 +76,15 @@ pub(crate) struct Page {
     pub spans: Vec<(Range<usize>, Face)>,
     lines: usize,
     items: Vec<(usize, Target)>,
+    is_results: bool,
 }
 
 impl Page {
+    /// `next-error` で順に訪ねる一覧。
+    pub fn results() -> Self {
+        Self { is_results: true, ..Self::default() }
+    }
+
     /// 1 行足す。`spans` は行の中の位置。
     pub fn line(
         &mut self,
@@ -111,7 +111,7 @@ impl Page {
         self.lines == 0
     }
 
-    pub fn finish(self, layer: Layer) -> (String, Vec<(Range<usize>, Face)>, Listing) {
-        (self.text, self.spans, Listing { layer, items: self.items, current: None })
+    pub fn finish(self) -> (String, Vec<(Range<usize>, Face)>, Listing) {
+        (self.text, self.spans, Listing { is_results: self.is_results, items: self.items, current: None })
     }
 }

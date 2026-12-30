@@ -7,14 +7,13 @@ use constants::listing::CANDIDATE_MAX;
 use super::NONE;
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Source};
 use crate::editor::Editor;
-use crate::event::{FileList, Request, Task};
+use crate::event::{FileList, Reply, Task};
 use crate::files::{OpenPlan, OpenUse, Pane};
 use crate::input::completion;
 
 /// 届いているファイル。
 #[derive(Debug, Default)]
 pub(crate) struct Project {
-    request: Option<Request>,
     root: PathBuf,
     /// `/` 区切りの、根からのパス。
     files: Vec<String>,
@@ -25,7 +24,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     "Open a file of this project by typing parts of its name",
     NONE,
     |c| {
-        let path = c.editor.project.root.join(c.arg(0).replace('/', MAIN_SEPARATOR_STR));
+        let path = c.editor.features.project.root.join(c.arg(0).replace('/', MAIN_SEPARATOR_STR));
         let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None };
         c.editor.start_opening(OpenPlan { path, usage });
         Ok(())
@@ -33,15 +32,19 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
 )
 .args(&[ArgSpec::new(Source::Pick(&FILES), |_| "Find file in project: ".into()).prepare(|e| {
     let dir = e.base_dir();
-    let request = e.start(Task::ListFiles { dir });
-    e.project = Project { request: Some(request), ..Project::default() };
-    Some(request)
+    e.features.project = Project::default();
+    Some(e.start(Task::ListFiles { dir }, None, |e, answer, _| {
+        if let Reply::Files(list) = answer.reply {
+            let is_last = !e.jobs.is_running(answer.request);
+            e.files_found(list, is_last);
+        }
+    }))
 })])];
 
 const FILES: Picker = Picker {
     history: "",
     candidates: |ask: &Ask<'_>, typed| {
-        let files = ask.editor.project.files.iter().map(String::as_str);
+        let files = ask.editor.features.project.files.iter().map(String::as_str);
         let found = completion::narrow(files, typed, ask.editor.options.case_sensitive_search);
         found.take(CANDIDATE_MAX).map(Candidate::from).collect()
     },
@@ -50,17 +53,15 @@ const FILES: Picker = Picker {
 };
 
 impl Editor {
-    pub(crate) fn files_found(&mut self, request: Request, list: FileList) {
-        if self.project.request != Some(request) {
-            return;
-        }
-        self.project.root = list.root;
-        self.project.files.extend(list.files);
+    fn files_found(&mut self, list: FileList, is_last: bool) {
+        let project = &mut self.features.project;
+        project.root = list.root;
+        project.files.extend(list.files);
         if let Some(mb) = self.mode.prompt_mut() {
             mb.completed_at = None;
-            mb.notice = match list.end {
-                Some(_) if self.project.files.is_empty() => Some("[No files found in the project]".into()),
-                Some(true) => Some(format!("[first {} files]", self.project.files.len())),
+            mb.notice = match project.files.len() {
+                0 if is_last => Some("[No files found in the project]".into()),
+                n if list.is_cut => Some(format!("[first {n} files]")),
                 _ => None,
             };
         }

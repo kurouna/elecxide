@@ -55,8 +55,8 @@ impl Editor {
         clicks: usize,
         measure: &dyn TextMeasure,
     ) {
-        self.cancel_keys();
-        self.echo = None;
+        self.keyboard.cancel();
+        self.notes.echo = None;
         if self.mode.prompt().is_some() {
             return;
         }
@@ -66,12 +66,12 @@ impl Editor {
             self.remember_point();
             self.windows.select(window);
         }
-        self.last_command = None;
+        self.keyboard.last_command = None;
         let mut doc = self.doc();
         if extend {
             let from = doc.view.mark().filter(|_| doc.view.is_mark_active()).unwrap_or(doc.cursor());
             let origin = doc.buffer.span(from..from);
-            self.grab = Some(Grab { window, origin, unit: Unit::Char });
+            self.keyboard.grab = Some(Grab { window, origin, unit: Unit::Char });
             return self.drag(window, point, measure);
         }
         let unit = Unit::of(clicks);
@@ -82,12 +82,12 @@ impl Editor {
         }
         doc.set_cursor(origin.end);
         let origin = doc.buffer.span(origin);
-        self.grab = Some(Grab { window, origin, unit });
+        self.keyboard.grab = Some(Grab { window, origin, unit });
     }
 
     /// 押したまま動かした。ペインの外なら、その向きへ画面も動く。
     pub(crate) fn drag(&mut self, window: WindowId, point: (f32, f32), measure: &dyn TextMeasure) {
-        let Some(grab) = self.grab.clone().filter(|g| g.window == window) else { return };
+        let Some(grab) = self.keyboard.grab.clone().filter(|g| g.window == window) else { return };
         let Some(at) = self.text_at(window, point, measure) else { return };
         let mut doc = self.doc();
         let here = grab.unit.around(doc.text(), at);
@@ -112,9 +112,9 @@ impl Editor {
         let rects = self.windows.rects(self.window_area());
         let (_, rect) = rects.iter().find(|(id, _)| *id == window)?;
         let view = self.windows.view(window)?;
-        let buffer = &self.buffers[&view.buffer];
+        let buffer = &self.buffers[view.buffer];
         let rows = Rows::new(buffer.text(), self.screen(window, measure), measure);
-        let down = f64::from((y - rect.y) / self.viewport.line_height) + view.top.hidden;
+        let down = f64::from((y - rect.y) / self.display.viewport.line_height) + view.top.hidden;
         let (row, _) = rows.walk(&rows.row_at(view.top.at), down.floor() as i64);
         let has_cursor = rows.row_at(view.cursor) == row;
         let x = x - rect.x - self.gutter(buffer, measure) + if has_cursor { view.scroll_x } else { 0. };

@@ -11,12 +11,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("minibuffer-complete", "Complete the input", PROMPT, complete),
     CommandSpec::new("minibuffer-abort", "Cancel the prompt", PROMPT, |c| {
-        let asked = c.editor.mode.prompt().map(|p| p.command.name);
-        c.editor.close_minibuffer();
-        if asked.is_some_and(|command| command == "overwrite-changed-file") {
-            c.editor.conflicts.pop_front();
+        if let Some(asked) = c.editor.close_minibuffer() {
+            (asked.command.aborted)(c.editor);
         }
-        c.editor.quitting = false;
+        c.editor.files.cancel_quit();
         Err("Quit".into())
     }),
     CommandSpec::new("minibuffer-next-candidate", "Select the next candidate", PROMPT, |c| select(c, 1)),

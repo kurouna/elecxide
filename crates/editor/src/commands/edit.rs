@@ -79,13 +79,17 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("undo", "Undo the last change", FIELD, |c| history(c, false)),
     CommandSpec::new("redo", "Redo the last undone change", FIELD, |c| history(c, true)),
     CommandSpec::new("quoted-insert", "Insert the next key as it is", EDITS, |c| {
-        c.editor.quoting = Some(c.count());
+        c.editor.keyboard.quoting = Some(c.count());
         c.echo("C-q-");
         Ok(())
     }),
     CommandSpec::new("toggle-overwrite-mode", "Toggle overwrite mode", NONE, |c| {
-        c.editor.overwrite = !c.editor.overwrite;
-        c.echo(if c.editor.overwrite { "Overwrite mode enabled" } else { "Overwrite mode disabled" });
+        c.editor.keyboard.overwrite = !c.editor.keyboard.overwrite;
+        c.echo(if c.editor.keyboard.overwrite {
+            "Overwrite mode enabled"
+        } else {
+            "Overwrite mode disabled"
+        });
         Ok(())
     }),
 ];

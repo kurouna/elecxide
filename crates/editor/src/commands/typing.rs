@@ -35,7 +35,7 @@ enum Pair {
 fn self_insert(c: &mut Context<'_>) -> CommandResult {
     let count = c.count();
     let s = c.arg(0).to_owned();
-    let (pairs, overwrite) = (c.editor.options.electric_pair, c.editor.overwrite);
+    let (pairs, overwrite) = (c.editor.options.electric_pair, c.editor.keyboard.overwrite);
     let options = &c.editor.options;
     let is_filling = options.auto_fill && c.editor.mode.prompt().is_none();
     let fill = is_filling.then_some((options.wrap_column, options.tab_width));

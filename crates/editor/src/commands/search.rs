@@ -73,7 +73,7 @@ fn start(c: &mut Context<'_>, direction: Direction, regexp: bool) -> CommandResu
 
 /// 何も打っていなければ、前に検索した文字を使う。
 fn repeat(c: &mut Context<'_>, direction: Direction) -> CommandResult {
-    let (last, last_regexp) = c.editor.last_search.clone();
+    let (last, last_regexp) = c.editor.features.last_search.clone();
     let Some(search) = c.editor.mode.search_mut() else { return Ok(()) };
     if search.query.is_empty() {
         search.direction = direction;
@@ -114,7 +114,7 @@ impl Editor {
     pub(crate) fn finish_search(&mut self) {
         let Some(search) = self.mode.take_search() else { return };
         if !search.query.is_empty() {
-            self.last_search = (search.query, search.regexp);
+            self.features.last_search = (search.query, search.regexp);
         }
         let doc = self.doc();
         let origin = search.origin.at();

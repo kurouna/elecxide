@@ -54,7 +54,7 @@ fn places(c: &mut Context<'_>, query: &str) -> Vec<Place> {
     let mut places = Vec::new();
     for window in c.editor.frame(c.host).windows {
         let Some(id) = c.editor.windows.view(window.id).map(|v| v.buffer) else { continue };
-        let Some(buffer) = c.editor.buffers.get_mut(&id) else { continue };
+        let Some(buffer) = c.editor.buffers.get_mut(id) else { continue };
         let mut found = Vec::new();
         for row in &window.rows {
             let start = buffer.text().line_start(row.line) + row.start;

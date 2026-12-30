@@ -60,7 +60,7 @@ impl Editor {
 
     /// 開いたか保存したファイルを、最近のものの先頭にする。
     pub(crate) fn note_recent(&mut self, id: BufferId) {
-        let Some(buffer) = self.buffers.get(&id).filter(|b| b.stamp.is_some()) else { return };
+        let Some(buffer) = self.buffers.get(id).filter(|b| b.stamp.is_some()) else { return };
         let Some(path) = buffer.path.clone() else { return };
         if self.memory.recent.first().is_some_and(|first| self.is_same(first, &path)) {
             return;
@@ -81,7 +81,7 @@ impl Editor {
         self.remember_point();
         let mut changed = false;
         for id in ids {
-            let Some(buffer) = self.buffers.get(id).filter(|b| b.stamp.is_some()) else { continue };
+            let Some(buffer) = self.buffers.get(*id).filter(|b| b.stamp.is_some()) else { continue };
             let Some(path) = buffer.path.clone() else { continue };
             let at = buffer.text().line_col(buffer.last_point);
             let mut places = std::mem::take(&mut self.memory.places);

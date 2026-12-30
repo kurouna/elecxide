@@ -190,7 +190,7 @@ fn yank(c: &mut Context<'_>) -> CommandResult {
     let stay = matches!(c.prefix, Some(Prefix::Universal(_)));
     let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.clone();
     let yank = insert(c, &kill, times, stay)?;
-    c.editor.last_yank = Some(yank);
+    c.editor.features.yank = Some(yank);
     Ok(())
 }
 
@@ -245,7 +245,7 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     if !c.follows(&["yank", "yank-pop"]) {
         return Err("Previous command was not a yank".into());
     }
-    let last = c.editor.last_yank.take();
+    let last = c.editor.features.yank.take();
     let doc = c.doc();
     let (buffer, cursor) = (doc.view.buffer, doc.cursor());
     let last =
@@ -262,7 +262,7 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     let first = if next == last.group + 1 { last.group } else { next };
     doc.buffer.history.merge_since(first);
     yank.group = doc.buffer.history.next_id() - 1;
-    c.editor.last_yank = Some(yank);
+    c.editor.features.yank = Some(yank);
     c.echo("Yank Pop");
     Ok(())
 }

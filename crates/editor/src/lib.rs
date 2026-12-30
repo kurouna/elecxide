@@ -11,6 +11,7 @@ mod extension;
 mod files;
 mod host;
 mod input;
+mod jobs;
 mod memory;
 mod model;
 mod options;
@@ -20,14 +21,14 @@ mod setting;
 mod window;
 
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
-pub use commands::{Catalog, QUIT_KEY};
+pub use commands::{Catalog, LAYERS, QUIT_KEY};
 pub use display::face::Face;
 pub use display::frame::{Bottom, Cursor, Frame, Label, ModeLine, Popup, Row, WindowFrame};
 pub use editor::Editor;
 pub use event::{
     DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile, MatchedLine,
-    OpenError, Outcome, Preedit, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
-    SearchSummary, Store, Task,
+    OpenError, Outcome, Preedit, Renamed, Reply, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
+    SearchEnd, SearchSummary, Store, Task,
 };
 pub use extension::{Edits, Invocation};
 pub use host::{Cells, Host, TextMeasure};

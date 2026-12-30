@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use constants::display::WINNER_RING_MAX;
 
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::buffers::Buffers;
 use crate::model::view::View;
 use crate::window::layout::{Axis, Layout, Rearrange, Rect, WindowId};
 
@@ -115,9 +116,9 @@ impl Windows {
         }
     }
 
-    pub(crate) fn catch_up(&mut self, buffers: &BTreeMap<BufferId, Buffer>) {
+    pub(crate) fn catch_up(&mut self, buffers: &Buffers) {
         for (id, view) in self.windows.values_mut().flat_map(|w| &mut w.views) {
-            view.catch_up(&buffers[id]);
+            view.catch_up(&buffers[*id]);
         }
     }
 

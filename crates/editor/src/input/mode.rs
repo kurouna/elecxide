@@ -34,11 +34,11 @@ impl Mode {
     /// キーを引く層。後のものほど優先する。
     pub fn layers(&self) -> &'static [Layer] {
         match self {
-            Self::Edit => &[Layer::Global],
-            Self::Prompt(_) => &[Layer::Global, Layer::Minibuffer],
-            Self::Search(_) => &[Layer::Global, Layer::Search],
-            Self::Replace(_) => &[Layer::Global, Layer::Replace],
-            Self::Jump(_) => &[Layer::Jump],
+            Self::Edit => &[Layer::GLOBAL],
+            Self::Prompt(_) => &[Layer::GLOBAL, Layer::MINIBUFFER],
+            Self::Search(_) => &[Layer::GLOBAL, Layer::SEARCH],
+            Self::Replace(_) => &[Layer::GLOBAL, Layer::REPLACE],
+            Self::Jump(_) => &[Layer::JUMP],
             Self::Transient(t) => t.layers,
         }
     }

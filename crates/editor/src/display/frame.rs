@@ -152,7 +152,7 @@ impl Editor {
     pub fn visible_ranges(&self, measure: &dyn TextMeasure) -> Vec<(BufferId, Range<usize>)> {
         let ranges = self.windows.ids().into_iter().filter_map(|id| {
             let view = self.windows.view(id)?;
-            let rows = Rows::new(self.buffers[&view.buffer].text(), self.screen(id, measure), measure);
+            let rows = Rows::new(self.buffers[view.buffer].text(), self.screen(id, measure), measure);
             let first = rows.row_at(view.top.at);
             let (last, _) = rows.walk(&first, rows.screen.rows.ceil() as i64);
             let start = rows.shown(&first, Some(view.cursor)).start;
@@ -163,17 +163,17 @@ impl Editor {
 
     /// 選んでいるペインの本文に、いま差し込んで見せる変換中の文字。
     pub(crate) fn composing(&self) -> &str {
-        if self.mode.prompt().is_some() { "" } else { &self.preedit.text }
+        if self.mode.prompt().is_some() { "" } else { &self.keyboard.preedit.text }
     }
 
     /// 変換エンジンの候補。カーソルのそばに出す。
     pub fn preedit_popup(&self) -> Option<Popup> {
-        let p = &self.preedit;
+        let p = &self.keyboard.preedit;
         (!p.candidates.is_empty()).then(|| Popup::new(p.candidates.iter().map(String::as_str), p.selected))
     }
 
     pub fn preedit(&self) -> &Preedit {
-        &self.preedit
+        &self.keyboard.preedit
     }
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取る。
@@ -188,7 +188,7 @@ impl Editor {
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
         let view = self.windows.view(id)?;
-        let buffer = &self.buffers[&view.buffer];
+        let buffer = &self.buffers[view.buffer];
         let is_active = id == self.windows.active();
         let visual = Rows::new(buffer.text(), self.screen(id, measure), measure);
         let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
@@ -244,7 +244,7 @@ impl Editor {
             row.scroll_x = view.scroll_x;
             let mut byte = view.cursor - shown.start;
             if is_composing {
-                byte = insert_preedit(&mut row, byte, &self.preedit);
+                byte = insert_preedit(&mut row, byte, &self.keyboard.preedit);
             }
             // 変換中の文字で溢れた分は、次の段へ送る
             let breaks = if is_composing { visual.breaks(&row.text) } else { Vec::new() };
@@ -265,7 +265,7 @@ impl Editor {
     }
 
     fn row(&self, at: &VisualRow, shown: Range<usize>, view: &View, marks: &Marks<'_>) -> Row {
-        let text = self.buffers[&view.buffer].text();
+        let text = self.buffers[view.buffer].text();
         let mut row = Row {
             line: at.line,
             start: at.offset() + (shown.start - at.range.start),
@@ -283,7 +283,7 @@ impl Editor {
 
     /// ペインに出す印。段ごとに探し直さないよう、画面につき 1 度だけ求める。
     fn marks(&self, view: &View, is_active: bool) -> Marks<'_> {
-        let text = self.buffers[&view.buffer].text();
+        let text = self.buffers[view.buffer].text();
         let mut marks = Marks {
             is_active,
             current_line: (is_active && self.options.highlight_line).then(|| text.line_of(view.cursor)),
@@ -292,11 +292,11 @@ impl Editor {
             pattern: None,
             over: Vec::new(),
         };
-        let buffer = &self.buffers[&view.buffer];
+        let buffer = &self.buffers[view.buffer];
         if let Some(line) = buffer.listing.as_ref().and_then(Listing::current_line) {
             marks.over.push((text.line_range(line), Face::Selected));
         }
-        if let Some((_, locus)) = self.locus.as_ref().filter(|(id, _)| *id == view.buffer) {
+        if let Some((_, locus)) = self.display.locus.as_ref().filter(|(id, _)| *id == view.buffer) {
             marks.over.push((locus.range(), Face::CurrentMatch));
         }
         if !is_active {
@@ -325,7 +325,7 @@ impl Editor {
 
     /// 段に色を付ける。後に加えたものほど手前に出る。
     fn paint(&self, row: &mut Row, buffer: BufferId, range: &Range<usize>, marks: &Marks<'_>) {
-        let text = self.buffers[&buffer].text();
+        let text = self.buffers[buffer].text();
         let mut add = |at: Range<usize>, face: Face| {
             let at = at.start.max(range.start)..at.end.min(range.end);
             if at.start < at.end {
@@ -333,9 +333,10 @@ impl Editor {
             }
         };
         // 一覧の色は中身の一部なので、色分けを切っても残す
-        let is_colored = self.options.font_lock || self.buffers[&buffer].kind == BufferKind::Listing;
-        if let Some(highlights) = self.highlights.get(&buffer).filter(|_| is_colored) {
-            highlights.within(range.clone()).for_each(|(at, face)| add(at.clone(), *face));
+        let is_colored = self.options.font_lock || self.buffers[buffer].kind == BufferKind::Listing;
+        if is_colored {
+            let colors = self.buffers[buffer].highlights.within(range.clone());
+            colors.for_each(|(at, face)| add(at.clone(), *face));
         }
         if let Some(region) = &marks.region {
             add(region.clone(), Face::Region);
@@ -380,7 +381,7 @@ impl Editor {
             encoding: buffer.encoding.clone(),
             line_ending: buffer.line_ending.label(),
             language: buffer.language.name,
-            is_overwrite: self.overwrite,
+            is_overwrite: self.keyboard.overwrite,
         }
     }
 
@@ -390,7 +391,7 @@ impl Editor {
             if let Some(region) = mb.view.region(mb.buffer.text()) {
                 input.spans.push((region, Face::Region));
             }
-            let cursor = insert_preedit(&mut input, mb.view.cursor, &self.preedit);
+            let cursor = insert_preedit(&mut input, mb.view.cursor, &self.keyboard.preedit);
             return Bottom::Prompt {
                 label: mb.label.clone(),
                 input,
@@ -399,7 +400,7 @@ impl Editor {
                 popup: Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected),
             };
         }
-        if let Some(message) = &self.echo {
+        if let Some(message) = &self.notes.echo {
             return Bottom::Echo(message.clone());
         }
         if let Some(search) = self.mode.search() {

@@ -12,7 +12,7 @@ use crate::paths;
 use crate::window::layout::Axis;
 
 const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {
-    format!("Switch to buffer (default {}): ", ask.editor.buffers[&ask.editor.other_buffer()].name)
+    format!("Switch to buffer (default {}): ", ask.editor.buffers[ask.editor.other_buffer()].name)
 })
 .check(existing_or_other);
 
@@ -33,7 +33,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::file(|_| "Insert file: ".into())]),
     CommandSpec::new("insert-buffer", "Insert the text of another buffer at point", super::EDITS, |c| {
         let other = named(c, 0)?;
-        let content = c.editor.buffers[&other].text().to_string();
+        let content = c.editor.buffers[other].text().to_string();
         let mut doc = c.doc();
         let at = doc.cursor();
         doc.edit(&[(at..at, &content)], EditKind::Paste, Point::Before);
@@ -41,7 +41,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[ArgSpec::new(prompt::BUFFER, |ask| {
-        format!("Insert buffer (default {}): ", ask.editor.buffers[&ask.editor.other_buffer()].name)
+        format!("Insert buffer (default {}): ", ask.editor.buffers[ask.editor.other_buffer()].name)
     })
     .check(existing_or_other)]),
     CommandSpec::new("rename-visited-file", "Rename the file of this buffer", NONE, |c| {
@@ -93,7 +93,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "Save over a file that changed on disk",
         Traits::INTERNAL,
         |c| {
-            match c.editor.conflicts.pop_front() {
+            match c.editor.files.take_conflict() {
                 Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
                 _ => c.echo("Not saved"),
             }
@@ -101,9 +101,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         },
     )
     .args(&[prompt::yes_or_no(|ask| {
-        let path = ask.editor.conflicts.front().map(|(_, p)| p.display().to_string()).unwrap_or_default();
+        let path = ask.editor.files.conflict().map(|p| p.display().to_string()).unwrap_or_default();
         format!("{path} already exists or has changed on disk; overwrite? (y or n) ")
-    })]),
+    })])
+    .aborted(|e| _ = e.files.take_conflict()),
     CommandSpec::new("save-some-buffers", "Save the modified buffers", NONE, |c| {
         if c.arg(0) != "n" && c.editor.save_modified()? == 0 {
             c.echo("(No files need saving)");
@@ -161,7 +162,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                 }
             }),
         prompt::yes_or_no(|ask| format!("Buffer {} modified; kill anyway? (y or n) ", ask.args[0])).needed(
-            |ask| ask.editor.buffer_named(&ask.args[0]).is_some_and(|b| ask.editor.buffers[&b].is_modified()),
+            |ask| ask.editor.buffers.named(&ask.args[0]).is_some_and(|b| ask.editor.buffers[b].is_modified()),
         ),
     ]),
     CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", WINDOWS, |c| kill(c, true))
@@ -176,7 +177,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         if c.arg(0) == "y" {
             c.editor.save_modified()?;
         }
-        c.editor.quitting = true;
+        c.editor.files.quit();
         Ok(())
     })
     .args(&[prompt::yes_or_no(|ask| {
@@ -208,17 +209,17 @@ const SAVE_PATH: ArgSpec = prompt::file(|_| "File to save in: ".into())
 
 fn existing_or_other(ask: &Ask<'_>, typed: String) -> Result<String, String> {
     let e = ask.editor;
-    let name = if typed.is_empty() { e.buffers[&e.other_buffer()].name.clone() } else { typed };
-    if e.buffer_named(&name).is_some() {
+    let name = if typed.is_empty() { e.buffers[e.other_buffer()].name.clone() } else { typed };
+    if e.buffers.named(&name).is_some() {
         return Ok(name);
     }
-    crate::input::completion::resolve(e.buffers.values().map(|b| b.name.as_str()), &name)
+    crate::input::completion::resolve(e.buffers.iter().map(|(_, b)| b.name.as_str()), &name)
         .map(str::to_owned)
         .map_err(str::to_owned)
 }
 
 fn named(c: &Context<'_>, n: usize) -> Result<BufferId, String> {
-    c.editor.buffer_named(c.arg(n)).ok_or(format!("No buffer named {}", c.arg(n)))
+    c.editor.buffers.named(c.arg(n)).ok_or(format!("No buffer named {}", c.arg(n)))
 }
 
 fn visit(c: &mut Context<'_>, read_only: bool, pane: Pane) -> CommandResult {

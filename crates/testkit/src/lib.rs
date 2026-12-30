@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
-    HostEvent, Input, Keymaps, LoadedFile, OpenError, Options, Renamed, SaveError, SaveGuard, SavedFile,
-    TextMeasure, WindowId,
+    HostEvent, Input, Keymaps, LoadedFile, OpenError, Options, Renamed, Reply, SaveError, SaveGuard,
+    SavedFile, TextMeasure, WindowId,
 };
 use text::LineEnding;
 
@@ -187,7 +187,8 @@ impl Harness {
         let is_timer = |e: &mut Effect| matches!(e, Effect::Timer { .. });
         for effect in self.effects.extract_if(.., is_timer).collect::<Vec<_>>() {
             if let Effect::Timer { request, .. } = effect {
-                let _ = self.send(Input::Host(HostEvent::Elapsed(request)));
+                let _ =
+                    self.send(Input::Host(HostEvent::Reply { request, reply: Reply::Elapsed, done: true }));
             }
         }
     }

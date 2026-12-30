@@ -1,6 +1,8 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
-use editor::{Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, SearchSummary, Task};
+use editor::{
+    Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply, SearchSummary, Task,
+};
 use proptest::prelude::*;
 use testkit::{Harness, root};
 
@@ -125,10 +127,10 @@ fn answer_tasks(h: &mut Harness) {
     let started = |e: &mut Effect| matches!(e, Effect::Start(..));
     for effect in h.effects.extract_if(.., started).collect::<Vec<_>>() {
         let Effect::Start(request, task) = effect else { continue };
-        let events = match task {
+        let replies = match task {
             Task::ListFiles { .. } => ["test.txt", "none"].map(|name| {
-                let end = (name == "none").then_some(false);
-                HostEvent::Files(request, FileList { root: root(), files: vec![name.into()], end })
+                let list = FileList { root: root(), files: vec![name.into()], is_cut: false };
+                (Reply::Files(list), name == "none")
             }),
             Task::Grep(_) => {
                 let line = |line, found| MatchedLine {
@@ -141,11 +143,11 @@ fn answer_tasks(h: &mut Harness) {
                 let name = "test.txt".to_owned();
                 let file = FileMatches { path: root().join(&name), name, encoding: "utf-8".into(), lines };
                 let summary = SearchSummary { matches: 2, files: 1, ..SearchSummary::default() };
-                [HostEvent::Matches(request, vec![file]), HostEvent::Searched(request, summary)]
+                [(Reply::Matches(vec![file]), false), (Reply::Searched(summary), true)]
             }
         };
-        for event in events {
-            let _ = h.send(Input::Host(event));
+        for (reply, done) in replies {
+            let _ = h.send(Input::Host(HostEvent::Reply { request, reply, done }));
         }
     }
 }

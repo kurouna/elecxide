@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use editor::{
-    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, QUIT_KEY, Store,
+    Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Keymaps, QUIT_KEY, Reply, Store,
     TextMeasure,
 };
 use text::LineEnding;
@@ -324,7 +324,7 @@ impl Session {
         let (sender, wake) = (self.sender.clone(), self.wake.clone());
         thread::spawn(move || {
             thread::sleep(after);
-            if sender.send(HostEvent::Elapsed(request)).is_ok() {
+            if sender.send(HostEvent::Reply { request, reply: Reply::Elapsed, done: true }).is_ok() {
                 wake();
             }
         });

@@ -66,7 +66,7 @@ impl Editor {
     /// 同じ所が変わっていれば、利用者の編集を壊さないよう何もしない。
     pub fn apply_edits(&mut self, edits: Edits) -> CommandResult {
         let Edits { buffer: id, seq, mut edits } = edits;
-        let buffer = self.buffers.get_mut(&id).ok_or("The buffer is gone")?;
+        let buffer = self.buffers.get_mut(id).ok_or("The buffer is gone")?;
         if buffer.read_only {
             return Err(crate::commands::READ_ONLY.into());
         }

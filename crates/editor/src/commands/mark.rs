@@ -47,16 +47,16 @@ fn set_mark(c: &mut Context<'_>) -> CommandResult {
 /// 選択を広げる、または広げる前に戻す。負の前置引数で逆になる。
 fn resize(c: &mut Context<'_>, wider: bool) -> CommandResult {
     if !c.follows(&["expand-region", "contract-region"]) {
-        c.editor.expanded.clear();
+        c.editor.features.expanded.clear();
     }
     let wider = wider == (c.count() >= 0);
     for _ in 0..c.count().unsigned_abs() {
         let doc = c.doc();
         let now = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
-        let next = if wider { expand(doc.text(), now.clone()) } else { c.editor.expanded.pop() };
+        let next = if wider { expand(doc.text(), now.clone()) } else { c.editor.features.expanded.pop() };
         let Some(next) = next else { break };
         if wider {
-            c.editor.expanded.push(now);
+            c.editor.features.expanded.push(now);
         }
         let mut doc = c.doc();
         doc.clear_mark();

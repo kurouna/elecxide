@@ -1,7 +1,7 @@
 //! 元: elecxzy `keybinds/{GrepCommands,ProjectCommands}.test.ts`、`utils/grep/format.test.ts`
 
 use editor::{
-    Effect, Face, FileList, FileMatches, GrepQuery, HostEvent, Input, MatchedLine, Outcome, Request,
+    Effect, Face, FileList, FileMatches, GrepQuery, HostEvent, Input, MatchedLine, Outcome, Reply, Request,
     SearchEnd, SearchSummary, Task,
 };
 use testkit::{Harness, root};
@@ -16,6 +16,10 @@ fn grep_task(h: &Harness) -> (Request, GrepQuery) {
 
 fn event(h: &mut Harness, event: HostEvent) {
     let _ = h.send(Input::Host(event));
+}
+
+fn reply(request: Request, done: bool, reply: Reply) -> HostEvent {
+    HostEvent::Reply { request, reply, done }
 }
 
 fn file(name: &str, lines: &[(usize, &str)]) -> FileMatches {
@@ -36,8 +40,8 @@ fn searched() -> (Harness, Request) {
     h.write("b.txt", "foo");
     h.command("grep").keys("Enter Enter Enter");
     let (request, _) = grep_task(&h);
-    event(&mut h, HostEvent::Matches(request, vec![file("a.txt", &[(1, "the foo"), (2, "foo")])]));
-    event(&mut h, HostEvent::Matches(request, vec![file("b.txt", &[(0, "foo")])]));
+    event(&mut h, reply(request, false, Reply::Matches(vec![file("a.txt", &[(1, "the foo"), (2, "foo")])])));
+    event(&mut h, reply(request, false, Reply::Matches(vec![file("b.txt", &[(0, "foo")])])));
     (h, request)
 }
 
@@ -103,7 +107,7 @@ fn matches_are_listed_as_they_come() {
     let titles: Vec<_> = list.rows.iter().map(is_title).collect();
     assert_eq!(titles, [false, false, true, false, false, false], "見出しの色が後の行へ延びない");
     let summary = SearchSummary { matches: 3, files: 2, binary: 1, ..SearchSummary::default() };
-    event(&mut h, HostEvent::Searched(request, summary));
+    event(&mut h, reply(request, true, Reply::Searched(summary)));
     assert_eq!(h.message(), "Grep finished with 3 matches found");
     assert!(h.text().ends_with("\n\nGrep finished with 3 matches found (2 files, 1 binary file skipped)"));
 }
@@ -149,11 +153,14 @@ fn an_older_search_is_stopped_and_ignored() {
     h.keys("g");
     let (new, _) = grep_task(&h);
     assert!(new != old && h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == old)));
-    event(&mut h, HostEvent::Matches(old, vec![file("a.txt", &[(0, "foo")])]));
+    event(&mut h, reply(old, false, Reply::Matches(vec![file("a.txt", &[(0, "foo")])])));
     assert_eq!(h.text().lines().count(), 3);
     h.keys("k");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == new)));
-    event(&mut h, HostEvent::Searched(new, SearchSummary { end: SearchEnd::Killed, ..Default::default() }));
+    event(
+        &mut h,
+        reply(new, true, Reply::Searched(SearchSummary { end: SearchEnd::Killed, ..Default::default() })),
+    );
     assert_eq!(h.message(), "Grep killed");
     h.keys("k");
     assert_eq!(h.message(), "No grep process running");
@@ -163,7 +170,7 @@ fn an_older_search_is_stopped_and_ignored() {
 fn closing_the_list_stops_the_search() {
     let (mut h, request) = searched();
     h.keys("C-x k Enter");
-    event(&mut h, HostEvent::Matches(request, vec![file("a.txt", &[(0, "foo")])]));
+    event(&mut h, reply(request, false, Reply::Matches(vec![file("a.txt", &[(0, "foo")])])));
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == request)));
 }
 
@@ -177,8 +184,8 @@ fn list_task(h: &Harness) -> Request {
     last.expect("list")
 }
 
-fn files(names: &[&str], end: Option<bool>) -> FileList {
-    FileList { root: root(), files: names.iter().map(|&n| n.to_owned()).collect(), end }
+fn files(names: &[&str]) -> FileList {
+    FileList { root: root(), files: names.iter().map(|&n| n.to_owned()).collect(), is_cut: false }
 }
 
 #[test]
@@ -187,8 +194,8 @@ fn project_files_can_be_picked_as_they_come() {
     h.write("src/view.rs", "v");
     h.keys("C-x p f").type_text("rs");
     let request = list_task(&h);
-    event(&mut h, HostEvent::Files(request, files(&["README.md", "src/main.rs"], None)));
-    event(&mut h, HostEvent::Files(request, files(&["src/view.rs"], Some(false))));
+    event(&mut h, reply(request, false, Reply::Files(files(&["README.md", "src/main.rs"]))));
+    event(&mut h, reply(request, true, Reply::Files(files(&["src/view.rs"]))));
     h.type_text(" vi").keys("Enter");
     assert_eq!(h.text(), "v");
 }
@@ -199,9 +206,9 @@ fn a_choice_stays_when_more_files_come() {
     h.write("b", "B");
     h.keys("C-x p f");
     let request = list_task(&h);
-    event(&mut h, HostEvent::Files(request, files(&["a", "b"], None)));
+    event(&mut h, reply(request, false, Reply::Files(files(&["a", "b"]))));
     h.keys("C-n");
-    event(&mut h, HostEvent::Files(request, files(&["c"], Some(false))));
+    event(&mut h, reply(request, true, Reply::Files(files(&["c"]))));
     h.keys("Enter");
     assert_eq!(h.text(), "B");
 }

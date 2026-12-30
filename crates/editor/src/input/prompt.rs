@@ -1,5 +1,7 @@
 //! 足りない引数をミニバッファで尋ねる。候補を出し、選んだものを見せ、確定したら実行する。
 
+use std::collections::BTreeMap;
+
 use constants::editing::PROMPT_HISTORY_MAX;
 
 use crate::command::{Accepts, Ask, Candidate, CommandResult, CommandSpec, Prefix, Source};
@@ -11,6 +13,23 @@ use crate::input::key::{Chord, Key};
 use crate::input::minibuffer::{Listing, Minibuffer};
 use crate::input::mode::Mode;
 use crate::paths;
+
+/// 前に答えた文字。種類ごとに、新しいものが先。
+#[derive(Debug, Default)]
+pub(crate) struct PromptHistory(BTreeMap<&'static str, Vec<String>>);
+
+impl PromptHistory {
+    pub fn get(&self, kind: &str, n: usize) -> Option<&str> {
+        self.0.get(kind)?.get(n).map(String::as_str)
+    }
+
+    fn add(&mut self, kind: &'static str, value: String) {
+        let history = self.0.entry(kind).or_default();
+        history.retain(|h| *h != value);
+        history.insert(0, value);
+        history.truncate(PROMPT_HISTORY_MAX);
+    }
+}
 
 fn refusal(choices: &str) -> String {
     let choices: Vec<_> = choices.chars().map(String::from).collect();
@@ -26,8 +45,8 @@ impl Editor {
         self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
             task,
-            previous: self.last_command,
-            recorded_at: self.macros.sequence_start,
+            previous: self.keyboard.last_command,
+            recorded_at: self.keyboard.macros.sequence_start(),
             ..Minibuffer::new(spec, args, label, initial)
         }));
     }
@@ -70,9 +89,11 @@ impl Editor {
     pub(crate) fn close_minibuffer(&mut self) -> Option<Minibuffer> {
         self.show_origin();
         let mb = self.mode.take_prompt()?;
-        self.effects.extend(mb.task.map(Effect::Cancel));
-        self.last_command = mb.previous;
-        self.macros.sequence_start = mb.recorded_at;
+        for request in [mb.task, mb.pause].into_iter().flatten() {
+            self.cancel(request);
+        }
+        self.keyboard.last_command = mb.previous;
+        self.keyboard.macros.resume_sequence(mb.recorded_at);
         Some(mb)
     }
 
@@ -81,10 +102,10 @@ impl Editor {
         let Some(mb) = self.mode.prompt_mut() else { return };
         mb.shown = None;
         let Some((window, origin)) = mb.origin.take() else { return };
-        self.locus = None;
+        self.display.locus = None;
         if let Some(view) = self.windows.view_mut(window).filter(|v| v.buffer == origin.buffer) {
             *view = origin;
-            view.catch_up(&self.buffers[&view.buffer]);
+            view.catch_up(&self.buffers[view.buffer]);
         }
     }
 
@@ -102,7 +123,7 @@ impl Editor {
             (mb.origin, mb.shown) = (Some(origin), Some(value.clone()));
         }
         preview(self, &value);
-        self.reveal = true;
+        self.display.reveal = true;
     }
 
     /// 打ち込んだ内容で確定する。受け付けられなければ、理由を出して開いたままにする。
@@ -153,10 +174,7 @@ impl Editor {
         let Some(mb) = self.close_minibuffer() else { return };
         let kind = mb.spec().source.history();
         if !kind.is_empty() && !value.is_empty() {
-            let history = self.history.entry(kind).or_default();
-            history.retain(|h| *h != value);
-            history.insert(0, value.clone());
-            history.truncate(PROMPT_HISTORY_MAX);
+            self.prompts.add(kind, value.clone());
         }
         let Minibuffer { command, prefix, mut args, .. } = mb;
         args.push(value);
@@ -166,14 +184,14 @@ impl Editor {
     /// 履歴をたどる。`older` なら古い方へ。
     pub(crate) fn recall(&mut self, older: bool) -> CommandResult {
         let Some(mb) = self.mode.prompt_mut() else { return Ok(()) };
-        let history = self.history.get(mb.spec().source.history());
+        let kind = mb.spec().source.history();
         let next = match (mb.history_at, older) {
             (None, true) => 0,
             (Some(at), true) => at + 1,
             (None | Some(0), false) => return Err("End of history; no next item".into()),
             (Some(at), false) => at - 1,
         };
-        let item = history.and_then(|h| h.get(next)).ok_or("Beginning of history; no preceding item")?;
+        let item = self.prompts.get(kind, next).ok_or("Beginning of history; no preceding item")?;
         mb.set_input(item);
         mb.history_at = Some(next);
         Ok(())
@@ -191,8 +209,9 @@ impl Editor {
         let is_typed = mb.typed_at != Some(version);
         let shown = mb.selected().map(str::to_owned);
         let is_new = mb.completed_at.is_some() && !typed.is_empty();
-        let pause = mb.spec().pause.filter(|_| is_new).map(|after| (self.request(), after));
-        self.effects.extend(pause.map(|(request, after)| Effect::Timer { request, after }));
+        let (wait, waiting) = (mb.spec().pause.filter(|_| is_new), mb.pause);
+        waiting.into_iter().for_each(|request| self.cancel(request));
+        let pause = wait.map(|after| self.wait(after, |e, answer, host| e.paused(answer.request, host)));
         // 見せている候補に引きずられないよう、尋ね始めた所から選び直す
         self.show_origin();
         let candidates = match source {
@@ -215,7 +234,7 @@ impl Editor {
             mb.candidates = candidates;
             mb.completed_at = Some(version);
             mb.typed_at = Some(version);
-            mb.pause = pause.map(|(request, _)| request);
+            mb.pause = pause;
         }
         self.preview();
     }
@@ -247,16 +266,14 @@ impl Editor {
     }
 
     /// 打つのが止まった。待っていた問いなら確定する。変換の途中なら、確定した文字が届くまで待つ。
-    pub(crate) fn paused(&mut self, request: Request, host: &mut dyn Host) {
+    fn paused(&mut self, request: Request, host: &mut dyn Host) {
         let is_waiting = self.mode.prompt().is_some_and(|mb| mb.pause == Some(request));
-        if !is_waiting || !self.preedit.text.is_empty() {
+        if !is_waiting || !self.keyboard.preedit.text.is_empty() {
             return;
         }
         // マクロでは待たないので、確定のキーとして残す
-        if let Some(recording) = &mut self.macros.recording {
-            recording.push(Input::Key(Chord::plain(Key::Enter)));
-        }
-        self.reveal = true;
+        self.keyboard.macros.record(Input::Key(Chord::plain(Key::Enter)));
+        self.display.reveal = true;
         self.accept(host);
     }
 }

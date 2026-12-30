@@ -212,7 +212,7 @@ fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let screen = c.editor.screen(window, host);
     let n = c.number().unwrap_or(page_rows(&screen)) * direction;
     if let Some(view) = c.editor.windows.view_mut(window) {
-        let rows = Rows::new(c.editor.buffers[&view.buffer].text(), screen, host);
+        let rows = Rows::new(c.editor.buffers[view.buffer].text(), screen, host);
         view.top = display::clamp(&rows, rows.step(view.top, n as f64));
         // 選んだときに画面が戻らないよう、カーソルも見える所へ連れて行く
         display::pull_cursor(&rows, view);

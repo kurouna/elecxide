@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::{EDITS, NO_REGION, NONE, REGION, WINDOWS, kill, rectangle};
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::model::buffer::BufferId;
@@ -6,10 +8,20 @@ use crate::model::marker::Marker;
 use crate::window::windows::Configuration;
 
 #[derive(Clone, Debug)]
-pub(crate) enum Register {
+enum Register {
     Text(Kill),
     Point { buffer: BufferId, at: Marker },
     Windows(Configuration),
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Registers(BTreeMap<char, Register>);
+
+impl Registers {
+    /// 消えたバッファの中の位置を忘れる。
+    pub fn forget(&mut self, id: BufferId) {
+        self.0.retain(|_, r| !matches!(r, Register::Point { buffer, .. } if *buffer == id));
+    }
 }
 
 const REGISTER: &[ArgSpec] = &[ArgSpec::new(Source::Key, |_| "Register: ".into())];
@@ -50,14 +62,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 
 fn store(c: &mut Context<'_>, value: Register) -> CommandResult {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.registers.insert(name, value);
+    c.editor.features.registers.0.insert(name, value);
     c.echo(format!("Saved to register {name}"));
     Ok(())
 }
 
 fn register(c: &Context<'_>) -> Result<Register, String> {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.registers.get(&name).cloned().ok_or(format!("Register {name} is empty"))
+    c.editor.features.registers.0.get(&name).cloned().ok_or(format!("Register {name} is empty"))
 }
 
 fn insert(c: &mut Context<'_>) -> CommandResult {

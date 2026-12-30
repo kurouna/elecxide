@@ -57,57 +57,26 @@ impl Keymap {
     }
 }
 
-/// キーを受け取る層。後から積んだものが先に受け取る。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum Layer {
-    Global,
-    Minibuffer,
-    Search,
-    Replace,
-    /// 矢印キーで字下げをずらす間。
-    IndentRigidly,
-    /// ラベルを打って飛ぶ。
-    Jump,
-    /// 一致する行の一覧。
-    Occur,
-    /// ファイルから探した行の一覧。
-    Grep,
-    /// コマンドの一覧。
-    Apropos,
-    /// バッファの一覧。
-    BufferMenu,
-    /// ブックマークの一覧。
-    Bookmarks,
-}
+/// キーを受け取る層の名前。後から積んだものが先に受け取る。使う部品がそれぞれ定義する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layer(pub &'static str);
 
 impl Layer {
-    const ALL: [(Self, &'static str); 11] = [
-        (Self::Global, "global"),
-        (Self::Minibuffer, "minibuffer"),
-        (Self::Search, "isearch"),
-        (Self::Replace, "query-replace"),
-        (Self::IndentRigidly, "indent-rigidly"),
-        (Self::Jump, "jump"),
-        (Self::Occur, "occur"),
-        (Self::Grep, "grep"),
-        (Self::Apropos, "apropos"),
-        (Self::BufferMenu, "buffer-menu"),
-        (Self::Bookmarks, "bookmarks"),
-    ];
-
-    pub fn all() -> impl Iterator<Item = Self> {
-        Self::ALL.iter().map(|(layer, _)| *layer)
-    }
+    pub const GLOBAL: Self = Self("global");
+    pub(crate) const MINIBUFFER: Self = Self("minibuffer");
+    pub(crate) const SEARCH: Self = Self("isearch");
+    pub(crate) const REPLACE: Self = Self("query-replace");
+    pub(crate) const JUMP: Self = Self("jump");
 
     /// 割り当ての無いキーを下の層へ渡さない。
     fn is_modal(self) -> bool {
-        self == Self::Replace
+        self == Self::REPLACE
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Keymaps {
-    layers: BTreeMap<Layer, Keymap>,
+    layers: BTreeMap<String, Keymap>,
 }
 
 impl Keymaps {
@@ -116,9 +85,7 @@ impl Keymaps {
         let value: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let mut keymaps = Self::default();
         for (name, bindings) in value.as_object().ok_or("top-level must be an object")? {
-            let (layer, _) =
-                Layer::ALL.iter().find(|(_, n)| n == name).ok_or(format!("unknown layer {name}"))?;
-            let map = keymaps.layers.entry(*layer).or_default();
+            let map = keymaps.layers.entry(name.clone()).or_default();
             for (keys, command) in bindings.as_object().ok_or(format!("{name} must be an object"))? {
                 let keys = Chord::parse_sequence(keys).ok_or(format!("invalid key {keys:?}"))?;
                 map.bind(keys, command.as_str().ok_or(format!("{name}: a command must be a string"))?);
@@ -137,7 +104,7 @@ impl Keymaps {
             return vec!["keybinds.json: top-level must be an object".into()];
         };
         let (mut unknown, mut invalid, mut not_string) = (Vec::new(), Vec::new(), Vec::new());
-        let map = self.layers.entry(Layer::Global).or_default();
+        let map = self.layers.entry(Layer::GLOBAL.0.into()).or_default();
         for (spec, command) in entries {
             let Some(keys) = Chord::parse_sequence(spec) else {
                 invalid.push(format!("{spec:?}"));
@@ -162,9 +129,13 @@ impl Keymaps {
         .collect()
     }
 
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.layers.keys().map(String::as_str)
+    }
+
     pub fn layer(&self, layer: Layer) -> &Keymap {
         static EMPTY: Keymap = Keymap { bindings: BTreeMap::new() };
-        self.layers.get(&layer).unwrap_or(&EMPTY)
+        self.layers.get(layer.0).unwrap_or(&EMPTY)
     }
 
     /// 上の層から順に引く。返す層は、割り当てが見つかった層。
@@ -175,6 +146,6 @@ impl Keymaps {
                 return (found, layer);
             }
         }
-        (Lookup::Unbound, Layer::Global)
+        (Lookup::Unbound, Layer::GLOBAL)
     }
 }

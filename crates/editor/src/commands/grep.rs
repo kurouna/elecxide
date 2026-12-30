@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use constants::files::UTF8;
 use text::{Pattern, Text};
 
 use super::listing::{LISTS, step_to_item};
@@ -9,23 +10,20 @@ use super::{INTERNAL, NONE, prompt};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::display::face::Face;
 use crate::editor::Editor;
-use crate::event::{Effect, FileMatches, GrepQuery, Request, SearchEnd, SearchSummary, Task};
+use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
 use crate::files::Spot;
 use crate::input::keymap::Layer;
-use crate::model::buffer::BufferId;
 use crate::model::listing::{Page, Target};
 use crate::paths;
 
 const TITLE: &str = "*grep*";
 const NAMES: &str = "grep-files";
 
-#[derive(Debug)]
-pub(crate) struct Grep {
-    request: Request,
-    query: GrepQuery,
-    buffer: BufferId,
-    is_running: bool,
-}
+pub(super) const LAYER: Layer = Layer("grep");
+
+/// 最後の検索。
+#[derive(Debug, Default)]
+pub(crate) struct Grep(Option<(Request, GrepQuery)>);
 
 const ARGS: &[ArgSpec] = &[
     ArgSpec::new(Source::Text("grep"), |ask| {
@@ -54,15 +52,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("grep", "Search the files under a folder for a regexp", LISTS, grep).args(ARGS),
     CommandSpec::new("rgrep", "Search the files under a folder for a regexp", LISTS, grep).args(ARGS),
     CommandSpec::new("grep-rerun", "Run the last search of files again", LISTS, |c| {
-        let last = c.editor.grep.as_ref().ok_or("No grep to run again")?;
-        let query = last.query.clone();
+        let (_, query) = c.editor.features.grep.0.clone().ok_or("No grep to run again")?;
         search(c, query);
         Ok(())
     }),
     CommandSpec::new("kill-grep", "Stop the running search of files", NONE, |c| {
-        let running = c.editor.grep.as_ref().filter(|g| g.is_running);
-        let request = running.ok_or("No grep process running")?.request;
-        c.editor.effects.push(Effect::Cancel(request));
+        let running = running(c.editor).ok_or("No grep process running")?;
+        // 途中までのまとめが届くよう、返事は待つ
+        c.editor.effects.push(Effect::Cancel(running));
         Ok(())
     }),
     CommandSpec::new("grep-next-file", "Move to the first match of the next file", INTERNAL, |c| {
@@ -72,6 +69,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         other_file(c, -1)
     }),
 ];
+
+fn running(editor: &Editor) -> Option<Request> {
+    let (request, _) = editor.features.grep.0.as_ref()?;
+    Some(*request).filter(|r| editor.jobs.is_running(*r))
+}
 
 /// 選んでいる 1 行の文字か、カーソルの所の名前。
 fn words_here(editor: &Editor) -> String {
@@ -99,7 +101,7 @@ fn names_here(ask: &Ask<'_>) -> String {
     let extension = ask.editor.buffer().path.as_deref().and_then(Path::extension);
     match extension {
         Some(extension) => format!("*.{}", extension.to_string_lossy()),
-        None => ask.editor.history.get(NAMES).and_then(|h| h.first()).cloned().unwrap_or("*".into()),
+        None => ask.editor.prompts.get(NAMES, 0).unwrap_or("*").to_owned(),
     }
 }
 
@@ -119,10 +121,10 @@ fn grep(c: &mut Context<'_>) -> CommandResult {
 }
 
 fn search(c: &mut Context<'_>, query: GrepQuery) {
-    if let Some(old) = c.editor.grep.take().filter(|g| g.is_running) {
-        c.editor.effects.push(Effect::Cancel(old.request));
+    if let Some(old) = running(c.editor) {
+        c.editor.cancel(old);
     }
-    let mut page = Page::default();
+    let mut page = Page::results();
     let dir = paths::dir_label(&query.dir);
     page.line(&format!("-*- mode: grep; default-directory: {dir} -*-"), [], None);
     page.line("", [], None);
@@ -132,10 +134,24 @@ fn search(c: &mut Context<'_>, query: GrepQuery) {
     let files = if query.files.is_empty() { "*" } else { &query.files };
     let title = format!("grep \"{}\" ({files}, {kind}, {case})", query.pattern);
     page.line(&title, [(0..title.len(), Face::Heading)], None);
-    let buffer = c.editor.show_listing(TITLE, Layer::Grep, page);
-    c.editor.results = Some(buffer);
-    let request = c.editor.start(Task::Grep(query.clone()));
-    c.editor.grep = Some(Grep { request, query, buffer, is_running: true });
+    let buffer = c.editor.show_listing(TITLE, LAYER, page);
+    c.editor.features.results = Some(buffer);
+    let request = c.editor.start(Task::Grep(query.clone()), Some(buffer), |e, answer, _| {
+        let Some(buffer) = answer.owner else { return };
+        match answer.reply {
+            Reply::Matches(files) => e.extend_listing(buffer, matches(files)),
+            Reply::Searched(summary) => {
+                let end = ending(&summary);
+                let mut page = Page::default();
+                page.line("", [], None);
+                page.line(&format!("{end}{}", details(&summary)), [], None);
+                e.extend_listing(buffer, page);
+                e.echo(end);
+            }
+            _ => {}
+        }
+    });
+    c.editor.features.grep = Grep(Some((request, query)));
     c.echo("Searching…");
 }
 
@@ -146,61 +162,27 @@ fn other_file(c: &mut Context<'_>, direction: i64) -> CommandResult {
     })
 }
 
-impl Editor {
-    /// 裏の仕事を頼む。
-    pub(crate) fn start(&mut self, task: Task) -> Request {
-        let request = self.request();
-        self.effects.push(Effect::Start(request, task));
-        request
-    }
-
-    /// 今の検索の一覧。もう無ければ、検索も止める。
-    fn grep_buffer(&mut self, request: Request) -> Option<BufferId> {
-        let grep = self.grep.as_ref().filter(|g| g.request == request)?;
-        if self.buffers.contains_key(&grep.buffer) {
-            return Some(grep.buffer);
+fn matches(files: Vec<FileMatches>) -> Page {
+    let mut page = Page::default();
+    for file in files {
+        let encoding = match file.encoding.as_str() {
+            UTF8 => String::new(),
+            other => format!(" [{other}]"),
+        };
+        for line in file.lines {
+            let number = (line.line + 1).to_string();
+            let head = format!("{}{encoding}:{number}:", file.name);
+            let shown = line.found.iter().filter(|m| line.text.get(m.start..m.end).is_some());
+            let mut spans = vec![(0..file.name.len(), Face::Function)];
+            spans.push((head.len() - 1 - number.len()..head.len() - 1, Face::Number));
+            spans.extend(shown.map(|m| (head.len() + m.start..head.len() + m.end, Face::Match)));
+            let spot = line.found.first().map(|m| Spot::Line(line.line, m.clone()));
+            let rest = if line.is_cut { "…" } else { "" };
+            let target = Target::File { path: file.path.clone(), spot };
+            page.line(&format!("{head}{}{rest}", line.text), spans, Some(target));
         }
-        self.grep = None;
-        self.effects.push(Effect::Cancel(request));
-        None
     }
-
-    pub(crate) fn matches_found(&mut self, request: Request, files: Vec<FileMatches>) {
-        let Some(buffer) = self.grep_buffer(request) else { return };
-        let mut page = Page::default();
-        for file in files {
-            let encoding = match file.encoding.as_str() {
-                constants::files::UTF8 => String::new(),
-                other => format!(" [{other}]"),
-            };
-            for line in file.lines {
-                let number = (line.line + 1).to_string();
-                let head = format!("{}{encoding}:{number}:", file.name);
-                let shown = line.found.iter().filter(|m| line.text.get(m.start..m.end).is_some());
-                let mut spans = vec![(0..file.name.len(), Face::Function)];
-                spans.push((head.len() - 1 - number.len()..head.len() - 1, Face::Number));
-                spans.extend(shown.map(|m| (head.len() + m.start..head.len() + m.end, Face::Match)));
-                let spot = line.found.first().map(|m| Spot::Line(line.line, m.clone()));
-                let rest = if line.is_cut { "…" } else { "" };
-                let target = Target::File { path: file.path.clone(), spot };
-                page.line(&format!("{head}{}{rest}", line.text), spans, Some(target));
-            }
-        }
-        self.extend_listing(buffer, page);
-    }
-
-    pub(crate) fn searched(&mut self, request: Request, summary: &SearchSummary) {
-        let Some(buffer) = self.grep_buffer(request) else { return };
-        if let Some(grep) = &mut self.grep {
-            grep.is_running = false;
-        }
-        let echo = ending(summary);
-        let mut page = Page::default();
-        page.line("", [], None);
-        page.line(&format!("{echo}{}", details(summary)), [], None);
-        self.extend_listing(buffer, page);
-        self.echo(echo);
-    }
+    page
 }
 
 fn counted(n: usize, one: &str, many: &str) -> String {

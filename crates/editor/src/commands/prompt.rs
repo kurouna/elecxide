@@ -54,7 +54,7 @@ pub(super) const fn recalled(history: &'static str, label: fn(&Ask<'_>) -> Strin
     ArgSpec::new(Source::Text(history), label)
         .initial(|ask| {
             let history = ask.command.args[ask.args.len()].source.history();
-            ask.editor.history.get(history).and_then(|h| h.first()).cloned().unwrap_or_default()
+            ask.editor.prompts.get(history, 0).unwrap_or_default().to_owned()
         })
         .check(|_, typed| if typed.trim().is_empty() { Err("Type some words".into()) } else { Ok(typed) })
 }
@@ -81,7 +81,7 @@ pub(super) const BUFFER: Source = Source::Pick(&Picker {
     candidates: |ask, typed| {
         let e = ask.editor;
         let current = e.view().buffer;
-        let others = e.recent.iter().filter(|b| **b != current).chain([&current]);
+        let others = e.buffers.recent().filter(|b| *b != current).chain([current]);
         matching(others.map(|b| e.buffers[b].name.as_str()), typed)
     },
     accepts: Accepts::Anything,

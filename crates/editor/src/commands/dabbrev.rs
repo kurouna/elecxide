@@ -27,7 +27,7 @@ fn is_word_char(c: char) -> bool {
 
 fn dabbrev(c: &mut Context<'_>) -> CommandResult {
     let continued = c.follows(&["dabbrev-expand"]);
-    let last = c.editor.dabbrev.take();
+    let last = c.editor.features.dabbrev.take();
     let mut doc = c.doc();
     let (buffer, cursor) = (doc.view.buffer, doc.cursor());
     let mut state = match last {
@@ -56,7 +56,7 @@ fn dabbrev(c: &mut Context<'_>) -> CommandResult {
     let end = range.start + word.len();
     state.word = doc.replace_span(range, word, end);
     state.next += 1;
-    c.editor.dabbrev = Some(state);
+    c.editor.features.dabbrev = Some(state);
     Ok(())
 }
 

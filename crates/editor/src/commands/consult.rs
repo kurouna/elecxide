@@ -113,5 +113,5 @@ fn show(editor: &mut Editor, value: &str) {
     let mut doc = editor.pane();
     doc.set_cursor(at.start);
     let locus = doc.buffer.span(at);
-    editor.locus = Some((id, locus));
+    editor.display.locus = Some((id, locus));
 }
