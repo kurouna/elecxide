@@ -158,6 +158,10 @@ pub enum Task {
     ListFiles {
         dir: PathBuf,
     },
+    /// `dir` の属するプロジェクトを調べる。
+    Project {
+        dir: PathBuf,
+    },
     Grep(GrepQuery),
 }
 
@@ -316,6 +320,16 @@ pub struct Renamed {
     pub moved: bool,
 }
 
+/// フォルダの属するまとまり。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Project {
+    /// git の作業ツリーのいちばん上。無ければ、尋ねたフォルダ。
+    pub root: PathBuf,
+    /// `HEAD` のあるフォルダ。
+    pub git_dir: Option<PathBuf>,
+    pub head: Option<git::Head>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DirEntry {
     pub name: String,
@@ -333,6 +347,8 @@ pub enum Reply {
     Matches(Vec<FileMatches>),
     /// `Task::Grep` のまとめ。
     Searched(SearchSummary),
+    /// `Task::Project` の返事。
+    Project(Project),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }
@@ -361,5 +377,9 @@ pub enum HostEvent {
     Message(String),
     /// 入っている書体の名前。
     Fonts(Vec<String>),
+    /// 日本語入力の状態を表す文字。使えなければ `None`。
+    InputMethod(Option<String>),
+    /// ウィンドウが選ばれたか、ほかへ移ったか。
+    Activated(bool),
     CloseRequested,
 }

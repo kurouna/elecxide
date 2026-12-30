@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use constants::ui::WINDOW_TITLE;
 use editor::{Frame, Handled, HostEvent, Input, TabBar};
-use futures_channel::mpsc::UnboundedReceiver;
+use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
     Context, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton, Pixels, Render,
@@ -73,7 +73,23 @@ impl EditorView {
             });
             asked.is_err()
         });
-        cx.observe_window_activation(window, |view, _, cx| view.show_layers(cx)).detach();
+        cx.observe_window_activation(window, |view, window, cx| {
+            let event = HostEvent::Activated(window.is_window_active());
+            let _ = view.session.handle(Input::Host(event), &mut UiHost { metrics: &view.metrics, cx });
+            view.changed(window, cx);
+        })
+        .detach();
+        let (switched, mut switches) = unbounded();
+        let _ = switched.unbounded_send(());
+        platform::on_ime_change(window, move || _ = switched.unbounded_send(()));
+        cx.spawn_in(window, async move |this, cx| {
+            while switches.next().await.is_some() {
+                if this.update_in(cx, Self::input_method_switched).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         let (frame, theme) = (Rc::new(session.frame(&metrics)), Rc::new(theme));
         let painter = Painter {
             frame: frame.clone(),
@@ -109,6 +125,12 @@ impl EditorView {
         if self.session.poll(&mut UiHost { metrics: &self.metrics, cx }) {
             self.changed(window, cx);
         }
+    }
+
+    fn input_method_switched(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = platform::ime_writes_japanese(window);
+        self.session.os_input_method_changed(state, &mut UiHost { metrics: &self.metrics, cx });
+        self.changed(window, cx);
     }
 
     /// 状態が変わった。今の表示を作り、すぐに描かせる。
@@ -196,9 +218,7 @@ impl EditorView {
     }
 
     fn title(&self) -> String {
-        let buffer = self.session.editor().buffer();
-        let modified = if buffer.is_modified() { "*" } else { "" };
-        format!("{modified}{} - {WINDOW_TITLE}", buffer.name)
+        format!("{} - {WINDOW_TITLE}", self.session.editor().title())
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

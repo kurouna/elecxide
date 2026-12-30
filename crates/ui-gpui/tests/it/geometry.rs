@@ -1,6 +1,6 @@
 //! 元: elecxzy `utils/{editorGeometry,scrollbar}.test.ts`
 
-use constants::ui::{CURSOR_WIDTH, PADDING};
+use constants::ui::CURSOR_WIDTH;
 use editor::{
     Axis, Border, BorderId, Bottom, BufferId, Cells, Cursor, Edge, Frame, ModeLine, Rect, Row, TabBar,
     WindowFrame, WindowId,
@@ -31,7 +31,14 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         mode_line: ModeLine { language: "Text", line_ending: "LF", ..ModeLine::default() },
         scroll,
     };
-    Frame { tabs: None, windows: vec![window], borders: Vec::new(), bottom: Bottom::Echo(String::new()) }
+    Frame {
+        tabs: None,
+        windows: vec![window],
+        borders: Vec::new(),
+        bottom: Bottom::Echo(String::new()),
+        bottom_rect: Rect { x: 0., y: 106., width: 100., height: 14. },
+        margin: 2.,
+    }
 }
 
 #[test]
@@ -55,7 +62,7 @@ fn the_caret_is_where_the_text_is() {
     };
     assert_eq!(
         G.caret_row(&Frame { bottom, ..f }, &CELLS),
-        Some(CaretRow { text: "x", byte: 1, x: 6., y: 110., fonts: &[] })
+        Some(CaretRow { text: "x", byte: 1, x: 8., y: 108., fonts: &[] })
     );
 }
 
@@ -79,15 +86,15 @@ fn dragging_the_thumb_keeps_it_under_the_pointer() {
 fn parts_of_the_mode_line_can_be_pressed() {
     let f = frame(None);
     let w = &f.windows[0];
-    let placed = G.mode_line(w, &CELLS);
+    let placed = G.mode_line(w, f.margin, &CELLS);
     let (language, at) = placed.iter().find(|(s, _)| s.text == "Text").expect("language");
     let action = language.action.clone().expect("action");
     assert_eq!(G.hit(&f, &CELLS, at.x + 1., 105.), Some(Hit::Press { window: w.id, action }));
     let last = placed.last().expect("last").1;
-    assert!((last.x + last.width - (100. - PADDING)).abs() < 1e-3, "右の端にそろう");
+    assert!((last.x + last.width - (100. - f.margin)).abs() < 1e-3, "右の端にそろう");
     let mut narrow = w.clone();
-    narrow.rect.width = 30.;
-    assert!(G.mode_line(&narrow, &CELLS).iter().all(|(s, _)| s.text != "Text"));
+    narrow.rect.width = 20.;
+    assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, _)| s.text != "Text"));
 }
 
 #[test]
@@ -174,6 +181,6 @@ fn a_title_above_moves_everything_below_it() {
     let w = &f.windows[0];
     assert_eq!((G.mode_line_rect(w).y, G.row_y(w, 1)), (0., 15.));
     assert_eq!(G.hit(&f, &CELLS, 50., 105.), Some(Hit::Text(w.id)));
-    let (_, at) = G.mode_line(w, &CELLS).into_iter().find(|(s, _)| s.action.is_some()).expect("segment");
+    let (_, at) = G.mode_line(w, 2., &CELLS).into_iter().find(|(s, _)| s.action.is_some()).expect("segment");
     assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
 }

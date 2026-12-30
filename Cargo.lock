@@ -1049,6 +1049,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags",
  "constants",
+ "git",
  "proptest",
  "serde_json",
  "settings",
@@ -1545,6 +1546,14 @@ name = "gimli"
 version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+
+[[package]]
+name = "git"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+]
 
 [[package]]
 name = "gl_generator"
@@ -2154,6 +2163,7 @@ dependencies = [
  "constants",
  "editor",
  "encoding_rs",
+ "git",
  "ignore",
  "jiff",
  "platform",
@@ -4782,6 +4792,7 @@ name = "testkit"
 version = "0.1.0"
 dependencies = [
  "editor",
+ "git",
  "settings",
  "text",
 ]

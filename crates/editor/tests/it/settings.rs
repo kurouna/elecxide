@@ -181,10 +181,10 @@ fn a_buffer_can_have_its_own_font() {
         let windows = h.frame().windows;
         windows.iter().map(|w| (w.fonts.join(","), w.gutter, w.rows[0].text.len())).collect::<Vec<_>>()
     };
-    let wide = (WIDE_FONT.to_owned(), 1., 38);
+    let wide = (WIDE_FONT.to_owned(), 2., 38);
     assert_eq!(shape(&h), [wide.clone(), wide.clone()], "倍の幅の文字は半分で折り返す");
     let window = h.window();
-    let _ = h.send(Input::Click { window, x: 7.5, y: 0.5, extend: false, clicks: 1 });
+    let _ = h.send(Input::Click { window, x: 8.5, y: 0.5, extend: false, clicks: 1 });
     assert_eq!(h.editor.view().cursor(), 3);
 
     h.open("other.txt", &format!("|{}", "b".repeat(100)));

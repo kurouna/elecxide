@@ -1,0 +1,73 @@
+//! 元: elecxzy `electron/main/{gitHead,GitService}.test.ts`
+
+use git::{Change, Head, Status, commits, file_changes, gitdir};
+use proptest::prelude::*;
+
+#[test]
+fn heads() {
+    let head = |s: &str| Head::parse(s).map(|h| h.to_string());
+    assert_eq!(head("ref: refs/heads/main\n").as_deref(), Some("main"));
+    assert_eq!(head("ref:refs/heads/feat/日本語").as_deref(), Some("feat/日本語"));
+    assert_eq!(head(&format!("{}\n", "ABCDEF0123".repeat(4))).as_deref(), Some("HEAD@abcdef0"));
+    assert_eq!(head(&"a".repeat(64)).as_deref(), Some("HEAD@aaaaaaa"));
+    let long = head(&format!("ref: refs/heads/{}", "あ".repeat(30))).expect("branch");
+    assert_eq!((long.chars().count(), long.ends_with('…')), (24, true));
+    for bad in ["", "ref: refs/heads/.invalid", "ref: refs/tags/v1", "abc", "ref: refs/heads/", "x\ny"] {
+        assert_eq!(head(bad), None, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_worktree_points_elsewhere() {
+    assert_eq!(gitdir("gitdir: ../.git/modules/x \n"), Some("../.git/modules/x"));
+    assert_eq!((gitdir("gitdir:\n"), gitdir("nothing")), (None, None));
+}
+
+#[test]
+fn status_lists_what_changed() {
+    let output = [
+        "# branch.oid 1234",
+        "# branch.head main",
+        "# branch.upstream origin/main",
+        "# branch.ab +2 -1",
+        "1 .M N... 100644 100644 100644 aaa bbb src/with space.rs",
+        "1 A. N... 000000 100644 100644 000 bbb new.rs",
+        "1 AD N... 000000 100644 000000 000 bbb gone.rs",
+        "2 R. N... 100644 100644 100644 aaa bbb R100 to.rs",
+        "from.rs",
+        "u UU N... 100644 100644 100644 100644 a b c both.rs",
+        "? 日本語.txt",
+    ];
+    let status = Status::parse(&output.map(|l| format!("{l}\0")).concat());
+    assert_eq!((status.branch.as_deref(), status.upstream.as_deref()), (Some("main"), Some("origin/main")));
+    assert_eq!((status.ahead, status.behind), (2, 1));
+    let shown: Vec<_> = status.entries.iter().map(|e| (e.change.letter(), e.path.as_str())).collect();
+    let expected = [
+        ("!", "both.rs"),
+        ("D", "gone.rs"),
+        ("A", "new.rs"),
+        ("M", "src/with space.rs"),
+        ("R", "to.rs"),
+        ("U", "日本語.txt"),
+    ];
+    assert_eq!(shown, expected);
+    assert_eq!(Status::parse("# branch.head (detached)\0").branch, None);
+}
+
+#[test]
+fn history() {
+    let output = "aa\u{1f}a\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main, tag: v1\u{1f}fix: x\u{1e}\nbb\u{1f}b\u{1f}You\u{1f}1 year ago\u{1f}\u{1f}\u{1e}\n";
+    let all = commits(output);
+    assert_eq!((all.len(), all[0].refs.len(), all[0].subject.as_str()), (2, 2, "fix: x"));
+    assert_eq!((all[1].id.as_str(), all[1].refs.len(), all[1].subject.as_str()), ("bb", 0, ""));
+    let files = file_changes("M\0a.rs\0R090\0old.rs\0new.rs\0A\0b.rs\0");
+    let shown: Vec<_> = files.iter().map(|f| (f.change, f.path.as_str())).collect();
+    assert_eq!(shown, [(Change::Modified, "a.rs"), (Change::Renamed, "new.rs"), (Change::Added, "b.rs")]);
+}
+
+proptest! {
+    #[test]
+    fn nothing_panics(s in "[#12u?MRA .+\\-\u{0}\u{1e}\u{1f}a-z0-9\n]{0,80}") {
+        let _ = (Head::parse(&s), gitdir(&s), Status::parse(&s), commits(&s), file_changes(&s));
+    }
+}

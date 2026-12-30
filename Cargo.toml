@@ -14,6 +14,7 @@ publish = false
 constants = { path = "crates/constants" }
 effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
+git = { path = "crates/git" }
 host = { path = "crates/host" }
 platform = { path = "crates/platform" }
 settings = { path = "crates/settings" }

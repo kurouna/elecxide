@@ -6,6 +6,7 @@
 pub(crate) mod blocks;
 pub(crate) mod frame;
 mod line;
+pub(crate) mod mode_line;
 mod rows;
 mod scroll;
 

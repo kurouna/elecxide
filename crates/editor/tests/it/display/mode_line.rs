@@ -1,0 +1,190 @@
+//! モードライン、題、いちばん下の行。元: elecxzy `utils/{modeLine,cursorInfoUtils,clockTick}.test.ts`
+
+use constants::display::SELECTION_COUNT_BYTES;
+use editor::{
+    Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Outside, Selected, Tone, WindowFrame,
+};
+use git::Head;
+use settings::Settings;
+use testkit::Harness;
+
+fn window(h: &Harness) -> WindowFrame {
+    h.frame().windows.remove(0)
+}
+
+fn mode_line(h: &Harness) -> ModeLine {
+    window(h).mode_line
+}
+
+/// 出ている文字を、左右それぞれ空白でつないだもの。
+fn shown(m: &ModeLine) -> [String; 2] {
+    m.segments().map(|side| side.into_iter().map(|s| s.text).collect::<Vec<_>>().join(" "))
+}
+
+#[test]
+fn what_an_ordinary_file_shows() {
+    let mut h = Harness::new("あ|");
+    let m = ModeLine { dir: "dir".into(), ..mode_line(&h) };
+    assert_eq!(shown(&m), ["-- test.txt dir L1:C3 All", "Text utf-8 LF"]);
+    h.type_text("x");
+    assert!(shown(&mode_line(&h))[0].starts_with("** test.txt"));
+    h.command("read-only-mode");
+    assert!(shown(&mode_line(&h))[0].starts_with("%% test.txt"));
+}
+
+#[test]
+fn every_part_that_can_be_pressed_runs_a_command() {
+    let h = Harness::new("");
+    for outside in [Outside::Same, Outside::Changed, Outside::Gone] {
+        for (pinned, wrap) in [(None, "Word"), (None, "Wrap"), (Some(true), ""), (Some(false), "")] {
+            let m = ModeLine {
+                pinned,
+                wrap: Some(wrap),
+                outside,
+                is_overwrite: true,
+                is_recording: true,
+                branch: Some("main".into()),
+                input_method: Some("あ".into()),
+                clock: Some("12:00".into()),
+                ..ModeLine::default()
+            };
+            for segment in m.segments().into_iter().flatten() {
+                if let Some(Action::Command(name)) = segment.action {
+                    assert!(h.editor.commands().get(name).is_some(), "{}: {name}", segment.text);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn states_that_need_attention_stand_out() {
+    let m = ModeLine { outside: Outside::Changed, is_recording: true, ..ModeLine::default() };
+    let badges = m.segments().into_iter().flatten().filter(|s| s.tone == Tone::Badge);
+    let badges: Vec<_> = badges.map(|s| (s.text, s.rank)).collect();
+    assert_eq!(badges, [("REC".into(), 0), ("Disk".into(), 0)], "狭くても省かない");
+}
+
+#[test]
+fn pressing_rec_keeps_every_recorded_key() {
+    let mut h = Harness::new("|");
+    h.keys("C-x (").type_text("ab");
+    assert!(mode_line(&h).is_recording);
+    let window = Some(h.window());
+    let _ = h.send(Input::Press { window, action: Action::Command("end-kbd-macro") });
+    assert!(!mode_line(&h).is_recording);
+    h.keys("C-x e");
+    assert_eq!(h.text(), "abab");
+}
+
+#[test]
+fn the_selection_is_counted() {
+    let selected = |h: &Harness| mode_line(h).selected.map(|s| s.to_string()).unwrap_or_default();
+    assert_eq!(selected(&Harness::new("¦あいう|")), "(3 chars)");
+    assert_eq!(selected(&Harness::new("¦a|b")), "(1 char)");
+    assert_eq!(selected(&Harness::new("a¦b\nc\nd|e")), "(3 lines, 5 chars)");
+    assert_eq!(selected(&Harness::new("a|b")), "");
+    let long = Harness::new(&format!("¦{}|", "a".repeat(SELECTION_COUNT_BYTES + 1)));
+    assert_eq!(mode_line(&long).selected, Some(Selected { lines: 1, chars: None }), "多ければ数えない");
+    assert_eq!(selected(&long), "(1 line)");
+}
+
+#[test]
+fn the_branch_of_the_file() {
+    let mut h = Harness::default();
+    h.head = Some(Head::Branch("main".into()));
+    h.open("a.txt", "|");
+    assert_eq!(mode_line(&h).branch.as_deref(), Some("main"));
+    h.head = Some(Head::Detached("abc1234".into()));
+    h.keys("C-f");
+    assert_eq!(mode_line(&h).branch.as_deref(), Some("main"), "打つたびには調べない");
+    let _ = h.send(Input::Host(HostEvent::Activated(true)));
+    assert_eq!(mode_line(&h).branch.as_deref(), Some("HEAD@abc1234"), "戻ってきたら調べ直す");
+    h.command("toggle-show-git-branch");
+    assert_eq!(mode_line(&h).branch, None);
+}
+
+#[test]
+fn the_clock_moves_only_while_shown() {
+    let timers = |h: &Harness| h.effects.iter().filter(|e| matches!(e, Effect::Timer { .. })).count();
+    let mut h = Harness::new("|");
+    assert_eq!((mode_line(&h).clock, timers(&h)), (None, 0));
+    h.command("display-datetime-mode");
+    assert_eq!(mode_line(&h).clock.as_deref(), Some("2026/03/04 05:06"));
+    let wait = h.effects.iter().find_map(|e| match e {
+        Effect::Timer { after, .. } => Some(after.as_secs()),
+        _ => None,
+    });
+    assert_eq!((wait, timers(&h)), (Some(53), 1), "次の分の変わり目まで");
+    h.host.now.minute = 7;
+    h.elapse();
+    assert_eq!((mode_line(&h).clock.as_deref(), timers(&h)), (Some("2026/03/04 05:07"), 1));
+    h.execute("set-display-datetime-format", &["HH:mm:ss"]);
+    assert_eq!(mode_line(&h).clock.as_deref(), Some("05:07:07"));
+    h.command("display-datetime-mode");
+    h.elapse();
+    assert_eq!((mode_line(&h).clock, timers(&h)), (None, 0));
+}
+
+#[test]
+fn the_input_method() {
+    let mut h = Harness::new("|");
+    h.keys("C-x 2");
+    let _ = h.send(Input::Host(HostEvent::InputMethod(Some("あ".into()))));
+    let shown: Vec<_> = h.frame().windows.into_iter().map(|w| w.mode_line.input_method.is_some()).collect();
+    assert_eq!(shown, [true, false], "打っているペインにだけ出す");
+}
+
+#[test]
+fn the_title_names_the_file_even_from_a_panel() {
+    let mut h = Harness::default();
+    assert_eq!(h.editor.title(), "*scratch*");
+    let sep = std::path::MAIN_SEPARATOR;
+    h.open(&["home", "src", "a.txt"].join(&sep.to_string()), "|");
+    assert_eq!(h.editor.title(), format!("a.txt - ~{sep}src"));
+    h.type_text("x").keys("C-c y");
+    assert_eq!(h.editor.buffer().kind, BufferKind::Panel);
+    assert_eq!(h.editor.title(), format!("● a.txt - ~{sep}src"));
+}
+
+#[test]
+fn deep_folders_are_shortened() {
+    let mut h = Harness::default();
+    let sep = std::path::MAIN_SEPARATOR.to_string();
+    let mut dir = |parts: &[&str]| {
+        h.open(&parts.join(&sep), "|");
+        mode_line(&h).dir
+    };
+    assert_eq!(dir(&["home", "a", "x"]), ["~", "a"].join(&sep));
+    assert_eq!(dir(&["home", "a", "b", "c", "y"]), ["~", "a", "b", "c"].join(&sep));
+    assert_eq!(dir(&["home", "a", "b", "c", "d", "z"]), ["~", "…", "c", "d"].join(&sep));
+}
+
+/// 本文もミニバッファも、同じ幅だけ端から離れて始まる。
+#[test]
+fn text_starts_at_the_same_margin_everywhere() {
+    let settings = Settings { line_numbers: true, ..Settings::default() };
+    for h in [Harness::new("|a"), Harness::with_settings(settings)] {
+        let (f, w) = (h.frame(), window(&h));
+        assert!(f.margin > 0. && w.gutter >= f.margin);
+        assert_eq!(f.bottom_rect.y, w.rect.y + w.rect.height, "すき間も重なりも無い");
+        assert!(w.body.height < w.rect.height);
+    }
+}
+
+#[test]
+fn a_long_answer_scrolls_with_the_cursor() {
+    let mut h = Harness::new("|");
+    h.keys("M-x");
+    let input = |h: &Harness| match h.frame().bottom {
+        Bottom::Prompt { label, input, cursor, .. } => (label.len() as f32, input.scroll_x, cursor as f32),
+        Bottom::Echo(echo) => panic!("{echo}"),
+    };
+    assert_eq!(input(&h).1, 0.);
+    h.type_text(&"x".repeat(300));
+    let (label, scroll, cursor) = input(&h);
+    let (f, x) = (h.frame(), label + cursor - scroll);
+    assert!(x > label && f.margin + x < f.bottom_rect.width, "{x}");
+    h.keys("C-a");
+    assert_eq!(input(&h).1, 0.);
+}

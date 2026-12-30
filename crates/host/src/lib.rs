@@ -8,6 +8,7 @@ mod conversion;
 pub mod files;
 mod highlighter;
 pub mod input_method;
+pub mod repository;
 pub mod search;
 mod session;
 pub mod shelf;

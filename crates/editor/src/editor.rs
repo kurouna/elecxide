@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS, TAB_BAR_LINES};
+use constants::display::{BOTTOM_LINES, FALLBACK_COLUMNS, FALLBACK_ROWS, MODE_LINE_LINES, TAB_BAR_LINES};
 use serde_json::Value;
 use settings::{Setting, Settings};
 use style::Face;
@@ -22,11 +22,13 @@ use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
 use crate::model::marker::Span;
 use crate::model::view::View;
+use crate::outside::clock::Clock;
 use crate::outside::environment::Environment;
 use crate::outside::files::Files;
 use crate::outside::host::{Measure, TextMeasure};
 use crate::outside::jobs::Jobs;
 use crate::outside::memory::Memory;
+use crate::outside::projects::Projects;
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::{Configuration, Windows};
 
@@ -55,6 +57,8 @@ pub(crate) struct Notes {
     pub echo: Option<String>,
     /// 失敗の理由。`execute` が返す。
     pub failure: Option<String>,
+    /// 日本語入力の状態。ホストが知らせる。
+    pub input_method: Option<String>,
 }
 
 /// 状態は、それを扱う部品ごとにまとめる。機能だけが使うものは `features` に置く。
@@ -77,6 +81,8 @@ pub struct Editor {
 
     pub(crate) files: Files,
     pub(crate) jobs: Jobs,
+    pub(crate) projects: Projects,
+    pub(crate) clock: Clock,
     pub(crate) features: Features,
     pub(crate) effects: Vec<Effect>,
 }
@@ -101,6 +107,8 @@ impl Editor {
             notes: Notes::default(),
             files: Files::default(),
             jobs: Jobs::default(),
+            projects: Projects::default(),
+            clock: Clock::default(),
             features: Features::default(),
             effects: Vec::new(),
         }
@@ -280,10 +288,17 @@ impl Editor {
         self.windows.restore(configuration, |id| self.buffers.resolve(id));
     }
 
-    /// ペインを並べる範囲。いちばん下の 1 行はエコー行。
-    pub(crate) fn window_area(&self) -> Rect {
+    /// いちばん下の、エコー行とミニバッファ。
+    pub(crate) fn bottom_rect(&self) -> Rect {
         let v = self.display.viewport;
-        Rect { x: 0., y: 0., width: v.width, height: (v.height - v.line_height).max(v.line_height) }
+        let height = (v.line_height * BOTTOM_LINES).round();
+        Rect { x: 0., y: v.height - height, width: v.width, height }
+    }
+
+    /// ペインを並べる範囲。いちばん下の行を除いた残り。
+    pub(crate) fn window_area(&self) -> Rect {
+        let bottom = self.bottom_rect();
+        Rect { x: 0., y: 0., width: bottom.width, height: bottom.y.max(self.display.viewport.line_height) }
     }
 
     /// タブの帯の高さ。出していなければ 0。
@@ -299,7 +314,7 @@ impl Editor {
     ///
     /// モードラインは下に置く。サイドバーは縦に積むので、下に置くと次のサイドバーの題に見える。だから上に置く。
     pub(crate) fn body(&self, window: WindowId) -> Rect {
-        let line = self.display.viewport.line_height;
+        let line = (self.display.viewport.line_height * MODE_LINE_LINES).round();
         let rect =
             self.rects().into_iter().find(|(id, _)| *id == window).map_or_else(Rect::default, |(_, r)| r);
         let is_panel =
@@ -336,7 +351,7 @@ impl Editor {
         let screen = Screen {
             rows: (body.height / self.display.viewport.line_height).max(1.),
             gutter,
-            width: body.width - gutter,
+            width: if place == Place::Field { self.field(&*measure).1 } else { body.width - gutter },
             wrap,
             tab_width: self.settings().tab_width,
         };

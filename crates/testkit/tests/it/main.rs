@@ -111,11 +111,12 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("effects", &["constants", "style"]),
     ("syntax", &["constants", "style", "text"]),
     ("platform", &[]),
-    ("editor", &["constants", "settings", "style", "text", "transform"]),
-    ("host", &["constants", "editor", "platform", "settings", "syntax", "text"]),
+    ("git", &["constants"]),
+    ("editor", &["constants", "git", "settings", "style", "text", "transform"]),
+    ("host", &["constants", "editor", "git", "platform", "settings", "syntax", "text"]),
     ("ui-gpui", &["constants", "editor", "effects", "host", "platform", "settings", "style"]),
     ("app", &["host", "platform", "ui-gpui"]),
-    ("testkit", &["editor", "settings", "text"]),
+    ("testkit", &["editor", "git", "settings", "text"]),
 ];
 
 #[test]

@@ -13,6 +13,7 @@ use editor::{FileList, HostEvent, Reply, Request, SaveRequest, Task};
 use serde_json::Value;
 
 use crate::files;
+use crate::repository;
 use crate::search::{self, Stop};
 use crate::session::Wake;
 use crate::store;
@@ -93,8 +94,9 @@ fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEven
     };
     match task {
         Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
+        Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
         Task::ListFiles { dir } => {
-            let root = search::project_root(dir);
+            let root = repository::root(dir);
             let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });
             let is_cut = search::list_files(&root, stop, |files| send(list(files, false), false));
             send(list(Vec::new(), is_cut), true);

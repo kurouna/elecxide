@@ -14,6 +14,7 @@ chardetng.workspace = true
 constants.workspace = true
 editor.workspace = true
 encoding_rs.workspace = true
+git.workspace = true
 ignore.workspace = true
 jiff.workspace = true
 platform.workspace = true

@@ -5,7 +5,8 @@ use std::path::Path;
 
 use constants::search::MAX_MATCHES;
 use editor::{FileMatches, GrepQuery, SearchEnd, SearchSummary};
-use host::search::{Stop, grep, list_files, project_root};
+use host::repository::root;
+use host::search::{Stop, grep, list_files};
 use proptest::prelude::*;
 use tempfile::TempDir;
 
@@ -114,7 +115,7 @@ fn ignored_files_are_left_out() {
     ]);
     assert_eq!(listed(dir.path()), [".gitignore", "src/a.rs"]);
     assert_eq!(rows(&run(&query(dir.path(), "x")).0), ["src/a.rs:1:x"]);
-    assert_eq!(project_root(&dir.path().join("src")), dir.path());
+    assert_eq!(root(&dir.path().join("src")), dir.path());
 }
 
 #[test]
@@ -122,7 +123,7 @@ fn without_a_repository_the_folder_is_the_root() {
     let dir = tree(&[("a/b.txt", b"")]);
     let inner = dir.path().join("a");
     // 一時フォルダの上に作業ツリーがあれば、そちらになる
-    assert!(inner.starts_with(project_root(&inner)));
+    assert!(inner.starts_with(root(&inner)));
 }
 
 #[test]

@@ -15,8 +15,8 @@ mod os;
 mod os;
 
 pub use os::{
-    FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, color_title_bar, hide_console, is_dir_link,
-    request_redraw, set_composition_area, toggle_ime,
+    FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, color_title_bar, hide_console, ime_writes_japanese,
+    is_dir_link, on_ime_change, request_redraw, set_composition_area, toggle_ime,
 };
 
 /// 設定を置くフォルダの名前。

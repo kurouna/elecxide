@@ -128,10 +128,10 @@ fn a_click_finds_the_row() {
         let _ = h.send(Input::Click { window, x, y, extend: false, clicks: 1 });
         cursor(&h)
     };
-    assert_eq!(click(10.5, 1.5), (1, 10));
-    assert_eq!(click(79.5, 1.5), (1, COLUMNS - 1), "段の右は、その段の最後の文字");
-    assert_eq!(click(79.5, 3.5), (3, 4), "行の右は行末");
-    assert_eq!(click(1.5, 20.), (3, 1), "本文より下は最後の段");
+    assert_eq!(click(11.0, 1.5), (1, 10));
+    assert_eq!(click(80.0, 1.5), (1, COLUMNS - 1), "段の右は、その段の最後の文字");
+    assert_eq!(click(80.0, 3.5), (3, 4), "行の右は行末");
+    assert_eq!(click(2.0, 20.), (3, 1), "本文より下は最後の段");
 }
 
 #[test]

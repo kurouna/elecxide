@@ -23,11 +23,6 @@ use crate::codec;
 /// 止めるよう頼まれたか。
 pub type Stop = AtomicBool;
 
-/// `dir` を含む git の作業ツリーのいちばん上。無ければ `dir`。
-pub fn project_root(dir: &Path) -> PathBuf {
-    dir.ancestors().find(|d| d.join(".git").exists()).unwrap_or(dir).to_owned()
-}
-
 /// `.gitignore` に従い、名前の順にたどる。リンクはたどらない。
 fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
     let is_wanted = |entry: &DirEntry| {

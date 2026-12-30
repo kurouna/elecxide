@@ -50,12 +50,12 @@ fn parts_of_the_mode_line_run_commands() {
         h.keys("C-g C-x o");
     }
     h.command("toggle-truncate-lines");
-    let (text, action) = right(&h, 0).remove(0);
+    let (text, action) = right(&h, 0).remove(1);
     assert_eq!(text, "Wrap");
     let window = h.window();
     press(&mut h, Some(window), action.expect("action"));
     assert_eq!(right(&h, 0).len(), 3);
-    assert_eq!(right(h.command("visual-line-mode"), 0)[0].0, "Word");
+    assert_eq!(right(h.command("visual-line-mode"), 0)[1].0, "Word");
 }
 
 #[test]

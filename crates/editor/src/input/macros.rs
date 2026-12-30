@@ -30,6 +30,11 @@ impl Macros {
         }
     }
 
+    /// キーによらずに始まる操作。記録したキーは、どれもその前のもの。
+    pub fn end_sequence(&mut self) {
+        self.sequence_start = self.recording.as_ref().map_or(0, Vec::len);
+    }
+
     pub fn sequence_start(&self) -> usize {
         self.sequence_start
     }

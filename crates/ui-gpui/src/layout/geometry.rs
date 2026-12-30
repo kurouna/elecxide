@@ -110,34 +110,42 @@ impl Geometry {
         others.filter(|(_, p)| p.all.x + p.all.width / 2. < x).count()
     }
 
-    /// モードラインの文字と、その置き場所。右のものは、入りきらなければ出さない。
-    pub fn mode_line(&self, w: &WindowFrame, measure: &dyn TextMeasure) -> Vec<(Segment, Rect)> {
+    /// モードラインの文字と、その置き場所。入りきらなければ、無くても困らないものから省く。
+    pub fn mode_line(&self, w: &WindowFrame, margin: f32, measure: &dyn TextMeasure) -> Vec<(Segment, Rect)> {
         let gap = measure.x_at("  ", 2);
         let line = self.mode_line_rect(w);
-        let [left, right] = w.mode_line.segments();
-        let widths =
-            |all: &[Segment]| all.iter().map(|s| measure.x_at(&s.text, s.text.len()) + gap).sum::<f32>();
-        let needed = widths(&left) + widths(&right) + PADDING * 2.;
+        let width = |s: &Segment| measure.x_at(&s.text, s.text.len());
+        let mut sides = w.mode_line.segments();
+        let total = |sides: &[Vec<Segment>; 2]| sides.iter().flatten().map(|s| width(s) + gap).sum::<f32>();
+        while total(&sides) - gap > line.width - margin * 2.
+            && let Some(rank) = sides.iter().flatten().map(|s| s.rank).max().filter(|r| *r > 0)
+        {
+            sides.iter_mut().for_each(|side| side.retain(|s| s.rank < rank));
+        }
+        let [left, right] = sides;
         let mut placed = Vec::new();
         let mut put = |mut x: f32, all: Vec<Segment>| {
             for segment in all {
-                let width = measure.x_at(&segment.text, segment.text.len());
+                let width = width(&segment);
                 placed.push((segment, Rect { x, width, ..line }));
                 x += width + gap;
             }
         };
-        let start = line.x + line.width - PADDING - (widths(&right) - gap);
-        put(line.x + PADDING, left);
-        if needed < line.width {
-            put(start, right);
-        }
+        let right_width = right.iter().map(|s| width(s) + gap).sum::<f32>() - gap;
+        put(line.x + margin, left);
+        put(line.x + line.width - margin - right_width, right);
         placed
     }
 
-    /// ペインのうち、本文でない 1 行。
+    /// ペインのうち、本文でない所。
     pub fn mode_line_rect(&self, w: &WindowFrame) -> Rect {
         let y = if w.body.y > w.rect.y { w.rect.y } else { w.body.y + w.body.height };
-        Rect { y, height: self.line_height, ..w.rect }
+        Rect { y, height: w.rect.height - w.body.height, ..w.rect }
+    }
+
+    /// 1 行の文字を、帯の縦の真ん中に置いたときの上端。
+    pub fn text_y(&self, band: Rect) -> f32 {
+        band.y + ((band.height - self.line_height) / 2.).round()
     }
 
     /// 境目をつかめる範囲。
@@ -151,10 +159,6 @@ impl Geometry {
 
     pub fn row_y(&self, w: &WindowFrame, row: usize) -> f32 {
         w.body.y + (row as f32 - w.hidden) * self.line_height
-    }
-
-    pub fn bottom_y(&self) -> f32 {
-        self.height - self.line_height
     }
 
     /// スクロールバーのつまみ。1 画面に収まるなら無い。
@@ -190,7 +194,8 @@ impl Geometry {
         }
         let w = frame.windows.iter().find(|w| inside(w.rect))?;
         if !inside(w.body) {
-            let pressed = self.mode_line(w, measure).into_iter().find(|(_, r)| inside(*r));
+            let pressed = self.mode_line(w, frame.margin, measure);
+            let pressed = pressed.into_iter().find(|(_, r)| inside(*r));
             let action = pressed.and_then(|(segment, _)| segment.action)?;
             return Some(Hit::Press { window: w.id, action });
         }
@@ -235,7 +240,7 @@ impl Geometry {
     pub fn caret(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<CaretPlace> {
         let row = self.caret_row(frame, measure)?;
         if matches!(frame.bottom, Bottom::Prompt { .. }) {
-            let line = Rect { x: 0., y: self.bottom_y(), width: self.width, height: self.line_height };
+            let line = frame.bottom_rect;
             let rect = self.cursor(&row, false, measure);
             return Some(CaretPlace { place: Place::Prompt, rect, is_block: false, clip: line, pane: line });
         }
@@ -253,8 +258,9 @@ impl Geometry {
     /// 打った文字が入る段。
     pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
         if let Bottom::Prompt { label, input, cursor, .. } = &frame.bottom {
-            let x = measure.x_at(label, label.len());
-            return Some(CaretRow { text: &input.text, byte: *cursor, x, y: self.bottom_y(), fonts: &[] });
+            let x = frame.bottom_rect.x + frame.margin + measure.x_at(label, label.len()) - input.scroll_x;
+            let y = self.text_y(frame.bottom_rect);
+            return Some(CaretRow { text: &input.text, byte: *cursor, x, y, fonts: &[] });
         }
         self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }

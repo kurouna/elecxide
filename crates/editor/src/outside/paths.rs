@@ -2,6 +2,8 @@
 
 use std::path::{Component, Path, PathBuf, is_separator};
 
+use constants::display::SHORT_DIR_PARTS;
+
 use crate::outside::environment::Environment;
 
 /// 打ち込んだパスを絶対パスにする。`~` は家、相対パスは `base` から。`.` と `..` は畳む。
@@ -30,6 +32,30 @@ pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {
     a == b || env.ignore_path_case && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
+/// 家の中なら `~` から始める。
+pub(crate) fn abbreviate(path: &Path, env: &Environment) -> String {
+    match path.strip_prefix(&env.home) {
+        Ok(rest) if env.home.as_os_str().is_empty() => rest.display().to_string(),
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => Path::new("~").join(rest).display().to_string(),
+        Err(_) => path.display().to_string(),
+    }
+}
+
+/// 狭い所に出す形。深ければ、間のフォルダを省く。
+pub(crate) fn short(dir: &Path, env: &Environment) -> String {
+    let shown = abbreviate(dir, env);
+    let parts: Vec<_> = Path::new(&shown).components().collect();
+    // ドライブとその後の区切りで、先頭の 1 つと数える
+    let head = parts.iter().take_while(|c| !matches!(c, Component::Normal(_))).count().max(1);
+    if parts.len() <= head + SHORT_DIR_PARTS {
+        return shown;
+    }
+    let join = |parts: &[Component<'_>]| parts.iter().collect::<PathBuf>();
+    let tail = join(&parts[parts.len() - SHORT_DIR_PARTS + 1..]);
+    join(&parts[..head]).join("…").join(tail).display().to_string()
+}
+
 /// 末尾に区切りの付いたフォルダの名前。
 pub(crate) fn dir_label(dir: &Path) -> String {
     let mut s = dir.display().to_string();
@@ -45,7 +71,7 @@ pub(crate) fn split_name(input: &str) -> (&str, &str) {
 }
 
 /// `\\host\share` の形。Windows は触るだけで相手に認証情報を送るので、自動では触らない。
-pub(crate) fn is_network(path: &str) -> bool {
+pub fn is_network(path: &str) -> bool {
     let mut chars = path.chars();
     matches!((chars.next(), chars.next()), (Some('\\' | '/'), Some('\\' | '/')))
 }

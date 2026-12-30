@@ -1,8 +1,8 @@
 //! 元: elecxzy の `*.monkey.test.ts`。標準のキーを無作為に打っても壊れない。
 
 use editor::{
-    Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine, Reply,
-    Request, SearchSummary, Side, Task,
+    Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
+    Project, Reply, Request, SearchSummary, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -145,6 +145,9 @@ fn answer_tasks(h: &mut Harness) {
                 let list = FileList { root: root(), files: vec![name.into()], is_cut: false };
                 (Reply::Files(list), name == "none")
             }),
+            Task::Project { .. } => {
+                [false, true].map(|is_last| (Reply::Project(Project::default()), is_last))
+            }
             Task::ListDir { .. } => [false, true].map(|is_last| (Reply::Entries(Vec::new()), is_last)),
             Task::Grep(_) => {
                 let line = |line, found| MatchedLine {

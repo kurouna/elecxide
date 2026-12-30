@@ -42,6 +42,10 @@ pub struct Settings {
     pub show_paren: bool,
     /// 本文の上に、開いているファイルのタブを出す。
     pub show_file_tabs: bool,
+    /// モードラインに、ファイルのブランチを出す。
+    pub show_git_branch: bool,
+    /// モードラインに日時を出す。
+    pub show_datetime: bool,
     /// 構文に色を付ける。
     pub font_lock: bool,
     pub tab_width: usize,
@@ -93,6 +97,8 @@ impl Default for Settings {
             highlight_line: false,
             show_paren: true,
             show_file_tabs: false,
+            show_git_branch: true,
+            show_datetime: false,
             font_lock: true,
             tab_width: 4,
             wrap_column: 70,

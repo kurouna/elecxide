@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use constants::ui::{BORDER, FAINT, MIN_POPUP_WIDTH, PADDING};
-use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, WindowFrame};
+use constants::ui::{BADGE_RADIUS, BORDER, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
+use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
@@ -58,8 +58,9 @@ impl Painter {
             && !popup.items.is_empty()
         {
             let height = popup.items.len() as f32 * self.line_height();
-            let y = self.geometry.bottom_y() - height;
-            self.popup(popup, Rect { x: 0., y, width: self.geometry.width, height }, window, cx);
+            let bottom = self.frame.bottom_rect;
+            let rect = Rect { y: bottom.y - height, height, ..bottom };
+            self.popup(popup, rect, self.frame.margin, window, cx);
         }
         if let Some(popup) = &self.preedit_popup {
             self.preedit_popup(popup, window, cx);
@@ -93,8 +94,22 @@ impl Painter {
 
     /// 1 色の文字。返すのは幅。
     fn label(&self, s: &str, x: f32, y: f32, color: Color, window: &mut Window, cx: &mut App) -> f32 {
+        self.styled(s, Style::default(), x, y, color, window, cx)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "`label` に見た目を足しただけの、内側の道具")]
+    fn styled(
+        &self,
+        s: &str,
+        style: Style,
+        x: f32,
+        y: f32,
+        color: Color,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> f32 {
         let glyphs = self.metrics.glyphs(s);
-        let shaped = self.metrics.shape(&glyphs.text, &[(glyphs.text.len(), Style::default())], hsla(color));
+        let shaped = self.metrics.shape(&glyphs.text, &[(glyphs.text.len(), style)], hsla(color));
         self.text(&shaped, x, y, window, cx);
         shaped.width().into()
     }
@@ -193,9 +208,25 @@ impl Painter {
         } else {
             (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
         };
-        window.paint_quad(fill(bounds(self.geometry.mode_line_rect(w)), hsla(background)));
-        for (segment, at) in self.geometry.mode_line(w, &self.metrics) {
-            self.label(&segment.text, at.x, at.y, foreground, window, cx);
+        let line = self.geometry.mode_line_rect(w);
+        let y = self.geometry.text_y(line);
+        window.paint_quad(fill(bounds(line), hsla(background)));
+        for (segment, at) in self.geometry.mode_line(w, self.frame.margin, &self.metrics) {
+            let style = Style { bold: segment.tone == Tone::Strong, ..Style::default() };
+            let color = match segment.tone {
+                Tone::Plain | Tone::Strong => foreground,
+                Tone::Quiet => foreground.faded(QUIET),
+                // 地と文字を入れ替えれば、どの配色でも目立ち、必ず読める
+                Tone::Badge => {
+                    let pad = self.metrics.x_at("0", 1) / 2.;
+                    let chip =
+                        Rect { x: at.x - pad, y, width: at.width + pad * 2., height: self.line_height() };
+                    let chip = fill(bounds(chip), hsla(foreground)).corner_radii(px(BADGE_RADIUS));
+                    window.paint_quad(chip);
+                    background
+                }
+            };
+            self.styled(&segment.text, style, at.x, y, color, window, cx);
         }
     }
 
@@ -204,7 +235,7 @@ impl Painter {
         let quiet = t.color(Part::InactiveModeLineForeground);
         window.with_content_mask(Some(ContentMask { bounds: bounds(bar.rect) }), |window| {
             window.paint_quad(fill(bounds(bar.rect), hsla(t.color(Part::InactiveModeLineBackground))));
-            let text_y = bar.rect.y + (bar.rect.height - self.line_height()) / 2.;
+            let text_y = self.geometry.text_y(bar.rect);
             for (tab, place) in bar.tabs.iter().zip(self.geometry.tabs(bar, &self.metrics)) {
                 if place.all.x > bar.rect.x + bar.rect.width || place.all.x + place.all.width < bar.rect.x {
                     continue;
@@ -224,22 +255,24 @@ impl Painter {
     }
 
     fn bottom(&self, window: &mut Window, cx: &mut App) {
-        let y = self.geometry.bottom_y();
+        let (all, y) = (self.frame.bottom_rect, self.geometry.text_y(self.frame.bottom_rect));
         let color = self.theme.color(Part::MinibufferForeground);
-        window.paint_quad(fill(
-            bounds(self.line(0., y, self.geometry.width)),
-            hsla(self.theme.color(Part::MinibufferBackground)),
-        ));
+        window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::MinibufferBackground))));
+        let start = all.x + self.frame.margin;
         match &self.frame.bottom {
-            Bottom::Echo(message) => _ = self.label(message, 0., y, color, window, cx),
+            Bottom::Echo(message) => _ = self.label(message, start, y, color, window, cx),
             Bottom::Prompt { label, input, notice, .. } => {
                 let prompt = self.theme.style(Face::Prompt).color.unwrap_or(color);
-                let x = self.label(label, 0., y, prompt, window, cx);
-                self.row(input, x, y, color, window, cx);
-                if let Some(notice) = notice {
-                    let end = x + self.metrics.x_at(&input.text, input.text.len());
-                    self.label(&format!("  {notice}"), end, y, prompt, window, cx);
-                }
+                let x = start + self.label(label, start, y, prompt, window, cx);
+                let field = Rect { x, width: (all.x + all.width - x).max(0.), ..all };
+                window.with_content_mask(Some(ContentMask { bounds: bounds(field) }), |window| {
+                    let x = x - input.scroll_x;
+                    self.row(input, x, y, color, window, cx);
+                    if let Some(notice) = notice {
+                        let end = x + self.metrics.x_at(&input.text, input.text.len());
+                        self.label(&format!("  {notice}"), end, y, prompt, window, cx);
+                    }
+                });
             }
         }
     }
@@ -254,10 +287,11 @@ impl Painter {
         let x = (caret.x + self.metrics.of(caret.fonts).x_at(caret.text, caret.byte))
             .min(self.geometry.width - width)
             .max(0.);
-        self.popup(popup, Rect { x, y, width, height }, window, cx);
+        self.popup(popup, Rect { x, y, width, height }, PADDING, window, cx);
     }
 
-    fn popup(&self, popup: &Popup, rect: Rect, window: &mut Window, cx: &mut App) {
+    /// `margin` は、端と文字の間。
+    fn popup(&self, popup: &Popup, rect: Rect, margin: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
         window.with_content_mask(Some(ContentMask { bounds: bounds(rect) }), |window| {
             window.paint_quad(
@@ -272,7 +306,7 @@ impl Painter {
                 {
                     window.paint_quad(fill(bounds(self.line(rect.x, y, rect.width)), hsla(background)));
                 }
-                self.label(item, rect.x + PADDING, y, t.color(Part::Foreground), window, cx);
+                self.label(item, rect.x + margin, y, t.color(Part::Foreground), window, cx);
             }
         });
     }

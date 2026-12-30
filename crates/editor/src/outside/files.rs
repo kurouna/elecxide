@@ -269,6 +269,12 @@ impl Editor {
             HostEvent::Reply { request, reply, done } => self.answered(request, reply, done, host),
             HostEvent::Message(message) => self.echo(message),
             HostEvent::Fonts(fonts) => self.env.fonts = fonts,
+            HostEvent::InputMethod(label) => self.notes.input_method = label,
+            HostEvent::Activated(is_active) => {
+                if is_active {
+                    self.projects.doubt();
+                }
+            }
             HostEvent::CloseRequested => {
                 self.close_minibuffer();
                 self.finish_mode();

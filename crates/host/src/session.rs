@@ -40,6 +40,10 @@ pub enum Request {
     Quit,
 }
 
+/// 日本語入力の状態を表す文字。
+const JAPANESE: &str = "あ";
+const LATIN: &str = "A";
+
 /// 待たせているもの。
 enum Held {
     Input(Input),
@@ -58,6 +62,10 @@ pub struct Session {
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
     requests: Vec<Request>,
+    /// OS の IME で日本語が打てる状態か。IME が無ければ `None`。
+    os_input_method: Option<bool>,
+    /// 編集器に知らせた、日本語入力の状態。
+    input_method: Option<&'static str>,
     /// 走っている仕事と、それを止める印。
     tasks: Vec<(editor::Request, Arc<Stop>)>,
 }
@@ -118,6 +126,8 @@ impl Session {
             held: VecDeque::new(),
             events,
             requests: Vec::new(),
+            os_input_method: None,
+            input_method: None,
             tasks: Vec::new(),
         };
         for file in files {
@@ -145,6 +155,23 @@ impl Session {
     /// OS の IME を使ってよいか。
     pub fn accepts_os_input_method(&self) -> bool {
         self.editor.accepts_text() && !self.is_composer_on()
+    }
+
+    /// OS の IME が切り替わった。
+    pub fn os_input_method_changed(&mut self, state: Option<bool>, host: &mut dyn Host) {
+        self.os_input_method = state;
+        self.report_input_method(host);
+    }
+
+    fn report_input_method(&mut self, host: &mut dyn Host) {
+        let is_japanese =
+            if self.conversion.is_off() { self.os_input_method } else { Some(self.is_composer_on()) };
+        let label = is_japanese.map(|on| if on { JAPANESE } else { LATIN });
+        if label != self.input_method {
+            self.input_method = label;
+            let event = HostEvent::InputMethod(label.map(str::to_owned));
+            let _ = self.editor.handle(Input::Host(event), host);
+        }
     }
 
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -287,6 +314,7 @@ impl Session {
         self.run_effects(host);
         let said = self.conversion.follow(self.editor.configured());
         self.apply(said, host);
+        self.report_input_method(host);
         self.highlighter.refresh(&self.editor, host);
     }
 

@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use editor::{
     Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
-    HostEvent, Input, Keymaps, LoadedFile, OpenError, Renamed, Reply, SaveError, SaveGuard, SavedFile, Task,
-    TextMeasure, WindowId,
+    HostEvent, Input, Keymaps, LoadedFile, OpenError, Project, Renamed, Reply, SaveError, SaveGuard,
+    SavedFile, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
 use text::LineEnding;
@@ -89,6 +89,8 @@ pub struct Harness {
     pub held: Vec<Effect>,
     /// ファイル以外の頼みごと。
     pub effects: Vec<Effect>,
+    /// どのフォルダも、ここにいる作業ツリーとする。
+    pub head: Option<git::Head>,
     clock: u64,
 }
 
@@ -121,6 +123,7 @@ impl Harness {
             hold: false,
             held: Vec::new(),
             effects: Vec::new(),
+            head: None,
             clock: 0,
         }
     }
@@ -264,7 +267,7 @@ impl Harness {
                     Effect::Open { .. }
                     | Effect::Save(..)
                     | Effect::Rename { .. }
-                    | Effect::Start(_, Task::ListDir { .. }) => self.answer(effect),
+                    | Effect::Start(_, Task::ListDir { .. } | Task::Project { .. }) => self.answer(effect),
                     other => self.effects.push(other),
                 }
             }
@@ -329,6 +332,10 @@ impl Harness {
                     .collect();
                 entries.dedup();
                 HostEvent::Reply { request, reply: Reply::Entries(entries), done: true }
+            }
+            Effect::Start(request, Task::Project { .. }) => {
+                let project = Project { root: root(), git_dir: None, head: self.head.clone() };
+                HostEvent::Reply { request, reply: Reply::Project(project), done: true }
             }
             _ => return,
         };

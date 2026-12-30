@@ -69,8 +69,18 @@ pub mod display {
     pub const DOCK_SHARE: f32 = 0.24;
     /// 引いて変えられる幅。両側に出しても、本文が残る。
     pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
-    /// タブの帯の高さ。行の高さに対する割合。
+    /// 端と文字の間の余白。数字の幅に対する割合。本文、モードライン、ミニバッファで同じものを使う。
+    pub const TEXT_MARGIN: f32 = 1.;
+    /// タブの帯、モードライン、いちばん下の行の高さ。行の高さに対する割合。
     pub const TAB_BAR_LINES: f32 = 1.4;
+    pub const MODE_LINE_LINES: f32 = 1.2;
+    pub const BOTTOM_LINES: f32 = 1.3;
+    /// 長く打ってミニバッファを横に送ったとき、カーソルの右に残す幅 (入力欄の幅に対する割合)。
+    pub const PROMPT_MARGIN: f32 = 0.1;
+    /// モードラインに出すために文字を数える、選択の大きさの上限。
+    pub const SELECTION_COUNT_BYTES: usize = 1024 * 1024;
+    /// モードラインに出すフォルダの名前の数。これより深ければ、間を省く。
+    pub const SHORT_DIR_PARTS: usize = 3;
     /// 画面分割の履歴 (winner) の件数。写しは木だけなので軽い。
     pub const WINNER_RING_MAX: usize = 50;
     /// これより小さい重みにはしない。ペインがつぶれて見えなくなるのを防ぐ。
@@ -151,6 +161,9 @@ pub mod ui {
     pub const CURSOR_WIDTH: f32 = 2.;
     /// 選んでいないペインのカーソルと、上書きのときの枠の濃さ。
     pub const FAINT: f32 = 0.35;
+    /// モードラインの、無くても困らない文字の濃さ。
+    pub const QUIET: f32 = 0.7;
+    pub const BADGE_RADIUS: f32 = 3.;
     pub const SCROLLBAR_WIDTH: f32 = 12.;
     /// 巨大なファイルでもつかめる大きさ。
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
@@ -217,6 +230,15 @@ pub mod files {
         "iso-2022-jp",
         "windows-1252",
     ];
+}
+
+/// git。
+pub mod git {
+    /// ブランチの名前が長ければ、ここで切って見せる。
+    pub const LABEL_CHARS: usize = 24;
+    pub const SHORT_ID_CHARS: usize = 7;
+    /// `HEAD` は短い 1 行なので、これより大きいものは読まない。
+    pub const HEAD_MAX_BYTES: u64 = 4096;
 }
 
 /// 色分け。

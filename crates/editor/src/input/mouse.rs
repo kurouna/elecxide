@@ -77,6 +77,7 @@ impl Editor {
         if !self.interrupt() {
             return;
         }
+        self.keyboard.macros.end_sequence();
         window.into_iter().for_each(|w| self.enter(w));
         let (name, args) = match action {
             Action::Show(id) => return self.show_buffer(id),

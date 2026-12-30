@@ -7,7 +7,7 @@ use testkit::Harness;
 use ui_gpui::layout::follow::{Place, Shown, seen};
 use ui_gpui::layout::geometry::Geometry;
 
-const G: Geometry = Geometry { width: 100., height: 220., line_height: 10., tab_scroll: 0. };
+const G: Geometry = Geometry { width: 100., height: 225., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
 
 fn harness(lines: usize) -> Harness {
@@ -76,7 +76,7 @@ fn the_prompt_and_other_buffers_are_other_places() {
     assert!(matches!(text, Place::Pane(..)));
     let asked = after(&mut h, "M-x");
     assert_eq!((asked.key, asked.shift), (Place::Prompt, Point::default()));
-    assert_eq!(asked.scene.pane.height, G.line_height);
+    assert_eq!(asked.scene.pane.height, h.frame().bottom_rect.height);
     assert_eq!(after(&mut h, "C-g").key, text);
     h.keys("C-x b").type_text("*scratch*");
     assert_ne!(after(&mut h, "Enter").key, text);

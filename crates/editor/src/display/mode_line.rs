@@ -1,0 +1,228 @@
+//! モードラインに出すもの。何を、どちらの側に、どの順で出し、狭いときに何から省くかを決める。
+
+use constants::display::{COLUMN_SCAN_BYTES, SELECTION_COUNT_BYTES};
+use text::Wrap;
+
+use crate::display::Rows;
+use crate::editor::Editor;
+use crate::event::Action;
+use crate::model::buffer::{Buffer, BufferKind, Outside};
+use crate::model::view::View;
+use crate::outside::paths;
+use crate::window::layout::WindowId;
+
+/// 文字の見せ方。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tone {
+    #[default]
+    Plain,
+    /// いちばん見てほしいもの。
+    Strong,
+    /// 無くても困らないもの。
+    Quiet,
+    /// 気付いてほしい状態。
+    Badge,
+}
+
+/// 並べて出す文字のひとまとまり。`action` があれば押せる。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Segment {
+    pub text: String,
+    pub tone: Tone,
+    pub action: Option<Action>,
+    /// 狭いときは、大きいものから省く。0 は省かない。
+    pub rank: u8,
+}
+
+impl Segment {
+    fn new(rank: u8, tone: Tone, text: impl Into<String>) -> Self {
+        Self { text: text.into(), tone, action: None, rank }
+    }
+
+    fn plain(rank: u8, text: impl Into<String>) -> Self {
+        Self::new(rank, Tone::Plain, text)
+    }
+
+    fn runs(self, command: &'static str) -> Self {
+        Self { action: Some(Action::Command(command)), ..self }
+    }
+}
+
+/// 選んでいる量。とても多ければ文字は数えない。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Selected {
+    pub lines: usize,
+    pub chars: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModeLine {
+    /// サイドバーなら、出したままにするか。
+    pub pinned: Option<bool>,
+    /// 折り返し方。折り返さなければ `None`。
+    pub wrap: Option<&'static str>,
+    pub name: String,
+    /// ファイルのあるフォルダ。短くしたもの。
+    pub dir: String,
+    pub is_modified: bool,
+    pub is_read_only: bool,
+    /// ディスクの上のファイルが、読んだときと違う。
+    pub outside: Outside,
+    /// 1 から始まる行と桁。桁は、行がとても長いと数えない。
+    pub line: usize,
+    pub column: Option<usize>,
+    /// 全体のどこを見ているか。`All`、`Top`、`Bot`、`42%`。
+    pub place: String,
+    pub selected: Option<Selected>,
+    pub branch: Option<String>,
+    pub encoding: String,
+    pub line_ending: &'static str,
+    pub language: &'static str,
+    pub is_overwrite: bool,
+    /// マクロを記録している。
+    pub is_recording: bool,
+    /// 日本語入力の状態。
+    pub input_method: Option<String>,
+    pub clock: Option<String>,
+}
+
+const WRAPS_WORDS: &str = "Word";
+
+impl ModeLine {
+    /// 左に寄せるものと、右に寄せるもの。
+    pub fn segments(&self) -> [Vec<Segment>; 2] {
+        if let Some(is_pinned) = self.pinned {
+            let pin = if is_pinned { "unpin" } else { "pin" };
+            return [
+                vec![Segment::new(0, Tone::Strong, &self.name)],
+                vec![
+                    Segment::new(1, Tone::Quiet, pin).runs("panel-toggle-pin"),
+                    Segment::new(0, Tone::Quiet, "×").runs("delete-window"),
+                ],
+            ];
+        }
+        [self.left(), self.right()]
+    }
+
+    fn left(&self) -> Vec<Segment> {
+        let state = match (self.is_read_only, self.is_modified) {
+            (true, _) => "%%",
+            (false, true) => "**",
+            (false, false) => "--",
+        };
+        let badge = |text: &str| Segment::new(0, Tone::Badge, text);
+        let mut all = Vec::new();
+        all.extend(self.is_recording.then(|| badge("REC").runs("end-kbd-macro")));
+        all.push(Segment::plain(0, state).runs("read-only-mode"));
+        all.push(Segment::new(0, Tone::Strong, &self.name).runs("switch-to-buffer"));
+        all.extend(match self.outside {
+            Outside::Same => None,
+            Outside::Changed => Some(badge("Disk").runs("revert-buffer")),
+            Outside::Gone => Some(badge("Gone").runs("save-buffer")),
+        });
+        if !self.dir.is_empty() {
+            all.push(Segment::new(7, Tone::Quiet, &self.dir));
+        }
+        let column = self.column.map_or("??".into(), |c| c.to_string());
+        all.push(Segment::plain(1, format!("L{}:C{column}", self.line)).runs("goto-line"));
+        all.push(Segment::plain(4, &self.place));
+        all.extend(self.selected.map(|s| Segment::plain(3, s.to_string())));
+        all.extend(self.is_overwrite.then(|| Segment::plain(2, "Ovwrt").runs("toggle-overwrite-mode")));
+        all
+    }
+
+    fn right(&self) -> Vec<Segment> {
+        let branch = self.branch.as_ref().map(|b| Segment::plain(3, b));
+        let wrap = self.wrap.map(|wrap| {
+            let is_word = wrap == WRAPS_WORDS;
+            Segment::plain(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
+        });
+        let input_method = self.input_method.as_ref();
+        let input_method = input_method.map(|m| Segment::plain(3, m).runs("toggle-input-method"));
+        let shown = [
+            branch,
+            Some(Segment::plain(2, self.language).runs("set-highlight-mode")),
+            wrap,
+            Some(Segment::plain(5, &self.encoding).runs("set-encoding")),
+            Some(Segment::plain(5, self.line_ending).runs("set-line-terminator")),
+            input_method,
+            self.clock.as_ref().map(|clock| Segment::plain(6, clock)),
+        ];
+        shown.into_iter().flatten().collect()
+    }
+}
+
+impl std::fmt::Display for Selected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let many = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
+        let lines = (self.lines > 1 || self.chars.is_none()).then(|| many(self.lines, "line"));
+        let shown = lines.into_iter().chain(self.chars.map(|n| many(n, "char")));
+        write!(f, "({})", shown.collect::<Vec<_>>().join(", "))
+    }
+}
+
+impl Editor {
+    pub(super) fn mode_line(
+        &self,
+        window: WindowId,
+        buffer: &Buffer,
+        view: &View,
+        rows: &Rows<'_>,
+    ) -> ModeLine {
+        if buffer.kind == BufferKind::Panel {
+            let pinned = Some(self.features.panels.is_pinned(window));
+            return ModeLine { pinned, name: buffer.name.clone(), ..ModeLine::default() };
+        }
+        let is_active = window == self.windows.target();
+        let text = buffer.text();
+        let at = text.line_col(view.cursor);
+        let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
+            let line = text.slice(view.cursor - at.col..view.cursor);
+            text::display_width(&line, self.settings().tab_width) + 1
+        });
+        let end = rows.bottom(0.);
+        let is_top = rows.is_top(&view.top);
+        let is_bottom = !rows.is_below(&end, &view.top);
+        let place = match (is_top, is_bottom) {
+            (true, true) => "All".into(),
+            (true, false) => "Top".into(),
+            (false, true) => "Bot".into(),
+            (false, false) => format!("{}%", (rows.position(&view.top) / rows.position(&end) * 100.) as u32),
+        };
+        let selected = view.region(text).filter(|r| is_active && !r.is_empty() && !view.is_rectangle());
+        let selected = selected.map(|r| Selected {
+            lines: text.line_of(r.end) - text.line_of(r.start) + 1,
+            chars: (r.len() <= SELECTION_COUNT_BYTES)
+                .then(|| text.chunks(r).map(|chunk| chunk.chars().count()).sum()),
+        });
+        ModeLine {
+            pinned: None,
+            wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
+            name: buffer.name.clone(),
+            dir: buffer.dir().map(|dir| paths::short(dir, &self.env)).unwrap_or_default(),
+            is_modified: buffer.is_modified(),
+            is_read_only: buffer.read_only,
+            outside: buffer.outside,
+            line: at.line + 1,
+            column,
+            place,
+            selected,
+            branch: self.branch_of(buffer),
+            encoding: buffer.encoding.clone(),
+            line_ending: buffer.line_ending.label(),
+            language: buffer.language.name,
+            is_overwrite: self.keyboard.overwrite,
+            is_recording: is_active && self.keyboard.macros.is_recording(),
+            input_method: self.notes.input_method.clone().filter(|_| is_active),
+            clock: self.clock.shown.clone().filter(|_| is_active),
+        }
+    }
+
+    /// ウィンドウの題。サイドバーを選んでいても、本文のファイルを出す。
+    pub fn title(&self) -> String {
+        let buffer = &self.buffers[self.windows.target_view().buffer];
+        let mark = if buffer.is_modified() { "● " } else { "" };
+        let dir = buffer.dir().map(|dir| format!(" - {}", paths::abbreviate(dir, &self.env)));
+        format!("{mark}{}{}", buffer.name, dir.unwrap_or_default())
+    }
+}

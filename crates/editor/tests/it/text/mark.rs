@@ -93,7 +93,7 @@ impl Mouse<'_> {
 #[test]
 fn a_shaking_click_selects_nothing() {
     let mut h = Harness::new("|abc def");
-    assert_eq!(Mouse(&mut h).press(2.5, 0.5, 1).drag(2.6, 0.5).state(), "ab|c def");
+    assert_eq!(Mouse(&mut h).press(3.0, 0.5, 1).drag(3.1, 0.5).state(), "ab|c def");
     h.keys("C-f x");
     assert_eq!(h.state(), "abcx| def", "動いた後の文字が、選択を置き換えない");
 }
@@ -101,23 +101,23 @@ fn a_shaking_click_selects_nothing() {
 #[test]
 fn dragging_selects_by_the_unit_of_the_click() {
     let mut h = Harness::new("|abc def ghi\nxyz\n");
-    assert_eq!(Mouse(&mut h).press(1.5, 0.5, 1).drag(5.5, 0.5).state(), "a¦bc d|ef ghi\nxyz\n");
-    assert_eq!(Mouse(&mut h).drag(1.5, 0.5).state(), "a|bc def ghi\nxyz\n", "戻せば選択が無くなる");
+    assert_eq!(Mouse(&mut h).press(2.0, 0.5, 1).drag(6.0, 0.5).state(), "a¦bc d|ef ghi\nxyz\n");
+    assert_eq!(Mouse(&mut h).drag(2.0, 0.5).state(), "a|bc def ghi\nxyz\n", "戻せば選択が無くなる");
     // 単語
-    assert_eq!(Mouse(&mut h).press(5.5, 0.5, 2).drag(5.6, 0.5).state(), "abc ¦def| ghi\nxyz\n");
-    assert_eq!(Mouse(&mut h).drag(9.5, 0.5).state(), "abc ¦def ghi|\nxyz\n");
-    assert_eq!(Mouse(&mut h).drag(1.5, 0.5).state(), "|abc def¦ ghi\nxyz\n");
+    assert_eq!(Mouse(&mut h).press(6.0, 0.5, 2).drag(6.1, 0.5).state(), "abc ¦def| ghi\nxyz\n");
+    assert_eq!(Mouse(&mut h).drag(10.0, 0.5).state(), "abc ¦def ghi|\nxyz\n");
+    assert_eq!(Mouse(&mut h).drag(2.0, 0.5).state(), "|abc def¦ ghi\nxyz\n");
     // 行
-    assert_eq!(Mouse(&mut h).press(5.5, 1.5, 3).drag(5.6, 0.5).state(), "|abc def ghi\nxyz\n¦");
+    assert_eq!(Mouse(&mut h).press(6.0, 1.5, 3).drag(6.1, 0.5).state(), "|abc def ghi\nxyz\n¦");
 }
 
 #[test]
 fn dragging_below_the_pane_scrolls() {
     let mut h = Harness::new(&format!("|{}", "x\n".repeat(100)));
     let mut mouse = Mouse(&mut h);
-    mouse.press(0.5, 0.5, 1);
+    mouse.press(1.0, 0.5, 1);
     for _ in 0..5 {
-        mouse.drag(0.5, 27.);
+        mouse.drag(1.0, 27.);
     }
     let w = h.frame().windows.remove(0);
     assert!(w.rows[0].line > 5 && w.cursor.is_some());

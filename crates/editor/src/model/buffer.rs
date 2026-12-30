@@ -23,6 +23,17 @@ pub struct FileStamp {
     pub len: u64,
 }
 
+/// 読んだか書いた後の、ディスクの上のファイルの様子。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Outside {
+    #[default]
+    Same,
+    /// 外で書き換えられ、まだ取り込んでいない。
+    Changed,
+    /// 消されたか、名前を変えられた。
+    Gone,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BufferKind {
     /// ファイルの内容。まだファイルの無いものも含む。
@@ -75,6 +86,7 @@ pub struct Buffer {
     pub language: &'static Language,
     pub read_only: bool,
     pub stamp: Option<FileStamp>,
+    pub outside: Outside,
     /// このバッファだけの折り返しの指定。無ければ設定に従う。
     pub truncate_lines: Option<bool>,
     /// 単語単位で折り返し、`C-a` `C-e` `C-k` も段を単位にする。
@@ -119,6 +131,7 @@ impl Buffer {
             language: Language::plain(),
             read_only: false,
             stamp: None,
+            outside: Outside::Same,
             truncate_lines: None,
             visual_line: false,
             fonts: Vec::new(),

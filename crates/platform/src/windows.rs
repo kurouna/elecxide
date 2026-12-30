@@ -5,15 +5,19 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, CFS_EXCLUDE, HIMC, ImmGetContext, ImmGetOpenStatus, ImmReleaseContext,
+    CANDIDATEFORM, CFS_EXCLUDE, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
+    ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmReleaseContext,
     ImmSetCandidateWindow, ImmSetOpenStatus,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+use windows_sys::Win32::UI::WindowsAndMessaging::{WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY};
 
 use crate::Area;
 
@@ -101,4 +105,60 @@ pub fn toggle_ime(window: &impl HasWindowHandle) {
     with_ime(window, |context| unsafe {
         ImmSetOpenStatus(context, i32::from(ImmGetOpenStatus(context) == 0));
     });
+}
+
+/// 打った文字が日本語になるか。IME が無ければ `None`。
+pub fn ime_writes_japanese(window: &impl HasWindowHandle) -> Option<bool> {
+    // SAFETY: 0 は今のスレッド。返るのは値だけで、片付けは要らない。
+    let has_ime = unsafe { ImmIsIME(GetKeyboardLayout(0)) } != 0;
+    let mut writes = false;
+    with_ime(window, |context| {
+        let mut mode = 0;
+        // SAFETY: `context` は `with_ime` が有効なものだけを渡し、`mode` は呼び出しの間生きている。NULL は「要らない」。
+        let is_known = unsafe { ImmGetConversionStatus(context, &mut mode, std::ptr::null_mut()) } != 0;
+        // SAFETY: 同上。
+        let is_open = unsafe { ImmGetOpenStatus(context) } != 0;
+        writes = is_open && (!is_known || mode & IME_CMODE_NATIVE != 0);
+    });
+    has_ime.then_some(writes)
+}
+
+type Notify = Box<dyn Fn()>;
+
+/// IME が切り替わるたびに `notify` を呼ぶ。ウィンドウが閉じるまで続く。
+///
+/// メッセージの途中で呼ぶので、`notify` は知らせを置くだけにする。
+pub fn on_ime_change(window: &impl HasWindowHandle, notify: impl Fn() + 'static) {
+    let Some(hwnd) = hwnd(window) else { return };
+    let notify: *mut Notify = Box::into_raw(Box::new(Box::new(notify)));
+    // SAFETY: `hwnd` は生きているウィンドウ。`notify` は `watch_ime` が、ウィンドウの消えるときに片付ける。
+    unsafe { SetWindowSubclass(hwnd, Some(watch_ime), 1, notify as usize) };
+}
+
+/// SAFETY: `on_ime_change` が登録したものだけが、OS から呼ばれる。
+unsafe extern "system" fn watch_ime(
+    hwnd: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    id: usize,
+    notify: usize,
+) -> LRESULT {
+    let notify = notify as *mut Notify;
+    // SAFETY: 引数はそのまま次へ渡す。
+    let result = unsafe { DefSubclassProc(hwnd, message, w, l) };
+    let is_switch =
+        message == WM_IME_NOTIFY && matches!(u32::try_from(w), Ok(IMN_SETOPENSTATUS | IMN_SETCONVERSIONMODE));
+    if is_switch || message == WM_INPUTLANGCHANGE {
+        // SAFETY: `notify` は下で片付けるまで生きている。
+        unsafe { (*notify)() };
+    }
+    if message == WM_NCDESTROY {
+        // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。`notify` は `on_ime_change` が作ったもの。
+        unsafe {
+            RemoveWindowSubclass(hwnd, Some(watch_ime), id);
+            drop(Box::from_raw(notify));
+        }
+    }
+    result
 }

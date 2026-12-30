@@ -2,16 +2,17 @@
 
 use std::ops::Range;
 
-use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, COLUMN_SCAN_BYTES};
+use constants::display::{BRACKET_SCAN_BYTES, CANDIDATE_ROWS, PROMPT_MARGIN, TEXT_MARGIN};
 use style::Face;
-use text::{Pattern, Text, Wrap};
+use text::{Pattern, Text};
 use transform::Rectangle;
 
 use crate::command::Candidate;
 use crate::display::blocks::BlockRow;
+use crate::display::mode_line::ModeLine;
 use crate::display::{self, Piece, Rows, VisualRow};
 use crate::editor::{Editor, Place};
-use crate::event::{Action, Preedit};
+use crate::event::Preedit;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::listing::Listing;
@@ -27,6 +28,10 @@ pub struct Frame {
     pub windows: Vec<WindowFrame>,
     pub borders: Vec<Border>,
     pub bottom: Bottom,
+    /// いちばん下の行のある所。
+    pub bottom_rect: Rect,
+    /// 端と文字の間に空ける幅。どの行でも同じにして、文字の始まりを縦にそろえる。
+    pub margin: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -110,78 +115,6 @@ pub struct Tab {
     pub is_shown: bool,
 }
 
-/// 並べて出す文字のひとまとまり。`action` があれば押せる。
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Segment {
-    pub text: String,
-    pub action: Option<Action>,
-}
-
-impl Segment {
-    fn plain(text: impl Into<String>) -> Self {
-        Self { text: text.into(), action: None }
-    }
-
-    fn command(text: impl Into<String>, command: &'static str) -> Self {
-        Self { text: text.into(), action: Some(Action::Command(command)) }
-    }
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ModeLine {
-    /// サイドバーなら、出したままにするか。
-    pub pinned: Option<bool>,
-    /// 折り返し方。折り返さなければ `None`。
-    pub wrap: Option<&'static str>,
-    pub name: String,
-    pub is_modified: bool,
-    pub is_read_only: bool,
-    /// 1 から始まる行と桁。桁は、行がとても長いと数えない。
-    pub line: usize,
-    pub column: Option<usize>,
-    /// 全体のどこを見ているか。`All`、`Top`、`Bot`、`42%`。
-    pub place: String,
-    pub encoding: String,
-    pub line_ending: &'static str,
-    pub language: &'static str,
-    pub is_overwrite: bool,
-}
-
-const WRAPS_WORDS: &str = "Word";
-
-impl ModeLine {
-    /// 左に寄せるものと、右に寄せるもの。
-    pub fn segments(&self) -> [Vec<Segment>; 2] {
-        if let Some(is_pinned) = self.pinned {
-            let pin = Segment::command(if is_pinned { "unpin" } else { "pin" }, "panel-toggle-pin");
-            return [vec![Segment::plain(&self.name)], vec![pin, Segment::command("×", "delete-window")]];
-        }
-        let state = match (self.is_read_only, self.is_modified) {
-            (true, _) => "%%",
-            (false, true) => "**",
-            (false, false) => "--",
-        };
-        let column = self.column.map_or("??".into(), |c| c.to_string());
-        let mut left = vec![
-            Segment::plain(state),
-            Segment::plain(&self.name),
-            Segment::plain(format!("L{}:C{column}", self.line)),
-            Segment::plain(&self.place),
-        ];
-        left.extend(self.is_overwrite.then(|| Segment::command("Ovwrt", "toggle-overwrite-mode")));
-        let wrap = self.wrap.map(|wrap| {
-            let is_word = wrap == WRAPS_WORDS;
-            Segment::command(wrap, if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
-        });
-        let right = [
-            Segment::command(self.language, "set-highlight-mode"),
-            Segment::command(&self.encoding, "set-encoding"),
-            Segment::command(self.line_ending, "set-line-terminator"),
-        ];
-        [left, wrap.into_iter().chain(right).collect()]
-    }
-}
-
 /// いちばん下の行。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Bottom {
@@ -235,7 +168,14 @@ impl Editor {
         let windows = self.rects().into_iter();
         let windows = windows.filter_map(|(id, rect)| self.window_frame(id, rect, measure)).collect();
         let borders = self.windows.borders(self.window_area(), self.header_height());
-        Frame { tabs: self.tab_bar(), windows, borders, bottom: self.bottom(measure) }
+        Frame {
+            tabs: self.tab_bar(),
+            windows,
+            borders,
+            bottom: self.bottom(measure),
+            bottom_rect: self.bottom_rect(),
+            margin: self.margin(measure),
+        }
     }
 
     fn tab_bar(&self) -> Option<TabBar> {
@@ -278,14 +218,27 @@ impl Editor {
         &self.keyboard.preedit
     }
 
-    /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取る。
+    /// 端と文字の間に空ける幅。
+    fn margin(&self, measure: &dyn TextMeasure) -> f32 {
+        measure.x_at("0", 1) * TEXT_MARGIN
+    }
+
+    /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
     pub(crate) fn gutter(&self, buffer: &Buffer, measure: &dyn TextMeasure) -> f32 {
-        let digit = measure.x_at("0", 1);
+        let margin = self.margin(measure);
         if !self.settings().line_numbers || buffer.kind == BufferKind::Panel {
-            return digit / 2.;
+            return margin;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
-        digit * (digits.max(3) + 2) as f32
+        measure.x_at("0", 1) * digits.max(3) as f32 + margin * 2.
+    }
+
+    /// 問いの後の、入力欄の左端と幅。
+    pub(crate) fn field(&self, measure: &dyn TextMeasure) -> (f32, f32) {
+        let label = self.mode.prompt().map_or(0., |mb| measure.x_at(&mb.label, mb.label.len()));
+        let (all, margin) = (self.bottom_rect(), self.margin(measure));
+        let x = all.x + margin + label;
+        (x, (all.width - margin - x).max(1.))
     }
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
@@ -476,47 +429,18 @@ impl Editor {
         }
     }
 
-    fn mode_line(&self, window: WindowId, buffer: &Buffer, view: &View, rows: &Rows<'_>) -> ModeLine {
-        let text = buffer.text();
-        let at = text.line_col(view.cursor);
-        let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
-            let line = text.slice(view.cursor - at.col..view.cursor);
-            text::display_width(&line, self.settings().tab_width) + 1
-        });
-        let end = rows.bottom(0.);
-        let is_top = rows.is_top(&view.top);
-        let is_bottom = !rows.is_below(&end, &view.top);
-        let place = match (is_top, is_bottom) {
-            (true, true) => "All".into(),
-            (true, false) => "Top".into(),
-            (false, true) => "Bot".into(),
-            (false, false) => format!("{}%", (rows.position(&view.top) / rows.position(&end) * 100.) as u32),
-        };
-        let is_panel = buffer.kind == BufferKind::Panel;
-        ModeLine {
-            pinned: is_panel.then(|| self.features.panels.is_pinned(window)),
-            wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
-            name: buffer.name.clone(),
-            is_modified: buffer.is_modified(),
-            is_read_only: buffer.read_only,
-            line: at.line + 1,
-            column,
-            place,
-            encoding: buffer.encoding.clone(),
-            line_ending: buffer.line_ending.label(),
-            language: buffer.language.name,
-            is_overwrite: self.keyboard.overwrite,
-        }
-    }
-
     fn bottom(&self, measure: &dyn TextMeasure) -> Bottom {
         if let Some(mb) = self.mode.prompt() {
             let visual = Rows::new(mb.buffer.text(), self.layout(Place::Field, measure));
             let at = visual.row_at(mb.view.cursor);
             let shown = visual.shown(&at, mb.view.cursor);
             let marks = Marks { region: mb.view.region(mb.buffer.text()), ..Marks::default() };
-            let input = self.row(&visual, &at, shown.clone(), &mb.buffer, &marks);
+            let mut input = self.row(&visual, &at, shown.clone(), &mb.buffer, &marks);
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
+            // 長く打っても、カーソルはいつも見える
+            let (_, width) = self.field(measure);
+            let past = measure.x_at(&input.text, cursor) - width;
+            input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
             return Bottom::Prompt {
                 label: mb.label.clone(),
                 input,

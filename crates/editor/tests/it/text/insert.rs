@@ -80,7 +80,7 @@ fn a_click_on_an_added_row_goes_beside_it() {
     set(&mut h, vec![block(0, Side::Below, &["x"]), block(1, Side::Above, &["y"])]);
     let window = h.window();
     for (y, state) in [(0.5, "on|e\ntwo"), (1.5, "on|e\ntwo"), (2.5, "one\ntw|o"), (3.5, "one\ntw|o")] {
-        let _ = h.send(Input::Click { window, x: 2.6, y, extend: false, clicks: 1 });
+        let _ = h.send(Input::Click { window, x: 3.1, y, extend: false, clicks: 1 });
         assert_eq!(h.state(), state, "{y}");
     }
 }
