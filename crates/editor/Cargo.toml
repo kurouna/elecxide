@@ -23,6 +23,7 @@ shell.workspace = true
 style.workspace = true
 text.workspace = true
 transform.workspace = true
+translate.workspace = true
 
 [dev-dependencies]
 constants.workspace = true

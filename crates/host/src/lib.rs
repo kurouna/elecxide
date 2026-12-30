@@ -12,6 +12,7 @@ pub mod repository;
 mod session;
 pub mod shelf;
 pub mod timers;
+pub mod translation;
 pub mod worker;
 
 pub use clock::{now, seed};

@@ -15,7 +15,7 @@ use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
-use crate::{files, folders, search};
+use crate::{files, folders, search, translation};
 
 /// `work` が途中で落ちても、最後の返事を 1 つ返す。頼んだ側が、来ない返事を待ち続けない。
 pub fn to_the_end(send: impl Fn(Reply, bool), work: impl FnOnce(&dyn Fn(Reply, bool))) {
@@ -62,6 +62,7 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             let mut client = acp::Client::new(dir.to_string_lossy(), APP_NAME, env!("CARGO_PKG_VERSION"));
             agent::run(line, dir, &mut client, control, send);
         }
+        Task::Translator => translation::run(control, send),
         Task::Typeset { manuscript, ink, dir, drawings } => {
             let source = Source { manuscript, ink, drawings };
             let tools = Tools { draw: &Apart { program, control }, fetch: &Folder(dir.as_deref()) };

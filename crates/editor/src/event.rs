@@ -185,6 +185,8 @@ pub enum Order {
     Interrupt,
     /// エージェントへの頼み。
     Agent(agent::Order),
+    /// 翻訳の頼み。
+    Translation(translate::Order),
 }
 
 /// シェルに 1 度だけ読ませる行。
@@ -260,6 +262,8 @@ pub enum Task {
         connection: agent::Connection,
         dir: PathBuf,
     },
+    /// 翻訳のエンジンを受け持つ。`Effect::Tell` で頼みを伝える。しばらく使わなければ、自分で終わる。
+    Translator,
     /// 書式を読み、見せる行に並べる。
     Typeset {
         manuscript: Manuscript,
@@ -512,7 +516,9 @@ pub enum Reply {
     Said(String),
     /// `Task::Agent` で、エージェントの側に起きたこと。
     Agent(Vec<agent::Event>),
-    /// `Task::Shell` か `Task::Agent` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
+    /// `Task::Translator` で、翻訳に起きたこと。
+    Translation(Vec<translate::Report>),
+    /// `Task::Shell`、`Task::Agent`、`Task::Translator` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
     Ended(Result<(), String>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
