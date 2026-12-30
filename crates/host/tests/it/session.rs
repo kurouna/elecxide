@@ -546,6 +546,41 @@ fn closing_waits_for_the_typed_text_only() {
     assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("xa", 0));
 }
 
+/// 開き終わらないファイルがあっても、閉じるときの問いには答えられる。
+#[test]
+fn the_question_of_closing_is_answered_while_a_file_is_still_opening() {
+    // `poll` を呼ぶまで、開き終わらない
+    let opening = || {
+        let mut r = start(&[("a.txt", "a"), ("b.txt", "b")], &["a.txt"]);
+        r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+        r.keys("x C-x C-f C-a C-k");
+        let path = r.dir.path().join("b.txt").display().to_string();
+        let _ = r.session.handle(Input::Text(path), &mut r.host);
+        r.keys("Enter");
+        assert!(r.session.editor().is_opening() && r.session.editor().prompt().is_none());
+        r
+    };
+    let mut r = opening();
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    assert!(r.session.editor().prompt().is_some());
+    r.keys("Escape z");
+    assert!(r.session.editor().prompt().is_none(), "やめられる");
+    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
+    assert_eq!(r.text(), "zb", "問いを閉じた後に打ったものは、開いてから入る");
+
+    let mut r = opening();
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    r.keys("n");
+    assert_eq!(r.session.take_requests(), [Request::Quit]);
+
+    // 問いが出る前に打ったものは、答えにならない
+    let mut r = opening();
+    r.keys("n");
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    r.until("問い", |s| s.editor().prompt().is_some());
+    assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("nb", 0));
+}
+
 fn instant_engine() -> ChooseEngine {
     let (engine, go) = slow_engine();
     go.send(()).expect("go");

@@ -231,7 +231,10 @@ impl Session {
 
     /// 名前でコマンドを実行する。
     pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
-        self.held.push_back(Held::Command(name.to_owned()));
+        if self.is_waiting() && !self.is_answering() {
+            return self.held.push_back(Held::Command(name.to_owned()));
+        }
+        self.run_command(name, host);
         self.release(host);
     }
 
@@ -265,8 +268,14 @@ impl Session {
             // 打った文字があれば、それを入れてから未保存かを確かめる
             Input::Host(HostEvent::CloseRequested) => self.held.is_empty(),
             Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => true,
-            _ => false,
+            _ => self.is_answering(),
         }
+    }
+
+    /// 開き終わるのを待つ間に出た問いに、答えているところか。問いを見て打ったものなので、開き終わるのとは関係が無い。
+    /// 先に打って待っているものは、その問いを見ずに打ったものなので、答えにしない。
+    fn is_answering(&self) -> bool {
+        self.held.is_empty() && self.editor.prompt().is_some() && !self.conversion.is_awaited()
     }
 
     /// 待つのをやめ、待たせていた分を捨てる。
@@ -284,12 +293,14 @@ impl Session {
         {
             match held {
                 Held::Input(input) => self.type_again(input, host),
-                Held::Command(name) => {
-                    self.editor.execute(&name, None, Vec::new(), host);
-                    self.finish(host);
-                }
+                Held::Command(name) => self.run_command(&name, host),
             }
         }
+    }
+
+    fn run_command(&mut self, name: &str, host: &mut dyn Host) {
+        self.editor.execute(name, None, Vec::new(), host);
+        self.finish(host);
     }
 
     /// 文字は、打った時と同じにキーとして扱う。待つ間に OS が文字にしていても、割り当てのあるキーかもしれない。

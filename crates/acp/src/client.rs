@@ -181,6 +181,8 @@ impl Client {
                 ))],
             },
             (Call::Initialize | Call::Open, Err(error)) => vec![Act::GiveUp(read::reason(error))],
+            // 会話の途中なら、その続きから話す。始め直すと、見えている話を相手だけが忘れる
+            (Call::SignIn, Ok(_)) if self.session.is_some() => vec![Act::Report(Event::Ready)],
             (Call::SignIn, Ok(_)) => vec![self.open()],
             // もう 1 度、方法を選べる
             (Call::SignIn, Err(error)) => failed(error).into_iter().chain(self.sign_in()).collect(),
