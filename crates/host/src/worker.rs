@@ -95,6 +95,8 @@ fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEven
     match task {
         Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
         Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
+        Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
+        Task::Load { path } => send(Reply::Loaded(files::load(path)), true),
         Task::ListFiles { dir } => {
             let root = repository::root(dir);
             let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });

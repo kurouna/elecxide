@@ -1,5 +1,5 @@
 use constants::editing::{
-    FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
+    AUTO_SAVE_MAX, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
 };
 use serde_json::Value;
 use style::Theme;
@@ -125,6 +125,12 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(completion_preview)), "whether the rest of a nearby word is shown as you type"),
         setting("wrapColumn", "wrap-column", "Wrap column", &[],
             Number(field!(wrap_column), 1, WRAP_COLUMN_MAX), "the column at which paragraphs are wrapped"),
+        setting("autoSave", "auto-save", "Auto save", &["auto-save"],
+            Flag(field!(auto_save)), "whether modified files are saved from time to time"),
+        setting("autoSaveInterval", "auto-save-interval", "Auto save interval", &[],
+            Number(field!(auto_save_interval), 1, AUTO_SAVE_MAX), "how many minutes pass between auto-saves"),
+        setting("autoRevertClean", "auto-revert-clean", "Auto revert", &[],
+            Flag(field!(auto_revert_clean)), "whether unedited files are read again when they change on disk"),
         setting("killRegionDwim", "kill-region-dwim", "Kill Region DWIM", &["kill-region-dwim"],
             Flag(field!(kill_region_dwim)), "whether cutting with no selection cuts the previous word"),
         setting("killRingDeindentMode", "kill-ring-deindent-mode", "Kill Ring Deindent Mode", &["kill-ring-deindent-mode"],

@@ -144,6 +144,8 @@ pub enum Effect {
         request: Request,
         after: Duration,
     },
+    /// これらのフォルダだけを見張る。前に頼んだ分は、もう見張らなくてよい。
+    Watch(Vec<PathBuf>),
     Quit,
 }
 
@@ -163,6 +165,12 @@ pub enum Task {
         dir: PathBuf,
     },
     Grep(GrepQuery),
+    /// ファイルの今の様子を見る。
+    Stat(Vec<PathBuf>),
+    /// 裏で読む。使う人が待つなら `Effect::Open`。
+    Load {
+        path: PathBuf,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,6 +300,14 @@ pub struct LoadedFile {
     pub read_only: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    Present(FileStamp),
+    Missing,
+    /// 見られなかった。
+    Unknown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     NotFound,
@@ -349,6 +365,10 @@ pub enum Reply {
     Searched(SearchSummary),
     /// `Task::Project` の返事。
     Project(Project),
+    /// `Task::Stat` の返事。頼んだ順。
+    States(Vec<FileState>),
+    /// `Task::Load` の返事。
+    Loaded(Result<LoadedFile, OpenError>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }
@@ -379,6 +399,8 @@ pub enum HostEvent {
     Fonts(Vec<String>),
     /// 日本語入力の状態を表す文字。使えなければ `None`。
     InputMethod(Option<String>),
+    /// 見張っているフォルダの中で、何かが変わった。
+    Touched,
     /// ウィンドウが選ばれたか、ほかへ移ったか。
     Activated(bool),
     CloseRequested,

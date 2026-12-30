@@ -22,6 +22,8 @@ use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
 use crate::model::marker::Span;
 use crate::model::view::View;
+use crate::outside::auto_save::AutoSave;
+use crate::outside::changes::Changes;
 use crate::outside::clock::Clock;
 use crate::outside::environment::Environment;
 use crate::outside::files::Files;
@@ -83,6 +85,8 @@ pub struct Editor {
     pub(crate) jobs: Jobs,
     pub(crate) projects: Projects,
     pub(crate) clock: Clock,
+    pub(crate) auto_save: AutoSave,
+    pub(crate) changes: Changes,
     pub(crate) features: Features,
     pub(crate) effects: Vec<Effect>,
 }
@@ -109,6 +113,8 @@ impl Editor {
             jobs: Jobs::default(),
             projects: Projects::default(),
             clock: Clock::default(),
+            auto_save: AutoSave::default(),
+            changes: Changes::default(),
             features: Features::default(),
             effects: Vec::new(),
         }

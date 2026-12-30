@@ -12,7 +12,7 @@ use crate::event::{
     Effect, HostEvent, LoadedFile, OpenError, Renamed, Request, SaveError, SaveGuard, SaveRequest, SavedFile,
 };
 use crate::input::dispatch::Step;
-use crate::model::buffer::{Buffer, BufferId, SavePoint};
+use crate::model::buffer::{Buffer, BufferId, Outside, SavePoint};
 use crate::model::highlight::Highlights;
 use crate::model::marker::Marker;
 use crate::model::undo::EditKind;
@@ -75,8 +75,20 @@ pub(crate) struct Saving {
     point: SavePoint,
     /// 頼んだときの、入力の数。
     typed: u64,
+    how: Saves,
     /// 書いている間にもう一度保存した。書き終わったら続けて書く。
     again: bool,
+}
+
+/// 保存のしかた。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Saves {
+    /// 使う人が頼んだ。ディスク側が変わっていれば、上書きしてよいか尋ねる。
+    Asked,
+    /// 上書きしてよいと答えた。
+    Overwriting,
+    /// 使う人の知らないうちに書く。困ったことがあれば、知らせるだけにする。
+    Unasked,
 }
 
 /// 終了を待っている間。
@@ -272,9 +284,10 @@ impl Editor {
             HostEvent::InputMethod(label) => self.notes.input_method = label,
             HostEvent::Activated(is_active) => {
                 if is_active {
-                    self.projects.doubt();
+                    self.touched();
                 }
             }
+            HostEvent::Touched => self.touched(),
             HostEvent::CloseRequested => {
                 self.close_minibuffer();
                 self.finish_mode();
@@ -284,6 +297,12 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// 外で何かが変わったかもしれない。
+    fn touched(&mut self) {
+        self.projects.doubt();
+        self.check_files();
     }
 
     // --- 開く ---
@@ -345,13 +364,23 @@ impl Editor {
     }
 
     fn reverted(&mut self, id: BufferId, loaded: LoadedFile) {
-        let Some(buffer) = self.buffers.get_mut(id) else { return };
         let is_mixed = LineEnding::is_mixed(&loaded.content);
-        self.windows.reload(id, buffer, loaded.content, loaded.encoding);
-        buffer.stamp = Some(loaded.stamp);
-        buffer.read_only = loaded.read_only || loaded.lossy;
+        self.replace_with(id, loaded);
+        let Some(buffer) = self.buffers.get(id) else { return };
         let ending = buffer.line_ending;
         self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
+    }
+
+    /// 読んだ内容にする。
+    pub(crate) fn replace_with(&mut self, id: BufferId, loaded: LoadedFile) {
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        self.windows.reload(id, buffer, loaded.content, loaded.encoding);
+        (buffer.stamp, buffer.outside) = (Some(loaded.stamp), Outside::Same);
+        buffer.read_only = loaded.read_only || loaded.lossy;
+    }
+
+    pub(crate) fn is_saving(&self, id: BufferId) -> bool {
+        self.files.saving.iter().any(|s| s.buffer == id)
     }
 
     // --- 終了 ---
@@ -382,7 +411,7 @@ impl Editor {
     // --- 保存 ---
 
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
-    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, overwrite: bool) -> Result<(), String> {
+    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
         if self.files.renaming.iter().any(|(_, b)| *b == id) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
             return Err("Not saved: the file is being renamed".into());
@@ -390,11 +419,13 @@ impl Editor {
         let request = self.request();
         let Some(buffer) = self.buffers.get_mut(id) else { return Ok(()) };
         if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
-            saving.again = true;
+            if how != Saves::Unasked {
+                (saving.again, saving.how) = (true, how);
+            }
             return Ok(());
         }
         let guard = match buffer.stamp {
-            _ if overwrite => SaveGuard::Overwrite,
+            _ if how == Saves::Overwriting => SaveGuard::Overwrite,
             Some(stamp) if buffer.path.as_ref() == Some(&path) => SaveGuard::Unchanged(stamp),
             _ => SaveGuard::Absent,
         };
@@ -413,13 +444,14 @@ impl Editor {
             path,
             point,
             typed: self.keyboard.typed,
+            how,
             again: false,
         });
         Ok(())
     }
 
     fn saved(&mut self, saving: Saving, result: Result<SavedFile, SaveError>) {
-        let Saving { buffer: id, path, point, typed, again, .. } = saving;
+        let Saving { buffer: id, path, point, typed, how, again, .. } = saving;
         let shown = path.display().to_string();
         let reason = match result {
             Ok(file) => {
@@ -428,11 +460,18 @@ impl Editor {
                 }
                 if let Some(buffer) = self.buffers.get_mut(id) {
                     buffer.stamp = Some(file.stamp);
+                    buffer.outside = Outside::Same;
                     buffer.mark_saved(point);
                 }
+                if how == Saves::Unasked {
+                    return self.echo(format!("Auto-saved {shown}"));
+                }
                 self.note_recent(id);
-                let next = if again { self.save(id, path, false) } else { Ok(()) };
+                let next = if again { self.save(id, path, Saves::Asked) } else { Ok(()) };
                 return self.echo(next.err().unwrap_or_else(|| format!("Wrote {shown}")));
+            }
+            Err(SaveError::Conflict) if how == Saves::Unasked => {
+                return self.mark_outside(id, Outside::Changed);
             }
             Err(SaveError::Conflict) => {
                 self.files.cancel_quit();
@@ -534,7 +573,7 @@ impl Editor {
         }
         for id in &modified {
             if let Some(path) = self.buffers[*id].path.clone() {
-                self.save(*id, path, false)?;
+                self.save(*id, path, Saves::Asked)?;
             }
         }
         Ok(modified.len())

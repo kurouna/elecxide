@@ -3,12 +3,12 @@
 //! 本文は `あ|い` のように書く。`|` がカーソル、`¦` が選択のもう一方の端。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use editor::{
-    Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, Frame, Handled, Host,
-    HostEvent, Input, Keymaps, LoadedFile, OpenError, Project, Renamed, Reply, SaveError, SaveGuard,
+    Cells, Chord, DateTime, DirEntry, Editor, Effect, Environment, FileStamp, FileState, Frame, Handled,
+    Host, HostEvent, Input, Keymaps, LoadedFile, OpenError, Project, Renamed, Reply, SaveError, SaveGuard,
     SavedFile, Task, TextMeasure, WindowId,
 };
 use settings::Settings;
@@ -259,7 +259,7 @@ impl Harness {
                     Effect::Open { .. }
                     | Effect::Save(..)
                     | Effect::Rename { .. }
-                    | Effect::Start(_, Task::ListDir { .. })
+                    | Effect::Start(_, Task::ListDir { .. } | Task::Stat(_) | Task::Load { .. })
                         if self.hold =>
                     {
                         self.held.push(effect)
@@ -267,7 +267,15 @@ impl Harness {
                     Effect::Open { .. }
                     | Effect::Save(..)
                     | Effect::Rename { .. }
-                    | Effect::Start(_, Task::ListDir { .. } | Task::Project { .. }) => self.answer(effect),
+                    | Effect::Start(
+                        _,
+                        Task::ListDir { .. } | Task::Project { .. } | Task::Stat(_) | Task::Load { .. },
+                    ) => self.answer(effect),
+                    Effect::Cancel(gone) => {
+                        let is_gone = |e: &Effect| matches!(e, Effect::Timer { request, .. } if *request == gone);
+                        self.effects.retain(|e| !is_gone(e));
+                        self.effects.push(effect);
+                    }
                     other => self.effects.push(other),
                 }
             }
@@ -285,16 +293,7 @@ impl Harness {
 
     fn answer(&mut self, effect: Effect) {
         let event = match effect {
-            Effect::Open { request, path } => {
-                let result = self.files.get(&path).ok_or(OpenError::NotFound).map(|f| LoadedFile {
-                    content: f.content.clone(),
-                    encoding: "utf-8".into(),
-                    stamp: f.stamp,
-                    lossy: false,
-                    read_only: false,
-                });
-                HostEvent::Opened(request, result)
-            }
+            Effect::Open { request, path } => HostEvent::Opened(request, self.load(&path)),
             Effect::Save(request, save) => {
                 let now = self.files.get(&save.path).map(|f| f.stamp);
                 let clear = match save.guard {
@@ -333,6 +332,16 @@ impl Harness {
                 entries.dedup();
                 HostEvent::Reply { request, reply: Reply::Entries(entries), done: true }
             }
+            Effect::Start(request, Task::Stat(paths)) => {
+                let state =
+                    |path| self.files.get(path).map_or(FileState::Missing, |f| FileState::Present(f.stamp));
+                let states = paths.iter().map(state).collect();
+                HostEvent::Reply { request, reply: Reply::States(states), done: true }
+            }
+            Effect::Start(request, Task::Load { path }) => {
+                let reply = Reply::Loaded(self.load(&path));
+                HostEvent::Reply { request, reply, done: true }
+            }
             Effect::Start(request, Task::Project { .. }) => {
                 let project = Project { root: root(), git_dir: None, head: self.head.clone() };
                 HostEvent::Reply { request, reply: Reply::Project(project), done: true }
@@ -340,6 +349,17 @@ impl Harness {
             _ => return,
         };
         let _ = self.editor.handle(Input::Host(event), &mut self.host);
+    }
+
+    fn load(&self, path: &Path) -> Result<LoadedFile, OpenError> {
+        let file = self.files.get(path).ok_or(OpenError::NotFound)?;
+        Ok(LoadedFile {
+            content: file.content.clone(),
+            encoding: "utf-8".into(),
+            stamp: file.stamp,
+            lossy: false,
+            read_only: false,
+        })
     }
 
     pub fn has_quit(&self) -> bool {

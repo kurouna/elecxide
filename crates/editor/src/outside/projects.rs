@@ -28,6 +28,10 @@ impl Projects {
         self.all.get(dir)?.project.as_ref()
     }
 
+    pub fn git_dirs(&self) -> impl Iterator<Item = &Path> {
+        self.all.values().filter_map(|k| k.project.as_ref()?.git_dir.as_deref())
+    }
+
     /// 外で変わったかもしれない。次に使うときに調べ直す。
     pub fn doubt(&mut self) {
         self.all.values_mut().for_each(|k| k.is_stale = true);

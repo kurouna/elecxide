@@ -2,7 +2,7 @@
 
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
-    Project, Reply, Request, SearchSummary, Side, Task,
+    OpenError, Project, Reply, Request, SearchSummary, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -145,6 +145,10 @@ fn answer_tasks(h: &mut Harness) {
                 let list = FileList { root: root(), files: vec![name.into()], is_cut: false };
                 (Reply::Files(list), name == "none")
             }),
+            Task::Stat(_) => [false, true].map(|is_last| (Reply::States(Vec::new()), is_last)),
+            Task::Load { .. } => {
+                [false, true].map(|is_last| (Reply::Loaded(Err(OpenError::NotFound)), is_last))
+            }
             Task::Project { .. } => {
                 [false, true].map(|is_last| (Reply::Project(Project::default()), is_last))
             }

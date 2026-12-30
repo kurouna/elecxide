@@ -208,6 +208,8 @@ impl Editor {
             self.buffers.trim_undo(self.settings().max_undo);
         }
         self.look_around();
+        self.keep_watch();
+        self.keep_auto_save();
         self.keep_clock(host);
         self.refresh_panels();
         self.refresh_minibuffer();

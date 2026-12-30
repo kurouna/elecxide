@@ -8,7 +8,7 @@ use crate::commands::{LAYOUT, NONE, TEXT};
 use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
-use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::files::{OpenPlan, OpenUse, Pane, Saves};
 use crate::outside::paths;
 use crate::window::layout::Axis;
 
@@ -84,12 +84,12 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             return Ok(());
         }
         let path = c.editor.destination(id).unwrap_or_else(|| PathBuf::from(c.arg(0)));
-        c.editor.save(id, path, false)
+        c.editor.save(id, path, Saves::Asked)
     })
     .args(&[SAVE_PATH]),
     CommandSpec::new("write-file", "Save the buffer under another name", TEXT, |c| {
         let id = c.editor.view().buffer;
-        c.editor.save(id, PathBuf::from(c.arg(0)), false)
+        c.editor.save(id, PathBuf::from(c.arg(0)), Saves::Asked)
     })
     .args(&[prompt::file(|_| "Write file: ".into())]),
     CommandSpec::new(
@@ -97,7 +97,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         "Save over a file that changed on disk",
         Traits::INTERNAL,
         |c| match c.editor.take_conflict() {
-            Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, true),
+            Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, Saves::Overwriting),
             _ => {
                 c.echo("Not saved");
                 Ok(())

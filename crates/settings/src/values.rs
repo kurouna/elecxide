@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use constants::editing::DATETIME_FORMAT;
+use constants::editing::{AUTO_SAVE_MINUTES, DATETIME_FORMAT};
 use serde_json::{Map, Value};
 use style::Theme;
 
@@ -42,6 +42,12 @@ pub struct Settings {
     pub show_paren: bool,
     /// 本文の上に、開いているファイルのタブを出す。
     pub show_file_tabs: bool,
+    /// 書き換えたファイルを、間をおいて保存する。
+    pub auto_save: bool,
+    /// 自動で保存する間隔 (分)。
+    pub auto_save_interval: usize,
+    /// 書き換えていないファイルが外で変わったら、読み直す。
+    pub auto_revert_clean: bool,
     /// モードラインに、ファイルのブランチを出す。
     pub show_git_branch: bool,
     /// モードラインに日時を出す。
@@ -97,6 +103,9 @@ impl Default for Settings {
             highlight_line: false,
             show_paren: true,
             show_file_tabs: false,
+            auto_save: true,
+            auto_save_interval: AUTO_SAVE_MINUTES,
+            auto_revert_clean: true,
             show_git_branch: true,
             show_datetime: false,
             font_lock: true,

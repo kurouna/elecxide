@@ -18,6 +18,7 @@ use crate::highlighter::Highlighter;
 use crate::search::Stop;
 use crate::store;
 use crate::timers::Timers;
+use crate::watcher::Watcher;
 use crate::worker::{self, Job, Worker};
 
 /// 裏の仕事が終わったことを UI に知らせる。どのスレッドからも呼ばれる。
@@ -59,6 +60,7 @@ pub struct Session {
     held: VecDeque<Held>,
     jobs: Worker,
     timers: Timers,
+    watcher: Watcher,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
     requests: Vec<Request>,
@@ -115,8 +117,15 @@ impl Session {
             wake_up();
             is_heard
         });
+        let (touched, wake_up) = (sender.clone(), wake.clone());
+        let watcher = Watcher::start(move || {
+            let is_heard = touched.send(HostEvent::Touched).is_ok();
+            wake_up();
+            is_heard
+        });
         let mut session = Self {
             timers,
+            watcher,
             jobs: worker::start(sender.clone(), wake.clone()),
             highlighter: Highlighter::start(sender.clone(), wake.clone()),
             editor,
@@ -358,6 +367,9 @@ impl Session {
             }
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);
+            }
+            Effect::Watch(dirs) => {
+                return self.watcher.watch(dirs);
             }
             Effect::Quit => {
                 return self.requests.push(Request::Quit);

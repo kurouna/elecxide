@@ -14,6 +14,7 @@ mod session;
 pub mod shelf;
 mod store;
 pub mod timers;
+pub mod watcher;
 mod worker;
 
 pub use clock::now;

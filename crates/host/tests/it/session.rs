@@ -469,3 +469,17 @@ fn a_file_opened_right_after_saving_has_the_saved_text() {
         r.keys("C-a");
     }
 }
+
+#[test]
+fn a_file_changed_by_another_program_is_read_again() {
+    let mut r = start(&[("a.txt", "one\n")], &["a.txt"]);
+    r.until("開く", |s| s.editor().buffer().name == "a.txt");
+    let _ = r.session.handle(Input::Resize { width: 80., height: 25., line_height: 1. }, &mut r.host);
+    let file = r.dir.path().join("a.txt");
+    fs::write(&file, "zero\none\n").expect("write");
+    // 見張り始める前に書いたかもしれないので、ウィンドウに戻ったことにもする
+    let _ = r.session.handle(Input::Host(HostEvent::Activated(true)), &mut r.host);
+    r.until("読み直す", |s| s.editor().buffer().text().to_string() == "zero\none\n");
+    fs::write(&file, "watched\n").expect("write");
+    r.until("気付く", |s| s.editor().buffer().text().to_string() == "watched\n");
+}

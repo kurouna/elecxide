@@ -21,9 +21,9 @@ pub use display::frame::{Bottom, Cursor, Frame, Label, Popup, Row, Tab, TabBar, 
 pub use display::mode_line::{ModeLine, Segment, Selected, Tone};
 pub use editor::{Block, Editor};
 pub use event::{
-    Action, DirEntry, Effect, FileList, FileMatches, GrepQuery, Handled, HostEvent, Input, LoadedFile,
-    MatchedLine, OpenError, Outcome, Preedit, Project, Renamed, Reply, Request, SaveError, SaveGuard,
-    SaveRequest, SavedFile, SearchEnd, SearchSummary, Store, Task,
+    Action, DirEntry, Effect, FileList, FileMatches, FileState, GrepQuery, Handled, HostEvent, Input,
+    LoadedFile, MatchedLine, OpenError, Outcome, Preedit, Project, Renamed, Reply, Request, SaveError,
+    SaveGuard, SaveRequest, SavedFile, SearchEnd, SearchSummary, Store, Task,
 };
 pub use extension::{Edits, Invocation};
 pub use input::completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};

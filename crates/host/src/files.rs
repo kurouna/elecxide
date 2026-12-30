@@ -5,7 +5,8 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use editor::{
-    DirEntry, FileStamp, LoadedFile, OpenError, Renamed, SaveError, SaveGuard, SaveRequest, SavedFile,
+    DirEntry, FileStamp, FileState, LoadedFile, OpenError, Renamed, SaveError, SaveGuard, SaveRequest,
+    SavedFile,
 };
 use text::LineEnding;
 
@@ -13,6 +14,15 @@ use crate::codec;
 
 fn stamp(meta: &Metadata) -> FileStamp {
     FileStamp { modified: meta.modified().ok(), len: meta.len() }
+}
+
+/// 今の様子。読む権利が無いなど、分からないこともある。
+pub fn state(path: &Path) -> FileState {
+    match fs::metadata(path) {
+        Ok(meta) => FileState::Present(stamp(&meta)),
+        Err(e) if e.kind() == ErrorKind::NotFound => FileState::Missing,
+        Err(_) => FileState::Unknown,
+    }
 }
 
 pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {

@@ -40,6 +40,9 @@ pub mod editing {
     pub const INDENT_SCAN_MAX_BYTES: usize = 64 * 1024;
     /// 選択を広げるときに括弧を探す範囲 (前後それぞれ)。
     pub const EXPAND_SCAN_BYTES: usize = 512 * 1024;
+    /// 自動で保存する間隔 (分) の既定と上限。
+    pub const AUTO_SAVE_MINUTES: usize = 5;
+    pub const AUTO_SAVE_MAX: usize = 120;
     /// 段落を折る桁の上限。
     pub const WRAP_COLUMN_MAX: usize = 200;
     pub const TAB_WIDTH_MAX: usize = 16;
@@ -210,6 +213,10 @@ pub mod files {
     pub const QUESTION_PAUSE: Duration = Duration::from_millis(1000);
     use std::time::Duration;
 
+    /// 見張っているフォルダがこれだけ静かになったら、変わったと伝える。
+    pub const WATCH_QUIET: Duration = Duration::from_millis(100);
+    /// 変わり続けていても、これだけ経ったら 1 度伝える。
+    pub const WATCH_LIMIT: Duration = Duration::from_millis(1000);
     /// 終えるとき、書き込みを待つ上限。
     pub const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
     /// 最近のファイルを覚える数。
