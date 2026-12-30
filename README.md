@@ -23,6 +23,16 @@ cargo test --workspace
 Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。
 学習データを汚さないよう、必ず一時フォルダを渡して起動する。
 
+## 翻訳 (Built with PLaMo)
+
+`M-x translate-region` と `translate-buffer` で訳文を隣に出し、`-replace` の付くものは元の文と入れ替える。文はこの PC の外へ出ない。
+`C-u` を付けると、訳先と文体を選べる。`C-g` でやめ、`M-x translate-stop-engine` でエンジンのメモリを空ける。
+
+- 兄弟アプリ [elecdex](https://github.com/kurouna/elecdex) の TRANSLATE で用意したエンジンとモデルを使う。gpuixzy には同梱しない。
+- モデルの PLaMo 3 Translate は、Preferred Networks が [PLaMo コミュニティライセンス](https://plamo.preferredai.jp/info/plamo-community-license-ja) の下で提供している。
+  訳文を公表するときは PLaMo 3 Translate の出力であることを示し、法律・医療・金融などの重要な判断で、訳文を唯一の根拠にしない。
+  商業目的で使うには、Preferred Networks への登録と、ライセンスの売上の条件を満たすことが要る。
+
 ## コーディングエージェント
 
 `C-c i` で、AI のコーディングエージェントと話すサイドバーが出る。初めてのフォルダでは、触らせてよいか尋ねる。

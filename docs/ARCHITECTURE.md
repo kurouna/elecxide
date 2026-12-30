@@ -44,6 +44,8 @@ crates/
   html/                 HTML を文書の木にする。外の部品は使わない
   agent/                コーディングエージェントとの会話: 中立な言葉、状態、見せ方 (11 章)
   acp/                  Agent Client Protocol。約束を知るのはここだけ
+  translate/            翻訳の中立な言葉: 言語、段落への切り分け、頼みと知らせ。どのエンジンかを知らない
+  plamo/                elecdex が用意したモデルと、llama-server との話し方。入出力はしない。約束を知るのはここだけ
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
@@ -58,10 +60,10 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate }
 markdown → html → document    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document, agent }            settings → { style, effects }
-acp → agent → { document, compare, style }
+editor → { transform, settings, git, compare, shell, calc, document, agent, translate }            settings → { style, effects }
+acp → agent → { document, compare, style }    plamo → translate → constants
 syntax → { text, style }    effects → style    transform → text → constants
 calc → constants
 ```
@@ -72,7 +74,7 @@ calc → constants
 |:---|:---|
 | `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
 | `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`files/`。1 分野 1 ファイル |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`files/`。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
@@ -110,7 +112,7 @@ let frame = editor.frame(&host);               // 表示する内容 (意味で�
 | Mozc への打鍵 | 上限時間付きで同期 (実測 1 ms 未満)。後の打鍵が追い越さない |
 | 保存してからの検索 | 検索も保存と同じ列を通して始めるので、保存した内容が見つかる |
 | git の書き込み | 時間では切らない。1 度に 1 つで、`git-stop` で使う人が止める。終了は終わるのを待つ |
-| 使う人が待つ仕事 (`shell-command`、AI の CLI) | 待つ間も編集できる。`C-g` でやめる。入れる所は編集に付いて動き、その文字が変わっていれば入れずに見せる |
+| 使う人が待つ仕事 (`shell-command`、AI の CLI、翻訳) | 待つ間も編集できる。`C-g` でやめる。入れる所は編集に付いて動き、その文字が変わっていれば入れずに見せる |
 | 終える直前に覚えたこと | 書き終わるまで待つ (上限 5 秒) |
 | 古い返事 | 要求の番号が合わなければ捨てる |
 | 裏で起きたことを尋ねる | 打つのが 1 秒止まってから。それまでの打鍵は本文に入る |
@@ -403,6 +405,9 @@ gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさ
   終わった後は、静かになるか、管に入る量を受け取るまで待つ (`Tail`)。時間だけで切ると、受け取っている途中の出力が欠ける。
   1 度だけのもの (git、`shell-command`、AI の CLI) は `gather`、対話するシェルは `live`。
 - **実行ファイルは `PATH` から探し、開いているファイルの隣からは探さない** (git と AI の CLI)。使う人が打った行だけは、シェルのいつもの規則に従う。
+- **翻訳のエンジン**は、elecdex が用意した `llama-server` を、初めて頼まれたときに起こし、使わない 5 分の後に止める。
+  聞くのはこの PC の中 (ループバック) だけで、起こすたびに替える鍵を環境変数で渡す。elecdex のファイルは読むだけで、書く口を持たない。
+  編集器が落ちても、OS が一緒に止める (`Tree::spawn_tied`)。`Effect::Cancel` はエンジンごと、`Order::Translation` の取りやめは翻訳だけを止める。
 - **AI の CLI には、指示も本文も標準入力で渡す。** シェルが読むのは設定の 1 行だけなので、本文に何が書いてあっても実行されない。
 - `Ctrl+C` は、自分の写し (`--interrupt <pid>`) を短く動かして送る。送り手は相手のコンソールに入る必要があり、編集器がすると巻き込まれる。
 - 文字コードの判定は BOM → UTF-8 → UTF-16 → 日本語など (chardetng)。**元のバイト列に戻せない読み方をしたら読み取り専用にする。**
@@ -473,7 +478,7 @@ elecxzy と意図して変えた挙動と、まだ採っていないテストは
    project-find-file、設定、最近のファイルと前の位置
 3. (済) 骨組みの作り直し: 状態の分割、設定の表、差し込み、サイドバー、タブ、押せる所、演出の層
 4. (済) 自動保存と外での変更の取り込み、セッション復元、サイドバーの中身 (ファイルツリー、アウトライン、Git、undo)、設定画面
-5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown と HTML は済)、AI コーディングエージェントのサイドバー (済)、翻訳、プラグイン
+5. diff (済)、シェルと AI エージェントの CLI (済)、電卓 (済)、プレビュー (Markdown と HTML は済)、AI コーディングエージェントのサイドバー (済)、翻訳 (済)、プラグイン
 
 ## 11. 後の機能が載る所
 
@@ -492,7 +497,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | Git (済) | 引数と出力の解析 (`git` クレート) | `Operation` に 1 つ |
 | Markdown と HTML のプレビュー (済)、PDF | どちらも同じ「文書の木」に直す | 5.11。`Format` に 1 つと、`host::worker::preview` に 1 行 |
 | 日本語入力 (Mozc、shunti) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
-| 翻訳 | 送る文の切り出し | `Task` を 1 つ、一覧のバッファ |
+| 翻訳 (済) | `translate`: 文を片に分け、訳をつなぐ。`plamo`: モデルへの頼み方 | 仕事は `Task::Translator` 1 つ。エンジンを替えるなら `plamo` と `host::translation` を替える |
 | シェル、AI CLI (済) | `shell`: 出力の取り込み (色の指示、行の書き直し)、見せ方、送る文 | AI の CLI は `AGENTS` に 1 行。`*shell*` は守る範囲のあるバッファ (5.3) で、終わりにいるカーソルが出力に付いて行く (`Buffer::with_output`) |
 | 配色 (済) | `assets/themes` に 1 ファイル | `BUILT_IN` に 1 行 |
 | カーソルの演出 (3 種は済) | `effects::kinds` に 1 ファイル | `EFFECTS` に 1 行 |
