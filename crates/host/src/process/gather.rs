@@ -42,7 +42,7 @@ pub(crate) struct Gathered {
 /// 裏に残るプログラムを子が起こすと、子が終わっても出力は閉じない。だから、子の終わりも見る。
 /// `is_tied` なら、待っている間に編集器が終われば、子も終わる。
 pub(crate) fn gather(
-    command: &mut Command,
+    command: Command,
     input: Option<String>,
     is_tied: bool,
     limits: &Limits,
@@ -99,7 +99,7 @@ pub fn run(request: &RunRequest, control: &Control) -> Result<Ran, String> {
     }
     let time = Some(Duration::from_secs(*seconds as u64));
     let limits = Limits { time, bytes: OUTPUT_MAX, ends_when_full: false };
-    let gathered = gather(&mut command, input.clone(), true, &limits, control)
+    let gathered = gather(command, input.clone(), true, &limits, control)
         .map_err(|e| format!("Cannot run a shell in {}: {e}", dir.display()))?;
     let text = |bytes: &[u8]| {
         let mut decoder = Decoder::new(platform::legacy_encoding());

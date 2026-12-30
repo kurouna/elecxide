@@ -8,7 +8,7 @@ use editor::{Order, Reply};
 
 use super::control::Control;
 use super::decoder::Decoder;
-use super::{Chunk, Running, Signal, Stream};
+use super::{Chunk, Running, Signal};
 use crate::codec;
 
 /// まだ編集器に渡していない出力。
@@ -43,30 +43,28 @@ impl Batch {
 pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
     let mut command = platform::shell();
     command.current_dir(dir);
-    let running = match Running::start(&mut command, true, true, control) {
+    let running = match Running::start_merged(command, control) {
         Ok(running) => running,
         Err(e) => {
             let reason = format!("Cannot start a shell in {}: {e}", dir.display());
             return send(Reply::Ended(Err(reason)), true);
         }
     };
-    let decoder = || Decoder::new(platform::legacy_encoding());
-    let (mut output, mut errors) = (decoder(), decoder());
+    let mut decoder = Decoder::new(platform::legacy_encoding());
     let mut batch = Batch { text: String::new(), held: Vec::new(), last: None };
-    let (mut open, mut over) = (2, None);
+    let (mut is_open, mut over) = (true, None);
     loop {
         if batch.due().is_some_and(|due| due <= Instant::now()) {
             batch.send(&send);
         }
-        if over.is_some_and(|over| open == 0 || over <= Instant::now()) {
+        if over.is_some_and(|over| !is_open || over <= Instant::now()) {
             break;
         }
         match running.next([batch.due(), over].into_iter().flatten().min()) {
             Some(Signal::Chunk(chunk)) => {
-                let decoder = if chunk.stream == Stream::Output { &mut output } else { &mut errors };
                 batch.add(&decoder.take(chunk.bytes()), chunk);
             }
-            Some(Signal::Closed) => open -= 1,
+            Some(Signal::Closed) => is_open = false,
             Some(Signal::Exited(_)) => over = Some(Instant::now() + PIPE_GRACE),
             // 終わったシェルに送っても、読む相手がいないだけ
             Some(Signal::Order(Order::Line(line))) => _ = running.input.send(typed(&line)),
@@ -82,7 +80,7 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
             None => {}
         }
     }
-    batch.text.push_str(&(output.finish() + &errors.finish()));
+    batch.text.push_str(&decoder.finish());
     batch.send(&send);
     // シェルから起こして、まだ使っているウィンドウまで閉じない
     running.tree.release();

@@ -24,6 +24,7 @@ fn echo(s: &str) -> (Option<String>, Option<String>) {
 fn one_short_line_is_echoed() {
     assert_eq!(show(&fine("hello\r\n")), echo("hello"));
     assert_eq!(show(&fine("  indented \n\n")), echo("  indented"));
+    assert_eq!(show(&fine("\r\n one\r\n")), echo(" one"));
     let longest = "あ".repeat(ECHO_MAX_CHARS);
     assert_eq!(show(&fine(&longest)), echo(&longest));
     assert_eq!(show(&ran("x", End::Exited(None))), echo("x"), "番号が無いだけでは失敗にしない");

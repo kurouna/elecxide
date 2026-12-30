@@ -60,6 +60,25 @@ fn lines_are_answered_until_the_shell_ends() {
     assert_eq!(shell.ended, Some(Ok(())));
 }
 
+/// 2 つの流れに書いても、書いた順に届く。
+#[test]
+fn errors_come_in_the_order_they_were_written() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut shell = Shell::start(dir.path());
+    let line = if cfg!(windows) {
+        "echo.&for /L %i in (1,1,40) do @(echo o%i& echo e%i>&2)"
+    } else {
+        "echo; for i in $(seq 40); do echo o$i; echo e$i >&2; done"
+    };
+    shell.line(line);
+    shell.line("exit");
+    shell.until(|s| s.ended.is_some());
+    let said: Vec<_> =
+        shell.said.split_whitespace().filter(|w| w.len() < 4 && w[1..].parse::<u8>().is_ok()).collect();
+    let wanted: Vec<_> = (1..=40).flat_map(|i| [format!("o{i}"), format!("e{i}")]).collect();
+    assert_eq!(said, wanted);
+}
+
 /// 終わりの知らせは、出力をすべて渡した後に届く。
 #[test]
 fn nothing_is_lost_however_much_is_said() {

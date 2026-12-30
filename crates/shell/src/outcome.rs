@@ -80,8 +80,10 @@ impl Ran {
                 text: None,
             };
         }
-        if notes.is_empty() && !text.contains('\n') && text.chars().count() <= ECHO_MAX_CHARS {
-            let echo = code.map_or_else(|| text.to_owned(), |code| format!("{text} (exit {code})"));
+        // `ver` のように、空の行から始めるものがある
+        let line = text.trim_start_matches(['\r', '\n']);
+        if notes.is_empty() && !line.contains('\n') && line.chars().count() <= ECHO_MAX_CHARS {
+            let echo = code.map_or_else(|| line.to_owned(), |code| format!("{line} (exit {code})"));
             return Shown { echo: Some(echo), text: None };
         }
         let notes = if notes.is_empty() { String::new() } else { format!("\n\n{}", notes.join("\n")) };

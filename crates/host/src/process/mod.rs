@@ -6,7 +6,7 @@ pub mod gather;
 pub mod live;
 
 use std::io::{self, Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
@@ -44,7 +44,7 @@ impl Chunk {
 
 enum Signal {
     Chunk(Chunk),
-    /// 2 つの流れの 1 つを読み終えた。
+    /// 流れの 1 つを読み終えた。
     Closed,
     /// 子が終わった。その番号。
     Exited(Option<i32>),
@@ -60,15 +60,36 @@ struct Running {
 }
 
 impl Running {
-    /// `takes_input` でなければ、読みに来たものはすぐ終わりに着く。
-    fn start(command: &mut Command, takes_input: bool, is_tied: bool, control: &Control) -> io::Result<Self> {
+    /// 出力とエラー出力を分けて読む。`takes_input` でなければ、読みに来たものはすぐ終わりに着く。
+    fn start(mut command: Command, takes_input: bool, is_tied: bool, control: &Control) -> io::Result<Self> {
         command.stdin(if takes_input { Stdio::piped() } else { Stdio::null() });
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        platform::hide_console(command);
-        let (mut child, tree) = if is_tied { Tree::spawn_tied(command) } else { Tree::spawn(command) }?;
         let (sender, signals) = channel();
+        let (mut child, tree) = spawn(&mut command, is_tied)?;
         read_on(Stream::Output, child.stdout.take(), sender.clone());
         read_on(Stream::Errors, child.stderr.take(), sender.clone());
+        Ok(Self::watch(child, tree, sender, signals, control))
+    }
+
+    /// 出力とエラー出力を、書かれた順のまま 1 つの流れ (`Stream::Output`) として読む。
+    fn start_merged(mut command: Command, control: &Control) -> io::Result<Self> {
+        let (reader, writer) = io::pipe()?;
+        command.stdin(Stdio::piped()).stdout(writer.try_clone()?).stderr(writer);
+        let (sender, signals) = channel();
+        let (child, tree) = spawn(&mut command, true)?;
+        // こちらの書き口を閉じる。残っていると、流れが終わらない
+        drop(command);
+        read_on(Stream::Output, Some(reader), sender.clone());
+        Ok(Self::watch(child, tree, sender, signals, control))
+    }
+
+    fn watch(
+        mut child: Child,
+        tree: Tree,
+        sender: Sender<Signal>,
+        signals: Receiver<Signal>,
+        control: &Control,
+    ) -> Self {
         control.listen(sender.clone());
         let (input, lines) = channel::<Vec<u8>>();
         if let Some(mut pipe) = child.stdin.take() {
@@ -81,12 +102,17 @@ impl Running {
             let code = child.wait().ok().and_then(|status| status.code());
             let _ = sender.send(Signal::Exited(code));
         });
-        Ok(Self { tree, signals, input })
+        Self { tree, signals, input }
     }
 
     fn next(&self, due: Option<Instant>) -> Option<Signal> {
         next(&self.signals, due)
     }
+}
+
+fn spawn(command: &mut Command, is_tied: bool) -> io::Result<(Child, Tree)> {
+    platform::hide_console(command);
+    if is_tied { Tree::spawn_tied(command) } else { Tree::spawn(command) }
 }
 
 /// 次の知らせ。`due` までに無ければ `None`。
