@@ -1,10 +1,8 @@
 //! 表の欄を、段と列にそろえる。
 
+use constants::preview::MAX_TABLE_CELLS;
 use document::{Align, Block, Content, Rich, TableRow};
 use style::Face;
-
-/// 1 つの表の、段と列を掛けた数の上限。
-const MAX_CELLS: usize = 1 << 18;
 
 pub struct Row {
     pub line: usize,
@@ -57,11 +55,11 @@ fn columns_of(rows: &[Row]) -> Option<usize> {
     for row in rows {
         // 1 つの段だけで上限を超えるものは、並べてみない
         let across = row.cells.iter().fold(0, |sum: usize, cell| sum.saturating_add(cell.across));
-        if across.saturating_mul(rows.len()) > MAX_CELLS {
+        if across.saturating_mul(rows.len()) > MAX_TABLE_CELLS {
             return None;
         }
         most = most.max(placer.row(row, |_, _| {}));
-        if most.saturating_mul(rows.len()) > MAX_CELLS {
+        if most.saturating_mul(rows.len()) > MAX_TABLE_CELLS {
             return None;
         }
     }

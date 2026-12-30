@@ -449,6 +449,8 @@ pub mod preview {
 
     /// これより大きい本文は、プレビューしない。
     pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+    /// 1 つの表の、段と列を掛けた数の上限。
+    pub const MAX_TABLE_CELLS: usize = 1 << 18;
     /// 1 つの絵の、中身の大きさと画素の数の上限。
     pub const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
     pub const MAX_PICTURE_PIXELS: u64 = 50_000_000;
