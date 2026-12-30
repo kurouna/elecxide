@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use agent::{Event, Question, Speaker, ToolChange};
+use compare::Comparison;
 use editor::{
     Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, HostEvent, Input, MatchedLine,
     OpenError, Order, Project, Reply, Request, SearchSummary, Sheet, Side, Task,
@@ -176,7 +177,10 @@ fn answer_tasks(h: &mut Harness) {
             Task::Load { .. } => {
                 [false, true].map(|is_last| (Reply::Loaded(Err(OpenError::NotFound)), is_last))
             }
-            Task::Compare { .. } => [false, true].map(|is_last| (Reply::Compared(None), is_last)),
+            Task::Compare { old, new, options } => {
+                let found = Comparison::new(&old, &new, options, &|| false).ok_or("no".to_owned());
+                [(Reply::Compared(found), true), (Reply::Compared(Err("no".into())), true)]
+            }
             Task::CompareFolders { .. } => {
                 [false, true].map(|is_last| (Reply::Folders(Err("no".into())), is_last))
             }

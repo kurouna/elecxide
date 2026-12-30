@@ -2,7 +2,7 @@
 //!
 //! 追い付かないときは、途中の版を飛ばして最新だけを求める。
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -13,8 +13,10 @@ use editor::{BufferId, Editor, HostEvent, Symbol, TextMeasure};
 use syntax::Document;
 use text::{Change, Patch, Text};
 
+use crate::backlog::Backlog;
 use crate::session::Wake;
 use crate::shelf::Shelf;
+use crate::worker::tasks::answer_of;
 
 struct Job {
     language: &'static str,
@@ -30,9 +32,7 @@ struct Job {
 
 #[derive(Default)]
 struct Queue {
-    jobs: BTreeMap<BufferId, Job>,
-    order: VecDeque<BufferId>,
-    closed: Vec<BufferId>,
+    backlog: Backlog<BufferId, Job>,
     stopped: bool,
 }
 
@@ -129,26 +129,24 @@ impl Analyst {
         let gone: Vec<_> = self.asked.keys().copied().filter(|id| is_gone(*id)).collect();
         if !gone.is_empty() {
             self.asked.retain(|id, _| !gone.contains(id));
-            self.shared.lock().closed.extend(gone);
+            let mut queue = self.shared.lock();
+            gone.into_iter().for_each(|id| queue.backlog.forget(id));
             self.shared.ready.notify_one();
         }
     }
 
     fn send(&self, id: BufferId, mut job: Job) {
-        let mut queue = self.shared.lock();
-        match queue.jobs.remove(&id) {
+        self.shared.lock().backlog.put(id, |waiting| {
             // まだ手を付けていない仕事は、変更をつないで 1 つにする
-            Some(waiting) if waiting.language == job.language => {
+            if let Some(waiting) = waiting.filter(|w| w.language == job.language) {
                 job.outline |= waiting.outline && waiting.seq == job.seq;
-                job.changes = waiting.changes.zip(job.changes).map(|(mut a, b)| {
+                job.changes = waiting.changes.zip(job.changes.take()).map(|(mut a, b)| {
                     a.extend(b);
                     a
                 });
             }
-            Some(_) => {}
-            None => queue.order.push_back(id),
-        }
-        queue.jobs.insert(id, job);
+            job
+        });
         self.shared.ready.notify_one();
     }
 }
@@ -161,7 +159,7 @@ impl Drop for Analyst {
 }
 
 fn run(shared: &Shared, events: &Sender<HostEvent>, wake: &Wake) {
-    let mut documents: Shelf<BufferId, (&'static str, Document)> = Shelf::new(KEEP_BYTES);
+    let mut documents = Shelf::new(KEEP_BYTES);
     loop {
         let (id, job) = {
             let mut queue = shared.lock();
@@ -169,65 +167,66 @@ fn run(shared: &Shared, events: &Sender<HostEvent>, wake: &Wake) {
                 if queue.stopped {
                     return;
                 }
-                for id in std::mem::take(&mut queue.closed) {
+                for id in queue.backlog.take_gone() {
                     documents.take(&id);
-                    queue.jobs.remove(&id);
-                    queue.order.retain(|o| *o != id);
                 }
-                if let Some(id) = queue.order.pop_front()
-                    && let Some(job) = queue.jobs.remove(&id)
-                {
-                    break (id, job);
+                if let Some(next) = queue.backlog.pop() {
+                    break next;
                 }
                 queue = shared.ready.wait(queue).unwrap_or_else(PoisonError::into_inner);
             }
         };
-        let is_closed = |queue: &Queue| queue.stopped || queue.closed.contains(&id);
-        // 範囲だけが違う次の仕事は、同じ木を使うので、途中でやめる理由にはならない
-        let is_old = || {
-            let queue = shared.lock();
-            is_closed(&queue)
-                || queue
-                    .jobs
-                    .get(&id)
-                    .is_some_and(|next| (next.seq, next.language) != (job.seq, job.language))
-        };
-        let outlined = |found: Option<Vec<syntax::Symbol>>| {
-            let symbols = found?.into_iter().map(symbol).collect();
-            Some(HostEvent::Outlined { buffer: id, seq: job.seq, symbols: Some(symbols) })
-        };
-        let tell = |event: Option<HostEvent>| {
-            // 相手がもういなければ、`stopped` が立って終わる
-            event.into_iter().for_each(|event| _ = events.send(event));
-            wake();
-        };
-        if syntax::reads_lines(job.language) {
-            tell(outlined(syntax::outline_of_lines(job.language, &job.text, &is_old)));
-            continue;
-        }
-        let document = match documents.take(&id) {
-            Some((language, document)) if language == job.language => Some(document),
-            _ => Document::new(job.language),
-        };
-        let Some(mut document) = document else { continue };
-        let size = job.text.len();
-        if document.update(job.text, job.changes.as_deref(), &is_old) {
-            if !job.ranges.is_empty() {
-                let spans = job.ranges.into_iter().flat_map(|r| document.faces(r)).collect();
-                tell(Some(HostEvent::Highlighted {
-                    buffer: id,
-                    seq: job.seq,
-                    language: job.language,
-                    spans,
-                }));
-            }
-            // 色は先に見せる
-            if job.outline {
-                tell(outlined(document.outline(&is_old)));
-            }
-        }
-        documents.put(id, size, (job.language, document));
+        // 1 つ落ちても、ほかのバッファの色は求め続ける
+        answer_of(|| analyze(id, job, &mut documents, shared, events, wake), |_| {});
     }
+}
+
+type Documents = Shelf<BufferId, (&'static str, Document)>;
+
+fn analyze(
+    id: BufferId,
+    job: Job,
+    documents: &mut Documents,
+    shared: &Shared,
+    events: &Sender<HostEvent>,
+    wake: &Wake,
+) {
+    // 範囲だけが違う次の仕事は、同じ木を使うので、途中でやめる理由にはならない
+    let is_old = || {
+        let queue = shared.lock();
+        let is_newer = |next: &Job| (next.seq, next.language) != (job.seq, job.language);
+        queue.stopped || queue.backlog.is_gone(&id) || queue.backlog.waiting(&id).is_some_and(is_newer)
+    };
+    let outlined = |found: Option<Vec<syntax::Symbol>>| {
+        let symbols = found?.into_iter().map(symbol).collect();
+        Some(HostEvent::Outlined { buffer: id, seq: job.seq, symbols: Some(symbols) })
+    };
+    let tell = |event: Option<HostEvent>| {
+        // 相手がもういなければ、`stopped` が立って終わる
+        event.into_iter().for_each(|event| _ = events.send(event));
+        wake();
+    };
+    if syntax::reads_lines(job.language) {
+        tell(outlined(syntax::outline_of_lines(job.language, &job.text, &is_old)));
+        return;
+    }
+    let document = match documents.take(&id) {
+        Some((language, document)) if language == job.language => Some(document),
+        _ => Document::new(job.language),
+    };
+    let Some(mut document) = document else { return };
+    let size = job.text.len();
+    if document.update(job.text, job.changes.as_deref(), &is_old) {
+        if !job.ranges.is_empty() {
+            let spans = job.ranges.into_iter().flat_map(|r| document.faces(r)).collect();
+            tell(Some(HostEvent::Highlighted { buffer: id, seq: job.seq, language: job.language, spans }));
+        }
+        // 色は先に見せる
+        if job.outline {
+            tell(outlined(document.outline(&is_old)));
+        }
+    }
+    documents.put(id, size, (job.language, document));
 }
 
 fn symbol(s: syntax::Symbol) -> Symbol {

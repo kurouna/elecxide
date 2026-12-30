@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use constants::files::EXIT_TIMEOUT;
-use editor::{HostEvent, Request, SaveRequest, Task};
+use editor::{HostEvent, OpenError, Request, SaveError, SaveRequest, Store, Task};
 use serde_json::Value;
 
 use crate::disk::{files, store};
@@ -24,7 +24,7 @@ pub(crate) enum Job {
     Save(Request, SaveRequest),
     Rename { request: Request, from: PathBuf, to: PathBuf },
     Start { request: Request, task: Task, control: Arc<Control> },
-    Remember { path: PathBuf, key: &'static str, value: Value },
+    Remember { path: PathBuf, store: Store, key: &'static str, value: Value },
 }
 
 pub(crate) struct Worker {
@@ -57,12 +57,23 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
         for job in inbox {
             let event = match job {
                 Job::Open(request, path) => {
-                    let load = move || HostEvent::Opened(request, files::load(&path));
-                    read(events.clone(), wake.clone(), load);
+                    let (events, wake) = (events.clone(), wake.clone());
+                    thread::spawn(move || {
+                        let loaded = tasks::answer_of(|| files::load(&path), |e| Err(OpenError::Other(e)));
+                        // 相手がもういなければ、読む人のいない結果になるだけ
+                        let _ = events.send(HostEvent::Opened(request, loaded));
+                        wake();
+                    });
                     continue;
                 }
-                Job::Save(request, save) => HostEvent::Saved(request, files::save(&save)),
-                Job::Rename { request, from, to } => HostEvent::Renamed(request, files::rename(&from, &to)),
+                // 1 つ落ちても、この列は続ける。止まると、後の保存がすべて黙って消える
+                Job::Save(request, save) => {
+                    let saved = tasks::answer_of(|| files::save(&save), |e| Err(SaveError::Other(e)));
+                    HostEvent::Saved(request, saved)
+                }
+                Job::Rename { request, from, to } => {
+                    HostEvent::Renamed(request, tasks::answer_of(|| files::rename(&from, &to), Err))
+                }
                 Job::Start { request, task, control } => {
                     let (events, wake, program) = (events.clone(), wake.clone(), program.clone());
                     thread::spawn(move || {
@@ -71,14 +82,18 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                             let _ = events.send(HostEvent::Reply { request, reply, done });
                             wake();
                         };
-                        tasks::to_the_end(send, |send| tasks::run(&task, program.as_deref(), &control, send));
+                        tasks::to_the_end(&task, send, |send| {
+                            tasks::run(&task, program.as_deref(), &control, send);
+                        });
                     });
                     continue;
                 }
-                Job::Remember { path, key, value } => match store::remember(&path, key, value) {
-                    Ok(()) => continue,
-                    Err(reason) => HostEvent::Message(reason),
-                },
+                Job::Remember { path, store, key, value } => {
+                    match tasks::answer_of(|| store::remember(&path, store, key, value), Some) {
+                        None => continue,
+                        Some(notice) => HostEvent::Message(notice),
+                    }
+                }
             };
             if events.send(event).is_err() {
                 return;
@@ -87,12 +102,4 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
         }
     });
     Worker { jobs: Some(jobs), finished }
-}
-
-fn read(events: Sender<HostEvent>, wake: Wake, work: impl FnOnce() -> HostEvent + Send + 'static) {
-    thread::spawn(move || {
-        // 相手がもういなければ、読む人のいない結果になるだけ
-        let _ = events.send(work());
-        wake();
-    });
 }

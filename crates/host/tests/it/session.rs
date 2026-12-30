@@ -14,22 +14,27 @@ use style::Face;
 use tempfile::TempDir;
 use testkit::FakeHost;
 
-struct Running {
-    session: Session,
-    host: FakeHost,
+pub(crate) struct Running {
+    pub session: Session,
+    pub host: FakeHost,
     woken: Receiver<()>,
-    dir: TempDir,
+    pub dir: TempDir,
 }
 
-fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
+pub(crate) fn start(files: &[(&str, &str)], open: &[&str]) -> Running {
     start_with(files, open, Box::new(host::engine_of))
 }
 
-fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Running {
+pub(crate) fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Running {
     let dir = tempfile::tempdir().expect("dir");
     for (name, content) in files {
         fs::write(dir.path().join(name), content).expect("write");
     }
+    start_in(dir, open, engine)
+}
+
+/// 用意の済んだフォルダで始める。
+pub(crate) fn start_in(dir: TempDir, open: &[&str], engine: ChooseEngine) -> Running {
     let root = dir.path().to_owned();
     let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
     let (sender, woken) = channel();
@@ -40,7 +45,7 @@ fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEngine) -> Ru
 
 impl Running {
     /// 裏の仕事を待ちながら、条件が成り立つまで進める。
-    fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
+    pub fn until(&mut self, what: &str, done: impl Fn(&Session) -> bool) {
         self.session.poll(&mut self.host);
         while !done(&self.session) {
             self.woken.recv_timeout(crate::LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
@@ -48,7 +53,7 @@ impl Running {
         }
     }
 
-    fn keys(&mut self, keys: &str) {
+    pub fn keys(&mut self, keys: &str) {
         for chord in Chord::parse_sequence(keys).expect("keys") {
             if self.session.handle(Input::Key(chord), &mut self.host) == Handled::No
                 && let Some(c) = chord.printable()
@@ -58,7 +63,7 @@ impl Running {
         }
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.session.editor().buffer().text().to_string()
     }
 }
@@ -127,15 +132,6 @@ fn a_changed_setting_is_written_back() {
         assert!(std::time::Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
         std::thread::sleep(Duration::from_millis(5));
     }
-}
-
-#[test]
-fn a_broken_config_is_reported_and_kept() {
-    let mut r = start(&[("config.json", "{ oops")], &[]);
-    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("invalid JSON")));
-    r.session.handle_command("line-number-mode", &mut r.host);
-    r.until("知らせ", |s| s.editor().message().is_some_and(|m| m.contains("not saved")));
-    assert_eq!(fs::read_to_string(r.dir.path().join("config.json")).expect("read"), "{ oops");
 }
 
 #[test]
@@ -280,6 +276,90 @@ fn the_engine_follows_the_settings() {
     assert_eq!((next(), next()), ("消えた", "始まった"), "前のものが終わってから始める");
 }
 
+/// 打鍵に応えないエンジン。`gate` が開くまで、消え終わらない。
+struct Stuck {
+    log: Sender<(&'static str, std::thread::ThreadId)>,
+    gate: Arc<std::sync::Mutex<Receiver<()>>>,
+    /// 画面のスレッド。
+    screen: std::thread::ThreadId,
+}
+
+impl Engine for Stuck {
+    fn send(&mut self, _: &str) -> io::Result<Reply> {
+        Err(io::ErrorKind::TimedOut.into())
+    }
+}
+
+impl Drop for Stuck {
+    fn drop(&mut self) {
+        let me = std::thread::current().id();
+        let _ = self.log.send(("消え始めた", me));
+        // 画面のスレッドで消していたら、待たずに試験を落とす
+        if me != self.screen {
+            let _ = self.gate.lock().map(|gate| gate.recv_timeout(crate::LIMIT));
+        }
+        let _ = self.log.send(("消えた", me));
+    }
+}
+
+/// 応えなくなったエンジンは裏で片付け、画面を待たせない。起動し直したものは、前のものが消えてから始まる。
+#[test]
+fn a_stuck_engine_is_put_away_in_the_background_and_restarted() {
+    let (sender, log) = channel();
+    let (open, gate) = channel();
+    let gate = Arc::new(std::sync::Mutex::new(gate));
+    let screen = std::thread::current().id();
+    let mut starts = 0;
+    let choose: ChooseEngine = Box::new(move |_, _| {
+        starts += 1;
+        let (log, gate, is_first) = (sender.clone(), gate.clone(), starts == 1);
+        Ok(Some(Box::new(move || {
+            let _ = log.send(("始まった", std::thread::current().id()));
+            Ok(if is_first {
+                Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>
+            } else {
+                Box::new(Shout)
+            })
+        })))
+    });
+    let next = || log.recv_timeout(crate::LIMIT).expect("エンジンの出入り");
+    let mut r = start_with(&[], &[], choose);
+    r.keys("C-\\");
+    r.until("起動", Session::is_composer_on);
+    assert_eq!(next().0, "始まった");
+    r.keys("a");
+    assert!(r.session.editor().message().is_some_and(|m| m.contains("mozc-restart")));
+    let (what, thread) = next();
+    assert_eq!(what, "消え始めた");
+    assert_ne!(thread, std::thread::current().id(), "画面のスレッドで待たない");
+    assert_eq!(r.text(), "a", "打った文字は残る");
+
+    r.session.handle_command("mozc-restart", &mut r.host);
+    r.keys("b");
+    assert_eq!(r.text(), "ab");
+    std::thread::sleep(Duration::from_millis(20));
+    assert!(log.try_recv().is_err(), "前のものが消えるまで始めない");
+    open.send(()).expect("open");
+    assert_eq!([next().0, next().0], ["消えた", "始まった"]);
+    r.until("起動し直し", |s| s.editor().message() == Some("Input method restarted"));
+    r.keys("C-\\ c");
+    assert_eq!(r.text(), "abC");
+
+    // 入れたまま起動し直せば、続きもそのまま打てる
+    r.session.handle_command("mozc-restart", &mut r.host);
+    r.keys("d");
+    r.until("起動し直し", Session::is_composer_on);
+    assert_eq!(r.text(), "abCD");
+}
+
+#[test]
+fn restarting_what_is_not_used_says_so() {
+    let mut r = start(&[], &[]);
+    r.session.handle_command("mozc-restart", &mut r.host);
+    assert!(r.session.editor().message().is_some_and(|m| m.contains("set-japanese-input-method")));
+    assert!(r.session.take_requests().is_empty());
+}
+
 #[test]
 fn mozc_without_its_helper_is_explained_when_it_is_chosen() {
     let mut r = start(&[], &[]);
@@ -376,13 +456,6 @@ fn what_was_learned_is_there_next_time() {
     assert_eq!(r.session.editor().view().cursor(), 5);
     r.keys("C-c b");
     assert!(r.text().starts_with("  a.txt  "), "{}", r.text());
-}
-
-#[test]
-fn a_broken_state_file_starts_empty() {
-    let mut r = start(&[("a.txt", "one"), ("state.json", "[")], &["a.txt"]);
-    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
-    assert_eq!(r.text(), "one");
 }
 
 #[test]

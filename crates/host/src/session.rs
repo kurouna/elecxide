@@ -1,7 +1,6 @@
 //! 編集器と、裏の仕事と、変換エンジンをつなぐ。UI の種類によらない進行の規則はここにだけある。
 
 use std::collections::VecDeque;
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -63,6 +62,8 @@ pub struct Session {
     conversion: Conversion,
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
     held: VecDeque<Held>,
+    /// 続いて届く文字の後に出す知らせ。
+    late: Option<String>,
     jobs: Worker,
     timers: Timers,
     watcher: Watcher,
@@ -99,15 +100,19 @@ impl Session {
             Keymaps::default()
         });
         let mut editor = Editor::new(settings.clone(), env, keymaps.clone());
-        if let Ok(json) = fs::read_to_string(paths.config.join("keybinds.json")) {
-            let mut keymaps = keymaps;
-            problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
-            editor.set_keymaps(keymaps);
+        match store::written_by_user(&paths.config.join("keybinds.json")) {
+            Ok(None) => {}
+            Ok(Some(json)) => {
+                let mut keymaps = keymaps;
+                problems.extend(keymaps.apply_user(&json, |name| editor.commands().get(name).is_some()));
+                editor.set_keymaps(keymaps);
+            }
+            Err(problem) => problems.push(problem),
         }
 
         let state_file = paths.config.join("state.json");
-        let state = fs::read_to_string(&state_file).ok().and_then(|json| serde_json::from_str(&json).ok());
-        let state = state.unwrap_or_default();
+        let (state, problem) = store::state(&state_file);
+        problems.extend(problem);
         editor.restore(&state);
         if files.is_empty() {
             editor.restore_session(&state);
@@ -141,6 +146,7 @@ impl Session {
             state_file,
             conversion,
             held: VecDeque::new(),
+            late: None,
             events,
             requests: Vec::new(),
             os_input_method: None,
@@ -308,14 +314,16 @@ impl Session {
 
     fn process(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let (mut said, pass) = self.conversion.compose(&input, self.editor.accepts_text());
-        // 知らせは、元の入力に消されないよう後で出す
-        let message = said.message.take();
+        // 知らせは、元の入力と、それに続く文字に消されないよう、後で出す
+        let message = said.message.take().or(self.late.take());
         self.apply(said, host);
         let handled = if pass { self.editor.handle(input, host) } else { Handled::Yes };
-        self.apply(Said { message, ..Said::default() }, host);
         // 使わなかったキーの後には文字が続く。後始末は、その 1 度で済ませる
         if handled == Handled::Yes {
+            self.apply(Said { message, ..Said::default() }, host);
             self.finish(host);
+        } else {
+            self.late = message;
         }
         handled
     }
@@ -346,6 +354,10 @@ impl Session {
                     let said = self.conversion.toggle();
                     self.apply(said, host);
                 }
+                Effect::RestartInputMethod => {
+                    let said = self.conversion.restart();
+                    self.apply(said, host);
+                }
                 effect => self.run_effect(effect),
             }
         }
@@ -366,7 +378,7 @@ impl Session {
                     Store::Settings => &self.config_file,
                     Store::State => &self.state_file,
                 };
-                Job::Remember { path: path.clone(), key, value }
+                Job::Remember { path: path.clone(), store, key, value }
             }
             Effect::Start(request, task) => {
                 let control = Arc::new(Control::default());
@@ -400,7 +412,7 @@ impl Session {
             // 拡張を動かす仕組みは、拡張を登録する部品がここに足す
             Effect::Invoke(_) | Effect::Edited(..) => return,
             // `run_effects` が受ける
-            Effect::ToggleInputMethod => return,
+            Effect::ToggleInputMethod | Effect::RestartInputMethod => return,
         };
         self.jobs.send(job);
     }

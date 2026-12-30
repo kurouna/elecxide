@@ -2,8 +2,9 @@
 
 use std::io;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::thread;
+use std::thread::{self, JoinHandle};
 
+use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
 use editor::{HostEvent, Input, Preedit};
 use settings::{InputMethod, Settings};
 
@@ -23,6 +24,8 @@ enum State {
         started: Receiver<io::Result<AnyEngine>>,
         /// 起動の前に入れようとした。起動を終えたら、すぐに入れる。
         is_wanted: bool,
+        /// 使う人が起動し直した。終わりを待っているので、知らせる。
+        is_restart: bool,
     },
     Ready(Composer<AnyEngine>),
 }
@@ -49,6 +52,10 @@ impl Said {
 
 pub(crate) struct Conversion {
     state: State,
+    /// 最後に始めた、エンジンの出入り。
+    last: Option<JoinHandle<()>>,
+    /// 手放したエンジンが消えると閉じる。
+    leaving: Option<Receiver<()>>,
     choose: ChooseEngine,
     /// 今のエンジンを選んだときの設定。
     chosen_by: Settings,
@@ -70,7 +77,7 @@ impl Conversion {
     /// 選んだエンジンを起動し始める。使えない理由は、選んだときに知らせるので、起動のたびには言わない。
     pub fn start(choose: ChooseEngine, settings: &Settings, paths: &Paths, wake: Wake) -> Self {
         let (chosen_by, paths) = (settings.clone(), paths.clone());
-        let mut new = Self { state: State::Off, choose, chosen_by, paths, wake };
+        let mut new = Self { state: State::Off, last: None, leaving: None, choose, chosen_by, paths, wake };
         let _ = new.start_engine();
         new
     }
@@ -128,21 +135,21 @@ impl Conversion {
 
     /// 起動を終えたエンジンを受け取る。まだなら `None`。
     pub fn receive(&mut self) -> Option<Said> {
-        let State::Starting { started, is_wanted } = &mut self.state else { return None };
+        let State::Starting { started, is_wanted, is_restart } = &mut self.state else { return None };
         let started = match started.try_recv() {
             Ok(started) => started,
             Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
         };
-        let is_wanted = *is_wanted;
-        let failed = match started {
+        let (is_wanted, is_restart) = (*is_wanted, *is_restart);
+        let said = match started {
             Ok(engine) => {
                 self.state = State::Ready(Composer::new(engine));
-                Said::default()
+                Said { message: is_restart.then(|| "Input method restarted".into()), ..Said::default() }
             }
             Err(e) => self.fail(&e),
         };
-        Some(if is_wanted { Said { message: failed.message, ..self.toggle() } } else { failed })
+        Some(if is_wanted { Said { message: said.message, ..self.toggle() } } else { said })
     }
 
     /// エンジンの設定が変わっていれば、入れ替える。
@@ -156,47 +163,90 @@ impl Conversion {
         if is_same {
             return Said::default();
         }
-        let inputs = match &mut self.state {
-            // 変換の途中なら、そこまでを残す
-            State::Ready(composer) => composer.commit().unwrap_or_default(),
-            _ => Vec::new(),
-        };
+        let inputs = self.commit();
         Said { inputs, ..self.start_engine() }
     }
 
-    /// エンジンが学習を書き終えるのを待つ。
+    /// 今の設定のまま、起動し直す。日本語を打っていたなら、起動を終えたら、また入れる。
+    pub fn restart(&mut self) -> Said {
+        let was_on = self.is_on() || self.is_awaited();
+        let inputs = self.commit();
+        let mut said = self.start_engine();
+        said.inputs = inputs;
+        match &mut self.state {
+            State::Starting { is_wanted, is_restart, .. } => {
+                (*is_wanted, *is_restart) = (was_on, true);
+                said.message = Some("Restarting the input method…".into());
+            }
+            _ if said.message.is_none() => {
+                said.message =
+                    Some("No input method of its own is in use (set-japanese-input-method)".into());
+            }
+            _ => {}
+        }
+        said
+    }
+
+    /// 変換の途中なら、そこまでを残す。
+    fn commit(&mut self) -> Vec<Input> {
+        match &mut self.state {
+            State::Ready(composer) => composer.commit().unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// 終える前に呼ぶ。エンジンが学習を書き終えるのを待つ。
     pub fn shut_down(&mut self) {
-        self.state = State::Off;
+        self.retire();
+        if let Some(leaving) = self.leaving.take() {
+            let _ = leaving.recv_timeout(KEY_TIMEOUT + EXIT_TIMEOUT);
+        }
     }
 
     /// OS の IME に切り替える。変換の途中の文字は消す。
     fn fail(&mut self, e: &io::Error) -> Said {
-        self.state = State::Off;
-        let message = Some(format!("Input method: {e}; using the system input method"));
+        self.retire();
+        let message = Some(format!("Input method: {e}; using the system input method (M-x mozc-restart)"));
         Said { inputs: vec![Input::Preedit(Preedit::default())], message, toggles_os: false }
     }
 
-    /// 設定で選んだエンジンを起動する。前のものは、学習を書き終えてから入れ替わる。
+    /// エンジンを手放す。応えないものは終わるまで何秒も掛かるので、ここでは待たない。
+    fn retire(&mut self) {
+        if let State::Ready(old) = std::mem::replace(&mut self.state, State::Off) {
+            self.leaving = Some(self.in_turn(move || drop(old)));
+        }
+    }
+
+    /// 設定で選んだエンジンを起動する。
     fn start_engine(&mut self) -> Said {
-        let old = std::mem::replace(&mut self.state, State::Off);
+        self.retire();
         match (self.choose)(&self.chosen_by, &self.paths) {
             Ok(Some(start)) => {
                 let (sender, started) = channel();
                 let wake = self.wake.clone();
-                thread::spawn(move || {
-                    drop(old);
+                let _ = self.in_turn(move || {
                     if sender.send(start()).is_ok() {
                         wake();
                     }
                 });
-                self.state = State::Starting { started, is_wanted: false };
+                self.state = State::Starting { started, is_wanted: false, is_restart: false };
                 Said::default()
             }
-            Ok(None) => {
-                thread::spawn(move || drop(old));
-                Said::default()
-            }
+            Ok(None) => Said::default(),
             Err(reason) => Said::message(reason),
         }
+    }
+
+    /// 前の出入りが済んでから、裏で行う。2 つのエンジンが、同じ学習のファイルを同時に使わない。返すのは、終わると閉じる口。
+    fn in_turn(&mut self, work: impl FnOnce() + Send + 'static) -> Receiver<()> {
+        let (running, finished) = channel::<()>();
+        let before = self.last.take();
+        self.last = Some(thread::spawn(move || {
+            let _running = running;
+            // 前のものが落ちていても、こちらは行う
+            before.into_iter().for_each(|before| _ = before.join());
+            work();
+        }));
+        finished
     }
 }

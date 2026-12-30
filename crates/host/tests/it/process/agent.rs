@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use agent::{Act, Driver, Event};
-use constants::agent::ERRORS_KEPT;
+use constants::agent::{ERRORS_KEPT, LINE_MAX_BYTES};
 use constants::process::BATCH_BYTES;
 use editor::{Order, Reply};
 use host::process::agent::run;
@@ -204,6 +204,24 @@ fn an_agent_that_does_not_read_is_given_up() {
     let mut talk = Talk::with(Chatter, dir.path(), line.into());
     talk.until(|t| t.ended.is_some());
     assert!(matches!(&talk.ended, Some(Err(reason)) if reason.contains("does not read")), "{:?}", talk.ended);
+}
+
+/// 改行の来ない行を、いつまでも溜めない。前の行はちゃんと届く。
+#[test]
+fn an_agent_that_sends_an_endless_line_is_given_up() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut said = b"hello\n".to_vec();
+    said.resize(said.len() + LINE_MAX_BYTES + 1, b'x');
+    fs::write(dir.path().join("endless.txt"), said).expect("write");
+    let line = if cfg!(windows) {
+        "type endless.txt&ping -n 300 127.0.0.1 >nul"
+    } else {
+        "cat endless.txt; sleep 300"
+    };
+    let mut talk = Talk::start(dir.path(), line.into());
+    talk.until(|t| t.ended.is_some());
+    assert_eq!(talk.lines, ["hello"]);
+    assert!(matches!(&talk.ended, Some(Err(reason)) if reason.contains("too long")), "{:?}", talk.ended);
 }
 
 /// エラー出力がいくら多くても止まらず、終わりの方だけを見せる。

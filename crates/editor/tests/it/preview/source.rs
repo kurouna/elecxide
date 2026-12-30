@@ -80,6 +80,25 @@ fn a_source_that_grew_too_large_stops_the_work() {
     assert_eq!(h.message(), "Too large to preview");
 }
 
+/// 並べる仕事が落ちたら、訳を見せる。本文が変わるまで、頼み直さない。
+#[test]
+fn a_preview_that_falls_over_is_not_asked_again() {
+    let mut h = Harness::default();
+    resize(&mut h, 60, 20);
+    open(&mut h, "a.md", "one\n");
+    h.hold = true;
+    h.keys("C-x 2 C-c v");
+    let Some(Effect::Start(request, task)) = h.held.pop() else { panic!("not asked") };
+    h.answer_to(request, task.broken("it fell".into()), true);
+    assert!(h.held.is_empty(), "{:?}", h.held);
+    assert_eq!(h.text(), "it fell");
+    h.keys("C-x o").type_text("x");
+    assert_eq!(h.held.len(), 1);
+    h.reply();
+    h.keys("C-x o");
+    assert_eq!(h.text(), "xone");
+}
+
 #[test]
 fn a_renamed_source_is_followed() {
     let mut h = Harness::default();

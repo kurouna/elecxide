@@ -162,6 +162,8 @@ pub enum Effect {
     },
     /// 日本語入力を切り替える。
     ToggleInputMethod,
+    /// 変換エンジンを起動し直す。
+    RestartInputMethod,
     /// `after` だけ経ったら `Reply::Elapsed` を返す。
     Timer {
         request: Request,
@@ -269,6 +271,34 @@ pub enum Task {
         /// 前に作った絵。
         drawings: Arc<Drawings>,
     },
+}
+
+impl Task {
+    /// 仕事が途中で落ちたときの、最後の返事。受け手がいつも待っている形で返すので、待ち続けも、頼み直し続けもしない。
+    pub fn broken(&self, reason: String) -> Reply {
+        match self {
+            Self::Run(_) => Reply::Ran(Err(reason)),
+            Self::Shell { .. } | Self::Agent { .. } => Reply::Ended(Err(reason)),
+            Self::ListDir { .. } => Reply::Entries(Vec::new()),
+            Self::ListFiles { dir } => {
+                Reply::Files(FileList { root: dir.clone(), files: Vec::new(), is_cut: true })
+            }
+            Self::Project { dir } => Reply::Project(Project { root: dir.clone(), ..Project::default() }),
+            Self::Grep(_) => {
+                Reply::Searched(SearchSummary { end: SearchEnd::Failed(reason), ..SearchSummary::default() })
+            }
+            Self::Create { .. } | Self::Trash(_) | Self::BrowseFile(_) => Reply::Done(Err(reason)),
+            Self::Git { .. } => Reply::Git(Err(reason)),
+            Self::Stat(paths) => Reply::States(vec![FileState::Unknown; paths.len()]),
+            Self::Load { .. } => Reply::Loaded(Err(OpenError::Other(reason))),
+            Self::Compare { .. } => Reply::Compared(Err(reason)),
+            Self::CompareFolders { .. } => Reply::Folders(Err(reason)),
+            // 見せる所に、訳を見せる
+            Self::Typeset { drawings, .. } => {
+                Reply::Typeset { sheet: Sheet::plain(reason).into(), drawings: drawings.clone() }
+            }
+        }
+    }
 }
 
 /// 並べる前の中身。
@@ -500,8 +530,8 @@ pub enum Reply {
     Git(Result<String, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
-    /// `Task::Compare` の返事。途中でやめたなら `None`。
-    Compared(Option<Comparison>),
+    /// `Task::Compare` の返事。途中でやめたか、できなかったなら、その理由。
+    Compared(Result<Comparison, String>),
     /// `Task::CompareFolders` の返事。
     Folders(Result<FolderComparison, String>),
     /// `Task::Typeset` の返事。図を描く間は、描いていないままの途中の返事が 1 つ先に届く。

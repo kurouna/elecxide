@@ -179,7 +179,7 @@ impl Harness {
                 HostEvent::Reply { request, reply, done: true }
             }
             Effect::Start(request, Task::Compare { old, new, options }) => {
-                let found = Comparison::new(&old, &new, options, &|| false);
+                let found = Comparison::new(&old, &new, options, &|| false).ok_or("stopped".to_owned());
                 HostEvent::Reply { request, reply: Reply::Compared(found), done: true }
             }
             Effect::Start(request, Task::CompareFolders { old, new }) => {
