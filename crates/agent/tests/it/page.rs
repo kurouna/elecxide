@@ -92,7 +92,11 @@ fn a_tool_shows_its_state_kind_and_places() {
         ..tool("t", ToolState::Running)
     }));
     assert_eq!(sheet(&talk).text, "● Read title of t  a.rs:5", "題にある名前は繰り返さない");
-    assert_eq!(presses(&talk), [("a.rs:5".into(), Press::Open { path: root().join("a.rs"), line: Some(4) })]);
+    let open = |name: &str, line| Press::Open { path: root().join(name), line };
+    assert_eq!(
+        presses(&talk),
+        [("title".into(), open("title", None)), ("a.rs:5".into(), open("a.rs", Some(4)))]
+    );
     for (state, mark) in [(ToolState::Waiting, "○"), (ToolState::Done, "✓"), (ToolState::Failed, "✗")] {
         talk.take(Event::Tool(tool("t", state)));
         assert!(sheet(&talk).text.starts_with(mark));
@@ -204,6 +208,53 @@ fn a_tool_does_not_repeat_itself() {
         ToolChange { kind: Some(ToolKind::Read), title: Some("Readme".into()), ..tool("r", ToolState::Done) };
     talk.take(Event::Tool(readme));
     assert!(sheet(&talk).text.contains("Read Readme"));
+}
+
+/// 触っているファイルは、題の行からいつでも開ける。題に名前があれば、その名前を押す。
+#[test]
+fn every_file_of_a_tool_can_be_opened() {
+    let open = |name: &str, line| Press::Open { path: root().join(name), line };
+    let presses = |title: &str, places: &[(&str, Option<usize>)], change: ToolChange| {
+        let mut talk = talk();
+        let place = |(name, line): &(&str, _)| Place { path: root().join(name), line: *line };
+        let places = Some(places.iter().map(place).collect());
+        talk.take(Event::Tool(ToolChange { title: Some(title.into()), places, ..change }));
+        (sheet(&talk).text.lines().next().unwrap_or_default().to_owned(), self::presses(&talk))
+    };
+    let read = || ToolChange { kind: Some(ToolKind::Read), ..tool("t", ToolState::Done) };
+    let named = |text: &str, press| (text.to_owned(), press);
+
+    let (line, all) = presses("Edit a.rs", &[("a.rs", None)], edit(None, "x"));
+    assert_eq!(line, "✓ Edit a.rs");
+    assert_eq!(all, [named("Edit", Press::Fold(0)), named("a.rs", open("a.rs", None))]);
+    // 中身の無い道具でも
+    let (line, all) = presses("Read a.rs", &[("a.rs", None)], read());
+    assert_eq!((&*line, all), ("✓ Read a.rs", vec![named("a.rs", open("a.rs", None))]));
+    // 全体の名前で書いてあっても、2 つあっても、行の番号まで書いてあっても
+    let whole = root().join("a.rs").display().to_string();
+    let title = format!("copy {whole} to `b.rs:3` now");
+    let (line, all) = presses(&title, &[("b.rs", Some(2)), ("a.rs", None)], edit(None, "x"));
+    assert_eq!(line, format!("✓ Edit {title}"));
+    let opens = [named(&whole, open("a.rs", None)), named("b.rs:3", open("b.rs", Some(2)))];
+    assert_eq!(all.iter().filter(|(_, p)| *p != Press::Fold(0)).take(2).cloned().collect::<Vec<_>>(), opens);
+    // 名前の一部が同じだけの、別のファイル
+    for title in ["data.rs", "a.rs.bak", "sub/a.rs", "a.rs_"] {
+        let (line, all) = presses(title, &[("a.rs", None)], read());
+        assert_eq!(line, format!("✓ Read {title}  a.rs"));
+        assert_eq!(all, [named("a.rs", open("a.rs", None))]);
+    }
+    // 同じものを 2 度は出さない
+    let (line, all) = presses("x", &[("a.rs", None), ("a.rs", None)], read());
+    assert_eq!((&*line, all.len()), ("✓ Read x  a.rs", 1));
+}
+
+/// 大きすぎる行の番号でも、落ちない。
+#[test]
+fn any_line_number_can_be_shown() {
+    let mut talk = talk();
+    let places = Some(vec![Place { path: root().join("a.rs"), line: Some(usize::MAX) }]);
+    talk.take(Event::Tool(ToolChange { places, ..tool("t", ToolState::Done) }));
+    assert!(sheet(&talk).text.contains("a.rs:"));
 }
 
 #[test]

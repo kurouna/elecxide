@@ -1,5 +1,8 @@
 //! 会話を、文書の木にする。
 
+use std::ops::Range;
+use std::path::Path;
+
 use constants::agent::{CLOSED_DIFF_LINES, OPEN_LINES};
 use document::{Block, Content, Document, Item, Rich};
 use style::Face;
@@ -51,9 +54,18 @@ impl Line {
 
     fn press(self, text: &str, press: &Press) -> Self {
         let start = self.0.text.len();
-        let mut line = self.text(text, Some(Face::Link));
-        line.0.links.push((start..line.0.text.len(), press.to_link()));
-        line
+        self.text(text, Some(Face::Link)).press_since(start, press)
+    }
+
+    /// `start` から後ろに足したものを、押せるようにする。前後の空白は含めない。
+    fn press_since(mut self, start: usize, press: &Press) -> Self {
+        let added = &self.0.text[start..];
+        let start = start + added.len() - added.trim_start().len();
+        let end = start + added.trim().len();
+        if start < end {
+            self.0.links.push((start..end, press.to_link()));
+        }
+        self
     }
 
     fn block(self) -> Content {
@@ -131,24 +143,8 @@ impl Page<'_> {
             ToolState::Done => ("✓", Face::Added),
             ToolState::Failed => ("✗", Face::Removed),
         };
-        let line = Line::default()
-            .text(mark, Some(face))
-            .text(&format!(" {} ", kind_name(tool.kind)), Some(Face::Strong));
-        let title = one_line(&tool.title);
-        // `Read a.rs` のように、同じ動詞で始まる題が多い
-        let title = title.strip_prefix(&format!("{} ", kind_name(tool.kind))).unwrap_or(&title);
-        let title = if title.is_empty() { "…" } else { title };
-        // 題は、エージェントの付けたもの。何をするのかは、下に出すコマンドと書き換えで分かる
-        let has_more = !tool.content.is_empty() || tool.command.is_some() || tool.input.is_some();
-        let mut line = if has_more { line.press(title, &Press::Fold(i)) } else { line.text(title, None) };
-        for place in &tool.places {
-            let name = self.place_name(place);
-            if !title.contains(&*name) {
-                line = line
-                    .text("  ", None)
-                    .press(&name, &Press::Open { path: place.path.clone(), line: place.line });
-            }
-        }
+        let line = Line::default().text(mark, Some(face)).text(" ", None);
+        let line = self.heading(line, tool, &Press::Fold(i));
         self.add(line.block());
         if let Some(command) = tool.command.as_ref().filter(|_| !is_folded) {
             self.code("sh", command);
@@ -162,7 +158,7 @@ impl Page<'_> {
         for content in &tool.content {
             match content {
                 ToolContent::Change(change) => {
-                    // 題の行にあれば、繰り返さない
+                    // 題の行から開けるので、繰り返さない。2 つ以上あれば、どれの書き換えかを示す
                     let is_named = matches!(&tool.places[..], [place] if place.path == change.path);
                     self.change(i, change, is_folded, is_named);
                 }
@@ -179,6 +175,51 @@ impl Page<'_> {
             }
             self.add(line.block());
         }
+    }
+
+    /// 種類と題と、触っているファイル。
+    ///
+    /// ファイルは必ずここから開ける。題に名前があればその名前を押し、無ければ後ろに足す。題のほかの所を押すと、詳しく見せる。
+    fn heading(&self, mut line: Line, tool: &Tool, fold: &Press) -> Line {
+        let kind = kind_name(tool.kind);
+        let title = one_line(&tool.title);
+        // `Read a.rs` のように、同じ動詞で始まる題が多い
+        let title = title.strip_prefix(&format!("{kind} ")).unwrap_or(&title);
+        let title = if title.is_empty() { "…" } else { title };
+        // 題は、エージェントの付けたもの。何をするのかは、下に出すコマンドと書き換えで分かる
+        let has_more = !tool.content.is_empty() || tool.command.is_some() || tool.input.is_some();
+
+        let (mut inside, mut after) = (Vec::<(Range<usize>, Press)>::new(), Vec::<(String, Press)>::new());
+        for (n, place) in tool.places.iter().enumerate() {
+            if tool.places[..n].contains(place) {
+                continue;
+            }
+            let open = Press::Open { path: place.path.clone(), line: place.line };
+            let (name, whole) = (self.place_name(place), numbered(&place.path, place.line));
+            let is_free =
+                |at: &Range<usize>| inside.iter().all(|(o, _)| at.end <= o.start || o.end <= at.start);
+            let found = names_in(title, &whole).chain(names_in(title, &name)).find(is_free);
+            match found {
+                Some(at) => inside.push((at, open)),
+                None => after.push((name, open)),
+            }
+        }
+        inside.sort_by_key(|(at, _)| at.start);
+
+        let (mut start, mut told) = (line.0.text.len(), 0);
+        line = line.text(kind, Some(Face::Strong)).text(" ", None);
+        let rest = (title.len()..title.len(), None);
+        for (at, open) in inside.into_iter().map(|(at, open)| (at, Some(open))).chain([rest]) {
+            line = line.text(&title[told..at.start], has_more.then_some(Face::Link));
+            if has_more {
+                line = line.press_since(start, fold);
+            }
+            if let Some(open) = open {
+                line = line.press(&title[at.clone()], &open);
+            }
+            (start, told) = (line.0.text.len(), at.end);
+        }
+        after.iter().fold(line, |line, (name, open)| line.text("  ", None).press(name, open))
     }
 
     /// 省かずに見せる。見せないまま、許可を求めない。
@@ -213,11 +254,11 @@ impl Page<'_> {
         }
     }
 
+    /// 仕事をするフォルダからの名前。
     fn place_name(&self, place: &Place) -> String {
-        let path = place.path.strip_prefix(&self.talk.root).unwrap_or(&place.path);
-        let name = path.to_string_lossy();
-        let name = visible(&name);
-        place.line.map_or(name.to_string(), |line| format!("{name}:{}", line + 1))
+        let inside =
+            place.path.strip_prefix(&self.talk.root).ok().filter(|path| !path.as_os_str().is_empty());
+        numbered(inside.unwrap_or(&place.path), place.line)
     }
 
     fn plan(&mut self) {
@@ -275,6 +316,25 @@ impl Page<'_> {
             State::SigningIn | State::Idle | State::Over => {}
         }
     }
+}
+
+fn numbered(path: &Path, line: Option<usize>) -> String {
+    let name = path.to_string_lossy();
+    let name = visible(&name);
+    line.map_or(name.to_string(), |line| format!("{name}:{}", line.saturating_add(1)))
+}
+
+/// 文の中の、`name` の書いてある所。`data.rs` や `sub/a.rs` は `a.rs` ではない。
+fn names_in<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    let goes_on = |c: char| c.is_alphanumeric() || "_-/\\".contains(c);
+    let is_whole = move |at: &Range<usize>| {
+        let mut next = text[at.end..].chars();
+        // 名前の後ろの点は、文の終わりのこともある
+        let next = next.next().and_then(|c| if c == '.' { next.next() } else { Some(c) });
+        !text[..at.start].ends_with(|c| goes_on(c) || c == '.') && !next.is_some_and(goes_on)
+    };
+    let all = text.match_indices(name).map(|(start, name)| start..start + name.len());
+    all.filter(|at| !at.is_empty()).filter(is_whole)
 }
 
 /// 長い出力は、初めの方だけを見せる。
