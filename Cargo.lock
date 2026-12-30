@@ -55,6 +55,8 @@ name = "acp"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "document",
+ "markdown",
  "proptest",
  "serde_json",
 ]
