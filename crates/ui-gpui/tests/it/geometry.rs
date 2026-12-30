@@ -228,6 +228,42 @@ fn a_block_covers_a_whole_letter() {
     }
 }
 
+/// 幅の無い文字の上でも、カーソルは見える。
+#[test]
+fn a_cursor_on_a_letter_without_width_is_seen() {
+    for shape in [CursorShape::Block, CursorShape::Underline] {
+        let row = CaretRow { text: "\u{200b}x", byte: 0, x: 0., y: 0., fonts: &[], shape };
+        assert_eq!(CELLS.span(row.text, 0..3), (0., 0.));
+        assert_eq!(G.cursor(&row, &CELLS).width, CURSOR_WIDTH);
+    }
+}
+
+/// どんなに狭くても、右のものが左のものに重ならない。
+#[test]
+fn the_parts_of_a_narrow_mode_line_do_not_overlap() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    w.mode_line = ModeLine { pinned: Some(false), name: "*Workspace*".into(), ..ModeLine::default() };
+    for width in [3., 8., 12., 16., 20., 100.] {
+        w.rect.width = width;
+        let placed = G.mode_line(w, 2., &CELLS);
+        assert!(placed.is_sorted_by(|(_, a, _), (_, b, joint)| a.x + a.width <= b.x - joint), "{width}");
+    }
+}
+
+/// つまみは、余白が狭くても描ける幅を残す。
+#[test]
+fn the_thumb_is_drawn_in_a_narrow_margin() {
+    let mut f = frame(Some((0.5, 0.)));
+    for right in [12., 6., 2., 0.] {
+        f.windows[0].right = right;
+        let thumb = G.thumb(&f.windows[0]).expect("thumb");
+        let drawn = G.drawn_thumb(&f.windows[0]).expect("thumb");
+        assert!(drawn.x >= thumb.x && drawn.x + drawn.width <= thumb.x + thumb.width);
+        assert!(drawn.width >= right / 2., "{right}: {}", drawn.width);
+    }
+}
+
 /// 前のものとの間の文字は、先頭に来たものには付かない。
 #[test]
 fn joints_are_dropped_with_the_parts_before_them() {

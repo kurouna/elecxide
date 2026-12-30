@@ -214,10 +214,21 @@ fn the_shape_of_the_cursor() {
         h.command("toggle-overwrite-mode");
         assert_eq!(shape(&h), overwriting);
         let preedit = Preedit { text: "かな".into(), ..Preedit::default() };
-        let _ = h.send(Input::Preedit(preedit));
+        let _ = h.send(Input::Preedit(preedit.clone()));
         assert_eq!(shape(&h), Bar);
         let _ = h.send(Input::Preedit(Preedit::default()));
+        h.keys("C-x 3");
+        let shapes = |h: &Harness| {
+            h.frame().windows.iter().map(|w| w.cursor.expect("見える").shape).collect::<Vec<_>>()
+        };
+        let _ = h.send(Input::Preedit(preedit.clone()));
+        assert_eq!(shapes(&h), [Bar, overwriting], "打っているペインだけ");
+        let _ = h.send(Input::Preedit(Preedit::default()));
         h.keys("M-x");
+        let _ = h.send(Input::Preedit(preedit));
+        assert_eq!(shapes(&h), [overwriting; 2], "入力欄に打っている");
+        assert!(matches!(h.frame().bottom, Bottom::Prompt { shape: Bar, .. }));
+        let _ = h.send(Input::Preedit(Preedit::default()));
         assert!(
             matches!(h.frame().bottom, Bottom::Prompt { shape, .. } if shape == chosen),
             "入力欄は上書きしない"

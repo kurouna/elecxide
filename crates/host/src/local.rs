@@ -1,0 +1,62 @@
+//! 使う人が選んでいないものを、自分から見に行くときの入口。
+//!
+//! ネットワークの上には触らず、リンクはたどらない。Windows は触るだけで、相手に認証情報を送る。
+
+use std::fs::{self, Metadata};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
+
+use editor::is_network;
+
+/// 置いてあるものの種類と大きさ。リンクなら、リンクそのもの。
+pub fn metadata(path: &Path) -> Option<Metadata> {
+    if is_network(path) { None } else { fs::symlink_metadata(path).ok() }
+}
+
+pub fn is_dir(path: &Path) -> bool {
+    metadata(path).is_some_and(|m| m.is_dir())
+}
+
+/// `limit` より大きければ読まない。
+pub fn read(path: &Path, limit: u64) -> Option<String> {
+    metadata(path).filter(|m| m.is_file() && m.len() <= limit)?;
+    fs::read_to_string(path).ok()
+}
+
+/// ファイルに書いてあったパス `written` が指すフォルダ。相対なら `base` から数える。
+///
+/// 途中の 1 つでもリンクなら `None`。その先がどこかは、触らないと分からない。
+pub fn dir_at(base: &Path, written: &str) -> Option<PathBuf> {
+    // 文字のままで確かめる。つないだ後では、ネットワークの上だと分からなくなる
+    if is_network(written) {
+        return None;
+    }
+    let written = Path::new(written);
+    let mut at = base.to_owned();
+    for part in written.components() {
+        at.push(part);
+        if matches!(part, Component::Normal(_)) && !is_dir(&at) {
+            return None;
+        }
+    }
+    is_dir(&at).then_some(at)
+}
+
+/// 中のどこにもリンクが無いフォルダか。見ている間に消えたものは数えない。
+pub fn has_no_links(dir: &Path) -> bool {
+    if !is_dir(dir) {
+        return false;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => return e.kind() == ErrorKind::NotFound,
+    };
+    entries.into_iter().all(|entry| {
+        let kind = entry.and_then(|entry| Ok((entry.file_type()?, entry.path())));
+        match kind {
+            Ok((kind, path)) if kind.is_dir() => has_no_links(&path) || metadata(&path).is_none(),
+            Ok((kind, _)) => kind.is_file(),
+            Err(e) => e.kind() == ErrorKind::NotFound,
+        }
+    })
+}

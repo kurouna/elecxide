@@ -26,6 +26,14 @@ fn the_marked_range() {
     assert_eq!(marked(row, 1, &preedit("", None)), 1..1);
 }
 
+/// 描いた後に段が変わっていても、文字の途中や段の外は指さない。
+#[test]
+fn a_place_outside_the_row_is_pulled_in() {
+    assert_eq!(marked("あ", 10, &preedit("", None)), 3..3);
+    assert_eq!(marked("あい", 4, &preedit("", None)), 3..3);
+    assert_eq!(marked("あい", 9, &preedit("か", None)), 6..6);
+}
+
 /// 変換中の文字が折り返して、前後の段に続いている。
 #[test]
 fn a_range_that_wraps_is_cut_at_the_row() {

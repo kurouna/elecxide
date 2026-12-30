@@ -3,7 +3,7 @@
 use constants::display::SELECTION_COUNT_BYTES;
 use editor::{
     Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Outside, Segment, Selected, Tone,
-    WindowFrame,
+    WindowFrame, drop_segments,
 };
 use git::Head;
 use settings::Settings;
@@ -37,6 +37,42 @@ fn what_an_ordinary_file_shows() {
     assert_eq!(shown(&m)[0], "● %dir/test.txt%");
     let m = ModeLine { name: "*Occur*".into(), dir: String::new(), ..m };
     assert_eq!(shown(&m)[0], "● %Occur%");
+}
+
+/// 狭いと、無くても困らないものから順に消える。間の文字は、前が消えたものが引き継ぐ。
+#[test]
+fn what_is_dropped_first() {
+    let full = ModeLine {
+        branch: Some("main".into()),
+        clock: Some("12:00".into()),
+        selected: Some(Selected { lines: 1, chars: Some(3) }),
+        dir: "dir/".into(),
+        ..mode_line(&Harness::new("|"))
+    };
+    let narrow = |m: &ModeLine, rank: u8| {
+        m.segments().map(|mut side| {
+            drop_segments(&mut side, rank);
+            let joined =
+                |(i, s): (usize, Segment)| if i == 0 { s.text } else { s.joint.to_owned() + &s.text };
+            side.into_iter().enumerate().map(joined).collect::<String>()
+        })
+    };
+    let expected = [
+        (8, "-- dir/test.txt", "UTF-8:LF | Text | main | L:1 C:1 (3 chars) | 12:00"),
+        (7, "-- test.txt", "UTF-8:LF | Text | main | L:1 C:1 (3 chars) | 12:00"),
+        (6, "-- test.txt", "UTF-8:LF | Text | main | L:1 C:1 (3 chars)"),
+        (5, "-- test.txt", "Text | main | L:1 C:1 (3 chars)"),
+        (4, "-- test.txt", "Text | main | L:1 C:1"),
+        (3, "-- test.txt", "Text | L:1 C:1"),
+        (2, "-- test.txt", "L:1 C:1"),
+        (1, "-- test.txt", ""),
+    ];
+    for (rank, left, right) in expected {
+        assert_eq!(narrow(&full, rank), [left, right], "{rank}");
+    }
+    let read_only = ModeLine { is_read_only: true, ..full };
+    assert_eq!(narrow(&read_only, 8)[0], "-- %dir/test.txt%");
+    assert_eq!(narrow(&read_only, 7)[0], "-- %test.txt%");
 }
 
 /// elecxzy と同じ並び。

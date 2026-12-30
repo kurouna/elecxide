@@ -66,3 +66,13 @@ proptest! {
         }
     }
 }
+
+/// 半角文字がちょうど 3 割なら、UTF-16 とみなす。
+#[test]
+fn just_enough_plain_letters_for_utf16() {
+    for (plain, expected) in [(30, true), (29, false)] {
+        let text = "a".repeat(plain) + &"あ".repeat(100 - plain);
+        let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert_eq!(decode(bytes).encoding == "utf-16le", expected, "{plain}");
+    }
+}

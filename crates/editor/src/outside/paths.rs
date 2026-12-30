@@ -88,6 +88,11 @@ pub(crate) fn dir_label(dir: &Path) -> String {
     s
 }
 
+/// 最後の名前。ドライブそのものには無いので、パスで呼ぶ。
+pub(crate) fn name_of(path: &Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
+
 /// 打ち込んだ文字を、フォルダの部分と名前の部分に分ける。
 pub(crate) fn split_name(input: &str) -> (&str, &str) {
     input.split_at(input.rfind(is_separator).map_or(0, |i| i + 1))

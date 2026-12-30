@@ -261,8 +261,10 @@ impl Editor {
         let view = self.windows.view(id)?;
         let buffer = &self.buffers[view.buffer];
         let is_active = id == self.windows.focus();
-        let visual = Rows::new(buffer.text(), self.layout(Place::Window(id), measure));
-        let (rows, cursor) = self.visible_rows(&visual, view, &self.marks(view, is_active));
+        let place = Place::Window(id);
+        let visual = Rows::new(buffer.text(), self.layout(place, measure));
+        let marks = self.marks(view, is_active);
+        let (rows, cursor) = self.visible_rows(&visual, view, &marks, self.cursor_shape(place));
         let labels = self.labels(id, buffer.text(), &rows);
         Some(WindowFrame {
             id,
@@ -300,18 +302,24 @@ impl Editor {
         labels.collect()
     }
 
-    /// 変換中は文字の間を指す。変換中の文字にかぶせると、読めなくなる。
-    fn cursor_shape(&self, is_overwrite: bool) -> CursorShape {
+    /// 変換中の所では文字の間を指す。変換中の文字にかぶせると、読めなくなる。入力欄は上書きしない。
+    fn cursor_shape(&self, place: Place) -> CursorShape {
         let shape = self.settings().cursor_shape;
-        match () {
-            () if !self.keyboard.preedit.text.is_empty() => CursorShape::Bar,
-            () if is_overwrite => shape.for_overwrite(),
-            () => shape,
+        match place {
+            _ if place == self.input_place() && !self.keyboard.preedit.text.is_empty() => CursorShape::Bar,
+            Place::Window(_) if self.keyboard.overwrite => shape.for_overwrite(),
+            _ => shape,
         }
     }
 
     /// 見えている段と、その中のカーソル。
-    fn visible_rows(&self, visual: &Rows<'_>, view: &View, marks: &Marks<'_>) -> (Vec<Row>, Option<Cursor>) {
+    fn visible_rows(
+        &self,
+        visual: &Rows<'_>,
+        view: &View,
+        marks: &Marks<'_>,
+        shape: CursorShape,
+    ) -> (Vec<Row>, Option<Cursor>) {
         // 下の余白にも、続きの段がのぞく
         let count = (view.top.hidden + f64::from(visual.screen.rows + visual.screen.edge)).ceil() as usize;
         let at_cursor = visual.row_at(view.cursor);
@@ -325,7 +333,6 @@ impl Editor {
             row.tail = self.tail(view.buffer, &at);
             if at == at_cursor {
                 row.scroll_x = view.scroll_x;
-                let shape = self.cursor_shape(self.keyboard.overwrite);
                 let byte = visual.caret_in(&at, &shown, view.cursor);
                 cursor = Some(Cursor { row: rows.len(), byte, shape });
             }
@@ -486,7 +493,7 @@ impl Editor {
                 label: mb.label.clone(),
                 input,
                 cursor,
-                shape: self.cursor_shape(false),
+                shape: self.cursor_shape(Place::Field),
                 notice: mb.notice.clone(),
                 popup: Box::new(popup),
             };

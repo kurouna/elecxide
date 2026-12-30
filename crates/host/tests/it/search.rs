@@ -165,3 +165,29 @@ proptest! {
         prop_assert_eq!(rows(&run(&query(dir.path(), "ab")).0), expected);
     }
 }
+
+/// 除くものは、この計算機の中の、この保管庫のものだけを読む。
+#[test]
+fn what_the_store_excludes_is_read_only_nearby() {
+    let away = tempfile::tempdir().expect("dir");
+    fs::create_dir(away.path().join("info")).expect("mkdir");
+    fs::write(away.path().join("info").join("exclude"), "/b.txt\n").expect("write");
+    fs::write(away.path().join("commondir"), ".\n").expect("write");
+    let listed = |store: &std::path::Path| {
+        let dir = tempfile::tempdir().expect("dir");
+        for name in ["a.txt", "b.txt", "sub/b.txt"] {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(path, "").expect("write");
+        }
+        fs::write(dir.path().join(".git"), format!("gitdir: {}\n", store.display())).expect("write");
+        let mut all = Vec::new();
+        list_files(dir.path(), &Stop::new(false), |names| all.extend(names));
+        all.retain(|name| name != ".git");
+        all
+    };
+    assert_eq!(listed(away.path()), ["a.txt", "sub/b.txt"]);
+    let share = crate::repository::like_a_share(away.path());
+    assert!(share.join("commondir").exists(), "触れば読める");
+    assert_eq!(listed(&share), ["a.txt", "b.txt", "sub/b.txt"]);
+}

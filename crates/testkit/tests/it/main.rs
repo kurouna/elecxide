@@ -59,6 +59,17 @@ fn unsafe_code_lives_in_platform() {
     only_in(&["platform", "testkit"], &["unsafe {", "unsafe fn", "unsafe extern"]);
 }
 
+/// 作業ツリーに書いてある先を、触ってよいか確かめずに見ない。
+#[test]
+fn what_a_repository_names_is_read_through_one_door() {
+    let all = sources();
+    let (path, source) =
+        all.iter().find(|(path, _)| path.ends_with("host/src/repository/mod.rs")).expect("repository");
+    for direct in ["fs::", ".exists()", ".is_dir()", "canonicalize"] {
+        assert!(!source.contains(direct), "{}: {direct} ではなく `local` を使う", path.display());
+    }
+}
+
 #[test]
 fn the_ui_library_is_used_only_by_the_ui() {
     only_in(&["ui-gpui", "app"], &["gpui::", "use gpui"]);

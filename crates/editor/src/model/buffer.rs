@@ -12,6 +12,7 @@ use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
 use crate::model::marker::{Marker, Markers, Span};
 use crate::model::undo::{EditKind, History, Moment, Op, Version};
+use crate::outside::paths;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BufferId(pub u32);
@@ -229,8 +230,7 @@ impl Buffer {
     }
 
     pub fn set_path(&mut self, path: PathBuf) {
-        self.name =
-            path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        self.name = paths::name_of(&path);
         self.language = Language::of_path(&path);
         self.highlights = Highlights::default();
         if self.layer.take().is_some() {

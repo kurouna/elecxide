@@ -1,6 +1,6 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
-use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH};
+use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
 use editor::{
     Action, Axis, Border, Bottom, BufferId, Cursor, CursorShape, Frame, Rect, Row, Segment, TabBar,
     TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
@@ -143,9 +143,10 @@ impl Geometry {
                 x += width;
             }
         };
-        let start = line.x + line.width - margin - all(&right);
+        let end = line.x + margin + all(&left);
         put(line.x + margin, left);
-        put(start, right);
+        // 省けるものを省いても入らなければ、右のものは左のものの後に続けて、端で切れる
+        put((line.x + line.width - margin - all(&right)).max(end), right);
         placed
     }
 
@@ -189,6 +190,14 @@ impl Geometry {
             width: w.right,
             height,
         })
+    }
+
+    /// つまみのうち、色を塗る所。押せる所より細くする。
+    pub fn drawn_thumb(&self, w: &WindowFrame) -> Option<Rect> {
+        let thumb = self.thumb(w)?;
+        // 余白が狭くても、半分は残す
+        let inset = THUMB_INSET.min(thumb.width / 4.);
+        Some(Rect { x: thumb.x + inset, width: thumb.width - inset * 2., ..thumb })
     }
 
     /// つまみを動かした先の進み具合。
@@ -235,7 +244,8 @@ impl Geometry {
             _ if byte >= text.len() => (measure.x_at(text, byte), measure.advance("0")),
             _ => {
                 let (left, right) = measure.span(text, byte..grapheme_end(text, byte));
-                (left, right - left)
+                // 幅の無い文字の上でも見えるようにする
+                (left, if right > left { right - left } else { CURSOR_WIDTH })
             }
         };
         Rect { x: x + left, y, width, height: self.line_height }

@@ -104,6 +104,10 @@ impl Editor {
     }
 
     pub(crate) fn move_border(&mut self, id: &BorderId, at: Option<f32>, is_done: bool) {
+        // 数でない所へ動かすと、大きさが決まらなくなる
+        if at.is_some_and(|at| !at.is_finite()) {
+            return;
+        }
         self.windows.move_border(id, self.window_area(), self.header_height(), at);
         if is_done && matches!(id, BorderId::Dock(_)) {
             self.remember_state(PANEL_WIDTHS, json!(self.windows.dock_shares()));

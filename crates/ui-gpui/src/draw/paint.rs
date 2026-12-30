@@ -3,9 +3,7 @@
 use std::rc::Rc;
 
 use constants::style::RECORDING;
-use constants::ui::{
-    BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET, THUMB_INSET,
-};
+use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
 use editor::{Bottom, CursorShape, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowFrame};
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
@@ -123,6 +121,7 @@ impl Painter {
             // 今いる行の番号は、明るくする
             let current = w.cursor.filter(|_| w.is_active).and_then(|c| Some(w.rows.get(c.row)?.line));
             let here = self.theme.color(Part::Foreground).faded(QUIET);
+            let digit = self.metrics.advance("0");
             for (i, row) in w.rows.iter().enumerate() {
                 let y = self.geometry.row_y(w, i);
                 if let Some(tint) = row.tint
@@ -150,7 +149,6 @@ impl Painter {
                 if let Some(number) = row.number {
                     let number = number.to_string();
                     let width = self.metrics.width(&number);
-                    let digit = self.metrics.advance("0");
                     self.label(
                         &number,
                         w.rect.x + w.gutter - digit - width,
@@ -179,8 +177,7 @@ impl Painter {
                     cx,
                 );
             }
-            if let Some(thumb) = self.geometry.thumb(w) {
-                let inset = Rect { x: thumb.x + THUMB_INSET, width: thumb.width - THUMB_INSET * 2., ..thumb };
+            if let Some(inset) = self.geometry.drawn_thumb(w) {
                 window.paint_quad(
                     fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)))
                         .corner_radii(px(inset.width / 2.)),

@@ -19,15 +19,26 @@ fn letters_in_order() {
     assert_eq!((empty.x_at(0), empty.at_x(0.), empty.spans(&(0..0))), (0., None, vec![]));
 }
 
-/// `ab` の後に、右から左の 3 文字 (2, 3, 4) と `c`。
+/// `ab` の後に、右から左の 3 文字 (2, 4, 6) と `c`。
 #[test]
 fn letters_from_right_to_left() {
-    let p = places("abcdef", &[0, 1, 4, 3, 2, 5]);
-    assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|at| p.x_at(at)), [0., 10., 50., 40., 30., 50., 60.]);
-    assert_eq!([25., 35., 45., 55.].map(|x| p.at_x(x)), [Some(4), Some(3), Some(2), Some(5)]);
-    assert_eq!(p.spans(&(2..4)), [(30., 50.)]);
-    assert_eq!(p.spans(&(1..3)), [(10., 20.), (40., 50.)], "画面では離れる");
-    assert_eq!(p.spans(&(0..6)), [(0., 60.)]);
+    let p = places("abאבגc", &[0, 1, 6, 4, 2, 8]);
+    assert_eq!([0, 1, 2, 4, 6, 8, 9].map(|at| p.x_at(at)), [0., 10., 50., 40., 30., 50., 60.]);
+    assert_eq!([25., 35., 45., 55.].map(|x| p.at_x(x)), [Some(6), Some(4), Some(2), Some(8)]);
+    assert_eq!(p.spans(&(2..6)), [(30., 50.)]);
+    assert_eq!(p.spans(&(1..4)), [(10., 20.), (40., 50.)], "画面では離れる");
+    assert_eq!(p.spans(&(0..9)), [(0., 60.)]);
+}
+
+/// 段の全体が右から左でも、英字と数字は左から右に書く。間の記号は、周りに従う。
+#[test]
+fn a_letter_keeps_its_own_direction() {
+    for last in ["a", "1"] {
+        let p = places(&format!("אב{last}"), &[4, 2, 0]);
+        assert_eq!([0, 2, 4, 5].map(|at| p.x_at(at)), [30., 20., 0., 10.], "{last}");
+    }
+    let p = places("א-ב", &[3, 2, 0]);
+    assert_eq!([0, 2, 3, 5].map(|at| p.x_at(at)), [30., 20., 10., 0.]);
 }
 
 #[test]

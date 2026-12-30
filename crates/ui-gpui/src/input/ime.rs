@@ -96,9 +96,8 @@ impl EntityInputHandler for EditorView {
         let target = selected.map(|r| byte_of(text, r.start)..byte_of(text, r.end)).filter(|r| !r.is_empty());
         self.preedit(Preedit { text: text.to_owned(), target, ..Preedit::default() }, window, cx);
         // gpui が渡すのは行の中の 1 点だけで、画面の下端では候補が変換中の文字に重なる
-        if let Some(CaretRow { x, y, fonts, .. }) = self.caret_row()
-            && let Some((row, marked)) = self.typing_row()
-        {
+        if let Some(CaretRow { text: row, byte, x, y, fonts, .. }) = self.caret_row() {
+            let marked = marked(row, byte, self.session.editor().preedit());
             let metrics = self.metrics.of(fonts);
             let (left, right) = metrics.span(row, marked);
             let scale = |v: f32| (v * window.scale_factor()).round() as i32;

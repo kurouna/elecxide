@@ -82,7 +82,7 @@ pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
 fn files(paths: &[String], none: &str, env: &Environment) -> Page {
     let mut page = Page::default();
     for path in paths.iter().map(PathBuf::from) {
-        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+        let name = paths::name_of(&path);
         let text = format!("{name}  {}", paths::short(path.parent().unwrap_or(&path), env));
         let more = More { hint: paths::abbreviate(&path, env), ..More::default() };
         let spans = [(name.len()..text.len(), Face::Comment)];

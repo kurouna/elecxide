@@ -232,3 +232,18 @@ fn a_window_without_width_keeps_the_borders() {
     let _ = h.send(Input::Resize { width: 80., height: 25., line_height: 1. });
     assert!(before.is_some() && width(&h) == before);
 }
+
+/// 座標が数でなければ、ペインの境目は動かない。
+#[test]
+fn a_border_ignores_a_place_that_is_not_a_number() {
+    let mut h = Harness::new("|a");
+    h.keys("C-x 3");
+    let id = h.frame().borders[0].id.clone();
+    let _ = h.send(Input::DragBorder { border: id.clone(), at: 20., is_done: true });
+    let widths = |h: &Harness| h.frame().windows.iter().map(|w| w.rect.width).collect::<Vec<_>>();
+    let before = widths(&h);
+    for at in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let _ = h.send(Input::DragBorder { border: id.clone(), at, is_done: true });
+        assert_eq!(widths(&h), before, "{at}");
+    }
+}

@@ -372,6 +372,23 @@ fn only_the_discarded_changes_may_be_lost() {
     assert!(!h.has_quit());
 }
 
+/// 1 つでも保存できなければ、どれも保存しない。
+#[test]
+fn saving_everything_starts_only_when_everything_can_be_saved() {
+    let mut h = Harness::new("a|");
+    h.type_text("b");
+    h.open("renamed.txt", "c|");
+    h.type_text("d").hold = true;
+    h.command("rename-visited-file").keys("C-a C-k").type_text("new.txt").keys("Enter");
+    h.command("save-some-buffers").keys("y");
+    assert_eq!(h.message(), "Not saved: the file is being renamed");
+    h.reply();
+    assert_eq!((h.disk("test.txt"), h.disk("new.txt")), ("a", "c"));
+    h.hold = false;
+    h.command("save-some-buffers").keys("y");
+    assert_eq!((h.disk("test.txt"), h.disk("new.txt")), ("ab", "cd"));
+}
+
 #[test]
 fn quitting_while_renaming_never_drops_the_text() {
     let mut h = Harness::new("a|");

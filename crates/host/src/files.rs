@@ -152,27 +152,31 @@ pub fn create(path: &Path, is_dir: bool) -> Result<PathBuf, String> {
     }
 }
 
-/// どちらも同じ 1 つのファイルを指す、違う書き方か。大文字と小文字だけを変えるときに、そうなる。
+/// 同じフォルダの同じものの、大文字と小文字だけが違う名前か。
 ///
-/// `from` が `to` へのリンクでも、たどった先は同じになる。そのときは、`to` という名前のものが別にある。
+/// たどった先では比べない。`from` がリンクだと、`to` という別のものと同じに見える。
 fn is_another_spelling(from: &Path, to: &Path) -> bool {
-    let is_same = fs::canonicalize(to).is_ok_and(|to| fs::canonicalize(from).is_ok_and(|from| from == to));
+    let folded = |path: &Path| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    let folder = |path: &Path| path.parent().and_then(|dir| fs::canonicalize(dir).ok());
+    // 大文字と小文字を区別する所では、`to` という名前のものが別にありうる
     let is_listed = |dir: &Path| {
         fs::read_dir(dir).is_ok_and(|names| names.flatten().any(|e| Some(&*e.file_name()) == to.file_name()))
     };
-    is_same && !to.parent().is_some_and(is_listed)
+    folded(from) == folded(to) && folder(from) == folder(to) && !to.parent().is_some_and(is_listed)
 }
 
 /// 名前を変える。行き先に別のファイルがあれば断る。
 pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
     let mut to = to.to_owned();
-    if to.is_dir()
+    let moved = fs::symlink_metadata(from).is_ok();
+    let respells = moved && is_another_spelling(from, &to);
+    if !respells
+        && to.is_dir()
         && let Some(name) = from.file_name()
     {
         to.push(name);
     }
-    let moved = fs::symlink_metadata(from).is_ok();
-    if fs::symlink_metadata(&to).is_ok() && !(moved && is_another_spelling(from, &to)) {
+    if !respells && fs::symlink_metadata(&to).is_ok() {
         return Err(format!("File already exists: {}", to.display()));
     }
     if moved {

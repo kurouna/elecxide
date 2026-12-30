@@ -63,7 +63,9 @@ fn one(
 ) -> Result<String, String> {
     let mut command = Command::new("git");
     command.args(safety::arguments(&step.args, is_trusted)).current_dir(root);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // 送るものが無ければ、読みに来たものはすぐ終わりに着く
+    command.stdin(if step.input.is_some() { Stdio::piped() } else { Stdio::null() });
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
     FOREIGN.iter().for_each(|name| _ = command.env_remove(name));
     // 端末は無いので、尋ねられても答えられない。鍵の管理のウィンドウは使える
     command.env("GIT_TERMINAL_PROMPT", "0").env("LC_ALL", "C");

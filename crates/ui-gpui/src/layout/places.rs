@@ -47,9 +47,13 @@ impl Places {
             // 本文で隣の文字が、画面で逆の側に並ぶ
             let next = cells.get(i + 1).is_some_and(|next| next.end == cells[i].start);
             let previous = i > 0 && cells[i - 1].start == cells[i].end;
-            // 1 文字だけでは、並びから向きが分からない
             let letter = text.get(cells[i].start..).and_then(|rest| rest.chars().next());
-            cells[i].is_leftward = next || previous || letter.is_some_and(is_right_to_left);
+            cells[i].is_leftward = match letter {
+                Some(c) if is_right_to_left(c) => true,
+                Some(c) if c.is_alphanumeric() => false,
+                // 空白や記号の向きは、並びから分かる
+                _ => next || previous,
+            };
         }
         Self { cells, len, width }
     }

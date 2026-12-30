@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use serde_json::{Value, json};
-use settings::{Crt, InputMethod, Setting, Settings};
+use settings::{Crt, CursorShape, InputMethod, Setting, Settings};
 use style::{Color, Part, Theme};
 
 #[test]
@@ -64,6 +64,20 @@ fn the_crt_follows_the_theme_unless_told_otherwise() {
     let mut s = Settings::default();
     s.read(r#"{"crtEffect": true}"#);
     assert_eq!(s.crt, Crt::On);
+}
+
+#[test]
+fn every_shape_of_the_cursor_is_chosen_by_name() {
+    let shape = Setting::find("cursorShape").expect("cursorShape");
+    for (name, expected) in
+        [("block", CursorShape::Block), ("underline", CursorShape::Underline), ("bar", CursorShape::Bar)]
+    {
+        let mut s = Settings { cursor_shape: CursorShape::Block, ..Settings::default() };
+        assert_eq!(s.read(&format!(r#"{{"cursorShape": "{name}"}}"#)), [""; 0]);
+        assert_eq!((s.cursor_shape, shape.get(&s)), (expected, json!(name)));
+    }
+    assert_eq!(Settings::default().read(r#"{"cursorShape": "x"}"#).len(), 1);
+    assert_eq!(shape.command, "cursor-shape");
 }
 
 #[test]

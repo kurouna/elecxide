@@ -12,18 +12,25 @@ use crate::outside::host::Host;
 use crate::outside::paths;
 
 impl Editor {
-    /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
-    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
-        let old = self.buffers.get(id).and_then(|b| b.path.as_deref());
-        let is_in =
-            |(_, from): &(_, PathBuf)| old.is_some_and(|p| paths::below(p, from, &self.env).is_some());
+    /// 今は保存できない訳。
+    fn check_savable(&self, id: BufferId) -> Result<(), String> {
+        let Some(buffer) = self.buffers.get(id) else { return Ok(()) };
+        let is_in = |(_, from): &(_, PathBuf)| {
+            buffer.path.as_ref().is_some_and(|p| paths::below(p, from, &self.env).is_some())
+        };
         if self.files.renaming.iter().any(is_in) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
             return Err("Not saved: the file is being renamed".into());
         }
-        if self.buffers.get(id).is_some_and(|b| b.is_unread) {
+        if buffer.is_unread {
             return Err("Not saved: the file is not read yet".into());
         }
+        Ok(())
+    }
+
+    /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
+    pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
+        self.check_savable(id)?;
         // 書く前の中身を読んでも、もう使えない
         self.stop_loading(id);
         let request = self.request();
@@ -149,12 +156,13 @@ impl Editor {
         ids.iter().map(|id| self.buffers[*id].name.as_str()).collect::<Vec<_>>().join(", ")
     }
 
-    /// 未保存のバッファをすべて保存する。ファイルの無いバッファがあれば、どれも保存しない。
+    /// 未保存のバッファをすべて保存する。保存できないバッファがあれば、どれも保存しない。
     pub(crate) fn save_modified(&mut self) -> Result<usize, String> {
         let modified = self.modified();
         if let Some(b) = modified.iter().map(|id| &self.buffers[*id]).find(|b| b.path.is_none()) {
             return Err(format!("{} has no file; save it with C-x C-w first", b.name));
         }
+        modified.iter().try_for_each(|id| self.check_savable(*id))?;
         for id in &modified {
             if let Some(path) = self.buffers[*id].path.clone() {
                 self.save(*id, path, Saves::Asked)?;

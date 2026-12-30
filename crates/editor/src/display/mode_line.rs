@@ -26,6 +26,18 @@ pub enum Tone {
     Badge,
 }
 
+/// 狭いときに省く順。大きいものから省く。
+mod rank {
+    pub const ALWAYS: u8 = 0;
+    pub const PLACE: u8 = 1;
+    pub const MODE: u8 = 2;
+    pub const CONTEXT: u8 = 3;
+    pub const SELECTION: u8 = 4;
+    pub const FORMAT: u8 = 5;
+    pub const CLOCK: u8 = 6;
+    pub const FOLDER: u8 = 7;
+}
+
 /// 並べて出す文字のひとまとまり。`action` があれば押せる。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
@@ -34,7 +46,7 @@ pub struct Segment {
     pub text: String,
     pub tone: Tone,
     pub action: Option<Action>,
-    /// 狭いときは、大きいものから省く。0 は省かない。
+    /// 狭いときに省く順 (`rank`)。0 は省かない。
     pub rank: u8,
 }
 
@@ -121,10 +133,10 @@ impl ModeLine {
         if let Some(is_pinned) = self.pinned {
             let (pin, tone) = if is_pinned { ("pinned", Tone::Plain) } else { ("pin", Tone::Quiet) };
             return [
-                vec![Segment::new(0, Tone::Strong, &self.name)],
+                vec![Segment::new(rank::ALWAYS, Tone::Strong, &self.name)],
                 vec![
-                    Segment::new(1, tone, pin).runs("panel-toggle-pin"),
-                    Segment::new(0, Tone::Quiet, "×").after("  ").runs("delete-window"),
+                    Segment::new(rank::PLACE, tone, pin).runs("panel-toggle-pin"),
+                    Segment::new(rank::ALWAYS, Tone::Quiet, "×").after("  ").runs("delete-window"),
                 ],
             ];
         }
@@ -133,11 +145,13 @@ impl ModeLine {
 
     /// 状態と、ファイルのパスか名前。
     fn left(&self) -> Vec<Segment> {
-        let badge = |text: &str| Segment::new(0, Tone::Badge, text).after("  ");
+        let badge = |text: &str| Segment::new(rank::ALWAYS, Tone::Badge, text).after("  ");
         let mut all = Vec::new();
         all.extend(self.is_recording.then(|| badge("[REC]").runs("end-kbd-macro")));
         all.push(
-            Segment::plain(0, if self.is_modified { "●" } else { "--" }).after("  ").runs("read-only-mode"),
+            Segment::plain(rank::ALWAYS, if self.is_modified { "●" } else { "--" })
+                .after("  ")
+                .runs("read-only-mode"),
         );
         // `*Occur*` は `%Occur%`、`a.txt` は `%a.txt%`
         let bare = self.name.strip_prefix('*').and_then(|name| name.strip_suffix('*'));
@@ -145,14 +159,14 @@ impl ModeLine {
         let mark = if self.is_read_only { "%" } else { "" };
         let mut path = Vec::new();
         if self.is_read_only {
-            path.push(Segment::plain(0, mark));
+            path.push(Segment::plain(rank::ALWAYS, mark));
         }
         if !self.dir.is_empty() {
-            path.push(Segment::plain(7, &self.dir));
+            path.push(Segment::plain(rank::FOLDER, &self.dir));
         }
-        path.push(Segment::new(0, Tone::Strong, bare).runs("switch-to-buffer"));
+        path.push(Segment::new(rank::ALWAYS, Tone::Strong, bare).runs("switch-to-buffer"));
         if self.is_read_only {
-            path.push(Segment::plain(0, mark));
+            path.push(Segment::plain(rank::ALWAYS, mark));
         }
         path.iter_mut().skip(1).for_each(|s| s.joint = "");
         all.extend(path);
@@ -169,26 +183,30 @@ impl ModeLine {
         let mut all = Vec::new();
         let is_list = self.is_list || !self.actions.is_empty();
         if is_list {
-            let segment = |(command, text): &(&'static str, String)| bar(2, text).runs(command);
+            let segment = |(command, text): &(&'static str, String)| bar(rank::MODE, text).runs(command);
             all.extend(self.actions.iter().map(segment));
         } else {
-            all.push(bar(5, &self.encoding.to_uppercase()).runs("set-encoding"));
-            all.push(Segment::plain(5, self.line_ending).after(":").runs("set-line-terminator"));
-            all.push(bar(2, self.language).runs("set-highlight-mode"));
+            all.push(bar(rank::FORMAT, &self.encoding.to_uppercase()).runs("set-encoding"));
+            all.push(Segment::plain(rank::FORMAT, self.line_ending).after(":").runs("set-line-terminator"));
+            all.push(bar(rank::MODE, self.language).runs("set-highlight-mode"));
         }
-        all.extend(self.branch.as_ref().map(|branch| bar(3, branch).runs("toggle-git-sidebar")));
+        all.extend(self.branch.as_ref().map(|branch| bar(rank::CONTEXT, branch).runs("toggle-git-sidebar")));
         if !is_list {
-            all.extend(self.is_overwrite.then(|| bar(2, "Ovwrt").runs("toggle-overwrite-mode")));
+            all.extend(self.is_overwrite.then(|| bar(rank::MODE, "Ovwrt").runs("toggle-overwrite-mode")));
             all.extend(self.wrap.map(|wrap| {
                 let is_word = wrap == WRAPS_WORDS;
-                bar(5, wrap).runs(if is_word { "visual-line-mode" } else { "toggle-truncate-lines" })
+                bar(rank::FORMAT, wrap).runs(if is_word {
+                    "visual-line-mode"
+                } else {
+                    "toggle-truncate-lines"
+                })
             }));
-            all.extend(self.input_method.as_ref().map(|m| bar(3, m).runs("toggle-input-method")));
+            all.extend(self.input_method.as_ref().map(|m| bar(rank::CONTEXT, m).runs("toggle-input-method")));
         }
         let column = self.column.map_or("??".into(), |c| c.to_string());
-        all.push(bar(1, &format!("L:{} C:{column}", self.line)).runs("goto-line"));
-        all.extend(self.selected.map(|s| Segment::plain(4, s.to_string())));
-        all.extend(self.clock.as_ref().map(|clock| bar(6, clock)));
+        all.push(bar(rank::PLACE, &format!("L:{} C:{column}", self.line)).runs("goto-line"));
+        all.extend(self.selected.map(|s| Segment::plain(rank::SELECTION, s.to_string())));
+        all.extend(self.clock.as_ref().map(|clock| bar(rank::CLOCK, clock)));
         all
     }
 }

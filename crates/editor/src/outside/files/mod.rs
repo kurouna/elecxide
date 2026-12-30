@@ -226,8 +226,7 @@ impl Editor {
     fn set_path(&mut self, id: BufferId, path: PathBuf) {
         // 前のファイルを読んでも、もう使えない
         self.stop_loading(id);
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let name = self.buffers.unique_name(&name, Some(id));
+        let name = self.buffers.unique_name(&paths::name_of(&path), Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
             for (_, asked) in self.files.conflicts.iter_mut().filter(|(owner, _)| *owner == id) {
                 if buffer.path.as_ref() == Some(asked) {

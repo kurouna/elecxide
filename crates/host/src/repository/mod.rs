@@ -5,45 +5,52 @@
 
 pub mod git_process;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use constants::git::{BORROW_DEPTH, CONFIG_MAX_BYTES, HEAD_MAX_BYTES};
 use editor::{Project, is_network};
 use git::Head;
 
+use crate::local;
+
 const DOT_GIT: &str = ".git";
 
 /// `dir` を含む作業ツリーのいちばん上。無ければ `dir`。
 pub fn root(dir: &Path) -> PathBuf {
-    if is_network(dir) {
-        return dir.to_owned();
-    }
-    let is_tree = |dir: &&Path| fs::symlink_metadata(dir.join(DOT_GIT)).is_ok();
+    let is_tree = |dir: &&Path| local::metadata(&dir.join(DOT_GIT)).is_some();
     dir.ancestors().find(is_tree).unwrap_or(dir).to_owned()
 }
 
 pub fn project(dir: &Path) -> Project {
     let root = root(dir);
     let git_dir = git_dir(&root);
-    let head = git_dir.as_ref().and_then(|dir| Head::parse(&read_small(&dir.join("HEAD"), HEAD_MAX_BYTES)?));
+    let head = git_dir.as_ref().and_then(|dir| Head::parse(&local::read(&dir.join("HEAD"), HEAD_MAX_BYTES)?));
     Project { root, git_dir, head }
 }
 
 /// 作業ツリーの中身を持つフォルダ。`.git` がファイルなら、書いてある先。
 fn git_dir(root: &Path) -> Option<PathBuf> {
     let entry = root.join(DOT_GIT);
-    if is_plain_dir(&entry) {
+    if local::is_dir(&entry) {
         return Some(entry);
     }
-    let content = read_small(&entry, HEAD_MAX_BYTES)?;
-    // 文字のままで確かめる。つないだ後では、ネットワークの上だと分からなくなる
-    let target = git::gitdir(&content).filter(|target| !is_network(target))?;
-    Some(root.join(target)).filter(|dir| is_plain_dir(dir))
+    local::dir_at(root, git::gitdir(&local::read(&entry, HEAD_MAX_BYTES)?)?)
 }
 
-fn is_plain_dir(path: &Path) -> bool {
-    !is_network(path) && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+/// いくつかの作業ツリーが分け合う中身の置き場所。分け合っていなければ `git_dir`。確かめられなければ `None`。
+fn common_dir(git_dir: &Path) -> Option<PathBuf> {
+    match named(&git_dir.join("commondir"), HEAD_MAX_BYTES) {
+        Named::Absent => Some(git_dir.to_owned()),
+        Named::Local(paths) if paths.len() == 1 => local::dir_at(git_dir, &paths[0]),
+        _ => None,
+    }
+}
+
+/// `dir` を含む作業ツリーと、そこだけで除くものを書いたファイル。
+pub fn excludes(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let root = root(dir);
+    let file = common_dir(&git_dir(&root)?)?.join("info").join("exclude");
+    local::metadata(&file).is_some_and(|m| m.is_file()).then_some((root, file))
 }
 
 /// git に読ませても、この保管庫の中か、この計算機の中のフォルダだけで済むか。
@@ -51,12 +58,8 @@ fn is_plain_dir(path: &Path) -> bool {
 /// 作業ツリーのファイルは、git もリンクをたどらずに見る。
 pub fn is_self_contained(root: &Path) -> bool {
     let Some(git_dir) = git_dir(root) else { return false };
-    let common = match named(&git_dir.join("commondir"), HEAD_MAX_BYTES) {
-        Named::Absent => git_dir.clone(),
-        Named::Local(paths) if paths.len() == 1 => git_dir.join(&paths[0]),
-        _ => return false,
-    };
-    [&git_dir, &common].into_iter().all(|dir| has_no_links(dir) && has_plain_config(dir))
+    let Some(common) = common_dir(&git_dir) else { return false };
+    [&git_dir, &common].into_iter().all(|dir| local::has_no_links(dir) && has_plain_config(dir))
         && borrows_nearby(&common.join("objects"), BORROW_DEPTH)
 }
 
@@ -69,25 +72,20 @@ enum Named {
 }
 
 fn named(path: &Path, limit: u64) -> Named {
-    if fs::symlink_metadata(path).is_err() {
+    if local::metadata(path).is_none() {
         return Named::Absent;
     }
-    let Some(content) = read_small(path, limit) else { return Named::Elsewhere };
+    let Some(content) = local::read(path, limit) else { return Named::Elsewhere };
     let paths = content.lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
     let paths: Vec<_> = paths.map(str::to_owned).collect();
     let is_elsewhere = |path: &String| is_network(path) || path.starts_with('"');
     if paths.iter().any(is_elsewhere) { Named::Elsewhere } else { Named::Local(paths) }
 }
 
-fn has_no_links(dir: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(dir) else { return false };
-    is_plain_dir(dir) && entries.flatten().all(|e| e.file_type().is_ok_and(|kind| !kind.is_symlink()))
-}
-
 fn has_plain_config(dir: &Path) -> bool {
     ["config", "config.worktree"].iter().map(|name| dir.join(name)).all(|path| {
-        fs::symlink_metadata(&path).is_err()
-            || read_small(&path, CONFIG_MAX_BYTES)
+        local::metadata(&path).is_none()
+            || local::read(&path, CONFIG_MAX_BYTES)
                 .is_some_and(|config| !git::safety::reads_elsewhere(&config))
     })
 }
@@ -99,15 +97,10 @@ fn borrows_nearby(objects: &Path, depth: usize) -> bool {
         Named::Elsewhere => false,
         Named::Local(paths) => {
             depth > 0
-                && paths
-                    .iter()
-                    .map(|path| objects.join(path))
-                    .all(|o| is_plain_dir(&o) && borrows_nearby(&o, depth - 1))
+                && paths.iter().all(|path| {
+                    local::dir_at(objects, path)
+                        .is_some_and(|o| local::has_no_links(&o) && borrows_nearby(&o, depth - 1))
+                })
         }
     }
-}
-
-fn read_small(path: &Path, limit: u64) -> Option<String> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    (meta.is_file() && meta.len() <= limit).then(|| fs::read_to_string(path).ok())?
 }

@@ -250,9 +250,11 @@ fn stopping_ends_everything_git_started() {
     let commit = Operation::Commit { message: "x".into() };
     thread::scope(|scope| {
         let done = scope.spawn(|| git_process::run(dir.path(), true, &commit, &stop));
-        while !dir.path().join("begun").exists() {
+        let started = Instant::now();
+        while !dir.path().join("begun").exists() && started.elapsed() < Duration::from_secs(10) {
             thread::sleep(Duration::from_millis(20));
         }
+        assert!(dir.path().join("begun").exists(), "フックが始まらない");
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(done.join().expect("thread"), Err("Stopped".into()));
     });

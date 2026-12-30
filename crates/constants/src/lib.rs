@@ -92,7 +92,7 @@ pub mod display {
     pub const PROMPT_MARGIN: f32 = 0.1;
     /// モードラインに出すために文字を数える、選択の大きさの上限。
     pub const SELECTION_COUNT_BYTES: usize = 1024 * 1024;
-    /// モードラインに出すフォルダの名前の数。これより深ければ、間を省く。
+    /// 一覧や問いに短く出すフォルダの、名前の数。これより深ければ、間を省く。
     pub const SHORT_DIR_PARTS: usize = 3;
     /// 画面分割の履歴 (winner) の件数。写しは木だけなので軽い。
     pub const WINNER_RING_MAX: usize = 50;

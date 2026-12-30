@@ -136,7 +136,7 @@ fn folder_label(ask: &Ask<'_>) -> String {
 
 fn name_label(ask: &Ask<'_>) -> String {
     let path = path_of(ask.subject).unwrap_or_default();
-    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+    paths::name_of(&path)
 }
 
 /// 選んでいるフォルダの中の名前。絶対パスにして受け取る。
@@ -200,7 +200,7 @@ fn build(e: &mut Editor) -> Page {
     tree.at = None;
     let mut tree = Builder { wanted, page: Page::default(), e };
     for root in roots {
-        let name = root.file_name().unwrap_or(root.as_os_str()).to_string_lossy().into_owned();
+        let name = paths::name_of(&root);
         tree.folder(&root, &name, 0);
     }
     tree.page.or_note("No folder. Press a to add one")

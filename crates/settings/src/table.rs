@@ -62,42 +62,25 @@ const CURSOR_VFX: Kind = Choice {
     commands: Some(("set-cursor-vfx-", "")),
 };
 
-const SHAPES: &[(&str, CursorShape)] =
-    &[("bar", CursorShape::Bar), ("block", CursorShape::Block), ("underline", CursorShape::Underline)];
+/// 決まった値から選ぶ欄。値と、`config.json` での名前を並べる。
+macro_rules! choice {
+    ($field:ident: $($name:literal => $value:expr),+ $(,)?) => {
+        Choice {
+            names: || vec![$($name),+],
+            get: |s| [$(($name, $value)),+].into_iter().find(|(_, v)| *v == s.$field).map_or("", |(name, _)| name),
+            set: |s, name| match name {
+                $($name => s.$field = $value,)+
+                _ => {}
+            },
+            commands: None,
+        }
+    };
+}
 
-const CURSOR_SHAPE: Kind = Choice {
-    names: || SHAPES.iter().map(|(name, _)| *name).collect(),
-    get: |s| SHAPES.iter().find(|(_, shape)| *shape == s.cursor_shape).map_or("", |(name, _)| name),
-    set: |s, name| {
-        let found = SHAPES.iter().find(|(n, _)| *n == name);
-        s.cursor_shape = found.map_or(s.cursor_shape, |(_, shape)| *shape);
-    },
-    commands: None,
-};
-
-const CRT_CHOICES: &[(&str, Crt)] = &[("auto", Crt::Auto), ("on", Crt::On), ("off", Crt::Off)];
-
-const CRT: Kind = Choice {
-    names: || CRT_CHOICES.iter().map(|(name, _)| *name).collect(),
-    get: |s| CRT_CHOICES.iter().find(|(_, c)| *c == s.crt).map_or("", |(name, _)| name),
-    set: |s, name| {
-        let found = CRT_CHOICES.iter().find(|(n, _)| *n == name);
-        s.crt = found.map_or(s.crt, |(_, crt)| *crt);
-    },
-    commands: None,
-};
-
-const INPUT_METHODS: &[(&str, InputMethod)] = &[("os", InputMethod::Os), ("mozc", InputMethod::Mozc)];
-
-const INPUT_METHOD: Kind = Choice {
-    names: || INPUT_METHODS.iter().map(|(name, _)| *name).collect(),
-    get: |s| INPUT_METHODS.iter().find(|(_, m)| *m == s.input_method).map_or("", |(name, _)| name),
-    set: |s, name| {
-        let found = INPUT_METHODS.iter().find(|(n, _)| *n == name);
-        s.input_method = found.map_or(s.input_method, |(_, method)| *method);
-    },
-    commands: None,
-};
+const CURSOR_SHAPE: Kind = choice!(cursor_shape:
+    "bar" => CursorShape::Bar, "block" => CursorShape::Block, "underline" => CursorShape::Underline);
+const CRT: Kind = choice!(crt: "auto" => Crt::Auto, "on" => Crt::On, "off" => Crt::Off);
+const INPUT_METHOD: Kind = choice!(input_method: "os" => InputMethod::Os, "mozc" => InputMethod::Mozc);
 
 #[rustfmt::skip]
 pub const SECTIONS: &[Section] = &[

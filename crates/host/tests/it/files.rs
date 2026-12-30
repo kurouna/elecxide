@@ -123,6 +123,24 @@ fn renaming_moves_but_never_replaces() {
     assert_eq!(rename(&at("A.txt"), &at("sub")), moved(at("sub").join("A.txt")), "フォルダの中へ");
     assert_eq!(rename(&at("none"), &at("new")), Ok(Renamed { path: at("new"), moved: false }));
     assert!(rename(&at("none"), &at("b.txt")).is_err());
+    assert_eq!(rename(&at("sub"), &at("SUB")), moved(at("SUB")), "フォルダの大文字と小文字だけの違い");
+    assert_eq!(fs::read_to_string(at("SUB").join("A.txt")).expect("read"), "a");
+    assert!(rename(&at("SUB"), &at("SUB")).is_err(), "同じ名前");
+}
+
+/// 行き先が、書き方の違う別のものなら、置き換えない。
+#[test]
+fn renaming_to_another_spelling_of_the_target_of_a_link() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (real, link) = (dir.path().join("real"), dir.path().join("link"));
+    fs::create_dir(&real).expect("mkdir");
+    crate::repository::link_folder(&link, &real);
+    let other = dir.path().join("REAL");
+    if other.exists() {
+        // フォルダの中へ移す。リンクが `real` に置き換わることはない
+        assert_eq!(rename(&link, &other), Ok(Renamed { path: other.join("link"), moved: true }));
+        assert!(fs::symlink_metadata(&real).expect("metadata").is_dir());
+    }
 }
 
 #[test]
@@ -155,6 +173,8 @@ fn renaming_a_link_does_not_replace_its_target() {
         return;
     }
     assert!(rename(&link, &file).is_err());
+    let other = dir.path().join("A.txt");
+    assert!(!other.exists() || rename(&link, &other).is_err(), "大文字と小文字だけの違い");
     assert_eq!(fs::read_to_string(&file).expect("read"), "a");
     assert!(fs::symlink_metadata(&file).expect("metadata").is_file(), "リンクに置き換わらない");
 }

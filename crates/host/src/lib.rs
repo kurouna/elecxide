@@ -8,6 +8,7 @@ pub mod codec;
 mod conversion;
 pub mod files;
 pub mod input_method;
+pub mod local;
 pub mod repository;
 pub mod search;
 mod session;
