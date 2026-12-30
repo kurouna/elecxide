@@ -3,7 +3,7 @@
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH};
 use editor::{
     Action, Axis, Border, Bottom, BufferId, Cursor, CursorShape, Frame, Rect, Row, Segment, TabBar,
-    TextMeasure, WindowFrame, WindowId, grapheme_end,
+    TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
 };
 
 use crate::layout::follow::Place;
@@ -132,7 +132,7 @@ impl Geometry {
         while sides.iter().map(|side| all(side)).sum::<f32>() + gap > line.width - margin * 2.
             && let Some(rank) = sides.iter().flatten().map(|s| s.rank).max().filter(|r| *r > 0)
         {
-            sides.iter_mut().for_each(|side| side.retain(|s| s.rank < rank));
+            sides.iter_mut().for_each(|side| drop_segments(side, rank));
         }
         let [left, right] = sides;
         let mut placed = Vec::new();

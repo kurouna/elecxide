@@ -243,4 +243,9 @@ fn joints_are_dropped_with_the_parts_before_them() {
     assert_eq!(shown(w), ["--", " ", "UTF-8", ":LF", " | Text", " | L:0 C:??"]);
     w.rect.width = 30.;
     assert_eq!(shown(w), ["--", " ", "Text", " | L:0 C:??"]);
+    // パスを省いても、名前は状態から離れている
+    (w.mode_line.name, w.mode_line.dir) = ("a.rs".into(), "~/some/where/".into());
+    assert_eq!(shown(w)[..2], ["--", " a.rs"]);
+    w.rect.width = 80.;
+    assert_eq!(shown(w)[..3], ["--", " ~/some/where/", "a.rs"]);
 }

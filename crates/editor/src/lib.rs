@@ -18,7 +18,7 @@ pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY};
 pub use display::blocks::{BlockRow, Side};
 pub use display::frame::{Bottom, Cursor, Frame, Label, Popup, Row, Tab, TabBar, WindowFrame};
-pub use display::mode_line::{ModeLine, Segment, Selected, Tone};
+pub use display::mode_line::{ModeLine, Segment, Selected, Tone, drop_segments};
 pub use editor::{Block, Editor};
 pub use event::{
     Action, DirEntry, Effect, FileList, FileMatches, FileState, GrepQuery, Handled, HostEvent, Input,

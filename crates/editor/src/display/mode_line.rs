@@ -56,6 +56,21 @@ impl Segment {
     }
 }
 
+/// 狭いときに、`rank` 以上のものを省く。
+///
+/// 間に文字を置かずにつないであるもの (フォルダと名前) は、前が消えると、その前の文字を引き継ぐ。
+pub fn drop_segments(side: &mut Vec<Segment>, rank: u8) {
+    let mut left = None;
+    side.retain_mut(|segment| {
+        if segment.joint.is_empty() {
+            segment.joint = left.unwrap_or_default();
+        }
+        let is_kept = segment.rank < rank;
+        left = (!is_kept).then_some(segment.joint);
+        is_kept
+    });
+}
+
 /// 選んでいる量。とても多ければ文字は数えない。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Selected {
