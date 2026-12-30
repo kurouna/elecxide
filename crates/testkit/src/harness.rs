@@ -41,6 +41,8 @@ pub struct Harness {
     /// 読めないファイルと、書き込めないファイル。
     pub unreadable: BTreeSet<PathBuf>,
     pub locked: BTreeSet<PathBuf>,
+    /// 立てている間、どの保存も失敗する。
+    pub is_disk_full: bool,
     clock: u64,
 }
 
@@ -77,6 +79,7 @@ impl Harness {
             git_wrote: Vec::new(),
             unreadable: BTreeSet::new(),
             locked: BTreeSet::new(),
+            is_disk_full: false,
             clock: 0,
         }
     }

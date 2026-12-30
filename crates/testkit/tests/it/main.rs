@@ -1,7 +1,11 @@
 //! リポジトリの構成。守る理由は docs/ARCHITECTURE.md の 2 と 9。
 
+mod reading;
+
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use reading::{branches_on_os, code, conditions, dependencies, touches_the_outside, words};
 
 fn sources() -> Vec<(PathBuf, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -31,32 +35,25 @@ fn sources() -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// `needles` のどれかを含むのは、`allowed` のクレートだけ。
-fn only_in(allowed: &[&str], needles: &[&str]) {
+/// `is_found` に当てはまるのは、`allowed` のクレートだけ。
+fn only_in(allowed: &[&str], what: &str, is_found: impl Fn(&str) -> bool) {
     let bad: Vec<_> = sources()
         .into_iter()
         .filter(|(path, _)| !allowed.iter().any(|a| path.starts_with(a)))
-        .filter(|(_, s)| {
-            s.lines()
-                .filter(|l| !l.trim_start().starts_with("//"))
-                .any(|l| needles.iter().any(|n| l.contains(n)))
-        })
+        .filter(|(_, source)| is_found(&code(source)))
         .map(|(path, _)| path)
         .collect();
-    assert!(bad.is_empty(), "{needles:?} は {allowed:?} だけに置く: {bad:?}");
+    assert!(bad.is_empty(), "{what} は {allowed:?} だけに置く: {bad:?}");
 }
 
 #[test]
 fn os_branches_live_in_platform() {
-    only_in(
-        &["platform", "testkit"],
-        &["cfg(windows", "cfg(target_os", "cfg!(windows", "cfg!(target_os", "cfg(unix"],
-    );
+    only_in(&["platform", "testkit"], "OS ごとの分岐", branches_on_os);
 }
 
 #[test]
 fn unsafe_code_lives_in_platform() {
-    only_in(&["platform", "testkit"], &["unsafe {", "unsafe fn", "unsafe extern"]);
+    only_in(&["platform", "testkit"], "unsafe", |code| words(code).any(|word| word == "unsafe"));
 }
 
 /// 作業ツリーに書いてある先を、触ってよいか確かめずに見ない。
@@ -72,20 +69,19 @@ fn what_a_repository_names_is_read_through_one_door() {
 
 #[test]
 fn the_ui_library_is_used_only_by_the_ui() {
-    only_in(&["ui-gpui", "app"], &["gpui::", "use gpui"]);
+    only_in(&["ui-gpui", "app"], "gpui", |code| words(code).any(|word| word == "gpui"));
 }
 
 #[test]
 fn the_editor_does_not_touch_the_outside_world() {
-    only_in(
-        &["platform", "host", "ui-gpui", "app", "testkit"],
-        &["std::fs", "std::process", "std::thread", "std::net", "Instant::now", "SystemTime::now"],
-    );
+    only_in(&["platform", "host", "ui-gpui", "app", "testkit"], "外の世界に触るもの", touches_the_outside);
 }
 
 #[test]
 fn tests_are_separated_from_sources() {
-    only_in(&["testkit"], &["#[cfg(test)]", "#[test]"]);
+    let is_test =
+        |code: &str| code.contains("#[test]") || conditions(code).any(|c| words(c).any(|w| w == "test"));
+    only_in(&["testkit"], "試験", is_test);
 }
 
 /// 1 つのファイルの行数の上限。近づいたら、役割ごとに分ける。
@@ -182,10 +178,8 @@ fn crates_depend_in_one_direction() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(manifest) = fs::read_to_string(entry.path().join("Cargo.toml")) else { continue };
         let (_, allowed) = MAY_USE.iter().find(|(n, _)| *n == name).unwrap_or_else(|| panic!("{name}"));
-        let section = manifest.split("\n[").find_map(|s| s.strip_prefix("dependencies]"));
-        let used = section.unwrap_or_default().lines().filter_map(|l| l.split(['.', ' ']).next());
-        for used in used.filter(|u| MAY_USE.iter().any(|(n, _)| n == u)) {
-            assert!(allowed.contains(&used), "{name} から {used} は使わない");
+        for used in dependencies(&manifest).iter().filter(|u| MAY_USE.iter().any(|(n, _)| n == u)) {
+            assert!(allowed.contains(&&**used), "{name} から {used} は使わない");
         }
         found += 1;
     }
