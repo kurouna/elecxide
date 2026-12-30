@@ -41,8 +41,11 @@ fn it_rests_lit_after_enough_blinks() {
 fn any_input_lights_it_again() {
     let mut stage = stage("off");
     let later = BLINK_HALF * 2 * BLINK_COUNT + BLINK_HALF;
+    let dark = BLINK_HALF * 3 / 2;
+    stage.show(Some(seen(HOME)), dark);
+    assert!(!is_on(&stage, dark), "裏の返事で描き直しても、点滅は乱れない");
     // 動かなくても、打てば点き直す
-    stage.show(Some(seen(HOME)), later);
+    stage.touch(later);
     assert!(is_on(&stage, later));
     assert_eq!(stage.next(later), Next::After(BLINK_HALF));
 }

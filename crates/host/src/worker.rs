@@ -1,4 +1,7 @@
-//! ファイルの読み書きをする 1 本のスレッド。頼まれた順に行うので、続けての保存が入れ替わらない。
+//! ファイルの読み書き。
+//!
+//! 書く仕事は 1 本の列で順に行うので、続けての保存が入れ替わらない。読む仕事も列に並び、自分より前の書き込みが
+//! 済んだら別のスレッドで走る。だから保存した内容が必ず読め、しかも遅い読み込みが後の保存を待たせない。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,23 +20,10 @@ use crate::store;
 pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
-    Rename {
-        request: Request,
-        from: PathBuf,
-        to: PathBuf,
-    },
+    Rename { request: Request, from: PathBuf, to: PathBuf },
     List(Request, PathBuf),
-    /// 先に頼んだ保存が終わってから始めるために、ここを通す。
-    Start {
-        request: Request,
-        task: Task,
-        stop: Arc<Stop>,
-    },
-    Remember {
-        path: PathBuf,
-        key: &'static str,
-        value: Value,
-    },
+    Start { request: Request, task: Task, stop: Arc<Stop> },
+    Remember { path: PathBuf, key: &'static str, value: Value },
 }
 
 pub(crate) struct Worker {
@@ -62,10 +52,18 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
         let _running: Sender<()> = running;
         for job in inbox {
             let event = match job {
-                Job::Open(request, path) => HostEvent::Opened(request, files::load(&path)),
+                Job::Open(request, path) => {
+                    let load = move || HostEvent::Opened(request, files::load(&path));
+                    read(events.clone(), wake.clone(), load);
+                    continue;
+                }
                 Job::Save(request, save) => HostEvent::Saved(request, files::save(&save)),
                 Job::Rename { request, from, to } => HostEvent::Renamed(request, files::rename(&from, &to)),
-                Job::List(request, dir) => HostEvent::Listed(request, files::list(&dir)),
+                Job::List(request, dir) => {
+                    let list = move || HostEvent::Listed(request, files::list(&dir));
+                    read(events.clone(), wake.clone(), list);
+                    continue;
+                }
                 Job::Start { request, task, stop } => {
                     let (events, wake) = (events.clone(), wake.clone());
                     thread::spawn(move || run_task(request, &task, &stop, &events, &wake));
@@ -83,6 +81,14 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake) -> Worker {
         }
     });
     Worker { jobs: Some(jobs), finished }
+}
+
+fn read(events: Sender<HostEvent>, wake: Wake, work: impl FnOnce() -> HostEvent + Send + 'static) {
+    thread::spawn(move || {
+        // 相手がもういなければ、読む人のいない結果になるだけ
+        let _ = events.send(work());
+        wake();
+    });
 }
 
 fn run_task(request: Request, task: &Task, stop: &Stop, events: &Sender<HostEvent>, wake: &Wake) {

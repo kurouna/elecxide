@@ -160,6 +160,10 @@ impl Editor {
         &self.buffers[self.view().buffer]
     }
 
+    pub fn buffer_of(&self, id: BufferId) -> Option<&Buffer> {
+        self.buffers.get(id)
+    }
+
     pub fn buffers(&self) -> impl Iterator<Item = (BufferId, &Buffer)> {
         self.buffers.iter()
     }

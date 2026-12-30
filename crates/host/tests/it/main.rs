@@ -1,3 +1,4 @@
+mod background;
 mod codec;
 mod files;
 mod input_method;

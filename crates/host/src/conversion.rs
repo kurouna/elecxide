@@ -126,12 +126,12 @@ impl Conversion {
         }
     }
 
-    /// 起動を終えたエンジンを受け取る。
-    pub fn receive(&mut self) -> Said {
-        let State::Starting { started, is_wanted } = &mut self.state else { return Said::default() };
+    /// 起動を終えたエンジンを受け取る。まだなら `None`。
+    pub fn receive(&mut self) -> Option<Said> {
+        let State::Starting { started, is_wanted } = &mut self.state else { return None };
         let started = match started.try_recv() {
             Ok(started) => started,
-            Err(TryRecvError::Empty) => return Said::default(),
+            Err(TryRecvError::Empty) => return None,
             Err(TryRecvError::Disconnected) => Err(io::ErrorKind::BrokenPipe.into()),
         };
         let is_wanted = *is_wanted;
@@ -142,7 +142,7 @@ impl Conversion {
             }
             Err(e) => self.fail(&e),
         };
-        if is_wanted { Said { message: failed.message, ..self.toggle() } } else { failed }
+        Some(if is_wanted { Said { message: failed.message, ..self.toggle() } } else { failed })
     }
 
     /// エンジンの設定が変わっていれば、入れ替える。

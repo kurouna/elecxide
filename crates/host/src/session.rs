@@ -5,9 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::thread;
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, channel};
 
 use editor::{
     Chord, Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Key, Keymaps, QUIT_KEY,
@@ -19,6 +17,7 @@ use crate::conversion::{self, ChooseEngine, Conversion, Said};
 use crate::highlighter::Highlighter;
 use crate::search::Stop;
 use crate::store;
+use crate::timers::Timers;
 use crate::worker::{self, Job, Worker};
 
 /// 裏の仕事が終わったことを UI に知らせる。どのスレッドからも呼ばれる。
@@ -55,10 +54,9 @@ pub struct Session {
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
     held: VecDeque<Held>,
     jobs: Worker,
+    timers: Timers,
     highlighter: Highlighter,
     events: Receiver<HostEvent>,
-    sender: Sender<HostEvent>,
-    wake: Wake,
     requests: Vec<Request>,
     /// 走っている仕事と、それを止める印。
     tasks: Vec<(editor::Request, Arc<Stop>)>,
@@ -102,11 +100,17 @@ impl Session {
         if !problems.is_empty() {
             let _ = sender.send(HostEvent::Message(problems.join("; ")));
         }
+        let (rung, wake_up) = (sender.clone(), wake.clone());
+        let timers = Timers::start(move |request| {
+            let event = HostEvent::Reply { request, reply: Reply::Elapsed, done: true };
+            let is_heard = rung.send(event).is_ok();
+            wake_up();
+            is_heard
+        });
         let mut session = Self {
+            timers,
             jobs: worker::start(sender.clone(), wake.clone()),
             highlighter: Highlighter::start(sender.clone(), wake.clone()),
-            sender,
-            wake,
             editor,
             config_file,
             state_file,
@@ -178,16 +182,21 @@ impl Session {
         self.release(host);
     }
 
-    /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。
-    pub fn poll(&mut self, host: &mut dyn Host) {
-        let said = self.conversion.receive();
-        self.apply(said, host);
+    /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。何も届いていなければ偽を返すので、描き直さなくてよい。
+    pub fn poll(&mut self, host: &mut dyn Host) -> bool {
+        let received = self.conversion.receive();
+        let mut has_news = received.is_some();
+        self.apply(received.unwrap_or_default(), host);
         while let Ok(event) = self.events.try_recv() {
+            has_news = true;
             let _ = self.editor.handle(Input::Host(event), host);
             self.run_effects(host);
         }
-        self.finish(host);
-        self.release(host);
+        if has_news {
+            self.finish(host);
+            self.release(host);
+        }
+        has_news
     }
 
     // --- 待たせる ---
@@ -316,11 +325,12 @@ impl Session {
                 Job::Start { request, task, stop }
             }
             Effect::Cancel(request) => {
+                self.timers.cancel(request);
                 let running = self.tasks.iter().filter(|(r, _)| *r == request);
                 return running.for_each(|(_, stop)| stop.store(true, Relaxed));
             }
             Effect::Timer { request, after } => {
-                return self.start_timer(request, after);
+                return self.timers.set(request, after);
             }
             Effect::Quit => {
                 return self.requests.push(Request::Quit);
@@ -331,15 +341,5 @@ impl Session {
             Effect::ToggleInputMethod => return,
         };
         self.jobs.send(job);
-    }
-
-    fn start_timer(&self, request: editor::Request, after: Duration) {
-        let (sender, wake) = (self.sender.clone(), self.wake.clone());
-        thread::spawn(move || {
-            thread::sleep(after);
-            if sender.send(HostEvent::Reply { request, reply: Reply::Elapsed, done: true }).is_ok() {
-                wake();
-            }
-        });
     }
 }

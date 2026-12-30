@@ -10,7 +10,9 @@ mod highlighter;
 pub mod input_method;
 pub mod search;
 mod session;
+pub mod shelf;
 mod store;
+pub mod timers;
 mod worker;
 
 pub use clock::now;

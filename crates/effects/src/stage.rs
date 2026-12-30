@@ -96,10 +96,18 @@ impl<K: PartialEq + Copy> Stage<K> {
         }
     }
 
-    /// 見え方が変わった。打ったときも、動かなくても呼ぶ。
+    /// 使う人が何かした。カーソルが動かなくても、点いたところから始める。
+    pub fn touch(&mut self, now: Duration) {
+        self.blink.rewind(now);
+    }
+
+    /// 見え方が変わった。動かなくても呼んでよい。カーソルが動いたときだけ、点滅を始めからにする。
     pub fn show(&mut self, seen: Option<Seen<K>>, now: Duration) {
         self.advance(now);
-        self.blink.rewind(now);
+        let look = |s: &Option<Seen<K>>| s.as_ref().map(|s| (s.key, s.caret));
+        if look(&self.seen) != look(&seen) {
+            self.blink.rewind(now);
+        }
         let is_same = matches!((&self.seen, &seen), (Some(old), Some(new)) if old.key == new.key);
         self.seen = seen;
         let Some(Seen { scene, caret, shift, .. }) = self.seen else {

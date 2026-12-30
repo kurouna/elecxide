@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use constants::ui::WINDOW_TITLE;
-use editor::{Frame, Handled, Host, HostEvent, Input, TabBar};
+use editor::{Frame, Handled, HostEvent, Input, TabBar};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt as _;
 use gpui::{
@@ -58,7 +58,7 @@ impl EditorView {
 
         cx.spawn_in(window, async move |this, cx| {
             while woken.next().await.is_some() {
-                let polled = this.update_in(cx, |view, window, cx| view.update(window, cx, Session::poll));
+                let polled = this.update_in(cx, Self::poll);
                 if polled.is_err() {
                     return;
                 }
@@ -104,18 +104,14 @@ impl EditorView {
         Geometry { width, height, line_height: self.metrics.line_height, tab_scroll: self.tab_scroll }
     }
 
-    /// 状態を変えるただ 1 つの道。変えた後の表示を作り、すぐに描かせる。
-    fn update<R>(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        change: impl FnOnce(&mut Session, &mut dyn Host) -> R,
-    ) -> R {
-        let result = change(&mut self.session, &mut UiHost { metrics: &self.metrics, cx });
-        self.changed(window, cx);
-        result
+    /// 裏の仕事の返事を取り込む。
+    fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session.poll(&mut UiHost { metrics: &self.metrics, cx }) {
+            self.changed(window, cx);
+        }
     }
 
+    /// 状態が変わった。今の表示を作り、すぐに描かせる。
     fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for request in self.session.take_requests() {
             match request {
@@ -193,6 +189,7 @@ impl EditorView {
         let handled = self.session.handle(input, &mut UiHost { metrics: &self.metrics, cx });
         // 使わなかったキーの後には文字が続く。描き直しは、その 1 度で済ませる
         if handled == Handled::Yes {
+            self.cursor.update(cx, CursorLayer::touch);
             self.changed(window, cx);
         }
         handled

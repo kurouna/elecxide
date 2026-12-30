@@ -443,3 +443,29 @@ fn instant_engine() -> ChooseEngine {
     go.send(()).expect("go");
     engine
 }
+
+#[test]
+fn colours_come_back_when_turned_on_again() {
+    let mut r = start(&[("a.rs", "fn a() {}\n"), ("config.json", r#"{"fontLockMode": false}"#)], &["a.rs"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.rs");
+    let is_coloured = |s: &Session| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        frame.windows[0].rows[0].spans.iter().any(|(_, f)| *f == Face::Keyword)
+    };
+    assert!(!is_coloured(&r.session));
+    r.session.handle_command("font-lock-mode", &mut r.host);
+    r.until("色分け", is_coloured);
+}
+
+/// 読む仕事は列をふさがないが、前に頼んだ保存は必ず追い越さない。
+#[test]
+fn a_file_opened_right_after_saving_has_the_saved_text() {
+    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    for n in 1..20 {
+        r.keys("x C-x C-s C-x x g y");
+        r.until("読み直し", |s| s.editor().message() == Some("Reverted buffer"));
+        assert_eq!(r.text(), "x".repeat(n) + "a");
+        r.keys("C-a");
+    }
+}

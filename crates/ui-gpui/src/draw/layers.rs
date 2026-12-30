@@ -64,7 +64,12 @@ impl CursorLayer {
         Self { painter, stage: Stage::default(), shown: None, shows_crt: false, start, wake: None }
     }
 
-    /// 状態が変わるたびに呼ぶ。何も変わらなくても、点滅は始めからになる。
+    /// 使う人が何かした。裏の返事では呼ばないので、返事が続いても点滅は乱れない。
+    pub fn touch(&mut self, cx: &mut Context<Self>) {
+        self.stage.touch(cx.background_executor().now() - self.start);
+    }
+
+    /// 状態が変わるたびに呼ぶ。
     pub fn show(&mut self, painter: Painter, settings: &Settings, cx: &mut Context<Self>) {
         let now = cx.background_executor().now() - self.start;
         let old = self.shown.as_ref().map(|(frame, geometry)| Shown { frame, geometry: *geometry });
