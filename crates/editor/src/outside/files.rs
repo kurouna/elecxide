@@ -146,6 +146,7 @@ impl Editor {
     }
 
     pub(crate) fn start_opening(&mut self, plan: OpenPlan) {
+        let plan = OpenPlan { path: paths::clean(&plan.path), ..plan };
         if self.files.opening.is_some() {
             return self.keyboard.steps.push_back(Step::Open(plan));
         }

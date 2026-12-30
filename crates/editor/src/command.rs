@@ -178,6 +178,8 @@ pub struct ArgSpec {
     pub(crate) prepare: Option<fn(&mut Editor) -> Option<Request>>,
     /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
     pub(crate) preview: Option<fn(&mut Editor, &str)>,
+    /// 候補の横に添える、説明と、右端に寄せる文字。見えている候補についてだけ求める。
+    pub(crate) about: Option<fn(&Editor, &str) -> [String; 2]>,
     /// 打つのがこれだけ止まったら確定する。
     pub(crate) pause: Option<Duration>,
 }
@@ -209,6 +211,7 @@ impl ArgSpec {
             needed: |_| true,
             prepare: None,
             preview: None,
+            about: None,
             pause: None,
         }
     }
@@ -235,6 +238,11 @@ impl ArgSpec {
 
     pub(crate) const fn preview(mut self, preview: fn(&mut Editor, &str)) -> Self {
         self.preview = Some(preview);
+        self
+    }
+
+    pub(crate) const fn about(mut self, about: fn(&Editor, &str) -> [String; 2]) -> Self {
+        self.about = Some(about);
         self
     }
 

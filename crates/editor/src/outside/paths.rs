@@ -14,8 +14,13 @@ pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
         Some(rest) if rest.starts_with(is_separator) => env.home.join(rest.trim_start_matches(is_separator)),
         _ => base.join(input),
     };
+    clean(&joined)
+}
+
+/// 区切りを OS のものにそろえ、`.` と `..` を畳む。
+pub(crate) fn clean(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
-    for part in joined.components() {
+    for part in path.components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir if matches!(out.components().next_back(), Some(Component::Normal(_))) => {

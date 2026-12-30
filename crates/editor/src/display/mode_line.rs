@@ -59,6 +59,8 @@ pub struct Selected {
 pub struct ModeLine {
     /// サイドバーなら、出したままにするか。
     pub pinned: Option<bool>,
+    /// 短い文を書く所なら、書き終えるコマンドと、その名前とキー。
+    pub actions: Vec<(&'static str, String)>,
     /// 折り返し方。折り返さなければ `None`。
     pub wrap: Option<&'static str>,
     pub name: String,
@@ -132,6 +134,10 @@ impl ModeLine {
     }
 
     fn right(&self) -> Vec<Segment> {
+        if !self.actions.is_empty() {
+            let segment = |(command, text): &(&'static str, String)| Segment::plain(1, text).runs(command);
+            return self.actions.iter().map(segment).collect();
+        }
         let branch = self.branch.as_ref().map(|b| Segment::plain(3, b).runs("toggle-git-sidebar"));
         let wrap = self.wrap.map(|wrap| {
             let is_word = wrap == WRAPS_WORDS;
@@ -162,6 +168,16 @@ impl std::fmt::Display for Selected {
 }
 
 impl Editor {
+    fn actions_of(&self, buffer: &Buffer) -> Vec<(&'static str, String)> {
+        let Some(layer) = buffer.layer else { return Vec::new() };
+        let keymap = self.keyboard.keymaps.layer(layer);
+        let shown = |(command, label): &(&'static str, &str)| {
+            let key = keymap.keys_of(command).into_iter().next().unwrap_or_default();
+            (*command, format!("{label} {key}"))
+        };
+        buffer.actions.iter().map(shown).collect()
+    }
+
     pub(super) fn mode_line(
         &self,
         window: WindowId,
@@ -197,6 +213,7 @@ impl Editor {
         });
         ModeLine {
             pinned: None,
+            actions: self.actions_of(buffer),
             wrap: rows.screen.wrap.map(|wrap| if wrap == Wrap::Word { WRAPS_WORDS } else { "Wrap" }),
             name: buffer.name.clone(),
             dir: buffer.dir().map(|dir| paths::short(dir, &self.env)).unwrap_or_default(),

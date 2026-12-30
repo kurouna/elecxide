@@ -128,7 +128,7 @@ pub enum Bottom {
         /// `input` の中のカーソル。
         cursor: usize,
         notice: Option<String>,
-        popup: Popup,
+        popup: Box<Popup>,
     },
 }
 
@@ -136,6 +136,8 @@ pub enum Bottom {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Popup {
     pub items: Vec<String>,
+    /// `items` と同じ並びの、説明と、右端に寄せる文字。説明の無い候補では空。
+    pub notes: Vec<[String; 2]>,
     /// `items` の中で選ばれているもの。
     pub selected: Option<usize>,
     pub total: usize,
@@ -147,7 +149,7 @@ impl Popup {
         let total = all.len();
         let page = selected.unwrap_or(0) / CANDIDATE_ROWS * CANDIDATE_ROWS;
         let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
-        Self { items, selected: selected.map(|s| s - page), total }
+        Self { items, notes: Vec::new(), selected: selected.map(|s| s - page), total }
     }
 }
 
@@ -449,12 +451,16 @@ impl Editor {
             let (_, width) = self.field(measure);
             let past = measure.x_at(&input.text, cursor) - width;
             input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
+            let mut popup = Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected);
+            if let Some(about) = mb.spec().about {
+                popup.notes = popup.items.iter().map(|item| about(self, item)).collect();
+            }
             return Bottom::Prompt {
                 label: mb.label.clone(),
                 input,
                 cursor,
                 notice: mb.notice.clone(),
-                popup: Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected),
+                popup: Box::new(popup),
             };
         }
         if let Some(message) = &self.notes.echo {

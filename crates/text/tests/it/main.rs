@@ -12,3 +12,18 @@ mod sentence;
 mod width;
 mod word;
 mod wrap;
+
+#[test]
+fn a_grapheme_is_found_from_any_place_in_it() {
+    let s = "a👨‍👩‍👧e\u{301}\r\nz";
+    let whole: Vec<_> = unicode_segmentation::UnicodeSegmentation::grapheme_indices(s, true).collect();
+    for (start, grapheme) in whole {
+        for at in start..start + grapheme.len() {
+            // 改行は、組む行の中には無い
+            if grapheme != "\r\n" {
+                assert_eq!(text::grapheme_start(s, at), start, "{at}");
+            }
+        }
+    }
+    assert_eq!(text::grapheme_start(s, s.len()), s.len());
+}

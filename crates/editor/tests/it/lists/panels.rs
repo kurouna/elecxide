@@ -26,7 +26,7 @@ fn lines(h: &Harness, title: &str) -> Vec<String> {
 /// 選ばれている行。
 fn line(h: &Harness, title: &str) -> String {
     let w = frame_of(h, title);
-    w.rows[w.cursor.expect("cursor").row].text.clone()
+    w.rows[w.cursor.expect("cursor").row].text.trim().to_owned()
 }
 
 /// 本文のペインのバッファ。
@@ -140,7 +140,8 @@ fn recent_files_are_shown_before_opening() {
     h.open("a.txt", "a|");
     h.open("b.txt", "b|");
     h.keys("C-c c");
-    let names = |h: &Harness| lines(h, "Recent Files").iter().map(|l| l[..5].to_owned()).collect::<Vec<_>>();
+    let names =
+        |h: &Harness| lines(h, "Recent Files").iter().map(|l| l.trim()[..5].to_owned()).collect::<Vec<_>>();
     assert_eq!(names(&h), ["b.txt", "a.txt", "test."]);
     h.keys("j Space");
     assert_eq!((shown(&h), panels(&h)), (vec!["a.txt".into()], vec![("Recent Files".into(), true)]));

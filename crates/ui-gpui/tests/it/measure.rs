@@ -3,6 +3,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use editor::TextMeasure;
 use gpui::{TextSystem, WindowTextSystem, black};
 use settings::Settings;
 use style::Style;
@@ -42,5 +43,28 @@ fn every_row_has_its_letters_on_the_same_line() {
                 }
             }
         }
+    }
+}
+
+/// 右から左へ書く文字の中でも、カーソルは文字の間に来て、押した所の文字を返す。
+#[test]
+fn places_follow_the_shaped_letters() {
+    let m = metrics(&["Consolas"], 20);
+    let line = "abc שלום def";
+    let x = |at: usize| m.x_at(line, at);
+    let word = 4..4 + "שלום".len();
+    assert!(x(word.start) > x(word.start + 2), "右から左へ進む");
+    assert!((x(word.end) - x(word.start)).abs() < 0.01, "語の後の空白は、語の右に描く");
+    for (at, _) in line.char_indices().filter(|(at, _)| *at != word.end) {
+        let is_leftward = word.contains(&at);
+        let inside = x(at) + if is_leftward { -2. } else { 2. };
+        assert_eq!(m.byte_at(line, inside), at);
+    }
+    for joined in ["👨‍👩‍👧‍👦", "🇯🇵", "👍🏽", "e\u{301}"] {
+        let line = format!("{joined}|");
+        let (start, end) = (m.x_at(&line, 0), m.x_at(&line, joined.len()));
+        assert!(start == 0. && end > 0., "{joined}: {end}");
+        assert_eq!(m.byte_at(&line, end / 4.), 0, "{joined}");
+        assert_eq!(m.byte_at(&line, end + 1.), joined.len(), "{joined}");
     }
 }

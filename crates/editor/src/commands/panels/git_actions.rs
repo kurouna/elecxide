@@ -22,6 +22,12 @@ pub(in crate::commands) const DIFF_LAYER: Layer = Layer("git-diff");
 pub(super) const TRUST_COMMAND: &str = "git-trust";
 const DISCARD: &str = "git-discard";
 const MESSAGE: &str = "*Git Commit*";
+/// 説明を書き終えるコマンドと、その名前。
+const FINISH: &[(&str, &str)] = &[
+    ("git-commit-finish", "Commit"),
+    ("git-commit-and-push", "Commit & push"),
+    ("git-commit-cancel", "Cancel"),
+];
 const DIFF: &str = "*Git Diff*";
 
 /// 走っている、保管庫を変える操作。
@@ -83,7 +89,6 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("git-commit", "Write a message and commit every change", INTERNAL, |c| {
         let root = trusted(c)?;
         c.editor.write_message(root);
-        c.echo("Type a message, then C-c C-c to commit, C-c C-p to commit and push, C-c C-k to cancel");
         Ok(())
     })
     .requires(|e| {
@@ -398,7 +403,7 @@ impl Editor {
         let old = self.features.git.message.take().filter(|(_, r)| *r == root).map(|(id, _)| id);
         let id = old.unwrap_or_else(|| {
             let name = self.buffers.unique_name(MESSAGE, None);
-            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, self.env.line_ending))
+            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, self.env.line_ending))
         });
         self.features.git.message = Some((id, root));
         self.visit(id, Pane::Here, None);

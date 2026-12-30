@@ -7,7 +7,7 @@ use editor::{Bottom, Frame, Popup, Rect, Row, TabBar, TextMeasure, Tone, WindowF
 use gpui::{App, Bounds, ContentMask, Hsla, Pixels, ShapedLine, TextAlign, Window, fill, point, px, size};
 use style::{Color, Face, Part, Style, Theme, segments};
 
-use crate::draw::measure::Metrics;
+use crate::draw::measure::{Metrics, places};
 use crate::layout::geometry::Geometry;
 
 #[derive(Clone)]
@@ -192,17 +192,20 @@ impl Painter {
             .map(|(r, style)| (glyphs.to_shown(r.end) - glyphs.to_shown(r.start), *style))
             .collect();
         let shaped = self.metrics.shape(&glyphs.text, &runs, hsla(color));
-        let at = |byte: usize| x + f32::from(shaped.x_for_index(glyphs.to_shown(byte)));
+        // 字を飾るだけの段が多いので、要るときだけ求める
+        let places = std::cell::LazyCell::new(|| places(&shaped));
         for (range, style) in &segments {
             if let Some(background) = style.background {
-                let (left, right) = (at(range.start), at(range.end));
-                window.paint_quad(fill(bounds(self.line(left, y, right - left)), hsla(background)));
+                for (left, right) in places.spans(&(glyphs.to_shown(range.start)..glyphs.to_shown(range.end)))
+                {
+                    window.paint_quad(fill(bounds(self.line(x + left, y, right - left)), hsla(background)));
+                }
             }
         }
         if row.region_continues
             && let Some(background) = self.theme.style(Face::Region).background
         {
-            let newline = self.line(at(row.text.len()), y, self.metrics.x_at("0", 1) / 2.);
+            let newline = self.line(x + f32::from(shaped.width()), y, self.metrics.x_at("0", 1) / 2.);
             window.paint_quad(fill(bounds(newline), hsla(background)));
         }
         self.text(&shaped, x, y, window, cx);
@@ -300,6 +303,11 @@ impl Painter {
     /// `margin` は、端と文字の間。
     fn popup(&self, popup: &Popup, rect: Rect, margin: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
+        let width = |s: &str| self.metrics.x_at(s, s.len());
+        // 説明は、いちばん長い候補の右にそろえる
+        let gap = width("   ");
+        let widest =
+            popup.items.iter().filter(|_| !popup.notes.is_empty()).map(|s| width(s)).fold(0., f32::max);
         window.with_content_mask(Some(ContentMask { bounds: bounds(rect) }), |window| {
             window.paint_quad(
                 fill(bounds(rect), hsla(t.color(Part::PopupBackground)))
@@ -314,6 +322,15 @@ impl Painter {
                     window.paint_quad(fill(bounds(self.line(rect.x, y, rect.width)), hsla(background)));
                 }
                 self.label(item, rect.x + margin, y, t.color(Part::Foreground), window, cx);
+                let Some([about, tail]) = popup.notes.get(i) else { continue };
+                let quiet = t.color(Part::Foreground).faded(QUIET);
+                let right = rect.x + rect.width - margin - width(tail);
+                self.label(tail, right, y, quiet, window, cx);
+                let left = rect.x + margin + widest + gap;
+                let space = Rect { width: (right - gap - left).max(0.), ..self.line(left, y, 0.) };
+                window.with_content_mask(Some(ContentMask { bounds: bounds(space) }), |window| {
+                    self.label(about, left, y, quiet, window, cx);
+                });
             }
         });
     }

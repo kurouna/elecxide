@@ -41,5 +41,5 @@ pub use window::layout::{Axis, Content, Layout, Rect, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 
 pub use outside::paths::is_network;
-pub use text::char_width;
+pub use text::{char_width, grapheme_start};
 pub use transform::DateTime;

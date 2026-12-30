@@ -7,9 +7,14 @@ use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::event::Effect;
 use crate::input::argument::Argument;
+use crate::input::keymap::Layer;
 use crate::model::language::Language;
 
-const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into())];
+const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).about(|e, name| {
+    let doc = e.catalog.get(name).map(|spec| spec.doc.to_owned()).unwrap_or_default();
+    let keys = e.keyboard.keymaps.layer(Layer::GLOBAL).keys_of(name);
+    [doc, keys.into_iter().next().unwrap_or_default()]
+})];
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("execute-extended-command", "Run a command by name", INTERNAL, |c| {

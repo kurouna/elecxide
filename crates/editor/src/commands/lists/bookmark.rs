@@ -10,8 +10,10 @@ use crate::commands::panels::panel::{self, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT};
 use crate::input::completion;
 use crate::input::keymap::Layer;
-use crate::model::listing::{Page, Target};
+use crate::model::listing::{More, Page, Target};
+use crate::outside::environment::Environment;
 use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::paths;
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("file-panel");
@@ -64,7 +66,7 @@ pub(in crate::commands) const BOOKMARKS: PanelSpec = PanelSpec {
     edge: Edge::Left,
     layer: Some(LAYER),
     stamp: |e| vec![e.memory.version],
-    build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)"),
+    build: |e| files(&e.memory.bookmarks, "No bookmarks yet (C-x r m to add one)", &e.env),
     follow: panel::STAYS,
 };
 
@@ -74,19 +76,18 @@ pub(in crate::commands) const RECENT: PanelSpec = PanelSpec {
     edge: Edge::Left,
     layer: Some(LAYER),
     stamp: |e| vec![e.memory.version],
-    build: |e| files(&e.memory.recent, "No recent files"),
+    build: |e| files(&e.memory.recent, "No recent files", &e.env),
     follow: panel::STAYS,
 };
 
-fn files(paths: &[String], none: &str) -> Page {
+fn files(paths: &[String], none: &str, env: &Environment) -> Page {
     let mut page = Page::default();
-    for shown in paths {
-        let path = PathBuf::from(shown);
+    for path in paths.iter().map(PathBuf::from) {
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-        let dir = path.parent().unwrap_or(&path).to_string_lossy();
-        let spans =
-            [(0..name.len(), Face::Function), (name.len()..name.len() + 2 + dir.len(), Face::Comment)];
-        page.line(&format!("{name}  {dir}"), spans, Some(Target::File { path: path.clone(), spot: None }));
+        let text = format!("{name}  {}", paths::short(path.parent().unwrap_or(&path), env));
+        let more = More { hint: paths::abbreviate(&path, env), ..More::default() };
+        let spans = [(name.len()..text.len(), Face::Comment)];
+        page.node(&text, spans, Target::File { path, spot: None }, more);
     }
     page.or_note(none)
 }

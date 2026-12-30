@@ -41,3 +41,17 @@ impl Text {
         }
     }
 }
+
+/// `at` を含む書記素の始まり。
+pub fn grapheme_start(s: &str, at: usize) -> usize {
+    let at = s.floor_char_boundary(at);
+    if s.as_bytes().get(at.saturating_sub(1)..at + 1).is_none_or(|pair| pair.is_ascii()) {
+        return at;
+    }
+    let mut cursor = GraphemeCursor::new(at, s.len(), true);
+    // 文字列の全体を渡しているので、続きを求められることはない
+    match cursor.is_boundary(s, 0) {
+        Ok(false) => cursor.prev_boundary(s, 0).ok().flatten().unwrap_or(at),
+        _ => at,
+    }
+}

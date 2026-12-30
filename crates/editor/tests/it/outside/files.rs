@@ -421,3 +421,15 @@ fn undo_of_all_buffers_stays_within_the_limit() {
     h.keys("C-x b Enter");
     assert_eq!(h.editor.buffer().undo_steps(), 0, "しばらく使っていない方から忘れる");
 }
+
+/// 渡され方が違っても、同じファイルは 1 つのバッファになり、同じ書き方で見せる。
+#[test]
+fn a_path_is_written_one_way() {
+    let mut h = Harness::new("|test");
+    h.open("a.txt", "a|");
+    let window = h.window();
+    let odd = std::path::PathBuf::from(format!("{}/x/../a.txt", root().display()));
+    let _ = h.send(Input::Drop { window: Some(window), paths: vec![odd] });
+    assert_eq!(h.editor.buffer().path, Some(root().join("a.txt")));
+    assert_eq!(h.editor.buffers().filter(|(_, b)| b.name.starts_with("a.txt")).count(), 1);
+}

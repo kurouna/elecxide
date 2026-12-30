@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use constants::ui::{ADVANCE_CACHE_MAX, LINE_HEIGHT};
-use editor::{DateTime, Host, TextMeasure};
+use editor::{DateTime, Host, TextMeasure, grapheme_start};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, TextRun,
     UnderlineStyle, WindowTextSystem, black, font, px,
@@ -12,6 +12,7 @@ use settings::Settings;
 use style::Style;
 
 use crate::layout::glyphs::Glyphs;
+use crate::layout::places::Places;
 
 /// 文字の組み方と、その実測。
 #[derive(Clone)]
@@ -45,6 +46,14 @@ fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
 fn natural_baseline(shaped: &ShapedLine, line_height: f32) -> f32 {
     let (ascent, descent) = (f32::from(shaped.ascent), f32::from(shaped.descent));
     (line_height - ascent - descent) / 2. + ascent
+}
+
+/// 組んだ段の、文字の位置。gpui の `x_for_index` は、右から左へ書く文字の位置を間違える。
+pub fn places(shaped: &ShapedLine) -> Places {
+    let glyphs = shaped.runs.iter().flat_map(|run| run.glyphs.iter());
+    // 結合した絵文字などは、書体によっては何枚かの絵で描かれる
+    let glyphs = glyphs.map(|g| (grapheme_start(&shaped.text, g.index), g.position.x.into()));
+    Places::new(shaped.len(), shaped.width().into(), glyphs)
 }
 
 impl Metrics {
@@ -144,12 +153,12 @@ impl Metrics {
 impl TextMeasure for Metrics {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
         let glyphs = self.glyphs(line);
-        self.plain(&glyphs).x_for_index(glyphs.to_shown(byte)).into()
+        places(&self.plain(&glyphs)).x_at(glyphs.to_shown(byte))
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {
         let glyphs = self.glyphs(line);
-        match self.plain(&glyphs).index_for_x(px(x.max(0.))) {
+        match places(&self.plain(&glyphs)).at_x(x.max(0.)) {
             Some(shown) => glyphs.to_source(shown),
             None => line.len(),
         }

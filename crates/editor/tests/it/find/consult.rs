@@ -9,7 +9,7 @@ const SOURCE: &str = "alpha beta\n\n  \nBeta gamma|\n日本 beta alpha\nend";
 
 fn popup(h: &Harness) -> Popup {
     match h.frame().bottom {
-        Bottom::Prompt { popup, .. } => popup,
+        Bottom::Prompt { popup, .. } => *popup,
         other => panic!("{other:?}"),
     }
 }

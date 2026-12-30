@@ -101,6 +101,8 @@ pub struct Buffer {
     pub last_point: usize,
     /// このバッファだけのキー。
     pub(crate) layer: Option<Layer>,
+    /// 書き終えるコマンドと、その名前。短い文を書く所だけが持つ。
+    pub(crate) actions: &'static [(&'static str, &'static str)],
     /// 一覧なら、行ごとの行き先。
     pub(crate) listing: Option<Listing>,
     pub(crate) highlights: Highlights,
@@ -142,6 +144,7 @@ impl Buffer {
             fonts: Vec::new(),
             last_point: 0,
             layer: None,
+            actions: &[],
             listing: None,
             highlights: Highlights::default(),
             protected: Vec::new(),
@@ -174,9 +177,14 @@ impl Buffer {
     }
 
     /// ファイルにはしない、短い文を書く所。`layer` は、書き終えるためのキー。
-    pub(crate) fn note(name: String, layer: Layer, line_ending: LineEnding) -> Self {
+    pub(crate) fn note(
+        name: String,
+        layer: Layer,
+        actions: &'static [(&'static str, &'static str)],
+        line_ending: LineEnding,
+    ) -> Self {
         let buffer = Self::new(name, String::new(), UTF8.into(), line_ending);
-        Self { kind: BufferKind::Note, layer: Some(layer), ..buffer }
+        Self { kind: BufferKind::Note, layer: Some(layer), actions, ..buffer }
     }
 
     /// サイドバーの中身。
@@ -218,6 +226,7 @@ impl Buffer {
         if self.layer.take().is_some() {
             // 一覧を書き出したら、ふつうに編集できるファイルになる
             (self.listing, self.read_only, self.truncate_lines) = (None, false, None);
+            self.actions = &[];
         }
         self.kind = BufferKind::File;
         self.path = Some(path);

@@ -340,7 +340,7 @@ fn what_was_learned_is_there_next_time() {
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
     assert_eq!(r.session.editor().view().cursor(), 5);
     r.keys("C-c b");
-    assert!(r.text().starts_with("a.txt  "), "{}", r.text());
+    assert!(r.text().starts_with("  a.txt  "), "{}", r.text());
 }
 
 #[test]

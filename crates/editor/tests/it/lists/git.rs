@@ -151,6 +151,13 @@ fn a_message_is_written_in_a_buffer() {
     h.keys("c");
     assert_eq!(buffer_name(&h), "*Git Commit*");
     assert!(h.editor.accepts_text());
+    let actions = h.frame().windows[0].mode_line.actions.clone();
+    let expected = [
+        ("git-commit-finish", "Commit C-c C-c"),
+        ("git-commit-and-push", "Commit & push C-c C-p"),
+        ("git-commit-cancel", "Cancel C-c C-k"),
+    ];
+    assert_eq!(actions, expected.map(|(command, text)| (command, text.to_owned())));
     h.keys("C-c C-c");
     assert_eq!(bottom(&h), "Type a message first");
     h.type_text("feat: 三");

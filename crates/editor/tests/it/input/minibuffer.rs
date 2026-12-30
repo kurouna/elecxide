@@ -7,7 +7,7 @@ const COMMANDS: &[&str] = &["find-file", "find-file-read-only", "kill-buffer", "
 
 fn popup(h: &Harness) -> Popup {
     match h.frame().bottom {
-        Bottom::Prompt { popup, .. } => popup,
+        Bottom::Prompt { popup, .. } => *popup,
         Bottom::Echo(e) => panic!("not prompting: {e}"),
     }
 }
@@ -130,4 +130,15 @@ fn a_network_path_is_not_listed_on_its_own() {
     h.hold = true;
     h.type_text(r"\\server\share\x");
     assert!(h.held.iter().all(|e| !format!("{e:?}").contains("server")), "{:?}", h.held);
+}
+
+#[test]
+fn commands_are_offered_with_what_they_do() {
+    let mut h = Harness::new("|a");
+    h.keys("M-x");
+    h.type_text("save-buffer");
+    let p = popup(&h);
+    let at = p.items.iter().position(|item| item == "save-buffer").expect("save-buffer");
+    assert_eq!(p.notes.len(), p.items.len());
+    assert_eq!(p.notes[at], ["Save the current buffer", "C-x C-s"]);
 }
