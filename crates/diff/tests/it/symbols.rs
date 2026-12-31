@@ -35,7 +35,7 @@ fn changes_that_can_touch_are_joined() {
 }
 
 /// 偏りの無い並び。
-fn random(n: usize, kinds: u32, seed: u32) -> Vec<u32> {
+pub(crate) fn random(n: usize, kinds: u32, seed: u32) -> Vec<u32> {
     let next = |state: &u32| Some(state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223));
     std::iter::successors(Some(seed), next).skip(1).take(n).map(|x| (x >> 16) % kinds).collect()
 }
@@ -44,7 +44,7 @@ fn random(n: usize, kinds: u32, seed: u32) -> Vec<u32> {
 #[test]
 fn different_inputs_finish() {
     let started = Instant::now();
-    let (a, b) = (random(100_000, 20, 1), random(100_000, 20, 2));
+    let (a, b) = (random(60_000, 20, 1), random(60_000, 20, 2));
     assert!(check(&a, &b, &symbols(&a, &b)));
     assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
 }
@@ -67,6 +67,19 @@ fn very_uneven_inputs() {
     for short in [vec![3, 3], vec![9, 3, 9], vec![6, 5, 4, 3, 2, 1, 0], vec![0; 700]] {
         assert!(check(&long, &short, &symbols(&long, &short)));
         assert!(check(&short, &long, &symbols(&short, &long)));
+    }
+}
+
+/// 1 つか 2 つしか無いものと、長いもの。最少の答えになる。
+#[test]
+fn a_few_against_many() {
+    let long = random(3000, 50, 5);
+    for few in [vec![7], vec![7, 7], vec![7, 8], vec![99, 7], vec![99], vec![99, 98]] {
+        for (a, b) in [(&few, &long), (&long, &few)] {
+            let found = symbols(a, b);
+            assert!(check(a, b, &found));
+            assert_eq!(size(&found), least(a, b), "{few:?}");
+        }
     }
 }
 

@@ -23,6 +23,7 @@ pub fn lines(old: &[&str], new: &[&str]) -> Vec<Change> {
 /// どちらも、元と新しいものの順。直す前と後で、行の数は同じであること。
 pub fn lines_shown_as(keys: [&[&str]; 2], shown: [&[&str]; 2]) -> Vec<Change> {
     let [old, new] = keys;
+    assert_eq!([old.len(), new.len()], shown.map(<[_]>::len), "直す前と後で、行の数が違う");
     // たいていの書き換えは、行に番号を付けるまでもなく求まる
     let runs =
         myers::matches_within(old, new, myers::NEAR_STEPS).unwrap_or_else(|| numbers::matches(old, new));

@@ -4,7 +4,8 @@
 //! 斜めの線 `k` は、横 - 縦が `k` の所。`reach[k]` は、その線の上でいちばん先まで進んだ所の横の位置。
 //!
 //! 論文に無い工夫:
-//! - 1 度の探索の手間に上限を付ける。届いたら、`matches_within` はあきらめ、`matches` はいちばん進んだ所で分ける。
+//! - 1 度の探索の手間に上限を付ける。届いたら、`matches_within` はあきらめ、`matches` は、両側から
+//!   いちばん進んだ所で 3 つに分ける。
 //!   分けたときだけ、違う所が最少とは限らなくなる。
 //! - 升目の端に着いた線の外側は、もう先へ進めないので調べない。
 
@@ -13,8 +14,9 @@ use crate::Run;
 /// 1 度の探索で、書き換えてみる回数と、同じものをたどる回数の、それぞれの上限。
 /// 長さの和が 8,000 までなら、どれほど違っても届かないので、答えは最少になる。
 const WORK: usize = 1 << 25;
-/// 最少の答えを求めてみるときに、長くても片側からこれだけは書き換えてみる。あきらめるまで 30 ms ほど。
-const HOPEFUL_STEPS: usize = 3000;
+/// 最少の答えを求めてみるときに、長くても片側からこれだけは書き換えてみる。目印になる行が無くても、これより短いかたまりが
+/// 動いただけなら、最少の答えになる。あきらめるまで 10 ms ほど。
+const HOPEFUL_STEPS: usize = 1500;
 /// 違いが少ないと見て試すときの、片側から書き換える回数の上限。
 pub(crate) const NEAR_STEPS: usize = 32;
 /// 分けながら比べるときに、長くても片側からこれだけは書き換えてみる。
@@ -110,7 +112,15 @@ impl Search {
         while let Some(rest) = trimmed(a, b, at, found) {
             (a, b, at) = rest;
             // 両端が違い、どちらも空でないので、書き換えは 2 回以上。だから、どちらの側も元より小さくなる
-            let (Ok((x, y)) | Err((x, y))) = self.split(a, b);
+            let (x, y) = match self.split(a, b) {
+                Ok(met) => met,
+                Err(Cut { from_head: (x, y), from_tail: (u, v) }) => {
+                    // 両側とも、進んだ分はもう探してある。間だけを、もう一度探す
+                    self.solve(&a[u..], &b[v..], (at.0 + u, at.1 + v), found);
+                    (a, b) = (&a[..u], &b[..v]);
+                    (x, y)
+                }
+            };
             let (left, right) = ((&a[..x], &b[..y]), (&a[x..], &b[y..]));
             let middle = (at.0 + x, at.1 + y);
             // 小さい方だけを再帰にすれば、深さは長さの対数で済む
@@ -126,8 +136,9 @@ impl Search {
         }
     }
 
-    /// 書き換えのいちばん少ない道が通る所。上限までに見つからなければ、`Err` で、いちばん進んだ所。
-    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Result<(usize, usize), (usize, usize)> {
+    /// 書き換えのいちばん少ない道が通る所。上限までに見つからなければ、`Err` で、両側のいちばん進んだ所。
+    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Result<(usize, usize), Cut> {
+        assert!(a.len().max(b.len()) < i32::MAX as usize, "長すぎる");
         let size = (a.len(), b.len());
         let (n, delta) = (a.len() as isize, a.len() as isize - b.len() as isize);
         let steps = self.steps.min(size.0.midpoint(size.1) + 1);
@@ -154,14 +165,28 @@ impl Search {
             }
         }
         let [(x, y), (u, v)] = [forward, backward].map(|front| front.farthest(reached));
-        Err(if x + y >= u + v { (x, y) } else { (size.0 - u, size.1 - v) })
+        let (from_head, from_tail) = ((x, y), (size.0 - u, size.1 - v));
+        // 行き違ったら、よく進んだ方だけを使う
+        Err(if x <= from_tail.0 && y <= from_tail.1 {
+            Cut { from_head, from_tail }
+        } else if x + y >= u + v {
+            Cut { from_head, from_tail: from_head }
+        } else {
+            Cut { from_head: from_tail, from_tail }
+        })
     }
+}
+
+/// 出会う前に打ち切ったときの、両側の道の先。`from_head` は、どちらの並びでも `from_tail` を越えない。
+struct Cut {
+    from_head: (usize, usize),
+    from_tail: (usize, usize),
 }
 
 /// 片側から伸ばした道の先。
 #[derive(Default)]
 struct Front {
-    reach: Vec<isize>,
+    reach: Vec<i32>,
     /// `reach` の中の、線 0 の位置。
     center: isize,
     /// まだ先へ進める線。
@@ -173,7 +198,7 @@ struct Front {
 
 impl Front {
     /// 着いていない線。
-    const NOWHERE: isize = -1;
+    const NOWHERE: i32 = -1;
 
     fn clear(&mut self, steps: usize) {
         if self.reach.len() < 2 * steps + 3 {
@@ -189,7 +214,7 @@ impl Front {
 
     /// `d` 回までの書き換えで、線 `k` の上を進んだ所。
     fn reach(&self, k: isize, d: isize) -> isize {
-        if k.abs() <= d { self.reach[self.at(k)] } else { Self::NOWHERE }
+        (if k.abs() <= d { self.reach[self.at(k)] } else { Self::NOWHERE }) as isize
     }
 
     /// `d` 回目の書き換えをし、同じ所を進む。相手の道と出会ったら、その所を返す。
@@ -218,7 +243,7 @@ impl Front {
             let len = same(x, y);
             self.followed += len;
             let (x, y) = (x + len, y + len);
-            (*here, before) = (x as isize, *after);
+            (*here, before) = (x as i32, *after);
             if meets(k, x as isize) {
                 return Some((x, y));
             }
@@ -235,7 +260,7 @@ impl Front {
 
     /// `d` 回までで、いちばん進んだ所。同じだけ進んだなら、片側だけを読み飛ばしていない方。
     fn farthest(&self, d: isize) -> (usize, usize) {
-        let reached = (-d..=d).map(|k| (self.reach(k, d), k)).filter(|(x, _)| *x != Self::NOWHERE);
+        let reached = (-d..=d).map(|k| (self.reach(k, d), k)).filter(|(x, _)| *x != Self::NOWHERE as isize);
         let (x, k) = reached.max_by_key(|(x, k)| (2 * x - k, -k.abs())).unwrap_or_default();
         (x as usize, (x - k) as usize)
     }

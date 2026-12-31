@@ -6,6 +6,8 @@ pub const APP_NAME: &str = "gpuixzy";
 
 /// 本文の木。
 pub mod text {
+    /// 違いを行ごとに求める行の数の、両側を合わせた上限。1 行ごとに数十バイトを使うので、改行ばかりの大きな本文では求めない。
+    pub const MAX_DIFFERENCE_LINES: usize = 4_000_000;
     /// 1 つの piece の最大のバイト数。行の位置はこの範囲を数えて求めるので、大きいほど木が小さく、行の検索が遅い。
     pub const MAX_PIECE_BYTES: usize = 16 * 1024;
     /// 編集した所の前後の piece を、合わせてこのバイト数以下なら 1 つにまとめる。続けて打っても木が太らない。
@@ -357,6 +359,8 @@ pub mod files {
         "iso-2022-jp",
         "windows-1252",
     ];
+    /// 1 つのパスでたどるリンクの数。輪になっていれば、どこにも着かない。
+    pub const MAX_LINKS: usize = 16;
 }
 
 /// git。
@@ -475,16 +479,24 @@ pub mod plugin {
     pub const MAX_DOC: usize = 200;
     /// 知らせと誤りの文字数。残りは切る。
     pub const MAX_MESSAGE: usize = 500;
+    /// 読めなかったわけの行数と、欲しがったものを挙げる数。
+    pub const MAX_ERROR_LINES: usize = 20;
+    pub const MAX_NAMED_IMPORTS: usize = 5;
     /// 渡せる本文の大きさ。
     pub const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
     /// 返せる JSON の大きさと、その中の値の数。値は 1 つで、書かれた文字の何十倍ものメモリを使う。
     pub const MAX_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+    /// 名乗りの JSON の大きさ。コマンドを `MAX_COMMANDS` まで並べても収まる。
+    pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
     pub const MAX_OUTPUT_VALUES: usize = 200_000;
     /// 動いている間に使えるメモリと、表の項目の数。
     pub const MAX_MEMORY_BYTES: usize = 256 * 1024 * 1024;
     pub const MAX_TABLE_ELEMENTS: usize = 100_000;
+    pub const MAX_TABLES: usize = 8;
     /// 機械語に直すのと、名乗るのを待つ時間。
     pub const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
+    /// 時間が過ぎて置いていった、まだ機械語に直しているものの数の上限。1 つがスレッド 1 本とメモリを使い続ける。
+    pub const MAX_LEFT_BEHIND: usize = 4;
     pub const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(3);
     /// 1 回の実行を待つ時間 (秒) の既定と上限。
     pub const TIMEOUT: usize = 5;
@@ -617,6 +629,8 @@ pub mod translate {
     pub const PER_GIGABYTE: Duration = Duration::from_secs(60);
     /// 訳している間に、これだけ何も届かなければ、止まったとみなす。大きいモデルでは、`PER_GIGABYTE` の方が長くなる。
     pub const STALL: Duration = Duration::from_secs(60);
+    /// 引き受けないまま終わったエンジンの仕事に、頼み直す回数。
+    pub const RESENDS: usize = 1;
     /// 使えるようになったかを尋ねる間隔と、すぐ答えるはずの問いを待つ時間。
     pub const POLL: Duration = Duration::from_millis(250);
     pub const CALL_TIMEOUT: Duration = Duration::from_secs(5);
@@ -627,6 +641,8 @@ pub mod translate {
 
     /// 返事の頭と全体の、大きさの上限。
     pub const HEAD_BYTES: usize = 64 * 1024;
+    /// 流れてくる答えの、1 行の大きさの上限。
+    pub const LINE_BYTES: usize = 1024 * 1024;
     pub const ANSWER_BYTES: usize = 32 * 1024 * 1024;
     /// 設定のファイルは、これより大きければ読まない。
     pub const SETTINGS_BYTES: u64 = 4 * 1024 * 1024;

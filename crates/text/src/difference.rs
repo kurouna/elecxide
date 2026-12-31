@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use constants::text::MAX_DIFFERENCE_LINES;
+
 use crate::Text;
 
 /// 書き換える 1 か所。`old` は今の本文、`new` は新しい内容での範囲。
@@ -21,10 +23,14 @@ impl Text {
         }
         let head = self.line_start(self.line_of(head));
         let tail = self.same_tail(new, self.len().min(new.len()) - head);
-        let tail = self.len() - self.next_line_start(self.len() - tail);
-        let old = self.slice(head..self.len() - tail);
-        let [old, new] =
-            [&*old, &new[head..new.len() - tail]].map(|s| s.split_inclusive('\n').collect::<Vec<_>>());
+        let tail = self.whole_lines(new, tail);
+        let whole = Difference { old: head..self.len() - tail, new: head..new.len() - tail };
+        let added = new.as_bytes()[whole.new.clone()].iter().filter(|byte| **byte == b'\n').count();
+        if self.line_of(whole.old.end) - self.line_of(head) + added > MAX_DIFFERENCE_LINES {
+            return vec![whole];
+        }
+        let old = self.slice(whole.old);
+        let [old, new] = [&*old, &new[whole.new]].map(|s| s.split_inclusive('\n').collect::<Vec<_>>());
         let [a, b] = [starts(&old, head), starts(&new, head)];
         let range = |starts: &[usize], r: Range<usize>| starts[r.start]..starts[r.end];
         let changes = diff::lines(&old, &new).into_iter();
@@ -60,13 +66,16 @@ impl Text {
         same
     }
 
-    /// `at` が行頭ならそのまま、途中なら次の行の頭。最後の行なら終わり。
-    fn next_line_start(&self, at: usize) -> usize {
+    /// 後ろの同じ `tail` バイトのうち、どちらの側でも行頭から始まる分。
+    fn whole_lines(&self, new: &str, tail: usize) -> usize {
+        let at = self.len() - tail;
         let line = self.line_of(at);
-        if self.line_start(line) == at {
-            return at;
+        let is_start = new.len() == tail || new.as_bytes()[new.len() - tail - 1] == b'\n';
+        if is_start && self.line_start(line) == at {
+            return tail;
         }
-        if line + 1 < self.line_count() { self.line_start(line + 1) } else { self.len() }
+        // 次の改行は同じ所の中なので、そこからは、どちらの側でも行頭
+        if line + 1 < self.line_count() { self.len() - self.line_start(line + 1) } else { 0 }
     }
 }
 

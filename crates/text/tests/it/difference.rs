@@ -1,5 +1,6 @@
 //! 読み直したときに書き換える所。
 
+use constants::text::MAX_DIFFERENCE_LINES;
 use proptest::prelude::*;
 use text::{Difference, Text};
 
@@ -9,6 +10,30 @@ fn separate_changes_stay_separate() {
     let found = text.difference("new\na\nb\nc\nD\n");
     assert_eq!(found, [Difference { old: 0..0, new: 0..4 }, Difference { old: 6..8, new: 10..12 }]);
     assert_eq!(text.difference("a\nb\nc\nd\n"), []);
+}
+
+/// 変わった行は、行の頭から丸ごと返す。後ろが同じでも、行の途中では切らない。
+#[test]
+fn a_changed_line_is_whole() {
+    let of = |old: &str, new: &str| Text::from(old).difference(new);
+    let one = |old, new| vec![Difference { old, new }];
+    assert_eq!(of("a\nb", "a\nxb"), one(2..3, 2..4));
+    assert_eq!(of("a\nxb", "a\nb"), one(2..4, 2..3));
+    assert_eq!(of("b\nc", "xb\nc"), one(0..2, 0..3));
+    assert_eq!(of("a\nb\nc\n", "a\nxb\nc\n"), one(2..4, 2..5));
+    // 1 文字の終わりのバイトだけが同じ
+    assert_eq!(of("a\nあ", "a\nも"), one(2..5, 2..5));
+    assert_eq!(of("", "a"), one(0..0, 0..1));
+    assert_eq!(of("a", ""), one(0..1, 0..0));
+}
+
+/// 改行ばかりの大きな本文では、行ごとには比べない。前と後ろの同じ所は除く。
+#[test]
+fn too_many_lines_are_one_change() {
+    let part = |c: &str| format!("{c}\n").repeat(MAX_DIFFERENCE_LINES / 2 + 1);
+    let (old, new) = (format!("top\n{}end\n", part("a")), format!("top\n{}end\n", part("b")));
+    let changed = 4..old.len() - 4;
+    assert_eq!(Text::from(&*old).difference(&new), [Difference { old: changed.clone(), new: changed }]);
 }
 
 /// 前の同じ所と後ろの同じ所が重なるほど、よく似ていても、端を越えない。
@@ -60,6 +85,11 @@ proptest! {
         for new in [new.clone(), format!("{old}{new}"), format!("{new}{old}"), old.replacen('a', &new, 1)] {
             let changes = text.difference(&new);
             prop_assert_eq!(changes.is_empty(), old == new);
+            for Difference { old: a, new: b } in &changes {
+                for (s, at) in [(&old, a.start), (&old, a.end), (&new, b.start), (&new, b.end)] {
+                    prop_assert!(at == 0 || at == s.len() || s[..at].ends_with('\n'), "{at} {changes:?}");
+                }
+            }
             let edits: Vec<_> = changes.into_iter().map(|c| (c.old, &new[c.new])).collect();
             let mut made = text.clone();
             made.edit(&edits);

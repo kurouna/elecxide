@@ -1,8 +1,10 @@
 use std::ops::Range;
+use std::time::{Duration, Instant};
 
 use diff::{Change, lines, lines_shown_as};
 use proptest::prelude::*;
 
+use crate::symbols::random;
 use crate::{change, check, least, size};
 
 fn of(old: &str, new: &str) -> Vec<Change> {
@@ -194,6 +196,109 @@ fn what_is_between_landmarks_is_compared() {
     assert_eq!(size(&found), 6000 * 2, "名前の行だけが違う");
 }
 
+/// 番号の付け方は毎回変わるが、答えは変わらない。
+#[test]
+fn the_answer_does_not_depend_on_luck() {
+    let (a, b) = (mixed(3000, 300, 1), mixed(3000, 300, 2));
+    let [a, b] = [&a, &b].map(|lines| borrowed(lines));
+    let first = lines(&a, &b);
+    assert!(first.len() > 100);
+    assert!((0..5).all(|_| lines(&a, &b) == first));
+}
+
+/// 同じ行がほどほどにある大きなファイルどうし。目印が無いので、分けながら比べる。
+#[test]
+fn large_unlike_files_finish() {
+    let (a, b) = (mixed(50_000, 2000, 1), mixed(50_000, 2000, 2));
+    let [a, b] = [&a, &b].map(|lines| borrowed(lines));
+    let started = Instant::now();
+    let [there, back] = [(&a, &b), (&b, &a)].map(|(a, b)| {
+        let found = lines(a, b);
+        assert!(check(a, b, &found));
+        size(&found)
+    });
+    assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
+    assert!(there < 98_000 && there.abs_diff(back) * 100 < there, "向きで大きくは違わない: {there} {back}");
+    let other: Vec<_> = (0..50_000).map(|i| format!("other {i}")).collect();
+    assert_eq!(lines(&a, &borrowed(&other)), [change(0..50_000, 0..50_000)]);
+}
+
+/// いくつも続けてつながる。
+#[test]
+fn many_changes_are_joined_into_one() {
+    let (a, b) = (["x"; 4], ["x"; 9]);
+    assert_eq!(lines(&a, &b), [change(4..4, 4..9)]);
+    let blocks = |n: usize| format!("top\n{}end", "p\nq\n".repeat(n));
+    assert_eq!(of(&blocks(2), &blocks(6)), [change(5..5, 5..13)]);
+    assert_eq!(of(&blocks(6), &blocks(2)), [change(5..13, 5..5)]);
+}
+
+/// 消した所と足した所の間が、どちらかをずらせば無くなるなら、書き換え 1 つにする。
+#[test]
+fn a_removal_meets_an_addition() {
+    let found = of("s\na\nx\nx\nt", "s\nx\nx\nb\nt");
+    assert_eq!(size(&found), 2);
+    let found = of("s\nx\na\nx\nt", "s\nx\nb\nx\nt");
+    assert_eq!(found, [change(2..3, 2..3)]);
+}
+
+/// ずらして調べるのは 1,000 行まで。それより長い同じ行の並びでも、正しさと量は変わらない。
+#[test]
+fn a_long_run_is_right_beyond_the_reach() {
+    for n in [998, 999, 1000, 1001, 1002, 2500] {
+        let old: Vec<_> = ["top"].into_iter().chain(vec!["x"; n]).chain(["end"]).collect();
+        let new: Vec<_> = ["top"].into_iter().chain(vec!["x"; n + 1]).chain(["end"]).collect();
+        for (a, b) in [(&old, &new), (&new, &old)] {
+            let found = lines(a, b);
+            assert!(check(a, b, &found));
+            assert_eq!((found.len(), size(&found)), (1, 1), "{n}");
+        }
+    }
+}
+
+/// 空白の種類によらず、浅い所で切る。改行が付いたままでも同じ。
+#[test]
+fn any_indent_is_read() {
+    for (indent, end) in [("    ", ""), ("\t", ""), ("    ", "\r\n"), ("\t", "\n"), (&*" ".repeat(150), "")] {
+        let block = |name: &str| [format!("{name} {{{end}"), format!("{indent}x{end}"), format!("}}{end}")];
+        let all = |names: &[&str]| names.iter().flat_map(|name| block(name)).collect::<Vec<_>>();
+        let (short, long) = (all(&["a", "c"]), all(&["a", "b", "c"]));
+        assert_eq!(lines(&borrowed(&short), &borrowed(&long)), [change(3..3, 3..6)], "{indent:?} {end:?}");
+    }
+    // 全角の空白は字下げに数えないが、落ちずに同じだけの違いになる
+    assert_eq!(size(&of("　a\n　b", "　a\n　c\n　b")), 1);
+}
+
+/// 空白だけの違いは、比べる行が同じなら違いではない。
+#[test]
+fn only_the_keys_are_compared() {
+    let none: [&[&str]; 2] = [&[], &[]];
+    assert_eq!(lines_shown_as(none, none), []);
+    assert_eq!(lines_shown_as([&["a", "b"]; 2], [&["a", "b"], &["  a", "\tb "]]), []);
+    let removed = lines_shown_as([&["a", "b", "c"], &["a", "c"]], [&[" a", " b", " c"], &["a", "c"]]);
+    assert_eq!(removed, [change(1..2, 1..1)]);
+    let joined = lines_shown_as(
+        [&["x", "a", "a", "y"], &["x", "a", "a", "a", "a", "y"]],
+        [&["x", " a", " a", "y"], &["x", " a", " a", " a", " a", "y"]],
+    );
+    assert_eq!(joined, [change(3..3, 3..5)]);
+}
+
+#[test]
+#[should_panic(expected = "行の数が違う")]
+fn the_shown_lines_must_match_the_keys() {
+    _ = lines_shown_as([&["a", "b"], &["a"]], [&["a"], &["a"]]);
+}
+
+fn borrowed(lines: &[String]) -> Vec<&str> {
+    lines.iter().map(String::as_str).collect()
+}
+
+/// `kinds` 種類の行が、偏り無く並ぶもの。
+fn mixed(n: usize, kinds: u32, seed: u32) -> Vec<String> {
+    random(n, kinds, seed).into_iter().map(|kind| format!("line {kind}")).collect()
+}
+
 fn some_lines() -> impl Strategy<Value = Vec<&'static str>> {
     let line = prop::sample::select(vec!["", "a", "b", "{", "}", "  a", "  b", "  {", "  }", "    a"]);
     prop::collection::vec(line, 0..50)
@@ -206,6 +311,15 @@ proptest! {
         let found = lines(&a, &b);
         prop_assert!(check(&a, &b, &found), "{found:?}");
         prop_assert_eq!(size(&found), least(&a, &b));
+    }
+
+    /// 見せる行が何であっても、違う所は比べる行だけで決まり、置く所だけが変わる。
+    #[test]
+    fn the_shown_lines_only_choose_the_place(a in some_lines(), b in some_lines()) {
+        let keys = [&a, &b].map(|lines| lines.iter().map(|line| line.trim()).collect::<Vec<_>>());
+        let found = lines_shown_as([&keys[0], &keys[1]], [&a, &b]);
+        prop_assert!(check(&keys[0], &keys[1], &found), "{found:?}");
+        prop_assert_eq!(size(&found), least(&keys[0], &keys[1]));
     }
 
     /// 違いが多く、行に番号を付けて比べるときも同じ。前と後ろには、番号を付けない同じ所がある。

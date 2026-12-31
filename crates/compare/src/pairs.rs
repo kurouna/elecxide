@@ -1,5 +1,7 @@
 //! 違う所の中で、書き換えられた行の組を見つける。
 
+use std::ops::{Index, IndexMut};
+
 use constants::compare::{MAX_PAIRING_CELLS, MAX_PAIRING_CHARS, MAX_PAIRING_COST, PAIRING_THRESHOLD};
 use diff::Pattern;
 
@@ -13,10 +15,36 @@ pub enum Pair {
     New(usize),
 }
 
+/// 縦横に並べた数。続いた 1 つの場所に置く。
+struct Grid {
+    width: usize,
+    cells: Vec<f32>,
+}
+
+impl Grid {
+    fn new(height: usize, width: usize) -> Self {
+        Self { width, cells: vec![0.; height * width] }
+    }
+}
+
+impl Index<(usize, usize)> for Grid {
+    type Output = f32;
+
+    fn index(&self, (x, y): (usize, usize)) -> &f32 {
+        &self.cells[x * self.width + y]
+    }
+}
+
+impl IndexMut<(usize, usize)> for Grid {
+    fn index_mut(&mut self, (x, y): (usize, usize)) -> &mut f32 {
+        &mut self.cells[x * self.width + y]
+    }
+}
+
 /// 似た行どうしを、順番を変えずに、全体でいちばん似るように組にする。多すぎて探せないときは、順番どおりに組む。
 pub fn pairs(old: &[&str], new: &[&str], hunk: &Hunk) -> Vec<Pair> {
     let (a, b) = (hunk.old.len(), hunk.new.len());
-    let is_small = a * b <= MAX_PAIRING_CELLS;
+    let is_small = a.saturating_mul(b) <= MAX_PAIRING_CELLS;
     // 長い行もあるので、文字は 1 度だけ数える
     let count = |lines: &[&str]| lines.iter().map(|line| line.chars().count()).collect::<Vec<_>>();
     let [long, wide] = if is_small {
@@ -30,8 +58,8 @@ pub fn pairs(old: &[&str], new: &[&str], hunk: &Hunk) -> Vec<Pair> {
         return both.chain(rest).collect();
     }
     // 組にした行の、似ている度合いの合計。`best[x][y]` は、x 行目と y 行目から後ろの分
-    let mut best = vec![vec![0_f32; b + 1]; a + 1];
-    let mut scores = vec![vec![0_f32; b]; a];
+    let mut best = Grid::new(a + 1, b + 1);
+    let mut scores = Grid::new(a, b);
     let (left, right) = (&old[hunk.old.clone()], &new[hunk.new.clone()]);
     for (x, old) in left.iter().enumerate().rev() {
         let mut pattern = None;
@@ -39,20 +67,20 @@ pub fn pairs(old: &[&str], new: &[&str], hunk: &Hunk) -> Vec<Pair> {
             if may_pair(long[x], wide[y]) {
                 let common = pattern.get_or_insert_with(|| Pattern::new(old)).common(new);
                 let score = similarity(common, long[x], wide[y]);
-                scores[x][y] = if score > PAIRING_THRESHOLD { score } else { 0. };
+                scores[(x, y)] = if score > PAIRING_THRESHOLD { score } else { 0. };
             }
-            let together = best[x + 1][y + 1] + scores[x][y];
-            best[x][y] = together.max(best[x + 1][y]).max(best[x][y + 1]);
+            let together = best[(x + 1, y + 1)] + scores[(x, y)];
+            best[(x, y)] = together.max(best[(x + 1, y)]).max(best[(x, y + 1)]);
         }
     }
     let (mut x, mut y) = (0, 0);
     let mut found = Vec::new();
     while x < a && y < b {
-        let score = scores[x][y];
-        if score > 0. && best[x][y] == best[x + 1][y + 1] + score {
+        let score = scores[(x, y)];
+        if score > 0. && best[(x, y)] == best[(x + 1, y + 1)] + score {
             found.push(Pair::Both(hunk.old.start + x, hunk.new.start + y));
             (x, y) = (x + 1, y + 1);
-        } else if best[x][y] == best[x + 1][y] {
+        } else if best[(x, y)] == best[(x + 1, y)] {
             found.push(Pair::Old(hunk.old.start + x));
             x += 1;
         } else {
