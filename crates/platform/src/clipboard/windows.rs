@@ -11,6 +11,14 @@ use windows_sys::Win32::System::Ole::CF_UNICODETEXT;
 
 const TEXT: u32 = CF_UNICODETEXT as u32;
 
+/// メモリを渡されなかったわけ。
+///
+/// 写したアプリが、頼まれても渡さないことがある。OS にとっては失敗でないので、「正しく終了しました」が返る。
+fn nothing_given() -> io::Error {
+    let reason = io::Error::last_os_error();
+    if reason.raw_os_error() == Some(0) { io::Error::other("Nothing was handed over") } else { reason }
+}
+
 /// 開いている間だけ、ほかのアプリは触れない。
 struct Opened;
 
@@ -42,7 +50,7 @@ impl Locked {
     fn new(memory: HGLOBAL) -> io::Result<Self> {
         if memory.is_null() {
             // 渡した側の失敗。固定しようとすると、そのわけが消える
-            return Err(io::Error::last_os_error());
+            return Err(nothing_given());
         }
         // SAFETY: 生きているメモリ。
         let start = NonNull::new(unsafe { GlobalLock(memory) }.cast());
@@ -110,7 +118,7 @@ pub fn read_clipboard() -> io::Result<Option<String>> {
     // SAFETY: 生きているメモリ。大きさが分からなければ 0 が返る。
     let size = unsafe { GlobalSize(memory) };
     if size == 0 {
-        return Err(io::Error::last_os_error());
+        return Err(nothing_given());
     }
     // SAFETY: 固定している間、OS の言う大きさまで読める。
     let units = unsafe { std::slice::from_raw_parts(from.start.as_ptr(), size / size_of::<u16>()) };

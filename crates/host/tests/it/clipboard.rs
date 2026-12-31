@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use constants::clipboard::{FINISH_LIMIT, READ_LIMIT};
+use constants::clipboard::{ATTEMPTS, FINISH_LIMIT, READ_LIMIT};
 use host::clipboard::{Board, Clipboard};
 
 #[derive(Default)]
@@ -141,4 +141,34 @@ fn an_application_that_never_answers_is_not_waited_for_long() {
     assert!(waited >= FINISH_LIMIT && waited < crate::LIMIT, "{waited:?}");
     assert_eq!(fake.text().as_deref(), Some("theirs"));
     fake.stuck.store(false, Ordering::SeqCst);
+}
+
+/// 読めなかったら、決めた回数でやめる。使えるようになれば、次には読める。
+#[test]
+fn a_failed_read_gives_nothing_and_does_not_break_the_next() {
+    let fake = Arc::new(Fake { busy: ATTEMPTS.into(), ..Fake::default() });
+    fake.copied_elsewhere("theirs");
+    let clipboard = Clipboard::new(fake.clone());
+    assert_eq!(clipboard.read_others(), None);
+    assert_eq!(fake.busy.load(Ordering::SeqCst), 0, "決めた回数だけ試す");
+    assert_eq!(clipboard.read_others().as_deref(), Some("theirs"));
+}
+
+/// 書けずに試し直している間に、ほかのアプリが写したものは、自分のものより新しい。
+#[test]
+fn what_is_copied_during_a_failing_write_is_read() {
+    let fake = Arc::new(Fake { busy: ATTEMPTS.into(), ..Fake::default() });
+    fake.copied_elsewhere("old");
+    let clipboard = Clipboard::new(fake.clone());
+    clipboard.write("mine".into());
+    while fake.busy.load(Ordering::SeqCst) == ATTEMPTS {
+        thread::yield_now();
+    }
+    fake.copied_elsewhere("newer");
+    // 試し終えるまでは、自分のものが新しい
+    let deadline = Instant::now() + crate::LIMIT;
+    while clipboard.read_others().as_deref() != Some("newer") {
+        assert!(Instant::now() < deadline, "読めない");
+        thread::yield_now();
+    }
 }

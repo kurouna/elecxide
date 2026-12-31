@@ -128,11 +128,12 @@ impl Worker {
                         text = newer;
                         count += 1;
                     }
+                    let before = self.board.version();
                     let version = retry(|| self.board.write(&text));
                     let mut state = lock(&self.state);
                     state.waiting -= count;
-                    // 書けなくても、今あるものより自分のほうが新しい
-                    state.ours = version.unwrap_or_else(|_| self.board.version());
+                    // 書けなくても、始める前にあったものより自分のほうが新しい。試している間に写されたものは、もっと新しい
+                    state.ours = version.unwrap_or(before);
                 }
                 Job::Read(reply) => {
                     let _ = reply.send(retry(|| self.board.read()).ok().flatten());
