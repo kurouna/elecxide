@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# 同じコミットに複数のタグを打ったら、後のものだけを走らせる
+concurrency:
+  group: test-${{ github.sha }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -18,18 +23,26 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    # 組み立てたものは保存しない。タグの保存はほかのタグから使えないので、溜まるだけになる
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ${{ matrix.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - uses: actions/checkout@v6
       - name: Install libraries for the window
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # 1 つ落ちても残りを走らせ、落ちたものを 1 度に知る
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cargo test --workspace --no-fail-fast --color never 2>&1 | tee test-${{ matrix.os }}.log
+      # 保存の枠が埋まっていても、試験の結果は変えない。溜めないよう 7 日で消す
+      - name: Keep the output of the tests
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-${{ matrix.os }}
+          path: test-${{ matrix.os }}.log
+          if-no-files-found: ignore
+          retention-days: 7
