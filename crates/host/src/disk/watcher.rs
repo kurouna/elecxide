@@ -1,7 +1,7 @@
 //! フォルダを見張り、変わったら知らせる。
 //!
 //! 1 度の保存でも OS は何度も知らせてくるので、静まるまで少し待って 1 度にまとめる。何がどう変わったかは伝えない。
-//! 知らせは抜けることがあるので、受け取る側が自分で見て確かめる。
+//! 知らせは抜けることがあるので、受け取る側が自分で見て確かめる。見張り始めたときにも 1 度知らせる。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -130,10 +130,19 @@ fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> boo
                     let _ = watcher.unwatch(dir);
                 }
                 // 消えていたフォルダは覚えずにおき、次に頼まれたときにもう一度試す
+                let mut is_new = false;
                 let is_watched = |(dir, mode): &(PathBuf, RecursiveMode)| {
-                    watched.get(dir) == Some(mode) || watcher.watch(dir, *mode).is_ok()
+                    watched.get(dir) == Some(mode) || {
+                        let is_ok = watcher.watch(dir, *mode).is_ok();
+                        is_new |= is_ok;
+                        is_ok
+                    }
                 };
                 watched = outer.into_iter().filter(is_watched).collect();
+                if is_new {
+                    // 見張り始める前に変わったものは、OS が知らせてこない。始めたところで、見てもらう
+                    since.get_or_insert_with(Instant::now);
+                }
             }
             Err(RecvTimeoutError::Timeout) => {
                 since = None;

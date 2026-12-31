@@ -28,8 +28,8 @@ use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, HDESK, SetThreadDesktop,
 };
 use windows_sys::Win32::System::Threading::{
-    AttachThreadInput, CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, WaitForSingleObject,
+    AttachThreadInput, CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, OpenThread,
+    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, THREAD_SYNCHRONIZE, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VK_TO_VSC, MapVirtualKeyW, SetKeyboardState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE,
@@ -47,6 +47,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
 /// 届くか現れるかを見に行く間隔。
 const POLL: Duration = Duration::from_millis(5);
+/// 打鍵や取り消しが届くのを待つ、いちばん長い間。
+const LIMIT: Duration = Duration::from_secs(20);
 
 fn wide(s: impl Into<OsString>) -> Vec<u16> {
     s.into().encode_wide().chain([0]).collect()
@@ -246,7 +248,6 @@ impl Actor {
 
     /// 送ったものが、すべて読まれるまで待つ。後に並べた知らせの効き目が見えたら、前のものは読まれている。
     fn until_read(&mut self) -> io::Result<()> {
-        const LIMIT: Duration = Duration::from_secs(20);
         self.turn += 1;
         let name = [IDI_APPLICATION, IDI_ERROR][self.turn % 2];
         // SAFETY: OS の持つアイコンで、消さなくてよい。
@@ -290,11 +291,36 @@ impl Actor {
         check(unsafe { PostMessageW(self.window, WM_CLOSE, 0, 0) } != 0)
     }
 
-    /// 重ねて出している OS の画面があれば、選ばずに閉じる。
-    pub fn cancel_dialog(&mut self) -> bool {
+    /// 重ねて出している OS の画面があれば、選ばずに閉じる。無ければ `false`。
+    ///
+    /// 画面のスレッドが終わるまで待つ。持ち主のウィンドウと、修飾キーの表を分け合っていて、終わるときに表が消える。
+    /// 見えなくなっただけのときに打つと、Ctrl などが落ちる。
+    pub fn close_dialog(&mut self) -> io::Result<bool> {
         let dialog = window_of(self.id, true);
-        // SAFETY: ポインタを渡さない。
-        !dialog.is_null() && unsafe { PostMessageW(dialog, WM_COMMAND, IDCANCEL as usize, 0) } != 0
+        if dialog.is_null() {
+            return Ok(false);
+        }
+        // SAFETY: 番号だけを渡す。
+        let thread =
+            unsafe { OpenThread(THREAD_SYNCHRONIZE, 0, GetWindowThreadProcessId(dialog, null_mut())) };
+        if thread.is_null() {
+            // 見つけてから今までに終わった
+            return Ok(true);
+        }
+        // SAFETY: 今もらった、自分だけのハンドル。
+        let thread = unsafe { OwnedHandle::from_raw_handle(thread) };
+        let deadline = Instant::now() + LIMIT;
+        while Instant::now() < deadline {
+            // 出たばかりの画面は、取り消しを聞き流すことがある
+            // SAFETY: 手放すまで生きているハンドルと、番号だけを渡す。
+            unsafe {
+                PostMessageW(dialog, WM_COMMAND, IDCANCEL as usize, 0);
+                if WaitForSingleObject(thread.as_raw_handle(), POLL.as_millis() as u32) == WAIT_OBJECT_0 {
+                    return Ok(true);
+                }
+            }
+        }
+        Err(io::Error::new(io::ErrorKind::TimedOut, "OS の画面が閉じない"))
     }
 
     /// 終わっていれば、終わったときの値。

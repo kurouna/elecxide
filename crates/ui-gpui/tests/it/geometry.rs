@@ -8,8 +8,9 @@ use editor::{
 };
 use proptest::prelude::*;
 use settings::Settings;
+use style::Face;
 use testkit::{Harness, WIDE_FONT, WideBands};
-use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer, fit};
 
 const G: Geometry = Geometry { width: 100., height: 120., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
@@ -167,6 +168,44 @@ fn the_minibuffer_is_measured_in_its_own_font() {
     let row = G.caret_row(&f, &measure).expect("row");
     let popup = G.popup(&row, 30., 10., &measure);
     assert_eq!((popup.x, popup.y), (19., 194.), "下に入らなければ、上に出す");
+}
+
+/// 狭い所の文字は、書記素の途中では切らず、続きがあると分かるようにする。印は 2 桁。
+#[test]
+fn what_does_not_fit_is_cut_with_a_mark() {
+    assert_eq!(fit("off", 3., &CELLS), "off");
+    assert_eq!(fit("abcdef", 5., &CELLS), "abc…");
+    assert_eq!(fit("あいう", 5., &CELLS), "あ…");
+    assert_eq!(fit("ab cdef", 5., &CELLS), "ab…", "印の前に空白を残さない");
+    assert_eq!(fit("👨‍👩‍👧👨‍👩‍👧", 3., &CELLS), "…", "つながった絵文字をばらさない");
+    assert_eq!(fit("abc", -1., &CELLS), "…");
+}
+
+proptest! {
+    #[test]
+    fn what_is_cut_fits(s in "[a-c あい👨\u{200d}👧\u{301}]{0,12}", room in 2f32..20.) {
+        let shown = fit(&s, room, &CELLS);
+        prop_assert!(CELLS.width(&shown) <= room, "{shown:?}");
+        let kept = shown.strip_suffix('…').unwrap_or(&shown);
+        prop_assert!(s.starts_with(kept));
+        prop_assert_eq!(*shown == *s, CELLS.width(&s) <= room);
+    }
+}
+
+/// 右の端に寄せる文字は、段の半分に収める。
+#[test]
+fn a_long_tail_stays_in_its_half() {
+    let mut f = frame(None);
+    let mut tail_of = |text: &str| {
+        let w = &mut f.windows[0];
+        w.rows[0].tail = Some((text.into(), Face::Comment));
+        let (x, shown) = G.tail(w, &w.rows[0], &CELLS).expect("tail");
+        (x, shown.into_owned())
+    };
+    // 右の余白が 12 なので 88 まで。半分の 50 から始めて、38 桁入る
+    assert_eq!(tail_of("off"), (85., "off".into()));
+    assert_eq!(tail_of(&"a".repeat(38)), (50., "a".repeat(38)));
+    assert_eq!(tail_of(&"a".repeat(39)), (50., format!("{}…", "a".repeat(36))));
 }
 
 /// サイドバーの一覧は、その書体と行の高さで場所を決める。隣の本文には引かれない。

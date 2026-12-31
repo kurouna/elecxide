@@ -19,7 +19,7 @@ use gpui::{
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, Shaper, places};
-use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_marks, text_y};
+use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_marks, fit, text_y};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -203,11 +203,11 @@ impl Painter {
             {
                 window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
             }
-            if let Some((tail, face)) = &row.tail
-                && let Some(x) = self.geometry.tail(w, row, &self.metrics)
+            if let Some((_, face)) = &row.tail
+                && let Some((x, tail)) = self.geometry.tail(w, row, &self.metrics)
             {
                 let color = self.theme.style(*face).color.unwrap_or(foreground);
-                self.label(tail, x, y, color, window, cx);
+                self.label(&tail, x, y, color, window, cx);
             }
             let clip @ (text, _) = self.geometry.row_clip(w, row, margin, &self.metrics);
             for mark in cut_marks(w, clip, &self.metrics) {
@@ -436,9 +436,8 @@ impl Painter {
                 if tab.is_shown {
                     window.paint_quad(fill(bounds(place.all), hsla(t.color(Part::Background))));
                 }
-                window.with_content_mask(Some(ContentMask { bounds: bounds(place.title) }), |window| {
-                    self.label(&tab.title, place.title.x, text_y, color, window, cx);
-                });
+                let title = fit(&tab.title, place.title.width, &self.metrics);
+                self.label(&title, place.title.x, text_y, color, window, cx);
                 let mark = if tab.is_modified { "●" } else { "×" };
                 let inset = (place.close.width - self.metrics.width(mark)) / 2.;
                 self.label(mark, place.close.x + inset, text_y, quiet, window, cx);
@@ -504,10 +503,10 @@ impl Painter {
                 let right = rect.x + rect.width - margin - width(tail);
                 self.label(tail, right, y, quiet, window, cx);
                 let left = rect.x + margin + widest + gap;
-                let space = Rect { width: (right - gap - left).max(0.), ..self.line(left, y, 0.) };
-                window.with_content_mask(Some(ContentMask { bounds: bounds(space) }), |window| {
-                    self.label(about, left, y, quiet, window, cx);
-                });
+                let room = right - gap - left;
+                if room > 0. {
+                    self.label(&fit(about, room, &self.metrics), left, y, quiet, window, cx);
+                }
             }
         });
     }

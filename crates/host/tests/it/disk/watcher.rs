@@ -13,20 +13,29 @@ fn start() -> (Watcher, Receiver<()>) {
     (Watcher::start(move || sender.send(()).is_ok()), told)
 }
 
+/// 読んでから見張り始めるまでに変わったものは、OS が知らせてこない。見張り始めたことを知らせ、見てもらう。
+#[test]
+fn a_new_watch_is_told_once() {
+    let (dir, other) = (tempfile::tempdir().expect("temp dir"), tempfile::tempdir().expect("temp dir"));
+    let (dir, other) = (dir.path().to_owned(), other.path().to_owned());
+    let (watcher, told) = start();
+    watcher.watch(vec![dir.clone()]);
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+    watcher.watch(vec![dir.clone()]);
+    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "もう見張っている");
+    watcher.watch(vec![dir.clone(), other]);
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+    watcher.watch(vec![dir]);
+    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "減らしただけ");
+}
+
 #[test]
 fn changes_in_a_folder_are_told_once() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().join("none"), dir.path().to_owned()]);
-    // 見張り始めるのを待つ
     let file = dir.path().join("a.txt");
-    crate::wait_until("見張り始め", || {
-        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
-        if !is_told {
-            fs::write(&file, "x").expect("write");
-        }
-        is_told
-    });
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
     // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、続けて書けるまでやり直す
     loop {
         while told.recv_timeout(QUIET).is_ok() {}
@@ -55,13 +64,7 @@ fn watched_folders_can_still_be_renamed() {
     fs::create_dir_all(&other).expect("dir");
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
-    crate::wait_until("見張り始め", || {
-        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
-        if !is_told {
-            fs::write(lower.join("x.txt"), "x").expect("write");
-        }
-        is_told
-    });
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(other.join("x.txt"), "xy").expect("write");
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
@@ -75,7 +78,9 @@ fn letting_go_ends_the_watch() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned()]);
     drop(watcher);
-    assert_eq!(told.recv_timeout(crate::LIMIT), Err(RecvTimeoutError::Disconnected), "裏のスレッドも終わる");
+    // 見張り始めの知らせは、間に合うことも、間に合わないこともある
+    let end = std::iter::repeat_with(|| told.recv_timeout(crate::LIMIT)).find_map(Result::err);
+    assert_eq!(end, Some(RecvTimeoutError::Disconnected), "裏のスレッドも終わる");
 }
 
 /// 打ち込んだ大文字と小文字は、ディスクの上のものと違うことがある。
@@ -88,14 +93,7 @@ fn a_folder_is_watched_however_it_is_written() {
     fs::create_dir(dir.path().join("Sub")).expect("dir");
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), dir.path().join("sub")]);
-    let ready = dir.path().join("a.txt");
-    crate::wait_until("見張り始め", || {
-        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
-        if !is_told {
-            fs::write(&ready, "x").expect("write");
-        }
-        is_told
-    });
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(dir.path().join("Sub").join("x.txt"), "x").expect("write");
     // 中のフォルダの時刻が変わった知らせだけでは、足りない OS がある

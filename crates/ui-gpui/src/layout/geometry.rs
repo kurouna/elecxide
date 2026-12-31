@@ -1,5 +1,6 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use constants::ui::{
@@ -9,6 +10,7 @@ use constants::ui::{
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
     Rect, Row, Segment, TabBar, TextMeasure, Typeface, WindowFrame, WindowId, drop_segments, grapheme_end,
+    grapheme_start,
 };
 
 use crate::layout::follow::Place;
@@ -107,6 +109,15 @@ pub fn copy_label(code: &CodeFrame) -> &'static str {
 
 /// 段が続いているのに切れている印。
 pub const CUT: &str = "…";
+
+/// `room` に収まるように切り、切ったら印を付ける。印が入らないほど狭くても、印は残す。
+pub fn fit<'s>(s: &'s str, room: f32, measure: &dyn TextMeasure) -> Cow<'s, str> {
+    if measure.width(s) <= room {
+        return s.into();
+    }
+    let end = grapheme_start(s, measure.byte_at(s, (room - measure.advance(CUT)).max(0.)));
+    format!("{}{CUT}", s[..end].trim_end()).into()
+}
 
 /// ペインの本文に描くもの。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -420,7 +431,7 @@ impl Geometry {
         let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let end = w.body.x + w.body.width;
-        let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
+        let limit = self.tail(w, row, measure).map_or(end - w.right, |(x, _)| x - margin);
         let start = w.rect.x + w.gutter;
         let origin = self.row_x(w, row);
         // 折り返した段の終わりの空白は、はみ出していてよい
@@ -446,13 +457,20 @@ impl Geometry {
         (Rect { x: left, width: (right - left).max(0.), ..w.body }, [is_scrolled, is_cut])
     }
 
-    /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
-    pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
+    /// 右の端に寄せて出す文字と、その左端。段の半分に入らなければ、切って印を付ける。
+    pub fn tail<'r>(
+        &self,
+        w: &WindowFrame,
+        row: &'r Row,
+        measure: &dyn TextMeasure,
+    ) -> Option<(f32, Cow<'r, str>)> {
         let (tail, _) = row.tail.as_ref()?;
         let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let right = w.body.x + w.body.width - w.right;
-        Some((right - measure.width(tail)).max(w.body.x + w.body.width / 2.))
+        let room = right - (w.body.x + w.body.width / 2.);
+        let shown = fit(tail, room, measure);
+        Some((right - measure.width(&shown), shown))
     }
 
     /// 打った文字が入る所のカーソル。

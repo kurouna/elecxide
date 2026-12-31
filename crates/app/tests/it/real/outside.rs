@@ -33,8 +33,7 @@ fn the_file_dialog_opens_and_closes() {
     }
     let mut app = start("dialog", "", "");
     app.keys("C-x M-f");
-    app.until("ファイルを選ぶ画面", |app| app.actor.cancel_dialog());
-    app.until("閉じる", |app| !app.actor.cancel_dialog());
+    app.until("ファイルを選ぶ画面", |app| app.actor.close_dialog().expect("閉じる"));
     app.type_text("x");
     assert_eq!(app.saved(), "x");
 }
