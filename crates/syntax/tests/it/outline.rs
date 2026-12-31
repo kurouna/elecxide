@@ -56,6 +56,42 @@ fn css_rules() {
     assert_eq!(shown("CSS", source), expected);
 }
 
+/// 場合ごとに分けて書いた関数は 1 つに見せる。引数の数が違っても、続いていれば同じもの。
+#[test]
+fn clauses_of_one_function_are_one_heading() {
+    let source =
+        "defmodule A do\n  def f(0), do: 1\n  def f(n), do: n\n  def g, do: 2\n  def f(a, b), do: a\nend\n";
+    assert_eq!(shown("Elixir", source), ["mod A", "  fn f", "  fn g", "  fn f"]);
+    let source = "f(0) -> 1;\nf(N) -> N.\ng() -> 2.\n";
+    assert_eq!(shown("Erlang", source), ["fn f", "fn g"]);
+    let first = outline("Erlang", source)[0].range.clone();
+    assert_eq!(&source[first], "f(0) -> 1;\nf(N) -> N.", "中身は、終わりの場合まで");
+    // 分けて書く言語でなければ、同じ名前でも別のもの
+    assert_eq!(shown("Perl", "sub f { 1 }\nsub f { 2 }\n"), ["fn f", "fn f"]);
+}
+
+#[test]
+fn latex_sections() {
+    let of = |source| shown("LaTeX", source);
+    let source = "\\chapter{A}\n\\section{B $x$ \\emph{c}}\n\\subsection*{D}\n\\subsubsection{E}\n\\section[short]{F}\n\\chapter{G}\n";
+    let expected = [
+        "chapter A",
+        "  section B $x$ \\emph{c}",
+        "    section D",
+        "      section E",
+        "  section F",
+        "chapter G",
+    ];
+    assert_eq!(of(source), expected);
+    assert_eq!(of("\\section{}\n\\section{開いた"), ["section "], "閉じるまでは数えない");
+}
+
+#[test]
+fn asciidoc_titles() {
+    let source = "= A\n\n== B\n\n==== C\n\n----\n== code\n----\n\n// == no\n\n=== D\n\n== E\n";
+    assert_eq!(shown("AsciiDoc", source), ["h1 A", "  h2 B", "    h4 C", "    h3 D", "  h2 E"]);
+}
+
 #[test]
 fn rust() {
     let source = "mod a {\n struct S;\n impl S { fn f() {} }\n impl<T> From<T> for S { fn g() {} }\n}\n\

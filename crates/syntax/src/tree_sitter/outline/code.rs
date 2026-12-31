@@ -223,3 +223,66 @@ pub const CMAKE: &str = r#"
 (function_def (function_command (argument_list . (argument) @name))) @fn
 (macro_def (macro_command (argument_list . (argument) @name))) @macro
 "#;
+
+pub const PERL: &str = r#"
+(package_statement name: (_) @name) @mod
+(class_statement name: (_) @name) @class
+(role_statement name: (_) @name) @trait
+(subroutine_declaration_statement name: (_) @name) @fn
+(method_declaration_statement name: (_) @name) @fn
+"#;
+
+pub const GROOVY: &str = r#"
+(class_declaration name: (_) @name) @class
+(interface_declaration name: (_) @name) @interface
+(trait_declaration name: (_) @name) @trait
+(enum_declaration name: (_) @name) @enum
+(record_declaration name: (_) @name) @struct
+(annotation_type_declaration name: (_) @name) @interface
+(constructor_declaration name: (_) @name) @fn
+(method_declaration name: (_) @name) @fn
+"#;
+
+pub const VIM: &str = r#"
+(function_definition (function_declaration name: (_) @name)) @fn
+"#;
+
+/// 宣言も、ただの呼び出しの形をしている。
+pub const ELIXIR: &str = r#"
+((call target: (identifier) @_word (arguments . (_) @name)) @mod (#eq? @_word "defmodule"))
+((call target: (identifier) @_word (arguments . (_) @name)) @trait (#eq? @_word "defprotocol"))
+((call target: (identifier) @_word (arguments . (_) @name)) @impl (#eq? @_word "defimpl"))
+((call target: (identifier) @_word (arguments . [
+    (identifier) @name
+    (call target: (identifier) @name)
+    (binary_operator left: (identifier) @name operator: "when")
+    (binary_operator left: (call target: (identifier) @name) operator: "when")
+  ])) @fn
+  (#any-of? @_word "def" "defp" "defdelegate") (#set! clause))
+((call target: (identifier) @_word (arguments . [
+    (identifier) @name
+    (call target: (identifier) @name)
+    (binary_operator left: (call target: (identifier) @name) operator: "when")
+  ])) @macro
+  (#any-of? @_word "defmacro" "defmacrop" "defguard" "defguardp") (#set! clause))
+"#;
+
+pub const ERLANG: &str = r#"
+(module_attribute name: (_) @name) @mod
+(pp_define lhs: (macro_lhs name: (_) @name)) @macro
+(record_decl name: (_) @name) @struct
+(type_alias name: (type_name name: (_) @name)) @type
+(opaque name: (type_name name: (_) @name)) @type
+((fun_decl clause: (function_clause name: (_) @name)) @fn (#set! clause))
+"#;
+
+/// 宣言も、ただのリストの形をしている。
+pub const CLOJURE: &str = r#"
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @mod (#eq? @_word "ns"))
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @const (#any-of? @_word "def" "defonce"))
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @fn (#any-of? @_word "defn" "defn-" "defmulti"))
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @macro (#eq? @_word "defmacro"))
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @interface
+  (#any-of? @_word "defprotocol" "definterface"))
+((list_lit . (sym_lit) @_word . (sym_lit name: (_) @name)) @struct (#any-of? @_word "defrecord" "deftype"))
+"#;

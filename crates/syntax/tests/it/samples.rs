@@ -196,6 +196,56 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "注釈=comment / name=property / 10=number / true=constant / 日本=string",
         "key name / key size / key ready / key steps / >key with",
     ),
+    (
+        "Perl",
+        "注釈=comment / use=keyword / App::Point=type / 10=number / area=function / 説明=comment / 日本=string / 本文=string",
+        "mod App::Point / fn area / mod main / fn show",
+    ),
+    (
+        "Groovy",
+        "注釈=comment / package=keyword / Shape=type / LIMIT=property / 10=number / Math=variable / max=function / 日本=string / null=constant",
+        "interface Shape / >fn area / class Circle / >fn area / enum Color / fn show",
+    ),
+    (
+        "Vim",
+        "注釈=comment / set=keyword / number=constant / limit=variable / 10=number / Add=function / 日本=string / show=function / BufRead=constant",
+        "fn s:Add / fn app#show",
+    ),
+    (
+        "Elixir",
+        "注釈=comment / defmodule=keyword / App.Point=type / 説明=comment / 10=number / area=function / nil=constant / 日本=string / :ok=constant",
+        "mod App.Point / >fn area / >fn show / >macro twice / trait App.Shape / >fn edge / impl App.Shape / >fn edge",
+    ),
+    (
+        "Erlang",
+        "注釈=comment / module=keyword / area=function / LIMIT=constant / 10=number / point=type / name=property / Name=variable / 日本=string",
+        "mod app / macro LIMIT / struct point / type color / fn area / fn show",
+    ),
+    (
+        "Clojure",
+        "注釈=comment / ns=keyword / app.core=type / :require=constant / 10=number / add=function / 説明=string / nil?=function / Shape=type / println=function",
+        "mod app.core / const limit / fn add / macro when-x / interface Shape / struct Circle",
+    ),
+    (
+        "INI",
+        "注釈=comment / name=property / app=string / window=type / 大きさ=comment / 日本=string",
+        "key window / key key.map",
+    ),
+    (
+        "LaTeX",
+        "注釈=comment / \\documentclass=keyword / a4paper=attribute / article=string / amsmath=string / 題=heading / 強い=strong / \\alpha=function / 大事=emphasis / knuth=constant / itemize=type / +=operator / one=constant",
+        "part 部 / >section 題 \\textbf{強い} / >>section 小さい / >section 次",
+    ),
+    (
+        "AsciiDoc",
+        "題=heading / toc=property / 注釈=comment / 強い=strong / 大事=emphasis / code=code / https://example.com=link / source,rust=attribute / fn main=code / もっと小さい=heading",
+        "h1 題 / >h2 小さい題 / >>h3 もっと小さい / >h2 次",
+    ),
+    (
+        "Conf",
+        "注釈=comment / HOST=property / example.com=string / window=type / 終わり=comment",
+        "key window",
+    ),
 ];
 
 fn samples() -> BTreeMap<&'static str, String> {

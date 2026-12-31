@@ -186,8 +186,14 @@ fn is_notice(name: &str) -> bool {
     is_named && !is_source
 }
 
-/// パッケージに表記が無ければ、元のリポジトリから `assets/licenses` に写したもので補う。
+/// パッケージの表記と、パッケージに入れ忘れられた NOTICE (`assets/licenses/notices`)。Apache-2.0 では、どちらも添える決まり。
 fn texts(package: &Package) -> Vec<String> {
+    let forgotten = root().join("assets/licenses/notices").join(format!("{}.txt", package.name));
+    licenses(package).into_iter().chain(forgotten.is_file().then(|| read(&forgotten))).collect()
+}
+
+/// パッケージに表記が無ければ、元のリポジトリから `assets/licenses` に写したもので補う。
+fn licenses(package: &Package) -> Vec<String> {
     let found = notices(&package.folder);
     if !found.is_empty() {
         return found.iter().map(|path| read(path)).filter(|text| !text.is_empty()).collect();
@@ -259,6 +265,18 @@ fn every_shipped_crate_may_be_used_and_is_listed() {
         kept == expected,
         "{LISTING} が依存とずれている。UPDATE_LICENSES=1 を付けて `cargo test -p testkit licenses` で作り直す"
     );
+}
+
+#[test]
+fn forgotten_notices_are_listed() {
+    let (packages, kept) = (shipped(), fs::read_to_string(root().join(LISTING)).expect("listing"));
+    let kept = kept.replace("\r\n", "\n");
+    let notices = fs::read_dir(root().join("assets/licenses/notices")).expect("notices");
+    for path in notices.flatten().map(|entry| entry.path()) {
+        let name = path.file_stem().expect("name").to_string_lossy();
+        assert!(packages.iter().any(|p| p.name == name), "{name} はもう入っていない");
+        assert!(kept.contains(&read(&path)), "{name}");
+    }
 }
 
 #[test]

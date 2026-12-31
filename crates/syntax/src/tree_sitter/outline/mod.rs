@@ -1,10 +1,11 @@
 //! 構文木から求める見出し。問い合わせは、全体を種類の名前 (`KINDS`) で、名前になる所を `name` で受ける。
-//! 名前の節が無ければ、中身の始まりを `until` で受ける。
+//! 名前の節が無ければ、中身の始まりを `until` で、括弧に入った名前を `inside` で受ける。`_` で始まる名前は、条件のためだけのもの。
+//! 種類が `h1` から `h6` なら、次の、同じか上の段までをその中とみなす。
 
 pub mod code;
 pub mod data;
 
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, Range};
 
 use ::tree_sitter::{Node, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
 use constants::syntax::MATCH_LIMIT;
@@ -18,6 +19,10 @@ use crate::outline::{HEADINGS, Symbol, headings, nested, shown_name};
 const NAME: &str = "name";
 /// これより前の全体が、名前になる。
 const UNTIL: &str = "until";
+/// 両端の括弧を除いた中が、名前になる。
+const INSIDE: &str = "inside";
+/// 1 つの宣言を、場合ごとに分けて書くもの (`#set!` で付ける)。続く同じ名前は 1 つにまとめる。
+const CLAUSE: &str = "clause";
 /// HTML の見出し。中の印 (`<em>` など) を除いた文字が名前になる。
 const HEADING: &str = "heading";
 /// 1 つの名前が 2 つの部分から成るとき (`impl A for B`)、その間に置く語。
@@ -44,6 +49,8 @@ pub fn outline(
             match query.capture_names()[capture.index as usize] {
                 NAME => names.push(capture.node.byte_range()),
                 UNTIL => names.push(m.captures()[0].node.start_byte()..capture.node.start_byte()),
+                INSIDE => names.extend(inside(capture.node)),
+                word if word.starts_with('_') => {}
                 kind => item = Some((kind, capture.node)),
             }
         }
@@ -52,19 +59,33 @@ pub fn outline(
             headed.extend(heading(node, text));
             continue;
         }
-        let Some((kind, face)) = KINDS.iter().find(|(known, _)| *known == kind) else { continue };
         let parts: Vec<_> = names.into_iter().map(|range| text.slice(range)).collect();
-        symbols.push(Symbol {
-            name: shown_name(&parts.join(BETWEEN)),
-            kind,
-            face: *face,
-            range: node.byte_range(),
-            depth: 0,
-        });
+        let name = shown_name(&parts.join(BETWEEN));
+        if let Some(at) = HEADINGS.iter().position(|heading| *heading == kind) {
+            headed.push((at + 1, node.start_byte(), name));
+            continue;
+        }
+        let Some((kind, face)) = KINDS.iter().find(|(known, _)| *known == kind) else { continue };
+        let is_clause = query.property_settings(m.pattern_index).iter().any(|p| &*p.key == CLAUSE);
+        match symbols.last_mut() {
+            Some(Symbol { name: last, kind: same, range, .. })
+                if is_clause && *last == name && same == kind =>
+            {
+                range.end = node.end_byte();
+            }
+            _ => symbols.push(Symbol { name, kind, face: *face, range: node.byte_range(), depth: 0 }),
+        }
     }
     drop(matches);
     symbols.extend(headings(&headed, text.len()));
     (!cancelled()).then(|| nested(symbols))
+}
+
+/// 開く括弧と閉じる括弧の間。閉じていなければ、括弧は長さの無い節になる。
+fn inside(node: Node<'_>) -> Option<Range<usize>> {
+    let last = node.child(node.child_count().checked_sub(1)?)?;
+    let range = node.child(0)?.end_byte()..last.start_byte();
+    (range.start <= range.end).then_some(range)
 }
 
 /// `<h1>` から `<h6>` と `<title>` の、段・始まり・名前。閉じていないものや、ほかの見出しの中のものは数えない。
@@ -122,4 +143,7 @@ const KINDS: &[(&str, Face)] = &[
     ("target", Face::Function),
     ("stage", Face::Type),
     ("file", Face::String),
+    ("part", Face::Heading),
+    ("chapter", Face::Heading),
+    ("section", Face::Heading),
 ];

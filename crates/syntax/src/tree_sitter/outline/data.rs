@@ -44,3 +44,24 @@ pub const BATCH: &str = r#"
 pub const DIFF: &str = r#"
 (block (new_file (filename) @name)) @file
 "#;
+
+pub const INI: &str = r#"
+(section (section_name (text) @name)) @key
+"#;
+
+pub const LATEX: &str = r#"
+(part text: (curly_group) @inside) @part
+(chapter text: (curly_group) @inside) @chapter
+(section text: (curly_group) @inside) @section
+(subsection text: (curly_group) @inside) @section
+(subsubsection text: (curly_group) @inside) @section
+"#;
+
+pub const ASCIIDOC: &str = r#"
+(document_title (title_h0_marker) . (line) @name) @h1
+(title1 (line) @name) @h2
+(title2 (line) @name) @h3
+(title3 (line) @name) @h4
+(title4 (line) @name) @h5
+(title5 (line) @name) @h6
+"#;

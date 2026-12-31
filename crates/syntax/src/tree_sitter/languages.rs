@@ -10,6 +10,7 @@ use super::grammar::{
 use super::inner::Inner;
 use super::outline::{code, data};
 
+const ASCIIDOC_INLINE: &str = "AsciiDoc inline";
 const MARKDOWN_INLINE: &str = "Markdown inline";
 
 /// 名前は `editor::Language` のもの。
@@ -237,6 +238,80 @@ static ENTRIES: &[Entry] = &[
         .outline(&[code::SCALA]),
     Entry::new("VHDL", || tree_sitter_vhdl::LANGUAGE.into(), Last, &[tree_sitter_vhdl::HIGHLIGHTS_QUERY])
         .outline(&[code::VHDL]),
+    Entry::new(
+        "Perl",
+        || ts_parser_perl::LANGUAGE.into(),
+        Last,
+        &[ts_parser_perl::HIGHLIGHTS_QUERY, include_str!("colors/perl.scm")],
+    )
+    .outline(&[code::PERL]),
+    Entry::new(
+        "Groovy",
+        || dekobon_tree_sitter_groovy::LANGUAGE.into(),
+        Last,
+        &[dekobon_tree_sitter_groovy::HIGHLIGHTS_QUERY],
+    )
+    .outline(&[code::GROOVY]),
+    Entry::new(
+        "Vim",
+        || arborium_vim::language().into(),
+        Last,
+        &[arborium_vim::HIGHLIGHTS_QUERY, include_str!("colors/vim.scm")],
+    )
+    .outline(&[code::VIM]),
+    Entry::new(
+        "Elixir",
+        || tree_sitter_elixir::LANGUAGE.into(),
+        Last,
+        &[tree_sitter_elixir::HIGHLIGHTS_QUERY],
+    )
+    .outline(&[code::ELIXIR]),
+    Entry::new(
+        "Erlang",
+        || tree_sitter_erlang::LANGUAGE.into(),
+        Last,
+        &[tree_sitter_erlang::HIGHLIGHTS_QUERY],
+    )
+    .outline(&[code::ERLANG]),
+    Entry::new(
+        "Clojure",
+        || tree_sitter_clojure_orchard::LANGUAGE.into(),
+        Last,
+        &[include_str!("colors/clojure.scm"), tree_sitter_clojure_orchard::HIGHLIGHTS_QUERY],
+    )
+    .outline(&[code::CLOJURE]),
+    Entry::new(
+        "INI",
+        || tree_sitter_ini::LANGUAGE.into(),
+        Last,
+        &[tree_sitter_ini::HIGHLIGHTS_QUERY, include_str!("colors/ini.scm")],
+    )
+    .outline(&[data::INI]),
+    // 書き方の決まりは無いが、`名前 = 値` と `#` の注釈が多い
+    Entry::new(
+        "Conf",
+        || tree_sitter_ini::LANGUAGE.into(),
+        Last,
+        &[tree_sitter_ini::HIGHLIGHTS_QUERY, include_str!("colors/ini.scm")],
+    )
+    .outline(&[data::INI]),
+    Entry::new(
+        "LaTeX",
+        || codebook_tree_sitter_latex::LANGUAGE.into(),
+        Last,
+        &[include_str!("colors/latex.scm")],
+    )
+    .outline(&[data::LATEX]),
+    Entry::new("AsciiDoc", tree_sitter_asciidoc::language, Last, &[include_str!("colors/asciidoc.scm")])
+        .outline(&[data::ASCIIDOC])
+        .inner(&[Inner { language: ASCIIDOC_INLINE, places: "[(line) (table_cell_content)] @place" }]),
+    Entry::new(
+        ASCIIDOC_INLINE,
+        tree_sitter_asciidoc_inline::language,
+        Last,
+        &[include_str!("colors/asciidoc_inline.scm")],
+    )
+    .part(),
 ];
 
 /// 作るのに時間のかかるものがあるので、使う言語だけを、1 度だけ作る。

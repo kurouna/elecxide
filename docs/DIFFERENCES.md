@@ -94,7 +94,7 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 |:---|:---|:---|:---|
 | 色分けのしくみ | tree-sitter。本文の全体を構文の木にし、編集のたびに変わった所だけを読み直す | highlight.js。1 行ずつ、正規表現で色を付ける | 何行も続くコメントや文字列にも色が付く。大きいファイルでも、打鍵のたびの仕事が増えない |
 | アウトライン | 色分けと同じ木から取り出す | 言語ごとに書いた、別の読み取り | 色と見出しが食い違わない。言語を足すのも、問い合わせを 1 つ書くだけで済む |
-| 本文の中の別の言語 | HTML の中の CSS と JavaScript、Markdown の文の中の強調やコードにも色が付く | 行ごとに読むので、`<script>` の次の行からは HTML として読む | 見た目が中身と合う |
+| 本文の中の別の言語 | HTML の中の CSS と JavaScript、Markdown と AsciiDoc の文の中の強調やコードにも色が付く | 行ごとに読むので、`<script>` の次の行からは HTML として読む | 見た目が中身と合う |
 | SCSS と Less | CSS の文法で読む。`$変数` や `@mixin` は自前の定義で色を付けるが、入り組んだ書き方では色が外れ、引数のある `@mixin` はアウトラインに出ない | 専用の文法 | crates.io の専用の文法は、Windows で組み立てられない |
 
 ### 電卓
@@ -155,13 +155,9 @@ elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
 
 | 言語 | 無い理由 |
 |:---|:---|
-| Swift、Verilog、F#、OCaml | 文法は MIT だが、解析の表が 1 つで 13〜18 MB ある |
-| Elixir、Erlang、INI、AsciiDoc | 文法が MIT ではない (Apache-2.0) |
-| Perl、Clojure | crates.io の文法が、古い tree-sitter のもの |
-| Vim、LaTeX | crates.io の文法が、Windows で組み立てられない |
-| Groovy | 文法にライセンスの文が付いていない |
-| Crystal、Nim | 文法はあるが、一部の書き方しか読めない |
-| Apache、CoffeeScript | crates.io に文法が無い |
+| Swift、Verilog、F#、OCaml | 解析の表が 1 つで 13〜18 MB ある。要る人だけが足せる形を、配布のときに考える |
+| Crystal、Nim | 文法はあるが、`[1, 2].each` や `0..<10` のような普通の書き方が読めない |
+| Apache、CoffeeScript、字下げで書く Sass | crates.io に文法が無い |
 
 ## テスト
 

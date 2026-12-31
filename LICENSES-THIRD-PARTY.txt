@@ -31,6 +31,7 @@ aligned-vec 0.6.4  (MIT)
 allocator-api2 0.2.22  (MIT OR Apache-2.0)
 anyhow 1.0.105  (MIT OR Apache-2.0)
 arbitrary 1.5.0  (MIT OR Apache-2.0)
+arborium-vim 2.18.2  (MIT)
 arg_enum_proc_macro 0.3.4  (MIT)
 arrayref 0.3.9  (BSD-2-Clause)
 arrayvec 0.7.9  (MIT OR Apache-2.0)
@@ -88,6 +89,7 @@ chardetng 1.0.0  (Apache-2.0 OR MIT)
 cipher 0.5.3  (MIT OR Apache-2.0)
 cmov 0.5.4  (Apache-2.0 OR MIT)
 cobs 0.3.0  (MIT OR Apache-2.0)
+codebook-tree-sitter-latex 0.6.1  (MIT)
 codespan-reporting 0.13.1  (Apache-2.0)
 color_quant 1.1.0  (MIT)
 concurrent-queue 2.5.0  (Apache-2.0 OR MIT)
@@ -126,6 +128,7 @@ crypto-common 0.2.2  (MIT OR Apache-2.0)
 ctor 1.0.15  (Apache-2.0 OR MIT)
 ctutils 0.4.9  (Apache-2.0 OR MIT)
 data-url 0.3.2  (MIT OR Apache-2.0)
+dekobon-tree-sitter-groovy 0.9.0  (Apache-2.0 OR MIT)
 derive_more 2.1.1  (MIT)
 derive_more-impl 2.1.1  (MIT)
 digest 0.10.7  (MIT OR Apache-2.0)
@@ -491,10 +494,13 @@ tracing 0.1.45  (MIT)
 tracing-attributes 0.1.32  (MIT)
 tracing-core 0.1.37  (MIT)
 tree-sitter 0.27.3  (MIT)
+tree-sitter-asciidoc 0.9.0  (Apache-2.0)
+tree-sitter-asciidoc-inline 0.9.0  (Apache-2.0)
 tree-sitter-bash 0.25.1  (MIT)
 tree-sitter-batch 0.11.1  (MIT)
 tree-sitter-c 0.24.2  (MIT)
 tree-sitter-c-sharp 0.25.1  (MIT)
+tree-sitter-clojure-orchard 0.2.9  (CC0-1.0)
 tree-sitter-cmake 0.7.7  (MIT)
 tree-sitter-commonlisp 0.4.1  (MIT)
 tree-sitter-containerfile 0.9.2  (MIT)
@@ -503,11 +509,14 @@ tree-sitter-css 0.25.0  (MIT)
 tree-sitter-dart 0.3.0  (MIT)
 tree-sitter-diff 0.1.0  (MIT)
 tree-sitter-elisp 1.7.2  (MIT)
+tree-sitter-elixir 0.3.5  (Apache-2.0)
+tree-sitter-erlang 0.23.0  (MIT)
 tree-sitter-glsl 0.2.0  (MIT)
 tree-sitter-go 0.25.0  (MIT)
 tree-sitter-graphql 0.3.1  (MIT)
 tree-sitter-haskell 0.24.1  (MIT)
 tree-sitter-html 0.23.2  (MIT)
+tree-sitter-ini 1.4.0  (Apache-2.0)
 tree-sitter-java 0.23.5  (MIT)
 tree-sitter-javascript 0.25.0  (MIT)
 tree-sitter-json 0.24.8  (MIT)
@@ -535,6 +544,7 @@ tree-sitter-typescript 0.23.2  (MIT)
 tree-sitter-vhdl 1.4.0  (MIT)
 tree-sitter-xml 0.7.0  (MIT)
 tree-sitter-yaml 0.8.0  (MIT)
+ts-parser-perl 2.1.4  (MIT)
 ttf-parser 0.25.1  (MIT OR Apache-2.0)
 typenum 1.20.1  (MIT OR Apache-2.0)
 ucd-trie 0.1.8  (MIT OR Apache-2.0)
@@ -701,6 +711,8 @@ pulley-interpreter 52.0.1
 pulley-macros 52.0.1
 spirv 0.4.0+sdk-1.4.341.0
 svg_fmt 0.4.5
+tree-sitter-asciidoc 0.9.0
+tree-sitter-asciidoc-inline 0.9.0
 wasmtime-internal-component-util 52.0.1
 wasmtime-internal-core 52.0.1
 wasmtime-internal-jit-debug 52.0.1
@@ -2440,6 +2452,57 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+arborium-vim 2.18.2
+================================================================================
+
+MIT License
+
+Copyright (c) 2024 Amos Wenger <amos@bearcove.eu>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+The Vim grammar (arborium-vim) is from https://github.com/tree-sitter-grammars/tree-sitter-vim:
+
+MIT License
+
+Copyright (c) 2020 Thomas Vigouroux
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 arg_enum_proc_macro 0.3.4
 ================================================================================
 
@@ -2532,6 +2595,7 @@ chardetng 1.0.0
 cmov 0.5.4
 codespan-reporting 0.13.1
 ctutils 0.4.9
+dekobon-tree-sitter-groovy 0.9.0
 encoding_rs 0.8.44
 imgref 1.12.3
 kurbo 0.13.2
@@ -2547,6 +2611,8 @@ static_assertions 1.1.0
 sys-locale 0.3.2
 target-features 0.1.6
 tinyvec 1.13.3
+tree-sitter-erlang 0.23.0
+tree-sitter-ini 1.4.0
 unicode-linebreak 0.1.5
 utf8_iter 1.1.0
 utf_types 1.0.0
@@ -4684,6 +4750,32 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+codebook-tree-sitter-latex 0.6.1
+================================================================================
+
+MIT License
+
+Copyright (c) 2021 Patrick Förster
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 color_quant 1.1.0
 ================================================================================
 
@@ -5933,6 +6025,32 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
+dekobon-tree-sitter-groovy 0.9.0
+================================================================================
+
+MIT License
+
+Copyright (c) 2026 Elijah Zupancic
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
 derive_more 2.1.1
 derive_more-impl 2.1.1
 ================================================================================
@@ -6308,6 +6426,7 @@ DEALINGS IN THE SOFTWARE.
 dunce 1.0.5
 imgref 1.12.3
 tiny-keccak 2.0.2
+tree-sitter-clojure-orchard 0.2.9
 ================================================================================
 
 Creative Commons Legal Code
@@ -6978,6 +7097,7 @@ pin-project-lite 0.2.19
 raw-window-handle 0.6.2
 resvg 0.49.0
 simdutf8 0.1.5
+tree-sitter-elixir 0.3.5
 usvg 0.49.0
 wgpu 31.0.1
 wgpu-core 31.0.1
@@ -16438,6 +16558,79 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+tree-sitter-elixir 0.3.5
+================================================================================
+
+LEGAL NOTICE INFORMATION
+------------------------
+
+All the files in this distribution are copyright to the terms below.
+
+== All files in src/ except scanner.cc (generated by tree-sitter-cli)
+
+Copyright (c) 2018-2021 Max Brunsfeld
+
+The MIT License (MIT)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+== Some file fragments in test/corpus/
+
+Copyright (c) 2021 Anantha Kumaran
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+== All other files
+
+Copyright 2021 The Elixir Team
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+================================================================================
 tree-sitter-glsl 0.2.0
 ================================================================================
 
@@ -17098,6 +17291,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+================================================================================
+ts-parser-perl 2.1.4
+================================================================================
+
+Copyright 2025 Avishai "Veesh" Goldman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 typenum 1.20.1

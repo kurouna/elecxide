@@ -468,11 +468,14 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - 言語は `languages.rs` の表の 1 行: 文法、色の問い合わせ、見出しの問い合わせ、中に入る別の言語。文法に付いてくる問い合わせで足りないときは、
   `colors/*.scm` に自前のものを書く。文法と問い合わせは、その言語を初めて使うときに用意する。
 - 問い合わせの色の名前は、どれも同じ表 (`CAPTURES`) で `Face` に直す。知らない条件 (`#lua-match?` など) の付いたものは、当たり過ぎるので使わない。
-- 本文の中の別の言語 (HTML の中の JavaScript、Markdown の文の中) は、色を求められた範囲にあるものだけを、その場で解析する。
+- 本文の中の別の言語 (HTML の中の JavaScript、Markdown と AsciiDoc の文の中) は、色を求められた範囲にあるものだけを、その場で解析する。
   だから木を持ち続けず、1 か所が大きすぎれば (`INNER_BYTES`) 付けない。
 - Markdown の見出しだけは行から求める。木を作らない大きさの文書でも、アウトラインを使えるようにするため。
 - 言語を足すときは、表に 1 行、`tests/samples/` に見本を 1 つ、`tests/it/samples.rs` に色と見出しの期待を 1 行足す。どれかが欠けると試験が落ちる。
-  文法のライセンスは MIT に限り、文を `LICENSES-THIRD-PARTY.txt` に入れる。
+  文法のライセンスは `licenses.rs` の `ALLOWED` にあるものに限る。クレートに入っていない文は `assets/licenses/repositories/` に、
+  入れ忘れられた NOTICE は `assets/licenses/notices/` に写し、`LICENSES-THIRD-PARTY.txt` を作り直す。
+- 見出しの問い合わせは、種類の名前で全体を、`name` で名前を受ける。関数を場合ごとに分けて書く言語 (Elixir、Erlang) は `#set! clause` を付け、
+  続く同じ名前を 1 つにまとめる。種類が `h1` から `h6` なら、次の、同じか上の段までをその中とみなす。
 
 ## 8. 描画 (`ui-gpui`)
 

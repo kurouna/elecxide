@@ -57,6 +57,16 @@ tree-sitter-typescript.workspace = true
 tree-sitter-vhdl.workspace = true
 tree-sitter-xml.workspace = true
 tree-sitter-yaml.workspace = true
+ts-parser-perl.workspace = true
+dekobon-tree-sitter-groovy.workspace = true
+arborium-vim.workspace = true
+tree-sitter-asciidoc.workspace = true
+tree-sitter-asciidoc-inline.workspace = true
+tree-sitter-clojure-orchard.workspace = true
+tree-sitter-elixir.workspace = true
+tree-sitter-erlang.workspace = true
+tree-sitter-ini.workspace = true
+codebook-tree-sitter-latex.workspace = true
 
 [dev-dependencies]
 editor.workspace = true
