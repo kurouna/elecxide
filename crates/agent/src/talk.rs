@@ -197,9 +197,10 @@ impl Talk {
     }
 
     /// 手が空いたら送る。
-    pub fn enqueue(&mut self, text: String) {
+    pub fn enqueue(&mut self, text: String) -> u64 {
         self.last_queued += 1;
         self.queue.push_back(Queued { id: self.last_queued, text });
+        self.last_queued
     }
 
     /// 次に送るもの。

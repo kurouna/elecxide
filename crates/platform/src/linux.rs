@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::listeners::of_proc;
+use crate::listeners::{are_all, of_proc};
 
 pub const IGNORE_PATH_CASE: bool = false;
 pub const FONTS: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
@@ -24,11 +24,10 @@ pub(crate) fn reveal_command(path: &Path) -> Command {
 
 /// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
 pub fn is_heard_only_by(port: u16, id: u32) -> bool {
-    let sockets = fs::read_to_string("/proc/net/tcp").map(|table| of_proc(&table, port)).unwrap_or_default();
+    let sockets = fs::read_to_string("/proc/net/tcp").ok().and_then(|table| of_proc(&table, port));
     let Ok(open) = fs::read_dir(format!("/proc/{id}/fd")) else { return false };
     let open: Vec<_> = open.flatten().filter_map(|entry| fs::read_link(entry.path()).ok()).collect();
-    let is_own = |socket: &u64| open.contains(&PathBuf::from(format!("socket:[{socket}]")));
-    !sockets.is_empty() && sockets.iter().all(is_own)
+    are_all(sockets, |socket| open.contains(&PathBuf::from(format!("socket:[{socket}]"))))
 }
 
 /// ごみ箱に入れる。

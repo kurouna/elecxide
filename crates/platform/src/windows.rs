@@ -13,7 +13,9 @@ use std::ptr::null_mut;
 use std::rc::Rc;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM, LRESULT, NO_ERROR, POINT, RECT, WPARAM,
+};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
@@ -42,6 +44,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::Area;
+use crate::listeners::{are_all, of_tcp_table};
 
 pub const LINE_ENDING: &str = "\r\n";
 pub const IGNORE_PATH_CASE: bool = true;
@@ -302,39 +305,32 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
 
 /// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
 pub fn is_heard_only_by(port: u16, id: u32) -> bool {
+    are_all(tcp_table().and_then(|table| of_tcp_table(&table, port)), |owner| *owner == id)
+}
+
+/// IPv4 のポートを聞いているものの表。
+fn tcp_table() -> Option<Vec<u32>> {
     /// 表の大きさは、読む間にも変わる。何度か読み直す。
     const TRIES: usize = 4;
-    const ROW: usize = size_of::<MIB_TCPROW_OWNER_PID>() / size_of::<u32>();
+    /// 間に増えても足りるように、多めに取る分。
+    const SPARE: usize = 16 * size_of::<MIB_TCPROW_OWNER_PID>() / size_of::<u32>();
     let mut table: Vec<u32> = Vec::new();
     for _ in 0..TRIES {
-        let mut bytes = u32::try_from(size_of_val(&*table)).unwrap_or(u32::MAX);
-        // SAFETY: `table` は `bytes` バイトの書ける場所で、4 バイトの境目にそろう。足りなければ、要る大きさだけが返る
+        let mut bytes = u32::try_from(size_of_val(&*table)).ok()?;
+        let start = if table.is_empty() { null_mut() } else { table.as_mut_ptr().cast() };
+        // SAFETY: `start` は `bytes` バイトの書ける場所で、4 バイトの境目にそろう。大きさが 0 のうちは NULL で、要る大きさだけが返る
         let status = unsafe {
-            GetExtendedTcpTable(
-                table.as_mut_ptr().cast(),
-                &raw mut bytes,
-                0,
-                u32::from(AF_INET),
-                TCP_TABLE_OWNER_PID_LISTENER,
-                0,
-            )
+            GetExtendedTcpTable(start, &raw mut bytes, 0, u32::from(AF_INET), TCP_TABLE_OWNER_PID_LISTENER, 0)
         };
-        if status == 0 && !table.is_empty() {
-            // 行の数の後に、行が並ぶ。どの欄も 4 バイトで、状態、番地、ポート、相手の番地、相手のポート、プロセスの順
-            let count = table[0] as usize;
-            let (rows, _) = table[1..].as_chunks::<ROW>();
-            let mut owners = rows
-                .iter()
-                .take(count)
-                .filter(|row| u16::from_be(row[2] as u16) == port)
-                .map(|row| row[5])
-                .peekable();
-            return owners.peek().is_some() && owners.all(|owner| owner == id);
+        match status {
+            NO_ERROR if !table.is_empty() => return Some(table),
+            NO_ERROR | ERROR_INSUFFICIENT_BUFFER => {
+                table.resize(bytes as usize / size_of::<u32>() + SPARE, 0);
+            }
+            _ => return None,
         }
-        // 間に増えても足りるように、少し多めに取る
-        table.resize(bytes as usize / size_of::<u32>() + 16 * ROW, 0);
     }
-    false
+    None
 }
 
 pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {

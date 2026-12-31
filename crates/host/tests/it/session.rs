@@ -699,6 +699,36 @@ fn headings_arrive_and_follow_the_text() {
     r.until("見出しの無い種類", |s| shows(s, "No outline for this kind of text"));
 }
 
+/// 色分けの途中で落ちても、見出しを待たせたままにしない。落ちた後も、ほかのものは求め続ける。
+#[test]
+fn an_analysis_that_falls_leaves_nobody_waiting() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("a.md"), "# One\n").expect("write");
+    let root = dir.path().to_owned();
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let (sender, woken) = channel();
+    let falls = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let is_to_fall = falls.clone();
+    // 色を知らせた所で落ちる
+    let wake = Arc::new(move || {
+        let _ = sender.send(());
+        let is_analyst = std::thread::current().name() == Some("analyst");
+        assert!(!is_analyst || !is_to_fall.swap(false, std::sync::atomic::Ordering::SeqCst), "on purpose");
+    });
+    let session = Session::with_engine(&paths, vec!["a.md".into()], wake, Box::new(host::engine_of));
+    let mut r = Running { session, host: FakeHost::default(), woken, dir };
+    r.until("読み込み", |s| s.editor().buffer().name == "a.md");
+    r.keys("C-c o s C-x o");
+    r.until("見出し", |s| panel_rows(s).contains(&"One".to_owned()));
+    falls.store(true, std::sync::atomic::Ordering::SeqCst);
+    r.keys("x");
+    r.until("見出しは無いという答え", |s| {
+        panel_rows(s).iter().any(|row| row.starts_with("No outline"))
+    });
+    r.keys("Backspace");
+    r.until("次の見出し", |s| panel_rows(s).contains(&"One".to_owned()));
+}
+
 /// サイドバーに見えている行。
 fn panel_rows(s: &Session) -> Vec<String> {
     let frame = s.editor().frame(&FakeHost::default());

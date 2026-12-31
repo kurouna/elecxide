@@ -4,6 +4,7 @@
 //! 選んでいた行は行き先で見つけ直す。ほかに、使う人が書き込むような、中身を持ち続けるものもある。
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -16,7 +17,7 @@ use crate::commands::panels::{files, git_panel, outline, settings_panel, undo};
 use crate::commands::text::kill;
 use crate::commands::text::register;
 use crate::editor::Editor;
-use crate::event::Effect;
+use crate::event::{Reply, Task};
 use crate::input::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::listing::{Listing, Page, Target};
@@ -140,7 +141,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("panel-reveal", "Show this file in the file manager", INTERNAL, |c| {
         let path = c.subject.as_ref().and_then(Target::path).ok_or("No file here")?;
-        c.editor.effects.push(Effect::Reveal(path));
+        c.editor.reveal(path);
         Ok(())
     }),
     CommandSpec::new("panel-toggle-pin", "Keep this panel open, or stop keeping it", INTERNAL, |c| {
@@ -182,7 +183,7 @@ impl Panels {
     }
 
     /// バッファを見せているサイドバーのペイン。
-    pub(in crate::commands) fn pane_of(&self, buffer: BufferId) -> Option<WindowId> {
+    pub(crate) fn pane_of(&self, buffer: BufferId) -> Option<WindowId> {
         self.all.values().flat_map(|p| &p.panes).find(|(_, b)| *b == buffer).map(|(window, _)| *window)
     }
 
@@ -219,6 +220,15 @@ impl Panels {
 }
 
 impl Editor {
+    /// OS のファイルの一覧で見せる。
+    pub(in crate::commands) fn reveal(&mut self, path: PathBuf) {
+        self.start(Task::Reveal(path), None, |e, answer, _| {
+            if let Reply::Done(Err(reason)) = answer.reply {
+                e.echo(reason);
+            }
+        });
+    }
+
     /// 出して選ぶ。もう出ていれば選ぶだけ。
     pub(in crate::commands) fn open_panel(&mut self, spec: &'static PanelSpec) {
         self.remember_point();

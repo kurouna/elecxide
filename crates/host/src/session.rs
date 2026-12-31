@@ -439,7 +439,6 @@ impl Session {
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);
             }
-            Effect::Reveal(path) => Job::Reveal(path),
             Effect::Browse(address) => return self.requests.push(Request::Browse(address)),
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);

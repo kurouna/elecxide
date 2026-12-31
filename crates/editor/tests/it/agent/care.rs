@@ -405,3 +405,48 @@ fn nothing_is_sent_when_the_second_half_of_a_save_is_refused() {
     assert_eq!((h.message(), told(&h).len()), ("Not saved: the file is being renamed", 0));
     assert_eq!(message(&h), "go");
 }
+
+/// 保存を待つものを取り戻したら、保存せずに送ると決めたものは、その保存に左右されない。
+#[test]
+fn a_message_sent_without_saving_does_not_depend_on_the_save_of_another() {
+    // 先に取り戻してから送っても、2 つ並べてから取り戻しても同じ
+    for is_second_waiting in [false, true] {
+        let mut h = trusting();
+        h.type_text("!").command(TOGGLE);
+        hear(&mut h, vec![Event::Ready]);
+        h.hold = true;
+        h.type_text("first").keys("Enter y");
+        if is_second_waiting {
+            h.type_text("second").keys("Enter n");
+        }
+        let at = h.held.iter().position(|e| matches!(e, Effect::Save(..))).expect("a save");
+        let save = h.held.remove(at);
+        h.reply();
+        let at = talk(&h).find("[take back]").expect("a button");
+        let _ = h.send(Input::Press { window: Some(panes(&h)[0].id), action: Action::Follow(at) });
+        assert_eq!(message(&h), "first");
+        if !is_second_waiting {
+            // 押すと、書く所を離れている。出し直すと、書く所が選ばれる
+            h.command(TOGGLE).command(TOGGLE);
+            h.keys("C-a C-k").type_text("second");
+            assert_eq!(message(&h), "second");
+            h.keys("Enter n");
+        }
+        (h.is_disk_full, h.held) = (true, vec![save]);
+        h.reply();
+        assert!(h.message().contains("The disk is full"), "{}", h.message());
+        assert_eq!(told(&h), [Wish::Say("second".into())], "{is_second_waiting}");
+        assert!(!talk(&h).contains("Not sent"), "{}", talk(&h));
+    }
+}
+
+/// 依頼を書く所にファイルを差し込んでも、本文と同じに、差し込む前の所へ戻れる。
+#[test]
+fn a_file_goes_into_the_message_like_into_any_text() {
+    let mut h = ready();
+    h.write("part.txt", "PART");
+    h.type_text("ab").keys("C-b").execute("insert-file", &[&root().join("part.txt").to_string_lossy()]);
+    assert_eq!(message(&h), "aPARTb");
+    h.keys("C-e C-u C-Space").type_text("X");
+    assert_eq!(message(&h), "aXPARTb");
+}

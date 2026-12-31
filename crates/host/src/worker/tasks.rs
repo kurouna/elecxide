@@ -59,6 +59,10 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             let opened = platform::browse_file(path).map(|()| path.clone());
             send(Reply::Done(opened.map_err(|e| format!("Cannot open {}: {e}", path.display()))), true);
         }
+        Task::Reveal(path) => {
+            let shown = platform::reveal(path).map(|()| path.clone());
+            send(Reply::Done(shown.map_err(|e| format!("Cannot show {}: {e}", path.display()))), true);
+        }
         Task::Git { root, is_trusted, operation } => {
             send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
         }

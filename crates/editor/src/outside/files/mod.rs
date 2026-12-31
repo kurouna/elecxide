@@ -229,14 +229,35 @@ impl Editor {
     ///
     /// `is_in_tree` なら、済んだ後に、ツリーで新しい名前のものを選ぶ。
     pub(crate) fn rename(&mut self, from: PathBuf, to: PathBuf, is_in_tree: bool) -> Result<(), String> {
-        // 同じファイルのバッファが 2 つになると、後で保存した方が、もう片方を消す
-        if self.buffer_visiting(&to).is_some_and(|_| !paths::same_file(&from, &to, &self.env)) {
-            return Err(format!("Another buffer is visiting {}", to.display()));
+        if let Some(taken) = self.taken_by_moving(&from, &to) {
+            return Err(format!("Another buffer is visiting {}", taken.display()));
         }
         let request = self.request();
         self.effects.push(Effect::Rename { request, from: from.clone(), to });
         self.files.renaming.push(Renaming { request, from, is_in_tree });
         Ok(())
+    }
+
+    /// `from` を `to` に変えると、別のバッファが開いているファイルと同じになる名前。
+    ///
+    /// 同じファイルのバッファが 2 つになると、後で保存した方が、もう片方を消す。
+    fn taken_by_moving(&self, from: &Path, to: &Path) -> Option<PathBuf> {
+        let inside = |path: &Path| paths::below(path, from, &self.env);
+        let open = || self.buffers.iter().filter_map(|(_, b)| b.path.as_deref());
+        // `to` があるフォルダなら、その中へ移る。あるかは、ここでは分からない
+        let ends = [Some(to.to_owned()), from.file_name().map(|name| to.join(name))];
+        let rests: Vec<_> = std::iter::once(PathBuf::new()).chain(open().filter_map(inside)).collect();
+        let new = ends.into_iter().flatten().flat_map(|end| {
+            // 空のものをつなぐと、終わりに区切りが付く
+            let join = move |rest: &PathBuf| {
+                if rest.as_os_str().is_empty() { end.clone() } else { end.join(rest) }
+            };
+            rests.iter().map(join)
+        });
+        let is_taken = |new: &PathBuf| {
+            open().any(|other| inside(other).is_none() && paths::same_file(other, new, &self.env))
+        };
+        new.into_iter().find(is_taken)
     }
 
     fn renamed(&mut self, Renaming { from, is_in_tree, .. }: &Renaming, result: Result<Renamed, String>) {

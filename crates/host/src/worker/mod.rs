@@ -22,24 +22,9 @@ use crate::session::Wake;
 pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
-    /// OS のファイルの一覧で見せる。
-    Reveal(PathBuf),
-    Rename {
-        request: Request,
-        from: PathBuf,
-        to: PathBuf,
-    },
-    Start {
-        request: Request,
-        task: Task,
-        control: Arc<Control>,
-    },
-    Remember {
-        path: PathBuf,
-        store: Store,
-        key: &'static str,
-        value: Value,
-    },
+    Rename { request: Request, from: PathBuf, to: PathBuf },
+    Start { request: Request, task: Task, control: Arc<Control> },
+    Remember { path: PathBuf, store: Store, key: &'static str, value: Value },
 }
 
 pub(crate) struct Worker {
@@ -78,17 +63,6 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                         // 相手がもういなければ、読む人のいない結果になるだけ
                         let _ = events.send(HostEvent::Opened(request, loaded));
                         wake();
-                    });
-                    continue;
-                }
-                Job::Reveal(path) => {
-                    let (events, wake) = (events.clone(), wake.clone());
-                    // プログラムの起動は待たされることがある
-                    thread::spawn(move || {
-                        if let Err(e) = platform::reveal(&path) {
-                            let _ = events.send(HostEvent::Message(format!("Cannot show it: {e}")));
-                            wake();
-                        }
                     });
                     continue;
                 }

@@ -21,11 +21,7 @@ fn main() {
         exit(serve(&args.next().unwrap_or_default().to_string_lossy()));
     }
     match prepared(args) {
-        Ok((paths, files)) => {
-            if !ui_gpui::run(paths, files) {
-                exit(1);
-            }
-        }
+        Ok((paths, files)) => ui_gpui::run(paths, files),
         Err(reason) => {
             platform::alarm(&reason);
             exit(BAD_ARGUMENTS);

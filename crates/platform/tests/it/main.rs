@@ -6,26 +6,35 @@ mod windows;
 mod listeners;
 mod process;
 
+/// 環境が欠けていたり、相対パスだったりしても、今のフォルダから数えない。
 #[test]
 fn folders_are_absolute() {
-    // 環境が欠けていたり、相対パスだったりしても、今のフォルダから数えない
+    /// 環境を変えて動かし直した写しだという印。中身は、その環境。
     const AGAIN: &str = "GPUIXZY_TEST_AGAIN";
+    const RELATIVE: &str = "here";
     let (home, config) = (platform::home_dir(), platform::config_dir());
-    assert!(home.is_none_or(|dir| dir.is_absolute()));
-    assert!(config.is_none_or(|dir| dir.is_absolute() && dir.ends_with("gpuixzy")));
-    if std::env::var_os(AGAIN).is_some() {
-        return;
+    assert!(home.as_ref().is_none_or(|dir| dir.is_absolute()), "{home:?}");
+    assert!(config.as_ref().is_none_or(|dir| dir.is_absolute() && dir.ends_with("gpuixzy")), "{config:?}");
+    match std::env::var(AGAIN).as_deref() {
+        Ok(RELATIVE) => return assert_eq!((home, config), (None, None), "相対パスは使わない"),
+        // 空なら、書いていないのと同じにする OS と、しない OS がある
+        Ok("") => return,
+        // 書いていなければ、OS に尋ねる
+        Ok(_) => return assert!(home.is_some() && config.is_some()),
+        Err(_) => assert!(home.is_some() && config.is_some()),
     }
-    assert!(platform::home_dir().is_some() && platform::config_dir().is_some());
-    for value in ["", "here"] {
+    for (name, value) in [(RELATIVE, Some(RELATIVE)), ("", Some("")), ("unset", None)] {
         let mut again = std::process::Command::new(std::env::current_exe().expect("this program"));
-        again.args(["--exact", "folders_are_absolute"]).env(AGAIN, "1");
-        ["HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"]
-            .iter()
-            .for_each(|name| _ = again.env(name, value));
+        again.args(["--exact", "folders_are_absolute"]).env(AGAIN, name);
+        for variable in ["HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"] {
+            match value {
+                Some(value) => again.env(variable, value),
+                None => again.env_remove(variable),
+            };
+        }
         let output = again.output().expect("run");
         let said = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success() && said.contains("1 passed"), "{value:?}: {said}");
+        assert!(output.status.success() && said.contains("1 passed"), "{name:?}: {said}");
     }
 }
 
@@ -73,4 +82,13 @@ fn secrets_differ_each_time() {
     assert_eq!(different.len(), made.len());
     // どの位置も、いつも同じ値ではない
     assert!((0..24).all(|at| made.iter().any(|secret| secret[at] != made[0][at])));
+}
+
+/// 相対パスは、開く道具への指示として読まれることがある。
+#[test]
+fn only_an_exact_place_is_shown() {
+    for path in ["a.txt", "-a", ""] {
+        let refused = platform::reveal(path.as_ref()).expect_err("a relative path");
+        assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput, "{path:?}");
+    }
 }

@@ -85,3 +85,18 @@ fn a_folder_is_told_from_a_file() {
     assert!(matches!(files::state(&a.path().join("x.txt")), FileState::Present(_)));
     assert_eq!(files::state(&a.path().join("none")), FileState::Missing);
 }
+
+/// 片方で読めなかったフォルダの中は、もう片方にしか無いとは言えない。
+#[test]
+fn what_is_inside_an_unreadable_folder_is_not_known() {
+    let files: &[(&str, &[u8])] = &[("x.txt", b"1"), ("sub/a.txt", b"1"), ("sub/deep/b.txt", b"1")];
+    let (a, b) = (tree(files), tree(files));
+    let sub = a.path().join("sub");
+    let found = super::unlisted(&sub, || {
+        // 管理者には効かない
+        fs::read_dir(&sub).is_err().then(|| [compare(a.path(), b.path()), compare(b.path(), a.path())])
+    });
+    let unknown = ["sub/", "sub/a.txt", "sub/deep/b.txt"].map(|name| (name, Likeness::Unknown));
+    let expected: Vec<_> = unknown.into_iter().chain([("x.txt", Likeness::Same)]).collect();
+    found.iter().flatten().for_each(|found| assert_eq!(marks(found), expected));
+}

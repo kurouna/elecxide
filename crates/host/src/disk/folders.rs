@@ -20,6 +20,17 @@ struct Files {
     is_cut: bool,
 }
 
+/// いちばん上のフォルダの中身を、読み切れなかった印。
+const TOP: &str = "./";
+
+impl Files {
+    /// 途中のフォルダを読めなかったので、`name` が無いとは言えないか。
+    fn may_hide(&self, name: &str) -> bool {
+        let is_unread = |dir: &str| self.found.get(dir) == Some(&None);
+        is_unread(TOP) || name.match_indices('/').any(|(at, _)| is_unread(&name[..=at]))
+    }
+}
+
 pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderComparison, String> {
     let [a, b] =
         [old, new].map(|dir| list(dir, control).map_err(|e| format!("Cannot read {}: {e}", dir.display())));
@@ -38,6 +49,8 @@ pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderCompar
                 Err(_) => Likeness::Unknown,
             },
             (Some(None), _) | (_, Some(None)) => Likeness::Unknown,
+            (None, _) if a.may_hide(name) => Likeness::Unknown,
+            (_, None) if b.may_hide(name) => Likeness::Unknown,
             (Some(_), None) => Likeness::OnlyOld,
             (None, _) => Likeness::OnlyNew,
         };
@@ -64,7 +77,7 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
             }
             let Ok(entry) = entry else {
                 // 続きは分からない。黙って飛ばすと、片方にしか無いことになる
-                files.found.insert(if prefix.is_empty() { "./".into() } else { prefix.clone() }, None);
+                files.found.insert(if prefix.is_empty() { TOP.into() } else { prefix.clone() }, None);
                 continue;
             };
             let name = entry.file_name().to_string_lossy().into_owned();

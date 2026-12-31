@@ -354,7 +354,7 @@ impl Reader {
 }
 
 fn first_word(info: &str) -> String {
-    info.split([' ', '\t', ',', '{']).next().unwrap_or_default().to_owned()
+    info.split(|c: char| c.is_whitespace() || [',', '{'].contains(&c)).next().unwrap_or_default().to_owned()
 }
 
 fn align(alignment: Alignment) -> Align {

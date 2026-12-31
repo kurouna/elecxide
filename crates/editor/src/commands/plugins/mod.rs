@@ -17,7 +17,7 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
 use crate::commands::lists::listing::LISTS;
 use crate::editor::Editor;
-use crate::event::{Effect, Reply, Request, Task};
+use crate::event::{Reply, Request, Task};
 use crate::model::buffer::BufferId;
 
 #[derive(Debug, Default)]
@@ -59,7 +59,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("open-plugins-folder", "Open the plugins folder in the file manager", NONE, |c| {
         let task = Task::Plugin(Order::Locate { dir: c.editor.plugins_dir() });
         c.editor.start(task, None, |e, answer, _| match answer.reply {
-            Reply::Plugin(plugin::Answer::Located(Ok(path))) => e.effects.push(Effect::Reveal(path)),
+            Reply::Plugin(plugin::Answer::Located(Ok(path))) => e.reveal(path),
             Reply::Plugin(plugin::Answer::Located(Err(reason))) | Reply::Ended(Err(reason)) => e.echo(reason),
             _ => {}
         });

@@ -228,7 +228,13 @@ fn the_folders_are_read_again_when_asked() {
 fn a_file_is_shown_beside_or_in_the_file_manager() {
     let mut h = project();
     h.keys("e");
-    assert!(h.effects.iter().any(|e| matches!(e, Effect::Reveal(path) if *path == root().join("a.txt"))));
+    let asked = |e: &Effect| match e {
+        Effect::Start(request, Task::Reveal(path)) if *path == root().join("a.txt") => Some(*request),
+        _ => None,
+    };
+    let request = h.effects.iter().find_map(asked).expect("a request");
+    h.answer_to(request, Reply::Done(Err("Cannot show it".into())), true);
+    assert_eq!(h.message(), "Cannot show it", "できなければ、わけを言う");
     let panel = h.window();
     h.keys("j l");
     assert_eq!((shown(&h).as_str(), h.window()), ("test.txt", panel), "一覧を選んだまま見せる");

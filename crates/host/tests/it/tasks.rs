@@ -197,3 +197,33 @@ fn an_engine_cannot_break_the_preview() {
     assert!(matches!(draw("good", &"a".repeat(100_000)), Err(Fault::Source(_))));
     assert!(engines.knows("good") && !engines.knows("none"));
 }
+
+/// 見せられなかったら、わけを返す。
+#[test]
+fn what_cannot_be_shown_tells_why() {
+    let said = RefCell::new(Vec::new());
+    let task = Task::Reveal("a.txt".into());
+    tasks::run(&task, None, &Control::default(), |reply, done| said.borrow_mut().push((reply, done)));
+    let said = said.into_inner();
+    let [(Reply::Done(Err(reason)), true)] = said.as_slice() else { panic!("{said:?}") };
+    assert!(reason.starts_with("Cannot show a.txt: "), "{reason}");
+}
+
+/// 設定のフォルダが分からなければ、エンジンを探さずに、わけを返す。
+#[test]
+fn a_translator_without_a_home_tells_why() {
+    const AGAIN: &str = "GPUIXZY_TEST_AGAIN";
+    if std::env::var_os(AGAIN).is_some() {
+        let said = RefCell::new(Vec::new());
+        tasks::run(&Task::Translator, None, &crate::stopped(), |reply, _| said.borrow_mut().push(reply));
+        let said = said.into_inner();
+        assert!(matches!(&*said, [Reply::Ended(Err(reason))] if reason.contains("home folder")), "{said:?}");
+        return;
+    }
+    let mut again = std::process::Command::new(std::env::current_exe().expect("this program"));
+    again.args(["--exact", "tasks::a_translator_without_a_home_tells_why"]).env(AGAIN, "1");
+    ["HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"].iter().for_each(|name| _ = again.env(name, "here"));
+    let output = again.output().expect("run");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success() && said.contains("1 passed"), "{said}");
+}

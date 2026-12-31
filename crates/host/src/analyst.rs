@@ -68,7 +68,8 @@ impl Analyst {
         let shared = Arc::<Shared>::default();
         let worker = shared.clone();
         let (to, notify) = (events.clone(), wake.clone());
-        thread::spawn(move || run(&worker, &to, &notify));
+        let named = thread::Builder::new().name("analyst".into());
+        named.spawn(move || run(&worker, &to, &notify)).expect("a thread");
         Self { shared, asked: BTreeMap::new(), events, wake }
     }
 

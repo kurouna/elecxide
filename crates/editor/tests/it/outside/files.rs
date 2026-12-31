@@ -1,6 +1,6 @@
 //! 元: elecxzy `hooks/useBufferManager.*.test.ts`、`utils/bufferFileUtils.test.ts`、`keybinds/SaveSomeBuffersCommands.test.ts`
 
-use editor::{Action, BorderId, Edge, HostEvent, Input, Preedit};
+use editor::{Action, BorderId, Edge, Effect, HostEvent, Input, Preedit};
 use testkit::{Harness, root};
 
 fn find_file(h: &mut Harness, name: &str) {
@@ -589,4 +589,43 @@ fn saving_everything_follows_a_new_name() {
     h.command("save-some-buffers").keys("y");
     h.reply();
     assert_eq!((h.disk("test.txt"), h.disk("new.txt")), ("a", "abc"));
+}
+
+/// 名前を変えた先を、もう別のバッファが開いているなら断る。同じファイルのバッファが 2 つになると、片方がもう片方を消す。
+#[test]
+fn a_folder_does_not_take_the_name_of_an_open_file() {
+    let at = |path: &str| root().join(path).to_string_lossy().into_owned();
+    let mut h = Harness::new("|");
+    h.write("from/a.txt", "a");
+    h.write("from/b.txt", "b");
+    for path in ["from/a.txt", "to/a.txt"] {
+        h.execute("find-file", &[&at(path)]);
+    }
+    h.command("toggle-workspace-sidebar");
+    h.execute("dired", &[&at("from")]);
+    h.keys("R C-a C-k").type_text(&at("to")).keys("Enter");
+    assert!(h.message().starts_with("Another buffer is visiting "), "{}", h.message());
+    assert!(!h.effects.iter().any(|e| matches!(e, Effect::Rename { .. })));
+
+    // 重ならないなら、付いて行く
+    h.execute("switch-to-buffer", &["from/b.txt"]);
+    h.keys("C-c w");
+    h.execute("dired", &[&at("from")]);
+    h.keys("R C-a C-k").type_text(&at("other")).keys("Enter");
+    assert!(h.message().starts_with("Renamed to "), "{}", h.message());
+}
+
+/// あるフォルダの中へ移すときも同じ。
+#[test]
+fn a_file_is_not_moved_onto_an_open_one() {
+    let mut h = Harness::new("a|");
+    h.write("to/b.txt", "b");
+    let to = root().join("to");
+    h.execute("find-file", &[&to.join("test.txt").to_string_lossy()]);
+    h.execute("switch-to-buffer", &["test.txt"]);
+    if h.text().is_empty() {
+        panic!("{}", h.message());
+    }
+    h.execute("rename-visited-file", &[&to.to_string_lossy()]);
+    assert!(h.message().starts_with("Another buffer is visiting "), "{}", h.message());
 }

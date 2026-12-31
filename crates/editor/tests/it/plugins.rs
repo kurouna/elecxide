@@ -474,7 +474,7 @@ fn the_folder_is_shown_or_the_reason() {
     let Some((request, Order::Locate { dir })) = orders(&mut h).pop() else { panic!("no order") };
     assert!(dir.ends_with("plugins"));
     h.answer_to(request, Reply::Plugin(Answer::Located(Ok(dir.clone()))), true);
-    assert!(h.effects.iter().any(|e| matches!(e, Effect::Reveal(path) if *path == dir)));
+    assert!(h.effects.iter().any(|e| matches!(e, Effect::Start(_, Task::Reveal(path)) if *path == dir)));
     h.command("open-plugins-folder");
     let (request, _) = orders(&mut h).pop().expect("order");
     h.answer_to(request, Reply::Plugin(Answer::Located(Err("Not yet".into()))), true);

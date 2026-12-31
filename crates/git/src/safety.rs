@@ -231,8 +231,7 @@ pub fn risky_keys(config: &str, is_network: fn(&str) -> bool) -> Vec<String> {
 pub const NOT_TRUSTED: &str = "This repository is not trusted";
 /// 保管庫が、別の所にあるものを読ませるときの文。
 pub const ELSEWHERE: &str = "Not trusted: this repository refers to files elsewhere";
-/// 設定を読めなかったときの文。読めないまま通すと、検査が素通りする。
-/// 設定を調べられなかった。`reason` が、止めたからか、古い git だからかを伝える。
+/// 設定を読めなかったときの文。読めないまま通すと、検査が素通りする。`reason` は、止めたのか、壊れているのかを伝える。
 pub fn unreadable(reason: &str) -> String {
     format!("Cannot read the settings of this repository (git 2.26 or later is needed): {reason}")
 }

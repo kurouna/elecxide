@@ -32,9 +32,14 @@ fn common_blocks_are_read() {
 
 #[test]
 fn only_the_first_word_names_the_language() {
-    for (info, language) in
-        [("mermaid", "mermaid"), ("rust,ignore", "rust"), ("js title=\"a\"", "js"), ("{.x}", ""), ("", "")]
-    {
+    for (info, language) in [
+        ("mermaid", "mermaid"),
+        ("rust,ignore", "rust"),
+        ("js title=\"a\"", "js"),
+        ("{.x}", ""),
+        ("", ""),
+        ("x&#13;y", "x"),
+    ] {
         let source = format!("```{info}\nx\n```\n");
         assert_eq!(shape(&source), format!("code:{language}(x)"), "{info}");
     }

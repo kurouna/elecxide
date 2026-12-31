@@ -51,9 +51,9 @@ fn send(c: &mut Context<'_>) -> CommandResult {
     launch.into_iter().for_each(|launch| c.editor.start_agent(launch));
     let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
     agent.sent.push(&text);
-    agent.talk.enqueue(text);
+    let id = agent.talk.enqueue(text);
     if is_saving {
-        agent.saves = Some(failures);
+        agent.saves.push((id, failures));
     }
     agent.version += 1;
     c.editor.compose("");
@@ -139,7 +139,7 @@ impl Editor {
     /// まだ送っていない依頼を、書く所に戻す。あったなら真。
     pub(super) fn unqueue_all(&mut self) -> bool {
         let Some(agent) = &mut self.features.agent else { return false };
-        agent.saves = None;
+        agent.saves.clear();
         let queued: Vec<_> = std::iter::from_fn(|| agent.talk.dequeue()).collect();
         let had_some = !queued.is_empty();
         self.give_back(queued);

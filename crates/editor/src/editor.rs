@@ -250,12 +250,16 @@ impl Editor {
         Some(Doc { buffer, view })
     }
 
-    /// 裏で待っていたことを、頼まれたバッファに書く。今のペインに見えていなければ、どのペインのカーソルも動かさない。
+    /// 裏で待っていたことを、頼まれたバッファに書く。本文のペインか、選んでいるペインか、サイドバーに見えていれば、
+    /// そこのカーソルで書く。ほかのペインのカーソルは動かさない。
     pub(crate) fn with_doc<R>(&mut self, id: BufferId, write: impl FnOnce(&mut Doc<'_>) -> R) -> Option<R> {
-        let window = self.windows.target();
+        let shown =
+            [Some(self.windows.target()), Some(self.windows.focus()), self.features.panels.pane_of(id)];
+        let window =
+            shown.into_iter().flatten().find(|w| self.windows.view(*w).is_some_and(|v| v.buffer == id));
         let buffer = self.buffers.get_mut(id)?;
         let mut other = View::new(id, buffer);
-        let view = self.windows.view_mut(window).filter(|v| v.buffer == id).unwrap_or(&mut other);
+        let view = window.and_then(|window| self.windows.view_mut(window)).unwrap_or(&mut other);
         view.catch_up(buffer);
         Some(write(&mut Doc { buffer, view }))
     }

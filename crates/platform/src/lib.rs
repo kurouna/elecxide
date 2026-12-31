@@ -104,6 +104,10 @@ pub fn is_exact(path: &Path) -> bool {
 
 /// OS のファイルの一覧で見せる。
 pub fn reveal(path: &Path) -> io::Result<()> {
+    // `-` で始まる名前は、開く道具への指示として読まれることがある
+    if !path.is_absolute() {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    }
     os::reveal_command(&plain_path(path)).spawn().map(drop)
 }
 

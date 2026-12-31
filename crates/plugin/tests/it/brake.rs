@@ -57,3 +57,22 @@ fn a_bell_may_touch_its_brake() {
     });
     assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(10)), Ok(true));
 }
+
+/// 入れ替えられて手放されるものが、同じブレーキに触っても固まらない。
+#[test]
+fn a_replaced_bell_may_touch_its_brake_as_it_goes() {
+    struct Farewell(Brake, std::sync::mpsc::Sender<()>);
+    impl Drop for Farewell {
+        fn drop(&mut self) {
+            self.0.pull();
+            _ = self.1.send(());
+        }
+    }
+    let (brake, (said, heard)) = (Brake::default(), std::sync::mpsc::channel());
+    std::thread::spawn(move || {
+        let farewell = Farewell(brake.clone(), said);
+        brake.on_pull(move || _ = &farewell);
+        brake.on_pull(|| {});
+    });
+    assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(10)), Ok(()));
+}

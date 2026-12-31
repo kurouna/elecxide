@@ -7,6 +7,8 @@ use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
 use host::files::{create, list, load, rename, save};
 use text::LineEnding;
 
+use super::unlisted;
+
 fn request(path: &Path, text: &str, guard: SaveGuard) -> SaveRequest {
     SaveRequest {
         path: path.into(),
@@ -200,27 +202,6 @@ fn saving_keeps_what_belongs_to_the_file() {
     assert_eq!(after.creation_time(), before.creation_time());
     assert_eq!(FileState::Present(saved.stamp), state(&file), "自分の書いたものだと分かる");
     assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 1, "一時ファイルを残さない");
-}
-
-/// 中身の一覧を見せないフォルダにする。戻すまでが `during`。
-fn unlisted<R>(dir: &Path, during: impl FnOnce() -> R) -> R {
-    #[cfg(windows)]
-    let set = |is_open: bool| {
-        // `S-1-1-0` は、すべての人
-        let how: &[&str] = if is_open { &["/remove:d", "*S-1-1-0"] } else { &["/deny", "*S-1-1-0:(RD)"] };
-        let done = std::process::Command::new("icacls").arg(dir).args(how).output().expect("icacls");
-        assert!(done.status.success(), "{done:?}");
-    };
-    #[cfg(unix)]
-    let set = |is_open: bool| {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = if is_open { 0o755 } else { 0o311 };
-        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).expect("permissions");
-    };
-    set(false);
-    let result = during();
-    set(true);
-    result
 }
 
 /// 書き方だけが違う同じものか確かめられなければ、あるものは上書きしない。

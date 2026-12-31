@@ -181,7 +181,10 @@ fn is_another_spelling(from: &Path, to: &Path) -> bool {
     // 確かめられないことは、同じだとはみなさない。同じとみなすと、`to` にあるものを上書きする
     let is_same = || fs::canonicalize(old).is_ok_and(|old| fs::canonicalize(new).is_ok_and(|new| old == new));
     // 大文字と小文字を区別する所では、`to` という名前のものが別にありうる
-    folded(from) == folded(to) && (old == new || is_same()) && lacks(new, to.file_name())
+    to.file_name().is_some()
+        && folded(from) == folded(to)
+        && (old == new || is_same())
+        && lacks(new, to.file_name())
 }
 
 /// フォルダに、その書き方の名前が無いことが、確かめられたか。

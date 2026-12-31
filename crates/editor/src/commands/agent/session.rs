@@ -36,8 +36,8 @@ pub(in crate::commands) struct Agent {
     /// 動いていなければ `None`。
     request: Option<Request>,
     pub(super) sent: Sent,
-    /// 待たせている依頼の前に保存を頼んであれば、そのときの、書けなかった保存の数。
-    pub(super) saves: Option<u64>,
+    /// 保存してから送る、待たせている依頼の番号と、保存を頼んだときの、書けなかった保存の数。
+    pub(super) saves: Vec<(u64, u64)>,
     /// 今見せている会話の版と、その見た目。
     pub(super) drawn: Option<(u64, Looks)>,
     pub(super) drawing: Option<Drawing>,
@@ -56,7 +56,15 @@ pub(super) struct Drawing {
     pub talk: Talk,
 }
 
+/// 話の通じる相手。会話を書き換える前に手に入れる。書き換えた後に、伝えられないと分かることが無い。
+#[derive(Clone, Copy)]
+struct Line(Request);
+
 impl Agent {
+    fn line(&self) -> Result<Line, String> {
+        self.request.map(Line).ok_or_else(|| NOT_RUNNING.into())
+    }
+
     pub fn is_of(&self, buffer: BufferId) -> bool {
         [self.shown, self.composer].contains(&buffer)
     }
@@ -88,7 +96,7 @@ impl Editor {
                 version: 0,
                 request: None,
                 sent: Sent::default(),
-                saves: None,
+                saves: Vec::new(),
                 drawn: None,
                 drawing: None,
                 seen: Talk::default(),
@@ -167,9 +175,13 @@ impl Editor {
     }
 
     pub(super) fn tell_agent(&mut self, order: Wish) -> CommandResult {
-        let request = self.features.agent.as_ref().and_then(|a| a.request).ok_or(NOT_RUNNING)?;
-        self.effects.push(Effect::Tell(request, Order::Agent(order)));
+        let line = self.features.agent.as_ref().ok_or(NOT_RUNNING)?.line()?;
+        self.tell_on(line, order);
         Ok(())
+    }
+
+    fn tell_on(&mut self, Line(request): Line, order: Wish) {
+        self.effects.push(Effect::Tell(request, Order::Agent(order)));
     }
 
     /// 頼んでもやめなければ、もう 1 度で終わらせる。待たせていた依頼は、書く所に戻す。
@@ -177,9 +189,10 @@ impl Editor {
         let agent = self.features.agent.as_mut().ok_or(NOT_RUNNING)?;
         match agent.talk.state {
             State::Working => {
+                let line = agent.line()?;
                 agent.talk.stopping();
                 agent.version += 1;
-                self.tell_agent(Wish::Stop)?;
+                self.tell_on(line, Wish::Stop);
             }
             State::Stopping | State::Starting | State::SigningIn => {
                 self.end_agent();
@@ -268,11 +281,13 @@ impl Editor {
         if is_asked && !agent.talk.asks_as_in(&agent.seen, question) {
             return Err("What is asked has just changed: read it, then answer again".into());
         }
+        let line = agent.line()?;
         if !agent.talk.answered(question, &answer) {
             return Err("That question is over".into());
         }
         agent.version += 1;
-        self.tell_agent(Wish::Answer { question, answer })
+        self.tell_on(line, Wish::Answer { question, answer });
+        Ok(())
     }
 
     pub(in crate::commands) fn is_agent_talk(&self) -> bool {
@@ -290,6 +305,7 @@ impl Editor {
             }
             Press::Unqueue(id) => {
                 let text = agent.talk.unqueue(id).ok_or("Already sent")?;
+                agent.saves.retain(|(waiting, _)| *waiting != id);
                 agent.version += 1;
                 self.give_back(vec![text]);
             }
@@ -297,10 +313,11 @@ impl Editor {
                 if agent.talk.state != State::SigningIn {
                     return Err("The agent does not wait for a sign-in any more".into());
                 }
+                let line = agent.line()?;
                 agent.talk.state = State::Starting;
                 agent.talk.sign_in.clear();
                 agent.version += 1;
-                return self.tell_agent(Wish::SignIn(method));
+                self.tell_on(line, Wish::SignIn(method));
             }
             Press::Open { path, line } => return self.open_from_talk(&path, line),
             Press::Link(to) => {
@@ -369,13 +386,15 @@ impl Editor {
 
     /// 手が空いていれば、待っている依頼を送る。保存を頼んであれば、書けてから。
     fn send_queued(&mut self) {
-        let saves = self.features.agent.as_ref().and_then(|a| a.saves);
-        if saves.is_some_and(|before| before != self.files.failures) {
+        let failures = self.files.failures;
+        if self.features.agent.as_ref().is_some_and(|a| a.saves.iter().any(|(_, before)| *before != failures))
+        {
             // 前の中身を見て働かせない
             if self.unqueue_all()
                 && let Some(agent) = &mut self.features.agent
             {
                 agent.talk.note("Not sent: a file could not be saved first");
+                agent.version += 1;
             }
             return;
         }
@@ -383,16 +402,15 @@ impl Editor {
             return;
         }
         let Some(agent) = &mut self.features.agent else { return };
-        agent.saves = None;
+        agent.saves.clear();
         if agent.talk.state != State::Idle {
             return;
         }
+        let Ok(line) = agent.line() else { return };
         let Some(text) = agent.talk.dequeue() else { return };
         agent.version += 1;
         agent.talk.asked(text.clone());
-        if let Err(reason) = self.tell_agent(Wish::Say(text)) {
-            self.fail(reason);
-        }
+        self.tell_on(line, Wish::Say(text));
     }
 
     pub(crate) fn keep_agent(&mut self) {

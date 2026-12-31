@@ -172,8 +172,6 @@ pub enum Effect {
     },
     /// これらのフォルダだけを見張る。前に頼んだ分は、もう見張らなくてよい。
     Watch(Vec<PathBuf>),
-    /// OS のファイルの一覧で見せる。
-    Reveal(PathBuf),
     /// OS の標準のブラウザなどで開く。
     Browse(String),
     Quit,
@@ -236,6 +234,8 @@ pub enum Task {
     Trash(PathBuf),
     /// HTML のファイルを、標準のブラウザで開く。`Effect::Browse` は、`.html` に決めたプログラムで開いてしまう。
     BrowseFile(PathBuf),
+    /// OS のファイルの一覧で見せる。
+    Reveal(PathBuf),
     /// git を動かす。`root` は作業ツリーのいちばん上。
     Git {
         root: PathBuf,
@@ -301,7 +301,9 @@ impl Task {
             Self::Grep(_) => {
                 Reply::Searched(SearchSummary { end: SearchEnd::Failed(reason), ..SearchSummary::default() })
             }
-            Self::Create { .. } | Self::Trash(_) | Self::BrowseFile(_) => Reply::Done(Err(reason)),
+            Self::Create { .. } | Self::Trash(_) | Self::BrowseFile(_) | Self::Reveal(_) => {
+                Reply::Done(Err(reason))
+            }
             Self::Git { .. } => Reply::Git(Err(reason)),
             Self::Stat(paths) => Reply::States(vec![FileState::Unknown; paths.len()]),
             Self::Load { .. } => Reply::Loaded(Err(OpenError::Other(reason))),
@@ -546,7 +548,7 @@ pub enum Reply {
     Project(Project),
     /// `Task::Stat` の返事。頼んだ順。
     States(Vec<FileState>),
-    /// `Task::Create`、`Task::Trash`、`Task::BrowseFile` の返事。手を付けたパスか、できなかった理由。
+    /// `Task::Create`、`Task::Trash`、`Task::BrowseFile`、`Task::Reveal` の返事。手を付けたパスか、できなかった理由。
     Done(Result<PathBuf, String>),
     /// 標準出力か、1 行で伝える失敗の理由。
     Git(Result<String, String>),
