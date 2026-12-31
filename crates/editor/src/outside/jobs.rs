@@ -141,10 +141,11 @@ impl Editor {
         request
     }
 
-    /// やめる。この後の返事は届かない。途中までの結果も要るなら、`Effect::Cancel` だけを送って最後の返事を待つ。
+    /// やめる。この後の返事は届かず、待っているとも、もう伝えない。途中までの結果も要るなら、`Effect::Cancel` だけを送って最後の返事を待つ。
     pub(crate) fn cancel(&mut self, request: Request) {
         if self.jobs.running.remove(&request).is_some() {
             self.effects.push(Effect::Cancel(request));
+            self.end_waiting(request);
         }
     }
 

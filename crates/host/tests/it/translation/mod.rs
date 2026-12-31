@@ -54,6 +54,27 @@ fn only_those_who_know_the_key_are_answered() {
     for asked in run.asked("/completion") {
         assert!(asked.head.contains(&format!("Authorization: Bearer {key}\r\n")));
     }
+    // 相手が誰か分からないうちは、教えない
+    let health = run.asked("/health");
+    assert!(!health.is_empty() && health.iter().all(|asked| !asked.head.contains("Authorization")));
+}
+
+/// 設定が読めなくなったら、前のエンジンを使わないまま残さない。
+#[test]
+fn an_engine_no_longer_chosen_is_stopped() {
+    let mut run = Run::new(&[]);
+    run.translate("One.").expect("translated");
+    run.write("translate/engine.json", "{");
+    assert!(run.translate("Two.").is_err());
+    run.end();
+    assert_eq!(run.stopped(), [true]);
+}
+
+/// 終わりの印と同じ塊に何か続いていても、訳文にしない。
+#[test]
+fn nothing_after_the_end_is_translated_text() {
+    let mut run = Run::new(&[]);
+    assert_eq!(run.translate("EXTRA"), Ok("[EXTRA".into()));
 }
 
 #[test]

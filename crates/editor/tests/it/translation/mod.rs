@@ -315,6 +315,22 @@ fn the_whole_buffer_is_replaced() {
     assert_eq!(h.text(), "One.\n\nTwo.\n");
 }
 
+/// 待つ間に別のバッファを見ていても、頼んだバッファが置き換わる。見ている方は動かない。
+#[test]
+fn a_buffer_out_of_sight_is_replaced() {
+    let mut h = Harness::new("¦two| x");
+    h.open("other.txt", "ab|c");
+    h.execute("switch-to-buffer", &["test.txt"]);
+    h.command("translate-region-replace");
+    h.execute("switch-to-buffer", &["other.txt"]);
+    happen(&mut h, [text("二"), done("二")]);
+    assert_eq!((&*h.state(), h.message(), shown(&h)), ("ab|c", "Translated into Japanese", None));
+    h.execute("switch-to-buffer", &["test.txt"]);
+    assert_eq!(h.text(), "二 x");
+    h.keys("C-/");
+    assert_eq!(h.text(), "two x");
+}
+
 #[test]
 fn a_translation_with_no_place_to_go_is_shown() {
     let start = |command| {
@@ -386,6 +402,16 @@ fn quitting_ends_the_translation_but_keeps_the_engine() {
     report(&mut h, request, id, [text("old"), done("old")]);
     happen(&mut h, [text("new")]);
     assert_eq!(shown(&h).as_deref(), Some("new"));
+}
+
+/// 本文の改行は、いつも LF。途中でやめても、CR が残らない。
+#[test]
+fn a_streamed_translation_has_no_carriage_returns() {
+    let mut h = Harness::new("¦ab|");
+    h.command("translate-region");
+    happen(&mut h, [text("\r\nひとつ\r\nふたつ"), text("\r\n\r\nみっつ\rよっつ")]);
+    h.keys("C-g");
+    assert_eq!(shown(&h).as_deref(), Some("\nひとつ\nふたつ\n\nみっつ\nよっつ"));
 }
 
 #[test]
@@ -471,6 +497,21 @@ fn an_engine_that_ended_unused_is_started_again() {
     assert_ne!(old, new);
     happen(&mut h, [text("y")]);
     assert_eq!(shown(&h).as_deref(), Some("y"));
+}
+
+/// 引き受けないまま終わり続けるエンジンに、頼み続けない。
+#[test]
+fn an_engine_that_never_takes_the_job_is_given_up() {
+    let mut h = Harness::new("¦ab|");
+    h.command("translate-region");
+    h.answer_to(asked(&h).0, Reply::Ended(Ok(())), true);
+    assert_eq!((starts(&h), count(&h)), (2, 2));
+    h.answer_to(asked(&h).0, Reply::Ended(Ok(())), true);
+    assert_eq!((h.message(), starts(&h), count(&h)), ("The translation engine ended", 2, 2));
+    // 次に頼むときは、また 1 度は頼み直す
+    h.command("translate-region");
+    h.answer_to(asked(&h).0, Reply::Ended(Ok(())), true);
+    assert_eq!((starts(&h), count(&h)), (4, 4));
 }
 
 #[test]

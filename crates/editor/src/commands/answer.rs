@@ -78,7 +78,7 @@ impl Editor {
     }
 
     /// もう待たない。待つものが無くなれば、秒数を出し直すのもやめ、出していた文も消す。
-    pub(in crate::commands) fn end_waiting(&mut self, request: Request) {
+    pub(crate) fn end_waiting(&mut self, request: Request) {
         let waits = &mut self.features.waits;
         waits.all.retain(|w| w.request != request);
         if let Some(tick) = waits.tick.take_if(|_| waits.all.is_empty()) {

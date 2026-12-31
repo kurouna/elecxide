@@ -163,13 +163,7 @@ fn renaming_a_link_does_not_replace_its_target() {
     let dir = tempfile::tempdir().expect("dir");
     let (file, link) = (dir.path().join("a.txt"), dir.path().join("link.txt"));
     fs::write(&file, "a").expect("write");
-    #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_file(&file, &link);
-    #[cfg(unix)]
-    let made = std::os::unix::fs::symlink(&file, &link);
-    if made.is_err() {
-        // Windows は、開発者モードでなければリンクを作らせない
-        eprintln!("skipped: links cannot be made here");
+    if !crate::link_file(&link, &file) {
         return;
     }
     assert!(rename(&link, &file).is_err());

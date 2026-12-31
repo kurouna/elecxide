@@ -1,7 +1,8 @@
 //! 元: elecxzy `TranslateService.test.ts` の「訳し方」と「空の訳文」。エンジンは、試験が演じる。
 
+use constants::translate::MAX_CHARS;
 use proptest::prelude::*;
-use translate::{Answer, Engine, Event, Halt, Job, Language, Passage, Style, Translation, translate};
+use translate::{Answer, Engine, Event, Halt, Job, Language, Passage, Style, Translation, check, translate};
 
 type Reply = Box<dyn FnMut(&Passage<'_>) -> Result<Answer, Halt>>;
 
@@ -190,12 +191,25 @@ proptest! {
 
     /// 訳文がどこで切れて届いても、前後の空白だけが落ちる。
     #[test]
-    fn a_stream_is_trimmed_however_it_is_cut(answer in "[ \n　ab]{0,30}") {
+    fn a_stream_is_trimmed_however_it_is_cut(answer in "[ \r\n　ab]{0,30}") {
         let given = answer.clone();
         let mut engine = Fake::new(move |_| Ok(whole(given.clone())));
         let (done, events) = run(&job("x", "en"), &mut engine);
         let expected = if answer.trim().is_empty() { "x" } else { answer.trim() };
         prop_assert_eq!(streamed(&events), expected);
         prop_assert_eq!(done.expect("translated").text, expected);
+        // 受け取る側は、1 つずつ改行をそろえる
+        let texts = events.iter().filter_map(|e| if let Event::Text(part) = e { Some(part) } else { None });
+        prop_assert!(!{ texts }.any(|part| part.ends_with('\r')), "CRLF が分かれる");
     }
+}
+
+/// 長さの上限ちょうどは訳せる。文字で数え、分かれて渡されても同じ。
+#[test]
+fn the_limit_counts_characters() {
+    let whole = "あ".repeat(MAX_CHARS);
+    let (a, b) = whole.split_at(whole.len() / 2 - whole.len() / 2 % 3);
+    assert_eq!(check([a, b].into_iter()), Ok(()));
+    assert!(check([a, b, "x"].into_iter()).expect_err("long").contains("20001 characters"));
+    assert!(check([" ", "\n\u{3000}"].into_iter()).is_err());
 }

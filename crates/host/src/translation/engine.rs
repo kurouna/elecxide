@@ -141,7 +141,12 @@ impl<'a> Desk<'a> {
     }
 
     pub fn translate(&mut self, job: &Job, tell: &mut dyn FnMut(Event)) -> Result<Translation, Halt> {
-        match elecdex::find(self.home, &Disk).map_err(Halt::Failed)? {
+        let found = elecdex::find(self.home, &Disk).map_err(|why| {
+            // もう選ばれていないものを、使わないまま残さない
+            self.let_go();
+            Halt::Failed(why)
+        })?;
+        match found {
             Setup::External(origin) => {
                 self.let_go();
                 self.server = Some(self.visit(origin)?);
@@ -260,11 +265,10 @@ impl<'a> Desk<'a> {
     fn start(&mut self, engine: &elecdex::Engine, attempt: &Attempt) -> Result<Result<(), String>, Halt> {
         // 止める人が知らないうちに起こさない
         let permit = self.control.permit().ok_or(Halt::Canceled)?;
-        let port = match free_port() {
-            Ok(port) => port,
+        let (port, key) = match free_port().and_then(|port| Ok((port, new_key()?))) {
+            Ok(made) => made,
             Err(e) => return Ok(Err(e.to_string())),
         };
-        let key = new_key();
         self.starts += 1;
         let (number, sender) = (self.starts, self.sender.clone());
         let ended = move |code| {
@@ -279,12 +283,14 @@ impl<'a> Desk<'a> {
         let own = Own { engine: engine.clone(), _process: process, _permit: permit };
         let extra = self.patience.per_gigabyte * u32::try_from(engine.bytes.div_ceil(1 << 30)).unwrap_or(1);
         let (origin, stall) = (Origin::own(port), self.patience.stall.max(extra));
-        let server = Server { origin, key: Some(key), context: engine.context, stall };
+        // 起きたかを尋ねるのに、合い言葉は要らない。まだ、相手が自分の起こしたものとは限らない
+        let mut server = Server { origin, key: None, context: engine.context, stall };
         let due = Instant::now() + self.patience.start + extra;
         loop {
             let left = due.saturating_duration_since(Instant::now()).min(self.patience.call);
             match self.ask(&server, &server::health(), (left, false), &mut |_, _| false) {
                 Ok(200) => {
+                    server.key = Some(key);
                     (self.server, self.own) = (Some(server), Some(own));
                     return Ok(Ok(()));
                 }
@@ -393,8 +399,11 @@ impl Engine for Desk<'_> {
         };
         self.ask_to_work(&request, &mut |bytes| {
             for part in completion.take(bytes) {
-                add(&reader.take(&part.text));
-                end = end.take().or(part.end);
+                // 終わりの後に何か続いても、訳文ではない
+                if end.is_none() {
+                    add(&reader.take(&part.text));
+                    end = part.end;
+                }
             }
             end.is_some()
         })?;
@@ -421,6 +430,6 @@ fn free_port() -> io::Result<u16> {
 }
 
 /// この PC のほかのプロセスに、勝手に使わせないための合い言葉。起こすたびに替える。
-fn new_key() -> String {
-    (0..3).map(|_| format!("{:016x}", crate::seed())).collect()
+fn new_key() -> io::Result<String> {
+    Ok(platform::secret::<24>()?.iter().map(|byte| format!("{byte:02x}")).collect())
 }

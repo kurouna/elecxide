@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use text::{Text, normalize_newlines};
 
-use crate::{Input, Output};
+use crate::{Brake, Input, Output};
 
 type Edit = (Range<usize>, String);
 
@@ -21,7 +21,9 @@ pub struct Change {
 
 impl Output {
     /// `input` の本文に合わせる。1 つでも合わなければ、何も変えない。
-    pub fn check(self, input: &Input) -> Result<Change, String> {
+    ///
+    /// 大きな本文では時間が掛かるので、`brake` が引かれたらやめる。
+    pub fn check(self, input: &Input, brake: &Brake) -> Result<Change, String> {
         if let Some(error) = self.error {
             return Err(error);
         }
@@ -44,13 +46,20 @@ impl Output {
             return Err("The edits overlap".into());
         }
         // 書いた文字の後ろに続けて打てる
-        let after_here = edits.iter().position(|(_, is_here)| *is_here).map(|last| {
+        let after_here = edits.iter().rposition(|(_, is_here)| *is_here).map(|last| {
             let (before, ((here, with), _)) = (&edits[..last], &edits[last]);
             let removed: usize = before.iter().map(|((range, _), _)| range.len()).sum();
             let added: usize = before.iter().map(|((_, with), _)| with.len()).sum();
             here.start - removed + added + with.len()
         });
-        let edits: Vec<_> = edits.into_iter().flat_map(|(edit, _)| needed(text, edit)).collect();
+        let mut small = Vec::new();
+        for (edit, _) in edits {
+            if brake.is_pulled() {
+                return Err("It was stopped".into());
+            }
+            small.extend(needed(text, edit));
+        }
+        let edits = small;
         let followed = (!edits.is_empty()).then(|| follow(text, &edits, input.cursor));
         let cursor = self.cursor.or(after_here).or(followed);
         Ok(Change { edits, cursor, mark: self.mark, message: self.message })

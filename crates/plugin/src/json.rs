@@ -1,6 +1,6 @@
 //! プラグインの書いた JSON を読む。何が書いてあっても、メモリと時間を使い切らない。
 
-use constants::plugin::MAX_OUTPUT_VALUES;
+use constants::plugin::{MAX_ERROR_LINES, MAX_MESSAGE, MAX_NAME, MAX_OUTPUT_VALUES};
 use serde_json::{Map, Value};
 
 /// 決まった欄だけを持つもの。
@@ -24,7 +24,7 @@ pub fn parse(json: &str, what: &'static str, known: &[&str]) -> Result<Fields, S
 pub fn fields(value: Value, what: &'static str, known: &[&str]) -> Result<Fields, String> {
     let Value::Object(map) = value else { return Err(format!("{what} must be an object")) };
     match map.keys().find(|key| !known.contains(&key.as_str())) {
-        Some(key) => Err(format!("{what} has an unknown field {:?}", clean(key, 40))),
+        Some(key) => Err(format!("{what} has an unknown field {:?}", clean(key, MAX_NAME))),
         None => Ok(Fields { what, map }),
     }
 }
@@ -72,12 +72,23 @@ fn values_in(json: &str) -> usize {
     count
 }
 
+/// 見えないか、並びを変える文字。
+fn is_odd(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// 動かす仕組みの言う誤りを、見せられるものにする。中には、プラグインの書いた文字がそのまま入っている。
+///
+/// 行と、行の中の並びは残す。何文字目が悪いかを、下の行の `^` で指すものがある。
+pub fn readable(error: &str) -> String {
+    let line = |line: &str| -> String {
+        line.chars().take(MAX_MESSAGE).map(|c| if is_odd(c) { ' ' } else { c }).collect()
+    };
+    error.lines().take(MAX_ERROR_LINES).map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// 1 行で見せられる文字にする。制御文字と、並びを変える文字は空白にする。
 pub fn clean(s: &str, most: usize) -> String {
-    let is_odd = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-    };
     let mut out = String::new();
     // 切った後に見る分だけで足りる。長い知らせを、全部は写さない
     for word in s.split(|c: char| c.is_whitespace() || is_odd(c)).filter(|w| !w.is_empty()) {

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use constants::plugin::{MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES};
+use constants::plugin::{MAX_MANIFEST_BYTES, MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES};
 use plugin::{Brake, Edit, Output};
 
 use crate::{describe, input, load, packed, plugin, run, saying};
@@ -149,4 +149,31 @@ fn an_endless_start_stops_too() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(running.join().expect("no panic").is_err());
+}
+
+/// 始める前に 1 度だけ引かれていても止まる。
+#[test]
+fn a_brake_pulled_before_the_start_stops_it() {
+    let endless = "(start $s) (func $s (loop (br 0))) (memory (export";
+    let (brake, (said, heard)) = (Brake::default(), std::sync::mpsc::channel());
+    brake.pull();
+    std::thread::spawn(move || {
+        let ran = load(plugin("", "(loop (br 0)) (i64.const 0)")).expect("module").run(&input(""), &brake);
+        let described =
+            load(saying("{}").replace("(memory (export", endless)).expect("module").describe(&brake);
+        _ = said.send((ran.is_err(), described.is_err()));
+    });
+    assert_eq!(heard.recv_timeout(Duration::from_secs(20)), Ok((true, true)));
+}
+
+/// 名乗りは短い。実行の答えと同じ大きさまで読むと、読むだけで長く待たせる。
+#[test]
+fn a_long_description_is_refused() {
+    let long = format!("(i64.const {})", packed(0, MAX_MANIFEST_BYTES as u64 + 1));
+    let wat = saying("{}");
+    let at = wat.find(r#"(export "describe")"#).expect("describe");
+    let from = at + wat[at..].find("(i64.const").expect("answer");
+    let to = from + wat[from..].find(')').expect("end") + 1;
+    let said = describe(format!("{}{long}{}", &wat[..from], &wat[to..])).expect_err("long");
+    assert!(said.contains(&format!("over {} KB", MAX_MANIFEST_BYTES >> 10)), "{said}");
 }

@@ -46,6 +46,9 @@ fn it_opens_in_the_middle_when_the_place_is_gone() {
     for (x, y) in [(5000., 0.), (0., 5000.), (-5000., 0.), (0., -100.)] {
         assert_eq!(on(&placed("main", x, y, 800., 600.), &screens()), Some((0, middle(800., 600.))));
     }
+    // 同じ画面の解像度が下がった。真ん中が見えていても、はみ出す大きさでは開かない
+    let wide = placed("left", -1280., 100., 2000., 1200.);
+    assert_eq!(on(&wide, &screens()), Some((1, LEFT)));
     let huge = placed("left", 9000., 0., 5000., 5000.);
     assert_eq!(on(&huge, &screens()), Some((1, LEFT)), "狭くなった画面には、収める");
     assert_eq!(on(&huge, &[]), None);
@@ -78,6 +81,7 @@ proptest! {
         let (index, at) = on(&saved, &screens()).expect("a screen");
         let screen = &screens()[index].area;
         prop_assert!(at.width >= 300. && at.height >= 200., "{at:?}");
+        prop_assert!(at.width <= screen.width && at.height <= screen.height, "{at:?}");
         prop_assert!(at.y >= screen.y && at.y < screen.y + screen.height, "{at:?}");
         let middle = at.x + at.width / 2.;
         prop_assert!(middle >= screen.x && middle <= screen.x + screen.width, "{at:?}");

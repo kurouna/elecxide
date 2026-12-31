@@ -3,7 +3,7 @@
 mod folder;
 pub mod within;
 
-use plugin::{Answer, Order, Runtime};
+use plugin::{Answer, Order, Runtime, readable};
 use wasm::Wasm;
 
 use crate::process::control::Control;
@@ -18,10 +18,10 @@ pub fn run(order: &Order, control: &Control) -> Answer {
     match order {
         Order::Load { dir } => Answer::Loaded(folder::load(dir, control)),
         Order::Locate { dir } => Answer::Located(folder::locate(dir)),
-        // 確かめるのも、本文が大きいと時間が掛かるので、画面のスレッドに残さない
+        // 確かめるのも、本文が大きいと時間が掛かるので、画面のスレッドに残さず、決めた時間の中に入れる
         Order::Run { program, input, limit } => {
-            let output = within(*limit, control, |brake| program.run(input, brake));
-            Answer::Ran(output.and_then(|output| output.check(input)))
+            let ran = within(*limit, control, |brake| program.run(input, brake)?.check(input, brake));
+            Answer::Ran(ran.map_err(|e| readable(&e)))
         }
     }
 }

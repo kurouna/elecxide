@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use constants::plugin::MAX_OUTPUT_BYTES;
+use constants::plugin::{MAX_MANIFEST_BYTES, MAX_OUTPUT_BYTES};
 use plugin::{Brake, Input, Manifest, Output, Program};
 use wasmtime::{
     Error, Instance, Memory, Module, Store, Trap, TypedFunc, UpdateDeadline, WasmParams, WasmResults,
@@ -30,7 +30,7 @@ impl Program for Wat {
         call.function::<i32, i32>("alloc", ALLOC)?;
         call.function::<(i32, i32), i64>("run", RUN)?;
         let said = describe.call(&mut call.store, ()).map_err(|e| reason(&e))?;
-        Manifest::from_json(call.read(said)?)
+        Manifest::from_json(call.read(said, MAX_MANIFEST_BYTES)?)
     }
 
     fn run(&self, input: &Input, brake: &Brake) -> Result<Output, String> {
@@ -46,7 +46,7 @@ impl Program for Wat {
         // プラグインの中の写しができた後は要らない
         drop(json);
         let said = run.call(&mut call.store, (at, len)).map_err(|e| reason(&e))?;
-        Output::from_json(call.read(said)?)
+        Output::from_json(call.read(said, MAX_OUTPUT_BYTES)?)
     }
 }
 
@@ -96,12 +96,12 @@ impl Call {
         found.map_err(|_| format!("It does not export the function {name}: {shape}"))
     }
 
-    /// 返った番地と長さの所を読む。上の 32 ビットが番地、下が長さ。
-    fn read(&self, said: i64) -> Result<&str, String> {
+    /// 返った番地と長さの所を、`most` バイトまで読む。上の 32 ビットが番地、下が長さ。
+    fn read(&self, said: i64, most: usize) -> Result<&str, String> {
         let said = said.cast_unsigned();
         let (at, len) = ((said >> 32) as usize, (said & u64::from(u32::MAX)) as usize);
-        if len > MAX_OUTPUT_BYTES {
-            return Err(format!("It returned over {} MB", MAX_OUTPUT_BYTES >> 20));
+        if len > most {
+            return Err(format!("It returned over {} KB", most >> 10));
         }
         let bytes = at.checked_add(len).and_then(|end| self.memory.data(&self.store).get(at..end));
         let bytes = bytes.ok_or("It returned a place outside its memory")?;

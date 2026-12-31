@@ -29,3 +29,15 @@ fn stopped() -> Control {
     control.stop();
     control
 }
+
+/// `at` を、ファイル `to` へのリンクにする。Windows は、開発者モードでなければ作らせないので、そのときは `false`。
+fn link_file(at: &std::path::Path, to: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_file(to, at);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(to, at);
+    if made.is_err() {
+        eprintln!("skipped: links cannot be made here");
+    }
+    made.is_ok()
+}

@@ -11,7 +11,14 @@ use serde_json::Value;
 
 const LISTING: &str = "LICENSES-THIRD-PARTY.txt";
 /// 表記を集める OS。どれかで使うものは、すべて載せる。
-const TARGETS: &[&str] = &["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-unknown-linux-gnu"];
+const TARGETS: &[&str] = &[
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+];
 
 /// 使ってよいライセンス。ここに無いものしか選べないクレートが入ったら、MIT のまま配れるかを確かめてから足す。
 /// MPL-2.0 は、書き換えずに使い、ソースのある所を示せばよい。
@@ -256,14 +263,27 @@ fn every_shipped_crate_may_be_used_and_is_listed() {
 
 #[test]
 fn choices_of_licenses_are_read() {
-    for good in
-        ["MIT", "MIT/Apache-2.0", "GPL-3.0 OR MIT", "(MIT OR GPL-2.0) AND Unicode-3.0", "Apache-2.0 / MIT"]
-    {
+    for good in [
+        "MIT",
+        "MIT/Apache-2.0",
+        "GPL-3.0 OR MIT",
+        "(MIT OR GPL-2.0) AND Unicode-3.0",
+        "Apache-2.0 / MIT",
+        // `AND` が先に結び付く
+        "MIT OR GPL-3.0 AND BSD-3-Clause",
+        "GPL-3.0 AND BSD-3-Clause OR MIT",
+    ] {
         assert!(is_allowed(good), "{good}");
     }
-    for bad in
-        ["GPL-3.0-or-later", "MIT AND GPL-3.0", "(MIT OR ISC) AND LGPL-3.0", "", "Apache-2.0 WITH Other"]
-    {
+    for bad in [
+        "GPL-3.0-or-later",
+        "MIT AND GPL-3.0",
+        "(MIT OR ISC) AND LGPL-3.0",
+        "",
+        "Apache-2.0 WITH Other",
+        "GPL-3.0 OR MIT AND LGPL-3.0",
+        "MIT AND (GPL-3.0 OR LGPL-3.0)",
+    ] {
         assert!(!is_allowed(bad), "{bad}");
     }
 }

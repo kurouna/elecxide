@@ -242,7 +242,7 @@ fn answer_tasks(h: &mut Harness) {
             Task::Plugin(plugin::Order::Run { input, .. }) => {
                 let edit = plugin::Edit { range: Some(0..input.cursor), text: "PLUGIN\n".into() };
                 let output = plugin::Output { edits: vec![edit], ..plugin::Output::default() };
-                let ran = plugin::Answer::Ran(output.check(&input));
+                let ran = plugin::Answer::Ran(output.check(&input, &plugin::Brake::default()));
                 [false, true].map(|is_last| (Reply::Plugin(ran.clone()), is_last))
             }
             Task::Plugin(_) => {

@@ -1,7 +1,7 @@
 //! macOS と Linux で同じもの。
 
 use std::fs::{self, FileType};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, chown};
 use std::path::Path;
 
@@ -50,3 +50,7 @@ pub fn ime_writes_japanese(_window: &impl HasWindowHandle) -> Option<bool> {
 pub fn on_ime_change(_window: &impl HasWindowHandle, _notify: impl Fn() + 'static) {}
 
 pub fn color_title_bar(_window: &impl HasWindowHandle, _background: [u8; 3], _text: [u8; 3], _dark: bool) {}
+
+pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
+    fs::File::open("/dev/urandom")?.read_exact(bytes)
+}

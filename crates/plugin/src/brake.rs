@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 type Bell = Box<dyn Fn() + Send + Sync>;
 
@@ -13,7 +13,7 @@ pub struct Brake(Arc<Parts>);
 #[derive(Default)]
 struct Parts {
     is_pulled: AtomicBool,
-    bell: OnceLock<Bell>,
+    bell: Mutex<Option<Bell>>,
 }
 
 impl Brake {
@@ -24,14 +24,23 @@ impl Brake {
     /// 止める。ちょうど見終わったところで引くと見落とされるので、止まるまで何度か引く。
     pub fn pull(&self) {
         self.0.is_pulled.store(true, SeqCst);
-        if let Some(ring) = self.0.bell.get() {
+        if let Some(ring) = &*self.bell() {
             ring();
         }
     }
 
-    /// 引かれるたびに呼ぶものを決める。動いているものに、ブレーキを見に来させる。最初の 1 つだけが効く。
+    /// 引かれるたびに呼ぶものを決める。動いているものに、ブレーキを見に来させる。前に決めたものとは入れ替わる。
     pub fn on_pull(&self, ring: impl Fn() + Send + Sync + 'static) {
-        _ = self.0.bell.set(Box::new(ring));
+        let mut bell = self.bell();
+        // 決める前に引かれていたら、もう誰も引かないかもしれない
+        if self.is_pulled() {
+            ring();
+        }
+        *bell = Some(Box::new(ring));
+    }
+
+    fn bell(&self) -> MutexGuard<'_, Option<Bell>> {
+        self.0.bell.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

@@ -6,6 +6,7 @@ use std::fs::{self, File, Metadata};
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
+use constants::files::MAX_LINKS;
 use editor::is_network;
 
 /// 置いてあるものの種類と大きさ。リンクなら、リンクそのもの。
@@ -84,12 +85,60 @@ pub fn has_no_links(dir: &Path) -> bool {
     })
 }
 
-/// リンクなら、その先。使う人が場所を決めたフォルダのためのもの。別のドライブに置く人や、リンクを置くパッケージ管理がある。
+/// 途中と終わりのリンクをすべてたどった先。使う人が場所を決めたフォルダのためのもの。別のドライブに置く人や、リンクを置く
+/// パッケージ管理がある。
 ///
-/// 先がネットワークの上なら、ここのほかの入口が断る。リンクの先のリンクまでは、たどらない。
+/// 1 つずつ、触る前に行き先を確かめる。どれかがネットワークの上なら `None`。OS に任せると、途中のリンクも黙ってたどり、
+/// 確かめる前に触ってしまう。
 pub fn followed(path: &Path) -> Option<PathBuf> {
-    if !metadata(path)?.is_symlink() {
-        return Some(path.to_owned());
+    followed_by(path, |at| {
+        let is_link = metadata(at)?.is_symlink();
+        Some(if is_link { Found::Link(fs::read_link(at).ok()?) } else { Found::Itself })
+    })
+}
+
+/// パスの途中にあったもの。
+pub enum Found {
+    /// ファイルかフォルダ。
+    Itself,
+    /// ここへのリンク。
+    Link(PathBuf),
+}
+
+/// `look` で 1 つずつ見ながら、`path` をたどる。`look` は、何も無ければ `None` を返す。
+pub fn followed_by(path: &Path, mut look: impl FnMut(&Path) -> Option<Found>) -> Option<PathBuf> {
+    if is_network(path) {
+        return None;
     }
-    Some(path.parent()?.join(fs::read_link(path).ok()?))
+    let steps =
+        |path: &Path| path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect::<Vec<_>>();
+    let (mut at, mut rest, mut links) = (PathBuf::new(), steps(path), 0);
+    while let Some(step) = rest.pop() {
+        match step.components().next() {
+            Some(Component::Normal(_)) => {}
+            // たどった後なので、上のフォルダは 1 つ戻った所
+            Some(Component::ParentDir) => {
+                at.pop();
+                continue;
+            }
+            Some(Component::CurDir) | None => continue,
+            // ドライブか根
+            Some(_) => {
+                at.push(step);
+                continue;
+            }
+        }
+        let next = at.join(step);
+        match look(&next)? {
+            Found::Itself => at = next,
+            Found::Link(to) => {
+                links += 1;
+                if links > MAX_LINKS || is_network(&to) {
+                    return None;
+                }
+                rest.extend(steps(&to));
+            }
+        }
+    }
+    Some(at)
 }

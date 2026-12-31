@@ -6,9 +6,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
-use constants::plugin::{MAX_FILE_BYTES, MAX_FILES, POLL};
+use constants::plugin::{MAX_FILE_BYTES, MAX_FILES, MAX_LEFT_BEHIND, POLL};
 use editor::{Reply, Task};
-use host::plugins::within::or_leave;
+use host::local;
+use host::plugins::within::Workshop;
 use host::process::control::Control;
 use host::worker::tasks;
 use plugin::{Answer, Found, Input, Order};
@@ -296,17 +297,23 @@ fn a_folder_on_a_network_is_not_touched() {
     assert!(start.elapsed() < Duration::from_secs(1));
 }
 
-/// 設定をまとめて別の所に置く人がいる。確かめられるのは 1 つ先までなので、その先のリンクまではたどらない。
+/// 設定をまとめて別の所に置く人がいる。リンクの先がまたリンクでも、1 つずつ確かめてたどる。
 #[test]
-fn a_linked_folder_is_followed_once() {
+fn a_linked_folder_is_followed() {
     let real = folder(&[("a.wat", &wat("a", "{}", "ANSWER"))]);
     let home = tempfile::tempdir().expect("temp dir");
     let (link, again) = (home.path().join("plugins"), home.path().join("again"));
     link_folder(&link, real.path());
     link_folder(&again, &link);
-    assert_eq!(load(&link).len(), 1);
+    assert_eq!((load(&link).len(), load(&again).len()), (1, 1));
+    // どこにも着かないものは使わない
+    let (a, b) = (home.path().join("a"), home.path().join("b"));
+    fs::create_dir(&b).expect("folder");
+    link_folder(&a, &b);
+    fs::remove_dir(&b).expect("remove");
+    link_folder(&b, &a);
     for (order, answer) in
-        [(Order::Load { dir: again.clone() }, "Loaded"), (Order::Locate { dir: again.clone() }, "Located")]
+        [(Order::Load { dir: a.clone() }, "Loaded"), (Order::Locate { dir: a.clone() }, "Located")]
     {
         let said = format!("{:?}", ask(order, &Control::default()));
         assert!(said.starts_with(answer) && said.contains("not a folder on this PC"), "{said}");
@@ -320,9 +327,10 @@ fn locating_points_into_the_folder() {
         Answer::Located(found) => found,
         other => panic!("{other:?}"),
     };
-    assert_eq!(locate(dir.path()).as_deref(), Ok(dir.path()));
+    let real = local::followed(dir.path()).expect("folder");
+    assert_eq!(locate(dir.path()).as_deref(), Ok(&*real));
     fs::write(dir.path().join("a.wat"), "x").expect("write");
-    assert_eq!(locate(dir.path()), Ok(dir.path().join("a.wat")));
+    assert_eq!(locate(dir.path()), Ok(real.join("a.wat")));
     let said = locate(&dir.path().join("none")).expect_err("missing");
     assert!(said.contains("enable-plugins"), "{said}");
 }
@@ -345,9 +353,53 @@ fn stopping_does_not_wait_for_the_limit() {
     assert!(start.elapsed() < crate::LIMIT);
 }
 
+/// 置いていったものが多ければ、もう始めない。終わらないファイルを並べても、スレッドは増え続けない。
+#[test]
+fn only_so_many_are_left_behind() {
+    static SHOP: Workshop = Workshop::new();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Arc::new(std::sync::Mutex::new(wait));
+    for key in 0..MAX_LEFT_BEHIND as u64 {
+        let wait = wait.clone();
+        let stuck = move || {
+            _ = wait.lock().map(|wait| wait.recv());
+            Ok(())
+        };
+        assert!(SHOP.or_leave(POLL, &Control::default(), key, stuck).is_err());
+    }
+    let start = Instant::now();
+    let said = SHOP.or_leave(crate::LIMIT, &Control::default(), 99, || Ok(())).expect_err("too many");
+    assert!(said.contains("still being compiled") && start.elapsed() < crate::LIMIT, "{said}");
+    drop(release);
+    while SHOP.or_leave(crate::LIMIT, &Control::default(), 99, || Ok(())).is_err() {
+        assert!(start.elapsed() < crate::LIMIT, "終わっても、場所が空かない");
+        std::thread::sleep(POLL);
+    }
+}
+
+/// 誤りの文には、プラグインの書いた文字が混じる。並びを変える文字や、限りの無い長さのまま見せない。
+#[test]
+fn what_went_wrong_is_readable() {
+    let odd = format!("(module\n  (\u{202e}\u{1b}[31m{}))", "x".repeat(5000));
+    let dir = folder(&[("a.wat", &odd)]);
+    let said = load(dir.path()).remove(0).plugin.expect_err("broken");
+    assert!(said.contains('\n') && said.contains(":2:"), "行に分かれたまま: {said}");
+    assert!(!said.contains(['\u{202e}', '\u{1b}']) && said.len() < 5000, "{} {said:?}", said.len());
+}
+
+/// フォルダの中のリンクは、ファイルを指していても読まない。
+#[test]
+fn a_linked_file_is_not_read() {
+    let (real, dir) = (folder(&[("a.wat", &wat("a", "{}", "ANSWER"))]), folder(&[]));
+    if crate::link_file(&dir.path().join("b.wat"), &real.path().join("a.wat")) {
+        assert_eq!(load(dir.path()).len(), 0);
+    }
+}
+
 /// 機械語に直すのは途中で止められない。終わらないものは置いて、先へ進む。
 #[test]
 fn what_cannot_be_stopped_is_left_behind() {
+    static SHOP: Workshop = Workshop::new();
     let started = Arc::<AtomicUsize>::default();
     let (release, wait) = std::sync::mpsc::channel::<()>();
     let count = started.clone();
@@ -356,19 +408,23 @@ fn what_cannot_be_stopped_is_left_behind() {
         _ = wait.recv();
         Ok(0)
     };
-    let said = or_leave(POLL, &Control::default(), 1, stuck).expect_err("too long");
+    let said = SHOP.or_leave(POLL, &Control::default(), 1, stuck).expect_err("too long");
     assert!(said.contains("to compile"), "{said}");
-    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 2, || Ok(1)), Ok(1));
+    assert_eq!(SHOP.or_leave(crate::LIMIT, &Control::default(), 2, || Ok(1)), Ok(1));
     // 読み直しても、同じものがもう 1 つ動き出すことは無い
     let count = started.clone();
     let again = move || Ok(count.fetch_add(1, SeqCst));
-    assert_eq!(or_leave(POLL, &Control::default(), 1, again.clone()), Err(said));
+    assert_eq!(SHOP.or_leave(POLL, &Control::default(), 1, again.clone()), Err(said));
     assert!(started.load(SeqCst) <= 1);
     drop(release);
-    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 1, again), Ok(1), "終われば、また始められる");
+    assert_eq!(SHOP.or_leave(crate::LIMIT, &Control::default(), 1, again), Ok(1), "終われば、また始められる");
 
-    let broken: Result<(), _> = or_leave(crate::LIMIT, &Control::default(), 3, || panic!("on purpose"));
+    let broken: Result<(), _> = SHOP.or_leave(crate::LIMIT, &Control::default(), 3, || panic!("on purpose"));
     assert!(broken.is_err(), "落ちても、編集器は続く");
-    assert_eq!(or_leave(crate::LIMIT, &Control::default(), 3, || Ok(1)), Ok(1), "落ちたものは、場所を空ける");
-    assert_eq!(or_leave(crate::LIMIT, &crate::stopped(), 4, || Ok(1)), Err("Canceled".into()));
+    assert_eq!(
+        SHOP.or_leave(crate::LIMIT, &Control::default(), 3, || Ok(1)),
+        Ok(1),
+        "落ちたものは、場所を空ける"
+    );
+    assert_eq!(SHOP.or_leave(crate::LIMIT, &crate::stopped(), 4, || Ok(1)), Err("Canceled".into()));
 }

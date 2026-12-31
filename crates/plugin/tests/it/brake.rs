@@ -18,3 +18,26 @@ fn pulling_is_seen_through_every_copy_and_rings_each_time() {
     assert!(copy.is_pulled());
     assert_eq!(rung.load(SeqCst), 2);
 }
+
+/// 動かし始める前に引かれていたら、始めるとすぐに止まる。
+#[test]
+fn a_brake_pulled_before_the_start_rings_at_once() {
+    let brake = Brake::default();
+    brake.pull();
+    let rung = Arc::new(AtomicUsize::new(0));
+    let count = rung.clone();
+    brake.on_pull(move || _ = count.fetch_add(1, SeqCst));
+    assert_eq!(rung.load(SeqCst), 1);
+}
+
+/// 続けて別のものを動かしたら、新しい方を止める。
+#[test]
+fn the_last_bell_is_rung() {
+    let brake = Brake::default();
+    let rung = [0; 2].map(|_| Arc::new(AtomicUsize::new(0)));
+    for count in rung.clone() {
+        brake.on_pull(move || _ = count.fetch_add(1, SeqCst));
+    }
+    brake.pull();
+    assert_eq!(rung.map(|count| count.load(SeqCst)), [0, 1]);
+}

@@ -1,6 +1,6 @@
 # gpuixzy
 
-Emacs の UI/UX を再現する [elecxzy](../elecxzy-dev) の思想を受け継ぐ、Rust 製のテキストエディタ。「gpuixzy」は開発名。
+Emacs の UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の思想を受け継ぐ、Rust 製のテキストエディタ。「gpuixzy」は開発名。
 
 ```powershell
 cargo run --release -p app -- <ファイル>

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use plugin::{Change, Edit, Input, Output};
+use plugin::{Brake, Change, Edit, Input, Output};
 use proptest::prelude::*;
 
 use crate::input;
@@ -31,7 +31,7 @@ fn applied(change: &Change, input: &Input) -> String {
 #[track_caller]
 fn check(before: &str, output: Output, after: &str) -> Change {
     let input = input(before);
-    let change = output.check(&input).expect("fits");
+    let change = output.check(&input, &Brake::default()).expect("fits");
     assert_eq!(applied(&change, &input), after, "{before:?}");
     change
 }
@@ -44,6 +44,8 @@ fn an_edit_without_a_range_goes_where_the_user_is() {
     let both =
         Output { edits: vec![here("X").edits.remove(0), edits(&[(0..1, "")]).edits.remove(0)], ..here("") };
     check("ab|c", both, "bX|c");
+    let twice = Output { edits: [here("X").edits, here("YZ").edits].concat(), ..here("") };
+    check("a|b", twice, "aXYZ|b");
 }
 
 #[test]
@@ -55,20 +57,30 @@ fn edits_may_come_in_any_order() {
 #[test]
 fn an_edit_that_does_not_fit_is_refused() {
     for (range, text) in [(0..99, "あい"), (1..3, "あい"), (0..4, "あい"), (6..7, "あい")] {
-        let said = edits(&[(range.clone(), "x")]).check(&input(&format!("|{text}"))).expect_err("outside");
+        let said = edits(&[(range.clone(), "x")])
+            .check(&input(&format!("|{text}")), &Brake::default())
+            .expect_err("outside");
         assert!(said.contains(&format!("{}..{}", range.start, range.end)), "{said}");
     }
     #[expect(clippy::reversed_empty_ranges, reason = "プラグインは何でも返す")]
     let backwards = 3..0;
-    assert!(edits(&[(backwards, "x")]).check(&input("|abcdef")).is_err());
-    let overlap = edits(&[(0..2, "x"), (1..3, "y")]).check(&input("|abc"));
+    assert!(edits(&[(backwards, "x")]).check(&input("|abcdef"), &Brake::default()).is_err());
+    let overlap = edits(&[(0..2, "x"), (1..3, "y")]).check(&input("|abc"), &Brake::default());
     assert_eq!(overlap, Err("The edits overlap".into()));
+}
+
+/// 大きな本文の確かめは時間が掛かる。やめるように言われたら、途中でもやめる。
+#[test]
+fn checking_can_be_stopped() {
+    let brake = Brake::default();
+    brake.pull();
+    assert_eq!(here("X").check(&input("|a"), &brake), Err("It was stopped".into()));
 }
 
 #[test]
 fn an_error_changes_nothing() {
     let output = Output { error: Some("No table here".into()), ..here("X") };
-    assert_eq!(output.check(&input("|a")), Err("No table here".into()));
+    assert_eq!(output.check(&input("|a"), &Brake::default()), Err("No table here".into()));
 }
 
 #[test]
@@ -79,7 +91,7 @@ fn an_edit_that_changes_nothing_is_dropped() {
         ("a|bc", edits(&[(1..1, "")])),
         ("a|b\nc\n", edits(&[(0..5, "ab\nc\n")])),
     ] {
-        assert_eq!(output.check(&input(before)), Ok(Change::default()), "{before:?}");
+        assert_eq!(output.check(&input(before), &Brake::default()), Ok(Change::default()), "{before:?}");
     }
 }
 
@@ -127,7 +139,7 @@ proptest! {
         let input = Input { cursor: text.floor(cursor), text: text.clone(), ..input("|") };
         let edits = raw.iter().map(|(a, b, with)| Edit { range: Some(*a..*b), text: with.clone() });
         let output = Output { edits: edits.collect(), ..Output::default() };
-        let Ok(change) = output.check(&input) else { return Ok(()) };
+        let Ok(change) = output.check(&input, &Brake::default()) else { return Ok(()) };
         let mut sorted = raw.clone();
         sorted.sort_by_key(|(a, b, _)| (*a, *b));
         let mut plain = text.to_string();

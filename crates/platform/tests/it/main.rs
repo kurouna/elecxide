@@ -47,3 +47,12 @@ fn a_page_is_given_to_the_browser() {
         assert!(platform::browse_command(odd.as_ref()).is_err(), "{odd}");
     }
 }
+
+#[test]
+fn secrets_differ_each_time() {
+    let made: Vec<[u8; 24]> = (0..100).map(|_| platform::secret().expect("random")).collect();
+    let different: std::collections::BTreeSet<_> = made.iter().collect();
+    assert_eq!(different.len(), made.len());
+    // どの位置も、いつも同じ値ではない
+    assert!((0..24).all(|at| made.iter().any(|secret| secret[at] != made[0][at])));
+}

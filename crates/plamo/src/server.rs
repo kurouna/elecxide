@@ -1,6 +1,6 @@
 //! llama-server に尋ねることと、その答えの読み方。
 
-use constants::translate::{ANSWER_FLOOR, ANSWER_LEAST, ANSWER_TIMES, CONTEXT, HEAD_BYTES, REASON_CHARS};
+use constants::translate::{ANSWER_FLOOR, ANSWER_LEAST, ANSWER_TIMES, CONTEXT, LINE_BYTES, REASON_CHARS};
 use serde_json::{Value, json};
 
 use crate::http::Request;
@@ -101,7 +101,7 @@ impl Completion {
         let mut out = Vec::new();
         for part in bytes.split_inclusive(|b| *b == b'\n') {
             // 行にならないものを、溜め続けない
-            if self.held.len() + part.len() > HEAD_BYTES * 16 {
+            if self.held.len() + part.len() > LINE_BYTES {
                 self.held.clear();
                 out.push(Part::failed("a line that is too long".into()));
                 continue;

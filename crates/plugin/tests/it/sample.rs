@@ -1,6 +1,6 @@
 //! Rust で書いた見本 (`examples/plugins/shout`) が、約束のとおりに受け答えする。
 
-use plugin::{Manifest, Output};
+use plugin::{Brake, Manifest, Output};
 
 use crate::input;
 
@@ -10,7 +10,7 @@ mod shout;
 fn run(command: &str, marked: &str) -> plugin::Change {
     let input = plugin::Input { command: command.into(), ..input(marked) };
     let output = Output::from_json(&shout::run(&input.to_json())).expect("result");
-    output.check(&input).expect("fits")
+    output.check(&input, &Brake::default()).expect("fits")
 }
 
 #[test]

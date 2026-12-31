@@ -73,7 +73,7 @@ app → ui-gpui → { host, effects }           host → { editor, git, shell, s
 markdown → html → document    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
-syntax → { text, style }    effects → style    transform → text → constants
+syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
 calc → constants
 ```
 
@@ -173,7 +173,7 @@ let frame = editor.frame(&host);               // 表示する内容 (意味で�
 `diff` は、軽い方法から順に試す。どれも済まなければ次へ進むので、時間は長さの 2 乗では増えない。
 1. 行をそのまま比べ、片側 32 回までの書き換えで済むか (`myers::matches_within`)。たいていの編集はここで終わり、ハッシュも写しも要らない。
 2. 相手に無い行を除き、残りを番号に置き換えて (`numbers`)、最少の答えを探しきれるか。行数の和が 8,000 までなら、必ず探しきれる。
-3. どちらの側にも 1 度だけある行を目印にして分け (`anchors`)、間を比べる。それでも大きく違う所は、進んだ所で打ち切って分けるので、最少とは限らない。
+3. どちらの側にも 1 度だけある行を目印にして分け (`anchors`)、間を比べる。それでも大きく違う所は、打ち切って、両側から進んだ所で 3 つに分けるので、最少とは限らない。
 
 違う所は、字下げの浅い所と空の行で切れ、コメントや属性が次の行から離れないように、最後にずらす (`slide`)。空白を無視して比べても、ずらす所は元の行で決める。似た行の組を探すときは、違う所は要らず、共通する文字の数だけが要るので、64 文字ずつ数える (`diff::Pattern`)。
 
@@ -488,7 +488,7 @@ gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさ
 | 性質 | `proptest`。素朴な文字列の実装と、どの操作列でも一致する |
 | モンキー | 標準の打鍵に、マウスと、終了と、保存の失敗を混ぜて無作為に流し、不変条件 (カーソルが範囲内、木が正しい、全部 undo すると元に戻る) を見る |
 | 結合 | `Editor` に打鍵の台本を流し、`Frame` と `Effect` を見る。`host` は一時フォルダの実ファイル |
-| 構成 | `unsafe`・`gpui`・`wasmtime`・`plamo`・OS の分岐の置き場所 (注釈と文字列を除いて読む)、依存の向き、ファイルの行数とフォルダの個数、組み込むクレートのライセンスと表記 |
+| 構成 | `unsafe`・`gpui`・`wasmtime`・`plamo`・OS の分岐の置き場所 (行の注釈を除いて読む)、依存の向き、ファイルの行数とフォルダの個数、組み込むクレートのライセンスと表記 |
 | 書体 | 本物の書体で組んで確かめる。画面なしの gpui は偽の書体を返すので、縦の位置の試験にならない |
 | 実機 | 起動・打鍵・IME・メモリ・CPU。撮った画像は拡大して見る |
 

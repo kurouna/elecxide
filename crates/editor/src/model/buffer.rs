@@ -430,7 +430,10 @@ impl Buffer {
     }
 
     /// 本文を変える入口。ほかに `reload` だけが、裏で編集し終えた本文と入れ替える。必ず記録を残し、印を動かす。
+    ///
+    /// 足す文字の改行は LF だけ。外から来たものは、位置を数える前に、受け取った所でそろえておく。
     pub(crate) fn apply<S: AsRef<str>>(&mut self, edits: &[(Range<usize>, S)]) -> &Patch {
+        debug_assert!(edits.iter().all(|(_, text)| !text.as_ref().contains('\r')), "改行がそろっていない");
         let patch = self.text.edit(edits);
         self.follow(patch)
     }

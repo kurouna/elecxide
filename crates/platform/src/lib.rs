@@ -102,6 +102,13 @@ pub fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
     os::replace_file(new, target).or_else(|_| std::fs::rename(new, target))
 }
 
+/// 誰にも当てられない `N` バイト。合い言葉に使ってよい。
+pub fn secret<const N: usize>() -> io::Result<[u8; N]> {
+    let mut bytes = [0; N];
+    os::fill_random(&mut bytes)?;
+    Ok(bytes)
+}
+
 /// ごみ箱に入れる。
 pub fn trash(path: &Path) -> io::Result<()> {
     if is_exact(path) {

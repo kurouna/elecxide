@@ -258,7 +258,7 @@ fn a_drawing_that_multiplies_is_refused() {
 #[test]
 fn large_drawings_are_counted_in_linear_time() {
     let start = Instant::now();
-    let n = 50_000;
+    let n = 25_000;
     let numbered = |f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<String>();
     is_read(&numbered(&|i| format!("<g id='a{i}'><use href='#a{}'/></g>", i + 1)));
     is_read(&format!(

@@ -3,6 +3,8 @@
 //! エンジンを受け持つ仕事は、翻訳が終わっても残り、次に使う。1 度に訳すのは 1 つ。
 
 use ::translate::{Event, Job, Order as Wish, Report, Translation};
+use constants::translate::RESENDS;
+use text::normalize_newlines;
 
 use crate::commands::answer::Place;
 use crate::display;
@@ -31,6 +33,8 @@ struct Run {
     place: Option<Place>,
     /// 引き受けたと分かった。
     is_heard: bool,
+    /// 引き受けられないまま終わり、頼み直した回数。
+    resends: usize,
     /// まだ見せていない、訳文の前の空白。
     blank: String,
     /// 訳文を見せ始めた。
@@ -46,7 +50,8 @@ impl Editor {
     pub(super) fn translate(&mut self, job: Job, place: Option<Place>) {
         let translator = &mut self.features.translator;
         translator.last += 1;
-        translator.run = Some(Run { job, place, is_heard: false, blank: String::new(), is_shown: false });
+        translator.run =
+            Some(Run { job, place, is_heard: false, resends: 0, blank: String::new(), is_shown: false });
         self.send_translation();
     }
 
@@ -96,8 +101,8 @@ impl Editor {
                 self.features.translator.request = None;
                 match (run, how) {
                     // 使われないので終わるのと、頼むのが、すれ違った
-                    (Some(run), Ok(())) if !run.is_heard => {
-                        self.features.translator.run = Some(run);
+                    (Some(run), Ok(())) if !run.is_heard && run.resends < RESENDS => {
+                        self.features.translator.run = Some(Run { resends: run.resends + 1, ..run });
                         self.send_translation();
                     }
                     (Some(_), how) => self.echo(how.err().unwrap_or("The translation engine ended".into())),
@@ -128,7 +133,8 @@ impl Editor {
                 self.update_waiting(request, WAITING, blocks);
             }
             Event::Text(_) if run.place.is_some() => {}
-            Event::Text(text) => self.stream(&text, host),
+            // 終わりの空白は続きと一緒に届くので、CRLF が 2 つに分かれて来ることは無い
+            Event::Text(text) => self.stream(&normalize_newlines(text), host),
             Event::Finished(result) => {
                 let Some(run) = self.take_translation() else { return };
                 let told = result.map(|done| self.finish_translation(run, &done));
@@ -185,7 +191,7 @@ impl Editor {
         match self.output(OUTPUT).filter(|_| run.is_shown).and_then(|id| self.buffers.get_mut(id)) {
             // 流したものと違う所だけを直す。読んでいる所も、開いてあるペインも変えない
             Some(buffer) => {
-                let whole = text::normalize_newlines(done.text.clone());
+                let whole = normalize_newlines(done.text.clone());
                 let changes = buffer.text().difference(&whole);
                 let edits: Vec<_> = changes.iter().map(|c| (c.old.clone(), &whole[c.new.clone()])).collect();
                 if !edits.is_empty() {

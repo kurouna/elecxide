@@ -55,7 +55,8 @@ impl Placement {
         let at = screens.iter().position(is_same);
         let screen = screens.get(at.unwrap_or(0))?.area;
         let area = saved.map_or(Rect { width: WINDOW_SIZE.0, height: WINDOW_SIZE.1, ..screen }, |s| s.area);
-        let (width, height) = (area.width.max(WINDOW_MIN.0), area.height.max(WINDOW_MIN.1));
+        let width = area.width.max(WINDOW_MIN.0).min(screen.width);
+        let height = area.height.max(WINDOW_MIN.1).min(screen.height);
         let (x, y) = (area.x + width / 2., area.y + height / 2.);
         let is_reachable = (screen.x..screen.x + screen.width).contains(&x)
             && (screen.y..screen.y + screen.height).contains(&y)
@@ -63,7 +64,6 @@ impl Placement {
         if saved.is_some() && at.is_some() && is_reachable {
             return Some((at.unwrap_or(0), Rect { width, height, ..area }));
         }
-        let (width, height) = (width.min(screen.width), height.min(screen.height));
         let x = screen.x + (screen.width - width) / 2.;
         let y = screen.y + (screen.height - height) / 2.;
         Some((at.unwrap_or(0), Rect { x, y, width, height }))

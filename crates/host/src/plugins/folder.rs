@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use constants::plugin::{COMPILE_TIMEOUT, DESCRIBE_TIMEOUT, MAX_FILE_BYTES, MAX_FILES};
 use editor::is_network;
-use plugin::{Found, Manifest, Program, Runtime};
+use plugin::{Found, Manifest, Program, Runtime, readable};
 
 use crate::disk::local;
 use crate::plugins::runtime;
-use crate::plugins::within::{or_leave, within};
+use crate::plugins::within::{WORKSHOP, within};
 use crate::process::control::Control;
 
 const SAMPLE_NAME: &str = "hello-world.wat";
@@ -44,7 +44,7 @@ pub fn load(dir: &Path, control: &Control) -> Result<Vec<Found>, String> {
     let mut found: Vec<_> = names
         .into_iter()
         .take_while(|_| !control.is_stopped())
-        .map(|file| Found { plugin: read(dir, &file, &runtime, control), file })
+        .map(|file| Found { plugin: read(dir, &file, &runtime, control).map_err(|e| readable(&e)), file })
         .collect();
     found.extend(
         extra
@@ -72,7 +72,8 @@ fn read(
     let runtime = runtime.clone();
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
-    let program = or_leave(COMPILE_TIMEOUT, control, hasher.finish(), move || runtime.load(&bytes))?;
+    let program =
+        WORKSHOP.or_leave(COMPILE_TIMEOUT, control, hasher.finish(), move || runtime.load(&bytes))?;
     let manifest = within(DESCRIBE_TIMEOUT, control, |brake| program.describe(brake))?;
     Ok((manifest, program))
 }

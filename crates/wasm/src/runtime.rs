@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use constants::plugin::MAX_NAMED_IMPORTS;
 use plugin::{Program, Runtime};
 use wasmtime::{Config, Engine, Module};
 
@@ -37,8 +38,11 @@ impl Runtime for Wasm {
     fn load(&self, file: &[u8]) -> Result<Arc<dyn Program>, String> {
         let module = Module::new(&self.engine, file).map_err(|e| reason(&e))?;
         // 中身を動かす前に断る。どの機能を欲しがっているかが、名前で分かる
-        let wanted: Vec<_> = module.imports().map(|i| format!("{}.{}", i.module(), i.name())).collect();
+        let named = module.imports().take(MAX_NAMED_IMPORTS);
+        let mut wanted: Vec<_> = named.map(|i| format!("{}.{}", i.module(), i.name())).collect();
         if !wanted.is_empty() {
+            let more = module.imports().len() - wanted.len();
+            wanted.extend((more > 0).then(|| format!("and {more} more")));
             return Err(format!("It imports {}, but a plugin cannot import anything", wanted.join(", ")));
         }
         Ok(Arc::new(Wat(module)))

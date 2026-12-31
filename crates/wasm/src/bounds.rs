@@ -1,6 +1,6 @@
 //! 動いている間に使える量。
 
-use constants::plugin::{MAX_MEMORY_BYTES, MAX_TABLE_ELEMENTS};
+use constants::plugin::{MAX_MEMORY_BYTES, MAX_TABLE_ELEMENTS, MAX_TABLES};
 use wasmtime::{ResourceLimiter, Result, bail};
 
 /// 越えそうになったら、増やす前に止める。断るだけだと、プラグインが落ちたわけが分からない。
@@ -31,6 +31,6 @@ impl ResourceLimiter for Bounds {
     }
 
     fn tables(&self) -> usize {
-        8
+        MAX_TABLES
     }
 }

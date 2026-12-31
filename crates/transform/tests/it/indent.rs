@@ -133,7 +133,8 @@ fn separated_digits_are_not_characters() {
         let source: Vec<_> = source.split('\n').collect();
         run(&source, 0..source.len(), dialect, TAB).join("\n")
     };
-    for number in ["1'000", "1'000'0", "0xFF'ff", "3.14'15", "0b1'0u", "'1'", "'a'", "u8'1'", "L'('", "x1'('"]
+    for number in
+        ["1'000", "1'000'0", "0xFF'ff", "3.14'15", ".5'0", "0b1'0u", "'1'", "'a'", "u8'1'", "L'('", "x1'('"]
     {
         for dialect in [&Dialect::C, &Dialect::CPP] {
             let source = format!("f({number});\ng({number}, [] {{\na\n}});\nb");

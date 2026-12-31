@@ -78,3 +78,14 @@ fn deep_nesting_does_not_use_up_the_stack() {
     // ブロックは、深さの 2 乗の時間が掛かる
     _ = load(format!("(module (func (drop {})))", nested("(block (result i32) ", ")", 20_000)));
 }
+
+/// 欲しがるものが多くても、知らせは短い。
+#[test]
+fn only_the_first_imports_are_named() {
+    let imports: String = (0..3000).map(|n| format!("(import \"env\" \"f{n}\" (func))")).collect();
+    let said = load(format!("(module {imports})")).expect_err("imports");
+    assert!(
+        said.contains("env.f0, ") && said.contains("and 2995 more") && !said.contains("env.f5"),
+        "{said}"
+    );
+}

@@ -227,7 +227,10 @@ fn separates_digits(bytes: &[u8], i: usize) -> bool {
     /// 数を遡る長さ。どんな数でも、これより短い。
     const NUMBER_MAX: usize = 128;
     let is_part = |c: &&u8| is_word(**c) || matches!(c, b'\'' | b'.');
-    let first = bytes[..i].iter().rev().take(NUMBER_MAX).take_while(is_part).last();
+    let len = bytes[..i].iter().rev().take(NUMBER_MAX).take_while(is_part).count();
+    // `.5` のように、点から始まる数もある
+    let number = &bytes[i - len..i];
+    let first = number.strip_prefix(b".").unwrap_or(number).first();
     first.is_some_and(u8::is_ascii_digit) && bytes.get(i + 1).is_some_and(u8::is_ascii_alphanumeric)
 }
 

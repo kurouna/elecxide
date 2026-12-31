@@ -238,6 +238,12 @@ fn complete(stage: &Stage, stream: &mut TcpStream, prompt: &str) -> io::Result<(
         say(serde_json::json!({ "error": { "message": "out of memory" } }))?;
         return say(serde_json::json!({ "content": "", "stop": true, "stop_type": "eos" }));
     }
+    if text.contains("EXTRA") {
+        let line = |json: serde_json::Value| format!("data: {json}\n\n");
+        let end = line(serde_json::json!({ "content": "EXTRA", "stop": true, "stop_type": "eos" }));
+        let all = end + &line(serde_json::json!({ "content": "x", "stop": false }));
+        return write!(stream, "{:x}\r\n{all}\r\n0\r\n\r\n", all.len());
+    }
     if text.contains("QUIET") {
         return write!(stream, "0\r\n\r\n");
     }

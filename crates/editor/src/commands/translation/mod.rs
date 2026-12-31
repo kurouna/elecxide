@@ -63,8 +63,12 @@ const ARGS: &[ArgSpec] = &[
             accepts: Accepts::One,
             // そのまま確定すれば、既定の訳先
             select: |ask, typed, all| {
+                // 決めるには本文を読むので、打ち始めたら求めない
+                if !typed.is_empty() {
+                    return None;
+                }
                 let code = default_target(&source(ask.editor, ask.command.name)).code;
-                all.iter().position(|c| typed.is_empty() && c.value == code)
+                all.iter().position(|c| c.value == code)
             },
         }),
         |_| "Translate to: ".into(),

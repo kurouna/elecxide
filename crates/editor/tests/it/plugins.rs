@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use constants::plugin::MAX_INPUT_BYTES;
 use editor::{Effect, Input, Outcome, Reply, Request, Task};
 use plugin::{Answer, Brake, Change, Command, Found, Manifest, Order, Output, Program};
 use settings::Settings;
@@ -75,7 +76,7 @@ fn answer(h: &mut Harness, request: Request, ran: Result<Change, String>) {
 /// 返す JSON を書いて、確かめも通す。
 fn say(h: &mut Harness, (request, input): (Request, plugin::Input), json: &str) {
     let output = Output::from_json(json).expect("json");
-    answer(h, request, output.check(&input));
+    answer(h, request, output.check(&input, &Brake::default()));
 }
 
 fn names(h: &Harness) -> Vec<&'static str> {
@@ -212,6 +213,51 @@ fn what_the_user_did_meanwhile_is_kept() {
     assert_eq!(h.state(), "0 one TWO|");
 }
 
+/// 同じ所をその間に書き換えていたら、どちらを残すかは決められないので、使う人の方を残す。
+#[test]
+fn what_the_user_changed_meanwhile_is_not_overwritten() {
+    let mut h = harness("on|e two");
+    h.command("shout");
+    let first = asked(&mut h);
+    h.type_text("!");
+    say(&mut h, first, r#"{"edits":[{"start":0,"end":3,"text":"ONE"},{"start":4,"end":7,"text":"TWO"}]}"#);
+    assert_eq!(h.state(), "on!|e two", "一部だけを加えることもしない");
+    assert!(h.message().starts_with("[shout] "), "{}", h.message());
+}
+
+#[test]
+fn several_edits_are_undone_at_once() {
+    let mut h = harness("|one two");
+    h.command("shout");
+    let first = asked(&mut h);
+    say(&mut h, first, r#"{"edits":[{"start":0,"end":3,"text":"1"},{"start":4,"end":7,"text":"2"}]}"#);
+    assert_eq!(h.text(), "1 2");
+    h.keys("C-/");
+    assert_eq!(h.text(), "one two");
+}
+
+#[test]
+fn a_huge_buffer_is_not_handed_over() {
+    let mut h = harness("|");
+    h.open("big.txt", &format!("|{}", "0123456789abcde\n".repeat(MAX_INPUT_BYTES / 16)));
+    h.type_text("x").command("shout");
+    assert_eq!(h.message(), "A plugin takes up to 16 MB of text");
+    assert!(orders(&mut h).is_empty());
+}
+
+/// 動いている間に読み直しても、動いているものは終わりまで動き、答えも使う。
+#[test]
+fn reloading_leaves_the_running_plugin() {
+    let mut h = harness("|a");
+    h.command("shout");
+    let first = asked(&mut h);
+    h.command("reload-plugins");
+    load(&mut h, Vec::new());
+    assert!(names(&h).is_empty());
+    say(&mut h, first, r#"{"edits":[{"text":"X"}]}"#);
+    assert_eq!(h.text(), "Xa");
+}
+
 #[test]
 fn c_g_stops_a_running_plugin() {
     let mut h = harness("|a");
@@ -243,6 +289,10 @@ fn killing_the_buffer_stops_its_plugin() {
     let (request, _) = asked(&mut h);
     h.keys("C-x k Enter");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == request)));
+    for _ in 0..2 {
+        h.elapse();
+        assert_eq!(h.message(), "", "消えたものの秒数を数え続けない");
+    }
     h.open("two.txt", "|b");
     h.keys("C-x (").type_text("c").keys("C-x ) C-x e");
     assert_eq!(h.text(), "ccb", "マクロが、消えたものを待ち続けない");
@@ -471,6 +521,11 @@ fn writing_a_shell_to_a_file_forgets_its_plugin() {
     assert_eq!(h.editor.call("end-of-buffer", Vec::new(), &mut h.host), Outcome::Working);
     h.keys("C-x C-w").type_text("list.txt").keys("Enter");
     assert_eq!(h.editor.buffer().name, "list.txt");
+    // 何かが見えている間は、待つ知らせは出ない
+    h.keys("C-a");
+    assert_eq!(h.message(), "");
+    h.elapse();
+    assert_eq!(h.message(), "", "秒数を数え続けない");
     assert_ne!(h.editor.call("end-of-buffer", Vec::new(), &mut h.host), Outcome::Working);
     h.command("shout");
     asked(&mut h);
