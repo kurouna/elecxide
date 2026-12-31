@@ -1,6 +1,6 @@
 //! 数の見せ方。
 
-use crate::MAX_SAFE;
+use crate::{MAX_SAFE, whole};
 
 /// 答えに見せる桁の数。これより下には、2 進の小数の誤差が見える。
 const DIGITS: usize = 12;
@@ -16,6 +16,11 @@ fn significant(value: f64, digits: usize) -> f64 {
     // 書式は半分を偶数へ寄せるので、ほんの少し大きくしておく
     let size = if is_half { size.next_up() } else { size };
     format!("{size:.*e}", digits - 1).parse().unwrap_or(size).copysign(value)
+}
+
+/// 見せるために丸めた値。丸められていない整数に、誤差は無い。丸めると、本文に違う数を書いてしまう。
+fn rounded(value: f64) -> f64 {
+    if whole(value).is_some() { value } else { significant(value, DIGITS) }
 }
 
 /// 元の数に戻せる、いちばん短い書き方。とても大きい数と小さい数は指数で書く。
@@ -36,7 +41,7 @@ pub fn plain(value: f64) -> String {
 
 /// 本文に入れる、答えの書き方。
 pub fn number(value: f64) -> String {
-    if value.is_finite() { plain(significant(value, DIGITS)) } else { plain(value) }
+    if value.is_finite() { plain(rounded(value)) } else { plain(value) }
 }
 
 /// エコー行で読むための、3 桁ごとに区切った書き方。
@@ -74,7 +79,7 @@ pub fn percent(ratio: f64) -> String {
 /// 答えに、整数なら 16 進と 2 進を添える。
 pub fn describe(value: f64) -> String {
     let text = number(value);
-    let rounded = significant(value, DIGITS);
+    let rounded = rounded(value);
     let size = rounded.abs();
     if rounded.fract() != 0. || !(10. ..=MAX_SAFE).contains(&size) {
         return text;

@@ -3,7 +3,7 @@
 use calc::{counted, describe, grouped, number, percent, plain};
 
 #[test]
-fn numbers_show_twelve_digits_without_noise() {
+fn numbers_with_a_fraction_show_twelve_digits_without_noise() {
     for (value, expected) in [
         (0.1 + 0.2, "0.3"),
         (42., "42"),
@@ -21,6 +21,10 @@ fn numbers_show_twelve_digits_without_noise() {
         (1_234_567_890.125, "1234567890.13"),
         (-1_234_567_890.125, "-1234567890.13"),
         (999_999_999_999.5, "1000000000000"),
+        // 整数に誤差は無い。ミリ秒の時刻やバイト数を、別の数にしない
+        (1_234_567_890_123., "1234567890123"),
+        (-1_099_511_627_776., "-1099511627776"),
+        (9_007_199_254_740_991., "9007199254740991"),
     ] {
         assert_eq!(number(value), expected, "{value:e}");
     }
@@ -53,6 +57,7 @@ fn whole_answers_come_with_other_bases() {
         (-0., "0"),
         (3.5, "3.5"),
         (8_589_934_592., "8589934592 (0x200000000)"),
+        (1_099_511_627_776., "1099511627776 (0x10000000000)"),
         (1e300, "1e+300"),
     ] {
         assert_eq!(describe(value), expected);
