@@ -1,14 +1,14 @@
 //! 元: elecxzy `utils/{editorGeometry,scrollbar}.test.ts`
 
-use constants::ui::CURSOR_WIDTH;
+use constants::ui::{CURSOR_WIDTH, FIELD_LINE_HEIGHT, MODE_LINE_MARGIN};
 use editor::{
     Action, Arrangement, Axis, Border, BorderId, Bottom, BufferId, Cell, Cells, CodeFrame, Cursor,
     CursorShape, Edge, Frame, Icon, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Rect, Row,
-    Stroke, StrokeKind, TabBar, TextMeasure, WindowFrame, WindowId,
+    Stroke, StrokeKind, TabBar, TextMeasure, Typeface, WindowFrame, WindowId,
 };
 use proptest::prelude::*;
 use settings::Settings;
-use testkit::{FakeHost, Harness, WIDE_FONT};
+use testkit::{Harness, WIDE_FONT, WideBands};
 use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
 
 const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
@@ -46,6 +46,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         bottom: Bottom::Echo(String::new()),
         bottom_rect: Rect { x: 0., y: 106., width: 100., height: 14. },
         margin: 2.,
+        bottom_margin: 3.,
     }
 }
 
@@ -68,7 +69,8 @@ fn the_caret_is_where_the_text_is() {
             byte: 3,
             x: 5.,
             y: 5.,
-            fonts: &[],
+            height: 10.,
+            typeface: Typeface::Text(&[]),
             shape: CursorShape::Bar
         })
     );
@@ -86,9 +88,10 @@ fn the_caret_is_where_the_text_is() {
             text: "x",
             arrangement: &Arrangement::default(),
             byte: 1,
-            x: 8.,
-            y: 108.,
-            fonts: &[],
+            x: 9.,
+            y: 102.,
+            height: FIELD_LINE_HEIGHT,
+            typeface: Typeface::Field,
             shape: CursorShape::Bar
         })
     );
@@ -112,56 +115,73 @@ fn dragging_the_thumb_keeps_it_under_the_pointer() {
 
 #[test]
 fn parts_of_the_mode_line_can_be_pressed() {
-    let f = frame(None);
+    let mut f = frame(None);
+    f.windows[0].rect.width = 120.;
     let w = &f.windows[0];
-    let placed = G.mode_line(w, f.margin, &CELLS);
+    let placed = G.mode_line(w, &CELLS);
     let (language, at, _) = placed.iter().find(|(s, ..)| s.text == "Text").expect("language");
     let action = language.action.clone().expect("action");
     assert_eq!(G.hit(&f, &CELLS, at.x + 1., 105.), Some(Hit::Press { window: w.id, action }));
     let last = placed.last().expect("last").1;
-    assert!((last.x + last.width - (100. - f.margin)).abs() < 1e-3, "右の端にそろう");
+    assert!((last.x + last.width - (120. - MODE_LINE_MARGIN)).abs() < 1e-3, "右の端にそろう");
     let mut narrow = w.clone();
-    narrow.rect.width = 20.;
-    assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, ..)| s.text != "Text"));
+    narrow.rect.width = 40.;
+    assert!(G.mode_line(&narrow, &CELLS).iter().all(|(s, ..)| s.text != "Text"));
 }
 
 /// 帯の中は、帯の書体で測る。描いた所と押せる所がずれない。
 #[test]
 fn bars_are_measured_in_their_own_font() {
-    let measure = Bars(FakeHost::default());
+    let measure = WideBands(CELLS);
     let mut f = frame(None);
     f.windows[0].rect.width = 400.;
     let w = &f.windows[0];
-    let last = |measure: &dyn TextMeasure| G.mode_line(w, 2., measure).last().expect("last").1;
+    let last = |measure: &dyn TextMeasure| G.mode_line(w, measure).last().expect("last").1;
     assert_eq!(last(&measure).width, last(&CELLS).width * 2.);
     let (segment, at, _) =
-        G.mode_line(w, 2., &measure).into_iter().find(|(s, ..)| s.text == "Text").expect("language");
+        G.mode_line(w, &measure).into_iter().find(|(s, ..)| s.text == "Text").expect("language");
     let pressed = Some(Hit::Press { window: w.id, action: segment.action.expect("action") });
     assert_eq!(G.hit(&f, &measure, at.x + at.width - 0.5, 105.), pressed);
 }
 
-/// 帯の文字だけが倍の幅。
-struct Bars(FakeHost);
+/// ミニバッファの中も、その書体で測る。段の高さも、本文に引かれない。
+#[test]
+fn the_minibuffer_is_measured_in_its_own_font() {
+    let bottom = Bottom::Prompt {
+        label: "Find: ".into(),
+        input: Box::new(Row { text: "xyz".into(), ..Row::default() }),
+        cursor: 2,
+        shape: CursorShape::Block,
+        notice: None,
+        popup: Default::default(),
+    };
+    let f = Frame { bottom, bottom_rect: Rect { x: 0., y: 200., width: 100., height: 28. }, ..frame(None) };
+    let (g, measure) = (Geometry { line_height: 60., ..G }, WideBands(CELLS));
+    let caret = g.caret(&f, &measure).expect("caret");
+    // 余白の 3、倍の幅の問いが 12、手前の 2 文字が 4
+    assert_eq!(caret.rect, Rect { x: 19., y: 204., width: 2., height: FIELD_LINE_HEIGHT });
+    let row = g.caret_row(&f, &measure).expect("row");
+    let popup = g.popup(&row, 30., 10., &measure);
+    assert_eq!((popup.x, popup.y), (19., 194.), "下に入らなければ、上に出す");
+}
 
-impl TextMeasure for Bars {
-    fn x_at(&self, line: &str, byte: usize) -> f32 {
-        self.0.x_at(line, byte)
-    }
-
-    fn width(&self, line: &str) -> f32 {
-        self.0.width(line)
-    }
-
-    fn span(&self, line: &str, range: std::ops::Range<usize>) -> (f32, f32) {
-        self.0.span(line, range)
-    }
-
-    fn byte_at(&self, line: &str, x: f32) -> usize {
-        self.0.byte_at(line, x)
-    }
-
-    fn in_bars(&self) -> Option<std::rc::Rc<dyn TextMeasure>> {
-        self.0.in_fonts(&[WIDE_FONT.into()])
+/// 本文の字が大きくなると、本文の余白は広がる。モードラインとミニバッファの余白は、そのまま。
+#[test]
+fn margins_of_the_bands_do_not_follow_the_text() {
+    let bottom = Bottom::Prompt {
+        label: String::new(),
+        input: Box::default(),
+        cursor: 0,
+        shape: CursorShape::Bar,
+        notice: None,
+        popup: Default::default(),
+    };
+    let mut f = Frame { bottom, ..frame(None) };
+    f.windows[0].rect.width = 400.;
+    for margin in [2., 13., 40.] {
+        f.margin = margin;
+        let first = G.mode_line(&f.windows[0], &CELLS).first().expect("first").1.x;
+        assert_eq!((first, G.caret(&f, &CELLS).expect("caret").rect.x), (MODE_LINE_MARGIN, 3.));
     }
 }
 
@@ -173,7 +193,7 @@ fn a_pin_is_as_wide_as_a_picture() {
     w.mode_line = ModeLine { is_panel: true, name: "Git".into(), ..Default::default() };
     let pin = |pinned: bool, w: &mut WindowFrame| {
         w.mode_line.pinned = Some(pinned);
-        let placed = G.mode_line(w, 2., &CELLS);
+        let placed = G.mode_line(w, &CELLS);
         let (segment, at, _) = placed.into_iter().find(|(s, ..)| s.icon.is_some()).expect("a pin");
         (segment.icon, segment.action.is_some(), at.width)
     };
@@ -266,8 +286,7 @@ fn a_title_above_moves_everything_below_it() {
     let w = &f.windows[0];
     assert_eq!((G.mode_line_rect(w).y, G.row_y(w, 1)), (0., 15.));
     assert_eq!(G.hit(&f, &CELLS, 50., 105.), Some(Hit::Text(w.id)));
-    let (_, at, _) =
-        G.mode_line(w, 2., &CELLS).into_iter().find(|(s, ..)| s.action.is_some()).expect("segment");
+    let (_, at, _) = G.mode_line(w, &CELLS).into_iter().find(|(s, ..)| s.action.is_some()).expect("segment");
     assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
 }
 
@@ -347,7 +366,8 @@ fn a_block_covers_a_whole_letter() {
             byte: 0,
             x: 0.,
             y: 0.,
-            fonts: &[],
+            height: 10.,
+            typeface: Typeface::Text(&[]),
             shape: CursorShape::Block,
         };
         assert_eq!(G.cursor(&row, &CELLS).width, CELLS.span(&text, 0..letter.len()).1, "{letter}");
@@ -364,7 +384,8 @@ fn a_cursor_on_a_letter_without_width_is_seen() {
             byte: 0,
             x: 0.,
             y: 0.,
-            fonts: &[],
+            height: 10.,
+            typeface: Typeface::Text(&[]),
             shape,
         };
         assert_eq!(CELLS.span(row.text, 0..3), (0., 0.));
@@ -380,7 +401,7 @@ fn the_parts_of_a_narrow_mode_line_do_not_overlap() {
     w.mode_line = ModeLine { pinned: Some(false), name: "*Workspace*".into(), ..ModeLine::default() };
     for width in [3., 8., 12., 16., 20., 100.] {
         w.rect.width = width;
-        let placed = G.mode_line(w, 2., &CELLS);
+        let placed = G.mode_line(w, &CELLS);
         assert!(placed.is_sorted_by(|(_, a, _), (_, b, joint)| a.x + a.width <= b.x - joint), "{width}");
     }
 }
@@ -404,19 +425,20 @@ fn joints_are_dropped_with_the_parts_before_them() {
     let mut f = frame(None);
     let w = &mut f.windows[0];
     let shown = |w: &WindowFrame| -> Vec<String> {
-        let placed = G.mode_line(w, 2., &CELLS).into_iter();
+        let placed = G.mode_line(w, &CELLS).into_iter();
         placed
             .map(|(s, _, joint)| if joint > 0. { format!("{}{}", s.joint, s.text) } else { s.text })
             .collect()
     };
+    w.rect.width = 120.;
     w.mode_line.encoding = "utf-8".into();
     assert_eq!(shown(w), ["--", " ", "UTF-8", ":LF", " | Text", " | L:0 C:??"]);
-    w.rect.width = 30.;
+    w.rect.width = 50.;
     assert_eq!(shown(w), ["--", " ", "Text", " | L:0 C:??"]);
     // パスを省いても、名前は状態から離れている
     (w.mode_line.name, w.mode_line.dir) = ("a.rs".into(), "~/some/where/".into());
     assert_eq!(shown(w)[..2], ["--", " a.rs"]);
-    w.rect.width = 80.;
+    w.rect.width = 100.;
     assert_eq!(shown(w)[..3], ["--", " ~/some/where/", "a.rs"]);
 }
 
@@ -562,7 +584,16 @@ fn candidates_appear_at_the_cursor() {
     let cells = vec![Cell { start: 0, x: 0. }, Cell { start: 2, x: 20. }];
     let arrangement = Arrangement { size: 2., cells };
     let (text, shape) = ("a\tlink", CursorShape::Bar);
-    let row = |y| CaretRow { text, arrangement: &arrangement, byte: 3, x: 5., y, fonts: &[], shape };
+    let row = |y| CaretRow {
+        text,
+        arrangement: &arrangement,
+        byte: 3,
+        x: 5.,
+        y,
+        height: 10.,
+        typeface: Typeface::Text(&[]),
+        shape,
+    };
     let place = |y, width| G.popup(&row(y), width, 30., &CELLS);
     assert_eq!(place(10., 40.), Rect { x: 27., y: 20., width: 40., height: 30. });
     assert_eq!((place(100., 40.).y, place(10., 90.).x), (70., 10.), "はみ出さない");

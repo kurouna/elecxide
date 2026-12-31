@@ -12,11 +12,15 @@ use crate::model::buffer::BufferId;
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 
-/// 帯の高さ。本文の文字の大きさとは別に、描く側が決める。
+/// 帯の寸法。本文の文字の大きさとは別に、描く側が決める。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bars {
     pub tabs: f32,
     pub mode_line: f32,
+    /// いちばん下の、エコー行とミニバッファ。
+    pub bottom: f32,
+    /// その左右の余白。
+    pub bottom_margin: f32,
 }
 
 #[derive(Clone, Debug)]

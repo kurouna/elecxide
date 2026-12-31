@@ -48,7 +48,12 @@ impl Editor {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
                 let was_visible =
                     self.with_rows(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
-                let bars = Bars { tabs: bars.tabs.max(0.), mode_line: bars.mode_line.max(0.) };
+                let bars = Bars {
+                    tabs: bars.tabs.max(0.),
+                    mode_line: bars.mode_line.max(0.),
+                    bottom: bars.bottom.max(0.),
+                    bottom_margin: bars.bottom_margin.max(0.),
+                };
                 self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), bars };
                 self.display.reveal |= was_visible.unwrap_or(true);
             }

@@ -100,14 +100,12 @@ pub mod display {
     pub const DOCK_SHARES: [f32; 2] = [0.24, 0.26];
     /// 引いて変えられる幅。両側に出しても、本文が残る。
     pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
-    /// 端と文字の間の余白。数字の幅に対する割合。本文、モードライン、ミニバッファで同じものを使う。
+    /// 端と文字の間の余白。数字の幅に対する割合。帯とミニバッファのものは、`ui` にある。
     pub const TEXT_MARGIN: f32 = 1.;
     /// 本文の右の余白。スクロールバーはこの中に出る。
     pub const RIGHT_MARGIN: f32 = 2.;
     /// 本文の上と下の余白。行の高さに対する割合。
     pub const TEXT_EDGE: f32 = 0.3;
-    /// いちばん下の行の高さ。行の高さに対する割合。
-    pub const BOTTOM_LINES: f32 = 1.3;
     /// 長く打ってミニバッファを横に送ったとき、カーソルの右に残す幅 (入力欄の幅に対する割合)。
     pub const PROMPT_MARGIN: f32 = 0.1;
     /// モードラインに出すために文字を数える、選択の大きさの上限。
@@ -282,7 +280,14 @@ pub mod ui {
     pub const BAR_FONT_SIZE: f32 = 12.;
     pub const BAR_LINE_HEIGHT: f32 = 18.;
     pub const MODE_LINE_HEIGHT: f32 = 28.;
+    /// モードラインの左右の余白。
+    pub const MODE_LINE_MARGIN: f32 = 12.;
     pub const TAB_BAR_HEIGHT: f32 = 34.;
+    /// ミニバッファとエコー行の文字の大きさと行の高さ、いちばん下の行の高さ。これも本文に引かれない。
+    pub const FIELD_FONT_SIZE: f32 = 14.;
+    pub const FIELD_LINE_HEIGHT: f32 = 21.;
+    pub const BOTTOM_HEIGHT: f32 = 28.;
+    pub const BOTTOM_MARGIN: f32 = 8.;
     pub const CURSOR_WIDTH: f32 = 2.;
     /// 選んでいないペインのカーソルの濃さ。
     pub const FAINT: f32 = 0.35;

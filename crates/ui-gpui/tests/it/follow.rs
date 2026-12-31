@@ -17,7 +17,7 @@ fn harness(lines: usize) -> Harness {
         width: G.width,
         height: G.height,
         line_height: G.line_height,
-        bars: Bars { tabs: 14., mode_line: 12. },
+        bars: Bars { tabs: 14., mode_line: 12., bottom: 13., bottom_margin: 1. },
     });
     h
 }

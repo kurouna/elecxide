@@ -1,7 +1,7 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
 use constants::display::COLUMN_SCAN_BYTES;
-use editor::{Bars, Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, WindowFrame};
+use editor::{Bars, Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, Rect, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
 use style::Face;
@@ -190,11 +190,13 @@ fn the_bars_do_not_grow_with_the_text() {
     let mut h = Harness::with_settings(Settings { show_file_tabs: true, ..Settings::default() });
     h.open("a.txt", "|text");
     for line_height in [12., 21., 60.] {
-        let bars = Bars { tabs: 34., mode_line: 28. };
+        let bars = Bars { tabs: 34., mode_line: 28., bottom: 27., bottom_margin: 8. };
         let _ = h.send(Input::Resize { width: 800., height: 600., line_height, bars });
         let f = h.frame();
         let w = &f.windows[0];
         assert_eq!((f.tabs.expect("tabs").rect.height, w.rect.height - w.body.height), (34., 28.));
+        assert_eq!(f.bottom_rect, Rect { x: 0., y: 573., width: 800., height: 27. });
+        assert_eq!(f.bottom_margin, 8.);
     }
 }
 

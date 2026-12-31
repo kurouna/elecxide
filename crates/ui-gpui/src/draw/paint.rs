@@ -5,12 +5,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::style::RECORDING;
-use constants::ui::{
-    BADGE_RADIUS, BAR_LINE_HEIGHT, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET,
-};
+use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
 use editor::{
     Bottom, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure,
-    Tone, WindowFrame, WindowId,
+    Tone, Typeface, WindowFrame, WindowId,
 };
 use gpui::{
     App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
@@ -19,7 +17,7 @@ use gpui::{
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, Shaper, places};
-use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_marks};
+use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_marks, text_y};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -81,23 +79,24 @@ impl Painter {
         let Geometry { width, height, .. } = self.geometry;
         let all = Rect { x: 0., y: 0., width, height };
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
-        let bars = self.of_bars();
+        let bars = self.of(Typeface::Bars);
         let mut pictures = self.pictures.iter();
         for w in &self.frame.windows {
             let pictures: Vec<_> = pictures.by_ref().take(w.pictures.len()).collect();
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
-                Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, &pictures, window, cx);
+                self.of(Typeface::Text(&w.fonts)).window(w, &pictures, window, cx);
                 bars.mode_line(w, window, cx);
             });
         }
         self.frame.tabs.iter().for_each(|tabs| bars.tabs(tabs, window, cx));
-        self.bottom(window, cx);
+        self.of(Typeface::Field).bottom(window, cx);
     }
 
-    /// 帯 (モードラインとタブ) を描くもの。
-    fn of_bars(&self) -> Self {
-        let geometry = Geometry { line_height: BAR_LINE_HEIGHT, ..self.geometry };
-        Self { metrics: self.metrics.of_bars(), geometry, ..self.clone() }
+    /// 別の書体で描くもの。段の高さも、その書体のものになる。
+    fn of(&self, typeface: Typeface<'_>) -> Self {
+        let metrics = self.metrics.of(typeface);
+        let geometry = Geometry { line_height: metrics.line_height, ..self.geometry };
+        Self { metrics, geometry, ..self.clone() }
     }
 
     /// 本文に重ねる候補。
@@ -105,13 +104,17 @@ impl Painter {
         if let Bottom::Prompt { popup, .. } = &self.frame.bottom
             && !popup.items.is_empty()
         {
-            let height = popup.items.len() as f32 * self.line_height();
+            let painter = self.of(Typeface::Field);
+            let height = popup.items.len() as f32 * painter.line_height();
             let bottom = self.frame.bottom_rect;
             let rect = Rect { y: bottom.y - height, height, ..bottom };
-            self.popup_in(popup, rect, self.frame.margin, window, cx);
+            painter.popup_in(popup, rect, self.frame.bottom_margin, window, cx);
         }
         if let Some(popup) = &self.popup {
-            self.popup_at_cursor(popup, window, cx);
+            // 変換の候補は、打っている所の書体で出す
+            let is_prompt = matches!(self.frame.bottom, Bottom::Prompt { .. });
+            let typeface = if is_prompt { Typeface::Field } else { Typeface::Text(&[]) };
+            self.of(typeface).popup_at_cursor(popup, window, cx);
         }
     }
 
@@ -319,12 +322,12 @@ impl Painter {
         let styles = segments(row.text.len(), &row.spans, &self.theme).into_iter();
         let styles: Vec<_> = styles.map(|(at, style)| (at, Style { color: None, ..style })).collect();
         let ink = hsla(self.theme.color(Part::Background));
-        let metrics = self.metrics.of(caret.fonts);
-        let shaper = metrics.scaled(row.arrangement.size);
+        let painter = self.of(caret.typeface);
+        let shaper = painter.metrics.scaled(row.arrangement.size);
         window.with_content_mask(Some(ContentMask { bounds: bounds(at) }), |window| {
             for (part, x) in row.arrangement.parts(row.text.len()) {
                 let shaped = shape(&shaper, &row.text, part, &styles, ink).0;
-                self.glyphs(&shaped, caret.x + x, caret.y + shaper.drop_of(&shaped), window, cx);
+                painter.glyphs(&shaped, caret.x + x, caret.y + shaper.drop_of(&shaped), window, cx);
             }
         });
     }
@@ -381,9 +384,9 @@ impl Painter {
             (t.color(Part::InactiveModeLineBackground), t.color(Part::InactiveModeLineForeground))
         };
         let line = self.geometry.mode_line_rect(w);
-        let y = self.geometry.text_y(line);
+        let y = text_y(line, self.line_height());
         window.paint_quad(fill(bounds(line), hsla(background)));
-        for (segment, at, joint) in self.geometry.mode_line(w, self.frame.margin, &self.metrics) {
+        for (segment, at, joint) in self.geometry.mode_line(w, &self.metrics) {
             if joint > 0. {
                 self.label(segment.joint, at.x - joint, y, foreground, window, cx);
             }
@@ -425,7 +428,7 @@ impl Painter {
         let quiet = t.color(Part::InactiveModeLineForeground);
         window.with_content_mask(Some(ContentMask { bounds: bounds(bar.rect) }), |window| {
             window.paint_quad(fill(bounds(bar.rect), hsla(t.color(Part::InactiveModeLineBackground))));
-            let text_y = self.geometry.text_y(bar.rect);
+            let text_y = text_y(bar.rect, self.line_height());
             for (tab, place) in bar.tabs.iter().zip(self.geometry.tabs(bar, &self.metrics)) {
                 if place.all.x > bar.rect.x + bar.rect.width || place.all.x + place.all.width < bar.rect.x {
                     continue;
@@ -445,10 +448,10 @@ impl Painter {
     }
 
     fn bottom(&self, window: &mut Window, cx: &mut App) {
-        let (all, y) = (self.frame.bottom_rect, self.geometry.text_y(self.frame.bottom_rect));
+        let (all, y) = (self.frame.bottom_rect, text_y(self.frame.bottom_rect, self.line_height()));
         let color = self.theme.color(Part::MinibufferForeground);
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::MinibufferBackground))));
-        let start = all.x + self.frame.margin;
+        let start = all.x + self.frame.bottom_margin;
         match &self.frame.bottom {
             Bottom::Echo(message) => _ = self.label(message, start, y, color, window, cx),
             Bottom::Prompt { label, input, notice, .. } => {

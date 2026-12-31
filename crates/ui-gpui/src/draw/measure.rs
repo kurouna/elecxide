@@ -4,8 +4,11 @@ use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::rc::Rc;
 
-use constants::ui::{ADVANCE_CACHE_MAX, BAR_FONT_SIZE, BAR_LINE_HEIGHT, BORDER, LINE_HEIGHT};
-use editor::{DateTime, Host, TextMeasure, grapheme_start};
+use constants::ui::{
+    ADVANCE_CACHE_MAX, BAR_FONT_SIZE, BAR_LINE_HEIGHT, BORDER, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT,
+    LINE_HEIGHT,
+};
+use editor::{DateTime, Host, TextMeasure, Typeface, grapheme_start};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Global, Hsla, Pixels, ShapedLine,
     StrikethroughStyle, TextRun, UnderlineStyle, WindowTextSystem, black, font, px,
@@ -42,8 +45,8 @@ pub struct Metrics {
     chosen: Rc<[String]>,
     /// バッファの書体に替えたもの。写しどうしで共有する。
     others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
-    /// 帯の書体に替えたもの。これ自身が帯のものなら `None`。
-    bars: Option<Rc<Self>>,
+    /// 帯の書体と、ミニバッファの書体に替えたもの。これ自身がそうなら `None`。
+    fixed: Option<[Rc<Self>; 2]>,
 }
 
 /// 入っているものを、前にあるものから順に使う。先頭に無い文字は、続く書体で出す。
@@ -148,7 +151,7 @@ impl Deref for Metrics {
 impl Metrics {
     /// 設定の書体で組む。
     pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
-        let make = |names, font_size: f32, line_height, bars| {
+        let make = |names, font_size: f32, line_height, fixed| {
             let shaper = Shaper {
                 font: font_of(&text_system, &installed, names),
                 text_system: text_system.clone(),
@@ -158,30 +161,43 @@ impl Metrics {
                 tab_width: settings.tab_width,
             };
             let (advances, chosen, others) = Default::default();
-            Self { shaper: shaper.with_reach(), advances, installed: installed.clone(), chosen, others, bars }
+            Self {
+                shaper: shaper.with_reach(),
+                advances,
+                installed: installed.clone(),
+                chosen,
+                others,
+                fixed,
+            }
         };
-        let names = platform::BAR_FONTS.iter().map(|f| (*f).to_owned()).collect();
-        let bars = make(names, BAR_FONT_SIZE, BAR_LINE_HEIGHT, None);
+        let fix = |names: &[&str], font_size, line_height| {
+            Rc::new(make(names.iter().map(|f| (*f).to_owned()).collect(), font_size, line_height, None))
+        };
+        let bars = fix(platform::BAR_FONTS, BAR_FONT_SIZE, BAR_LINE_HEIGHT);
+        let field = fix(platform::FONTS, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT);
         let font_size = settings.font_size as f32;
         let line_height = (font_size * LINE_HEIGHT).round();
-        make(with_standard(&settings.fonts), font_size, line_height, Some(Rc::new(bars)))
+        make(with_standard(&settings.fonts), font_size, line_height, Some([bars, field]))
     }
 
-    /// 帯の書体に替えたもの。本文の書体と大きさを替えても、変わらない。
-    pub fn of_bars(&self) -> Self {
-        self.bars.as_deref().unwrap_or(self).clone()
+    /// 書体を替えたもの。帯とミニバッファは、本文の書体と大きさを替えても変わらない。
+    pub fn of(&self, typeface: Typeface<'_>) -> Self {
+        match (typeface, &self.fixed) {
+            (Typeface::Text(families), _) => self.of_families(families),
+            (Typeface::Bars, Some([bars, _])) => (**bars).clone(),
+            (Typeface::Field, Some([_, field])) => (**field).clone(),
+            (Typeface::Bars | Typeface::Field, None) => self.clone(),
+        }
     }
 
-    /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
-    pub fn of(&self, families: &[String]) -> Self {
+    /// 無い文字は、元の書体で出す。空なら今のまま。
+    fn of_families(&self, families: &[String]) -> Self {
         if families.is_empty() || *self.chosen == *families {
             return self.clone();
         }
         let make = || {
-            let font = {
-                let names = families.iter().cloned().chain(self.families()).collect();
-                font_of(&self.text_system, &self.installed, names)
-            };
+            let names = families.iter().cloned().chain(self.families()).collect();
+            let font = font_of(&self.text_system, &self.installed, names);
             let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
             let shaper = Shaper { font, ..self.shaper.clone() }.with_reach();
             Self { shaper, chosen, advances, others, ..self.clone() }
@@ -241,12 +257,8 @@ impl TextMeasure for Metrics {
         width
     }
 
-    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
-        Some(Rc::new(self.of(families)))
-    }
-
-    fn in_bars(&self) -> Option<Rc<dyn TextMeasure>> {
-        self.bars.clone().map(|bars| bars as Rc<dyn TextMeasure>)
+    fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
+        (typeface != Typeface::Text(&[])).then(|| Rc::new(self.of(typeface)) as Rc<dyn TextMeasure>)
     }
 }
 
@@ -310,8 +322,8 @@ impl TextMeasure for UiHost<'_> {
         self.metrics.advance(grapheme)
     }
 
-    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
-        self.metrics.in_fonts(families)
+    fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
+        self.metrics.in_typeface(typeface)
     }
 }
 

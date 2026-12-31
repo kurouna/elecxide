@@ -96,16 +96,17 @@ impl EntityInputHandler for EditorView {
         let target = selected.map(|r| byte_of(text, r.start)..byte_of(text, r.end)).filter(|r| !r.is_empty());
         self.preedit(Preedit { text: text.to_owned(), target, ..Preedit::default() }, window, cx);
         // gpui が渡すのは行の中の 1 点だけで、画面の下端では候補が変換中の文字に重なる
-        if let Some(CaretRow { text: row, arrangement, byte, x, y, fonts, .. }) = self.caret_row() {
+        if let Some(CaretRow { text: row, arrangement, byte, x, y, height, typeface, .. }) = self.caret_row()
+        {
             let marked = marked(row, byte, self.session.editor().preedit());
-            let metrics = self.metrics.of(fonts);
+            let metrics = self.metrics.of(typeface);
             let (left, right) = arrangement.span(row, marked, &metrics);
             let scale = |v: f32| (v * window.scale_factor()).round() as i32;
             let area = Area {
                 left: scale(x + left),
                 top: scale(y),
                 right: scale(x + right),
-                bottom: scale(y + self.metrics.line_height),
+                bottom: scale(y + height),
             };
             platform::set_composition_area(window, area);
         }
@@ -118,11 +119,11 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let CaretRow { text: row, arrangement, x, y, fonts, .. } = self.caret_row()?;
-        let metrics = self.metrics.of(fonts);
+        let CaretRow { text: row, arrangement, x, y, height, typeface, .. } = self.caret_row()?;
+        let metrics = self.metrics.of(typeface);
         let (left, right) =
             arrangement.span(row, byte_of(row, range.start)..byte_of(row, range.end), &metrics);
-        let extent = size(px((right - left).max(BORDER)), px(self.metrics.line_height));
+        let extent = size(px((right - left).max(BORDER)), px(height));
         Some(Bounds { origin: point(px(x + left), px(y)), size: extent })
     }
 
@@ -132,8 +133,8 @@ impl EntityInputHandler for EditorView {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let CaretRow { text: row, arrangement, x, fonts, .. } = self.caret_row()?;
-        let byte = arrangement.byte_at(row, f32::from(at.x) - x, &self.metrics.of(fonts));
+        let CaretRow { text: row, arrangement, x, typeface, .. } = self.caret_row()?;
+        let byte = arrangement.byte_at(row, f32::from(at.x) - x, &self.metrics.of(typeface));
         Some(utf16_len(&row[..byte]))
     }
 }

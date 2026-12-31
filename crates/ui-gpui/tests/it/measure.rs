@@ -1,9 +1,9 @@
 //! 入っている書体で、実際に組む。
 
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use editor::TextMeasure;
+use editor::{TextMeasure, Typeface};
 use gpui::{ShapedLine, TextSystem, WindowTextSystem, black, px};
 use settings::Settings;
 use style::Style;
@@ -11,6 +11,9 @@ use ui_gpui::draw::fonts;
 use ui_gpui::draw::measure::{Metrics, Ours};
 
 fn metrics(fonts: &[&str], font_size: usize) -> Metrics {
+    // いくつものスレッドで同時に用意すると、DirectWrite が、ある書体を無いと答えることがある
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     // 画面なしの方は、どの文字も同じ高さの偽物を返す
     let system = TextSystem::new(gpui_platform::current_platform(false).text_system());
     fonts::add_bundled(&system);
@@ -41,20 +44,25 @@ fn the_bundled_font_is_the_standard_one() {
     }
 }
 
-/// モードラインとタブは、本文の書体と大きさを替えても同じに見える。
+/// モードライン、タブ、ミニバッファは、本文の書体と大きさを替えても同じに見える。
 #[test]
-fn the_bars_have_a_font_of_their_own() {
-    let bars = |fonts: &[&str], size| metrics(fonts, size).in_bars().expect("bars");
+fn the_bars_and_the_minibuffer_have_fonts_of_their_own() {
     let text = "UTF-8:LF | JSON | あ | L:3 C:122";
-    let width = bars(&[], 14).width(text);
-    for (fonts, size) in [(&["Consolas"][..], 14), (&["BIZ UDPゴシック"], 14), (&[], 40)] {
-        assert_eq!(bars(fonts, size).width(text), width, "{fonts:?} {size}");
+    for typeface in [Typeface::Bars, Typeface::Field] {
+        let look = |m: &Metrics| (m.of(typeface).width(text), m.of(typeface).line_height);
+        let standard = look(&metrics(&[], 14));
+        for (fonts, size) in [(&["Consolas"][..], 14), (&["BIZ UDPゴシック"], 14), (&[], 40)] {
+            assert_eq!(look(&metrics(fonts, size)), standard, "{typeface:?} {fonts:?} {size}");
+        }
+        let own = metrics(&[], 14).of(Typeface::Text(&["Consolas".to_owned()]));
+        assert_eq!(look(&own), standard, "バッファの書体にも引かれない");
+        assert_eq!(look(&own.of(typeface)), standard, "中では、これより替わらない");
     }
-    let own = metrics(&[], 14).of(&["Consolas".to_owned()]);
-    assert_eq!(own.in_bars().expect("bars").width(text), width, "バッファの書体にも引かれない");
-    assert!(bars(&[], 14).in_bars().is_none(), "帯の中では、これより替わらない");
+    let m = metrics(&[], 14);
     // 区切りの空白は、等幅の書体より狭い
-    assert!(bars(&[], 14).width(" | ") < metrics(&["Consolas"], 12).width(" | "));
+    assert!(m.of(Typeface::Bars).width(" | ") < metrics(&["Consolas"], 12).width(" | "));
+    let field = m.of(Typeface::Field);
+    assert_eq!(field.width("i"), field.width("M"), "ミニバッファは等幅");
 }
 
 /// 日本語の Windows は `Meiryo` を `メイリオ` と呼ぶ。どちらで書いても同じ書体になる。
@@ -85,7 +93,7 @@ fn every_row_has_its_letters_on_the_same_line() {
     for fonts in [&["Consolas"][..], &["BIZ UDPゴシック"], &[]] {
         for font_size in [10, 14, 23] {
             let whole = metrics(fonts, font_size);
-            let arial = whole.of(&["Arial".to_owned()]);
+            let arial = whole.of(Typeface::Text(&["Arial".to_owned()]));
             // 見出しの大きさでも
             for m in [arial.scaled(1.5), arial.scaled(1.), whole.scaled(1.3), whole.scaled(1.)] {
                 let line_at = |text: &str| {
@@ -134,8 +142,12 @@ fn places_follow_the_shaped_letters() {
 #[test]
 fn choosing_the_same_fonts_again_changes_nothing() {
     let m = metrics(&["Consolas"], 14);
-    let arial = m.of(&["Arial".to_owned()]);
-    assert!(!arial.is(&m) && arial.of(&["Arial".to_owned()]).is(&arial) && arial.of(&[]).is(&arial));
+    let arial = m.of(Typeface::Text(&["Arial".to_owned()]));
+    assert!(
+        !arial.is(&m)
+            && arial.of(Typeface::Text(&["Arial".to_owned()])).is(&arial)
+            && arial.of(Typeface::Text(&[])).is(&arial)
+    );
 }
 
 #[test]

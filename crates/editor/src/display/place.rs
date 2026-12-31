@@ -3,7 +3,7 @@
 use crate::editor::Editor;
 use std::rc::Rc;
 
-use constants::display::{BOTTOM_LINES, TEXT_EDGE};
+use constants::display::TEXT_EDGE;
 use constants::preview::MAX_COLUMNS;
 use document::Form;
 use style::Face;
@@ -13,14 +13,14 @@ use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
 use crate::model::buffer::BufferKind;
 use crate::model::marks::blocks::{BlockRow, Blocks, Side};
-use crate::outside::host::{Measure, TextMeasure};
+use crate::outside::host::{Measure, TextMeasure, Typeface};
 use crate::window::layout::{Rect, WindowId};
 
 impl Editor {
     /// いちばん下の、エコー行とミニバッファ。
     pub(crate) fn bottom_rect(&self) -> Rect {
         let v = self.display.viewport;
-        let height = (v.line_height * BOTTOM_LINES).round();
+        let height = v.bars.bottom;
         Rect { x: 0., y: v.height - height, width: v.width, height }
     }
 
@@ -71,8 +71,9 @@ impl Editor {
         let body = self.body(window);
         let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];
-        let fonts = if place == Place::Field { &[][..] } else { &buffer.fonts };
-        let measure = Measure::new(measure, fonts);
+        let field = self.field(measure);
+        let typeface = if place == Place::Field { Typeface::Field } else { Typeface::Text(&buffer.fonts) };
+        let measure = Measure::new(measure, typeface);
         let form = buffer.form().filter(|_| place != Place::Field);
         let mut gutter = self.gutter(buffer, view, &*measure);
         let mut width = body.width - gutter - self.right_margin(&*measure);
@@ -97,7 +98,7 @@ impl Editor {
             rows: ((body.height - edge * 2.) / line_height).max(1.),
             edge: edge / line_height,
             gutter,
-            width: if place == Place::Field { self.field(&*measure).1 } else { width },
+            width: if place == Place::Field { field.1 } else { width },
             wrap,
             tab_width: self.settings().tab_width,
         };

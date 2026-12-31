@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use editor::{Bars, Cells, DateTime, Host, TextMeasure};
+use editor::{Bars, Cells, DateTime, Host, TextMeasure, Typeface};
 
 /// 試験の時計。
 const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
@@ -58,15 +58,16 @@ impl TextMeasure for FakeHost {
     }
 
     /// `WIDE_FONT` なら、どの文字も倍の幅にする。
-    fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
-        (families == [WIDE_FONT]).then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
+    fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
+        (typeface == Typeface::Text(&[WIDE_FONT.into()]))
+            .then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
     }
 }
 
 pub const WIDE_FONT: &str = "Beta Mono";
 
-/// 試験の画面の、帯の高さ。1 段ずつ。
-pub const BARS: Bars = Bars { tabs: 1., mode_line: 1. };
+/// 試験の画面の、帯の寸法。1 段と 1 桁ずつ。
+pub const BARS: Bars = Bars { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1. };
 
 struct Doubled(Cells);
 
@@ -105,5 +106,31 @@ impl Host for FakeHost {
 
     fn seed(&self) -> u64 {
         self.seed
+    }
+}
+
+/// 帯とミニバッファの文字だけが倍の幅。本文の書体と取り違えていれば、場所がずれる。
+pub struct WideBands(pub Cells);
+
+impl TextMeasure for WideBands {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.0.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        self.0.span(line, range)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.0.byte_at(line, x)
+    }
+
+    fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
+        let is_band = matches!(typeface, Typeface::Bars | Typeface::Field);
+        is_band.then(|| Rc::new(Doubled(self.0)) as Rc<dyn TextMeasure>)
     }
 }

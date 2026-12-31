@@ -1,14 +1,14 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
 use std::ops::Range;
-use std::rc::Rc;
 
 use constants::ui::{
-    BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET,
+    BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, FIELD_LINE_HEIGHT, MIN_THUMB_HEIGHT, MODE_LINE_MARGIN,
+    PADDING, TAB_TITLE_WIDTH, THUMB_INSET,
 };
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
-    Rect, Row, Segment, TabBar, TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
+    Rect, Row, Segment, TabBar, TextMeasure, Typeface, WindowFrame, WindowId, drop_segments, grapheme_end,
 };
 
 use crate::layout::follow::Place;
@@ -70,8 +70,8 @@ pub struct CaretRow<'a> {
     pub byte: usize,
     pub x: f32,
     pub y: f32,
-    /// 段の書体。空なら設定に従う。
-    pub fonts: &'a [String],
+    pub height: f32,
+    pub typeface: Typeface<'a>,
     pub shape: CursorShape,
 }
 
@@ -126,15 +126,15 @@ impl Piece {
         [Self::Rows, Self::Pictures, Self::CopyButtons, Self::Cursor, Self::Labels, Self::Thumb];
 }
 
-/// 本文だけの書体での実測。本文の中の場所は、描くのも押すのもこれで測る。
-fn own(measure: &dyn TextMeasure, fonts: &[String]) -> Option<Rc<dyn TextMeasure>> {
-    if fonts.is_empty() { None } else { measure.in_fonts(fonts) }
+/// 1 行の文字を、帯の縦の真ん中に置いたときの上端。
+pub fn text_y(band: Rect, line_height: f32) -> f32 {
+    band.y + ((band.height - line_height) / 2.).round()
 }
 
 impl Geometry {
     /// タブの置き場所。帯からはみ出すものも含む。
     pub fn tabs(&self, bar: &TabBar, measure: &dyn TextMeasure) -> Vec<TabPlace> {
-        let own = measure.in_bars();
+        let own = measure.in_typeface(Typeface::Bars);
         let measure = own.as_deref().unwrap_or(measure);
         let mut x = bar.rect.x - self.tab_scroll;
         let place = |tab: &editor::Tab| {
@@ -168,13 +168,8 @@ impl Geometry {
     }
 
     /// モードラインの文字と、その置き場所と、前のものとの間の幅。入りきらなければ、無くても困らないものから省く。
-    pub fn mode_line(
-        &self,
-        w: &WindowFrame,
-        margin: f32,
-        measure: &dyn TextMeasure,
-    ) -> Vec<(Segment, Rect, f32)> {
-        let own = measure.in_bars();
+    pub fn mode_line(&self, w: &WindowFrame, measure: &dyn TextMeasure) -> Vec<(Segment, Rect, f32)> {
+        let own = measure.in_typeface(Typeface::Bars);
         let measure = own.as_deref().unwrap_or(measure);
         let line = self.mode_line_rect(w);
         let widths = |side: &[Segment]| -> Vec<[f32; 2]> {
@@ -187,7 +182,7 @@ impl Geometry {
         let mut sides = w.mode_line.segments();
         // 左と右がつながって見えない幅を空ける
         let gap = measure.width("  ");
-        while sides.iter().map(|side| all(side)).sum::<f32>() + gap > line.width - margin * 2.
+        while sides.iter().map(|side| all(side)).sum::<f32>() + gap > line.width - MODE_LINE_MARGIN * 2.
             && let Some(rank) = sides.iter().flatten().map(|s| s.rank).max().filter(|r| *r > 0)
         {
             sides.iter_mut().for_each(|side| drop_segments(side, rank));
@@ -201,10 +196,10 @@ impl Geometry {
                 x += width;
             }
         };
-        let end = line.x + margin + all(&left);
-        put(line.x + margin, left);
+        let end = line.x + MODE_LINE_MARGIN + all(&left);
+        put(line.x + MODE_LINE_MARGIN, left);
         // 省けるものを省いても入らなければ、右のものは左のものの後に続けて、端で切れる
-        put((line.x + line.width - margin - all(&right)).max(end), right);
+        put((line.x + line.width - MODE_LINE_MARGIN - all(&right)).max(end), right);
         placed
     }
 
@@ -212,11 +207,6 @@ impl Geometry {
     pub fn mode_line_rect(&self, w: &WindowFrame) -> Rect {
         let y = if w.body.y > w.rect.y { w.rect.y } else { w.body.y + w.body.height };
         Rect { y, height: w.rect.height - w.body.height, ..w.rect }
-    }
-
-    /// 1 行の文字を、帯の縦の真ん中に置いたときの上端。
-    pub fn text_y(&self, band: Rect) -> f32 {
-        band.y + ((band.height - self.line_height) / 2.).round()
     }
 
     /// ポインタの形が変わる所。後のものほど手前。
@@ -294,7 +284,7 @@ impl Geometry {
         }
         let w = frame.windows.iter().find(|w| inside(w.rect))?;
         if !inside(w.body) {
-            let pressed = self.mode_line(w, frame.margin, measure);
+            let pressed = self.mode_line(w, measure);
             let pressed = pressed.into_iter().find(|(_, r, _)| inside(*r));
             let action = pressed.and_then(|(segment, ..)| segment.action)?;
             return Some(Hit::Press { window: w.id, action });
@@ -339,7 +329,7 @@ impl Geometry {
     ) -> Option<Action> {
         let row = self.row_under(w, y).filter(|row| !row.spots.is_empty())?;
         contains(self.row_clip(w, row, margin, measure).0, x, y).then_some(())?;
-        let own = own(measure, &w.fonts);
+        let own = measure.in_typeface(Typeface::Text(&w.fonts));
         let measure = own.as_deref().unwrap_or(measure);
         let x = x - self.row_x(w, row);
         let found = row.spots.iter().find(|(at, _)| {
@@ -364,7 +354,7 @@ impl Geometry {
 
     /// 写すボタン。かたまりの見えている所の、右上に置く。かたまりからは、下にも左にもはみ出さない。
     pub fn copy_button(&self, w: &WindowFrame, code: &CodeFrame, measure: &dyn TextMeasure) -> Rect {
-        let own = own(measure, &w.fonts);
+        let own = measure.in_typeface(Typeface::Text(&w.fonts));
         let measure = own.as_deref().unwrap_or(measure);
         let strokes = w.rows.get(code.rows.start).into_iter().flat_map(|row| &row.strokes);
         let ground = strokes.map(|s| s.x + s.width).fold(0., f32::max);
@@ -378,7 +368,7 @@ impl Geometry {
 
     /// カーソルのそばに出す候補の場所。下に入らなければ上に出す。
     pub fn popup(&self, caret: &CaretRow<'_>, width: f32, height: f32, measure: &dyn TextMeasure) -> Rect {
-        let below = caret.y + self.line_height;
+        let below = caret.y + caret.height;
         let y = if below + height <= self.height { below } else { (caret.y - height).max(0.) };
         let x = self.cursor(caret, measure).x.min(self.width - width).max(0.);
         Rect { x, y, width, height }
@@ -386,8 +376,8 @@ impl Geometry {
 
     /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
     pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
-        let CaretRow { text, arrangement, byte, x, y, fonts, shape } = *row;
-        let own = own(measure, fonts);
+        let CaretRow { text, arrangement, byte, x, y, height, typeface, shape } = *row;
+        let own = measure.in_typeface(typeface);
         let measure = own.as_deref().unwrap_or(measure);
         let (left, width) = match shape {
             CursorShape::Bar => (arrangement.x_at(text, byte, measure), CURSOR_WIDTH),
@@ -399,7 +389,7 @@ impl Geometry {
                 (left, if right > left { right - left } else { CURSOR_WIDTH })
             }
         };
-        Rect { x: x + left, y, width, height: self.line_height }
+        Rect { x: x + left, y, width, height }
     }
 
     /// ペインの中の、カーソルのある段。
@@ -412,7 +402,8 @@ impl Geometry {
             byte,
             x: self.row_x(w, row),
             y: self.row_y(w, at),
-            fonts: &w.fonts,
+            height: self.line_height,
+            typeface: Typeface::Text(&w.fonts),
             shape,
         })
     }
@@ -427,7 +418,7 @@ impl Geometry {
         margin: f32,
         measure: &dyn TextMeasure,
     ) -> (Rect, [bool; 2]) {
-        let own = own(measure, &w.fonts);
+        let own = measure.in_typeface(Typeface::Text(&w.fonts));
         let measure = own.as_deref().unwrap_or(measure);
         let end = w.body.x + w.body.width;
         let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
@@ -459,7 +450,7 @@ impl Geometry {
     /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
     pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
         let (tail, _) = row.tail.as_ref()?;
-        let own = own(measure, &w.fonts);
+        let own = measure.in_typeface(Typeface::Text(&w.fonts));
         let measure = own.as_deref().unwrap_or(measure);
         let right = w.body.x + w.body.width - w.right;
         Some((right - measure.width(tail)).max(w.body.x + w.body.width / 2.))
@@ -486,14 +477,17 @@ impl Geometry {
     /// 打った文字が入る段。
     pub fn caret_row<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<CaretRow<'f>> {
         if let Bottom::Prompt { label, input, cursor, shape, .. } = &frame.bottom {
-            let x = frame.bottom_rect.x + frame.margin + measure.width(label) - input.scroll_x;
+            let own = measure.in_typeface(Typeface::Field);
+            let measure = own.as_deref().unwrap_or(measure);
+            let x = frame.bottom_rect.x + frame.bottom_margin + measure.width(label) - input.scroll_x;
             return Some(CaretRow {
                 text: &input.text,
                 arrangement: &input.arrangement,
                 byte: *cursor,
                 x,
-                y: self.text_y(frame.bottom_rect),
-                fonts: &[],
+                y: text_y(frame.bottom_rect, FIELD_LINE_HEIGHT),
+                height: FIELD_LINE_HEIGHT,
+                typeface: Typeface::Field,
                 shape: *shape,
             });
         }
@@ -507,7 +501,7 @@ pub fn cut_marks(
     (text, cuts): (Rect, [bool; 2]),
     measure: &dyn TextMeasure,
 ) -> impl Iterator<Item = Range<f32>> + use<> {
-    let own = own(measure, &w.fonts);
+    let own = measure.in_typeface(Typeface::Text(&w.fonts));
     let mark = own.as_deref().unwrap_or(measure).advance(CUT);
     let lefts = [text.x - mark, text.x + text.width];
     cuts.into_iter().zip(lefts).filter(|(is_cut, _)| *is_cut).map(move |(_, left)| left..left + mark)

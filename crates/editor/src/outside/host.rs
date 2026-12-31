@@ -21,14 +21,21 @@ pub trait TextMeasure {
     fn advance(&self, grapheme: &str) -> f32 {
         self.width(grapheme)
     }
-    /// 別の書体での実測。書体を選べない所では、今の書体のまま。
-    fn in_fonts(&self, _families: &[String]) -> Option<Rc<dyn TextMeasure>> {
+    /// 別の書体での実測。今の書体のままでよければ `None`。
+    fn in_typeface(&self, _typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
         None
     }
-    /// 帯 (モードラインとタブ) の書体での実測。本文と同じなら `None`。
-    fn in_bars(&self) -> Option<Rc<dyn TextMeasure>> {
-        None
-    }
+}
+
+/// 文字を組む書体。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Typeface<'a> {
+    /// 本文。空なら、設定のもの。
+    Text(&'a [String]),
+    /// 帯 (モードラインとタブ)。設定によらない。
+    Bars,
+    /// ミニバッファとエコー行。設定によらない。
+    Field,
 }
 
 /// 借りた実測か、バッファの書体に替えたもの。
@@ -39,9 +46,8 @@ pub(crate) enum Measure<'a> {
 }
 
 impl<'a> Measure<'a> {
-    pub fn new(measure: &'a dyn TextMeasure, families: &[String]) -> Self {
-        let own = if families.is_empty() { None } else { measure.in_fonts(families) };
-        own.map_or(Self::Given(measure), Self::Own)
+    pub fn new(measure: &'a dyn TextMeasure, typeface: Typeface<'_>) -> Self {
+        measure.in_typeface(typeface).map_or(Self::Given(measure), Self::Own)
     }
 }
 

@@ -97,7 +97,7 @@ impl Editor {
     pub fn new(settings: Settings, env: Environment, keymaps: Keymaps) -> Self {
         let mut buffers = Buffers::default();
         let id = buffers.add(Buffer::scratch(env.line_ending));
-        let bars = Bars { tabs: 1., mode_line: 1. };
+        let bars = Bars { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1. };
         let viewport = Viewport { width: FALLBACK_COLUMNS, height: FALLBACK_ROWS, line_height: 1., bars };
         Self {
             windows: Windows::new(id, &buffers[id]),

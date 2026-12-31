@@ -1,7 +1,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use constants::ui::{MODE_LINE_HEIGHT, SPARE_PIXELS, TAB_BAR_HEIGHT, WINDOW_TITLE};
+use constants::ui::{
+    BOTTOM_HEIGHT, BOTTOM_MARGIN, MODE_LINE_HEIGHT, SPARE_PIXELS, TAB_BAR_HEIGHT, WINDOW_TITLE,
+};
 use editor::{Bars, Frame, Handled, HostEvent, Input, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt as _;
@@ -67,7 +69,12 @@ pub(crate) struct EditorView {
     place: WindowBounds,
 }
 
-const BARS: Bars = Bars { tabs: TAB_BAR_HEIGHT, mode_line: MODE_LINE_HEIGHT };
+const BARS: Bars = Bars {
+    tabs: TAB_BAR_HEIGHT,
+    mode_line: MODE_LINE_HEIGHT,
+    bottom: BOTTOM_HEIGHT,
+    bottom_margin: BOTTOM_MARGIN,
+};
 
 impl EditorView {
     pub fn new(

@@ -47,7 +47,7 @@ pub use model::marks::blocks::{BlockRow, Side};
 pub use model::revision::{Basis, Revision};
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
-pub use outside::host::{Cells, Host, TextMeasure};
+pub use outside::host::{Cells, Host, TextMeasure, Typeface};
 pub use window::layout::{Axis, Content, Layout, Rect, Weight, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 

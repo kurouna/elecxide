@@ -2,12 +2,12 @@
 
 use constants::display::SELECTION_COUNT_BYTES;
 use editor::{
-    Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Outside, Segment, Selected, Tone,
+    Action, Bottom, BufferKind, Cells, Effect, HostEvent, Input, ModeLine, Outside, Segment, Selected, Tone,
     WindowFrame, drop_segments,
 };
 use git::Head;
 use settings::Settings;
-use testkit::Harness;
+use testkit::{Harness, WideBands};
 
 fn window(h: &Harness) -> WindowFrame {
     h.frame().windows.remove(0)
@@ -221,9 +221,9 @@ fn the_folder_is_shown_from_the_home() {
     assert_eq!(dir(&["home", "a", "b", "c", "y"]), ["~", "a", "b", "c", ""].join(&sep));
 }
 
-/// 本文もミニバッファも、同じ幅だけ端から離れて始まる。
+/// 本文は端から離れて始まり、下の行とはすき間なく並ぶ。
 #[test]
-fn text_starts_at_the_same_margin_everywhere() {
+fn text_starts_away_from_the_edge() {
     let settings = Settings { line_numbers: true, ..Settings::default() };
     for h in [Harness::new("|a"), Harness::with_settings(settings)] {
         let (f, w) = (h.frame(), window(&h));
@@ -245,7 +245,21 @@ fn a_long_answer_scrolls_with_the_cursor() {
     h.type_text(&"x".repeat(300));
     let (label, scroll, cursor) = input(&h);
     let (f, x) = (h.frame(), label + cursor - scroll);
-    assert!(x > label && f.margin + x < f.bottom_rect.width, "{x}");
+    assert!(x > label && f.bottom_margin + x < f.bottom_rect.width, "{x}");
     h.keys("C-a");
     assert_eq!(input(&h).1, 0.);
+}
+
+/// ミニバッファの字の幅は本文と違う。本文の幅で送りを決めると、カーソルが端の外に出る。
+#[test]
+fn a_long_answer_is_measured_in_the_font_of_the_minibuffer() {
+    let mut h = Harness::new("|");
+    h.keys("M-x");
+    for length in [10, 25, 60] {
+        h.type_text(&"x".repeat(length));
+        let f = h.editor.frame(&WideBands(Cells { tab_width: 4 }));
+        let Bottom::Prompt { label, input, cursor, .. } = f.bottom else { panic!("a prompt") };
+        let x = f.bottom_margin + (label.len() + cursor) as f32 * 2. - input.scroll_x;
+        assert!(x > f.bottom_margin + label.len() as f32 * 2. && x < f.bottom_rect.width, "{length}: {x}");
+    }
 }

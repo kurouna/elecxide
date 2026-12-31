@@ -9,7 +9,7 @@ pub const IGNORE_PATH_CASE: bool = true;
 pub const CONVERT_KEY: Option<&str> = None;
 /// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
 pub const WIDTH_KEY: Option<&str> = None;
-/// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字に使う。
+/// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字と、ミニバッファに使う。
 pub const FONTS: &[&str] = &["Menlo", "Hiragino Sans"];
 /// 帯の書体。先にあるものを使う。
 pub const BAR_FONTS: &[&str] = &[".SystemUIFont", "Helvetica Neue", "Hiragino Sans"];

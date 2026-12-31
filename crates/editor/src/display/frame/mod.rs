@@ -23,7 +23,7 @@ use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::marks::blocks::Part;
 use crate::model::view::View;
-use crate::outside::host::TextMeasure;
+use crate::outside::host::{Measure, TextMeasure, Typeface};
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::Border;
 
@@ -36,8 +36,10 @@ pub struct Frame {
     pub bottom: Bottom,
     /// いちばん下の行のある所。
     pub bottom_rect: Rect,
-    /// 端と文字の間に空ける幅。どの行でも同じにして、文字の始まりを縦にそろえる。
+    /// 本文の端と文字の間に空ける幅。
     pub margin: f32,
+    /// いちばん下の行の、左右の余白。
+    pub bottom_margin: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -216,6 +218,7 @@ impl Editor {
             bottom: self.bottom(measure),
             bottom_rect: self.bottom_rect(),
             margin: self.margin(measure),
+            bottom_margin: self.display.viewport.bars.bottom_margin,
         }
     }
 
@@ -292,8 +295,9 @@ impl Editor {
 
     /// 問いの後の、入力欄の左端と幅。
     pub(crate) fn field(&self, measure: &dyn TextMeasure) -> (f32, f32) {
+        let (all, margin) = (self.bottom_rect(), self.display.viewport.bars.bottom_margin);
+        let measure = Measure::new(measure, Typeface::Field);
         let label = self.mode.prompt().map_or(0., |mb| measure.width(&mb.label));
-        let (all, margin) = (self.bottom_rect(), self.margin(measure));
         let x = all.x + margin + label;
         (x, (all.width - margin - x).max(1.))
     }
@@ -419,7 +423,7 @@ impl Editor {
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
             // 長く打っても、カーソルはいつも見える
             let (_, width) = self.field(measure);
-            let past = measure.x_at(&input.text, cursor) - width;
+            let past = visual.measure.x_at(&input.text, cursor) - width;
             input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
             let mut popup = Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected);
             if let Some(about) = mb.spec().about {
