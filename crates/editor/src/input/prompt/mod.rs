@@ -328,7 +328,7 @@ impl Editor {
             if let Some(old) = mb.listing.as_ref().map(|l| l.request) {
                 self.cancel(old);
             }
-            let request = self.start(Task::ListDir { dir: dir.clone() }, None, Self::listed);
+            let request = self.start(Task::ListDir { dir: dir.clone(), is_chosen: true }, None, Self::listed);
             if let Some(mb) = self.mode.prompt_mut() {
                 mb.listing = Some(Listing { dir, request, entries: Vec::new() });
             }

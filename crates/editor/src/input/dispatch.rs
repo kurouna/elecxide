@@ -22,6 +22,8 @@ pub(crate) enum Step {
     /// マクロの 1 打。
     Input(Input),
     Open(OpenPlan),
+    /// 名前のコマンド。足りないことは尋ねる。
+    Run(&'static str, Vec<String>),
     /// 残りの回数だけマクロを打つ。本文の合計が `limit` を超えたらやめる。
     Macro {
         times: i64,
@@ -125,10 +127,17 @@ impl Editor {
             if self.is_waiting() {
                 break;
             }
+            // 尋ねている間に次のコマンドを始めると、問いが消える。書いている間は、替えることを断られる
+            let is_busy = self.mode.prompt().is_some() || self.is_saving_workspace();
+            let must_wait = |step: &Step| matches!(step, Step::Run(..)) && is_busy;
+            if self.keyboard.steps.front().is_some_and(must_wait) {
+                break;
+            }
             let Some(step) = self.keyboard.steps.pop_front() else { break };
             match step {
                 Step::Input(input) => self.replay(input, host),
                 Step::Open(plan) => self.start_opening(plan),
+                Step::Run(name, args) => self.run_named(name, args, host),
                 Step::Macro { times, limit } => self.replay_macro(times, limit),
                 Step::MacroEnd(start) => self.end_macro(&start),
             }

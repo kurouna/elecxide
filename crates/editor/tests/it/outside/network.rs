@@ -50,6 +50,74 @@ fn an_added_folder_of_the_last_run_waits_to_be_opened() {
     assert!(h.shares.iter().any(|s| s.contains("ListDir")), "{:?}", h.shares);
 }
 
+/// ワークスペースのファイルに書いてあるフォルダ。上と下を並べても、下へ行くために上を開かない。
+#[cfg(windows)]
+#[test]
+fn folders_named_in_a_file_wait_to_be_opened() {
+    let mut h = Harness::new("|test");
+    h.write(
+        "w.code-workspace",
+        r#"{"folders": [{"path": "//host/share/dir/sub"}, {"path": "//host/share/dir"}]}"#,
+    );
+    // 今のファイルまで開き終えてから
+    h.keys("C-c w q");
+    h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+    look_around(&mut h);
+    assert_eq!(h.shares, [""; 0]);
+}
+
+/// この PC にあるように見えても、リンクの先がネットワークの上なら、使う人が開くまで調べない。
+#[test]
+fn a_link_to_a_share_waits_to_be_opened() {
+    let mut h = Harness::new("|test");
+    h.write("link/a.txt", "");
+    h.write("w.code-workspace", r#"{"folders": [{"path": "link"}]}"#);
+    h.far = vec![testkit::root().join("link")];
+    h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+    look_around(&mut h);
+    let rows = |h: &Harness| {
+        let frame = h.frame();
+        let tree = frame.windows.iter().find(|w| w.is_panel).expect("tree");
+        tree.rows.iter().map(|row| row.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&h), ["Workspace: w", "▸ link"]);
+    h.keys("M-< j Space");
+    assert_eq!(rows(&h), ["Workspace: w", "▾ link", "    a.txt"]);
+
+    // ひとりでに調べ直すときは触らず、頼めば調べ直す
+    h.write("link/b.txt", "");
+    look_around(&mut h);
+    assert_eq!(rows(&h), ["Workspace: w", "▾ link", "    a.txt"]);
+    h.command("tree-reload");
+    assert_eq!(rows(&h), ["Workspace: w", "▾ link", "    a.txt", "    b.txt"]);
+
+    // 使う人が名前で選んだもの
+    for command in ["dired", "add-folder-to-workspace"] {
+        let mut h = Harness::new("|test");
+        let link = testkit::root().with_file_name("link");
+        h.files.insert(link.join("a.txt"), h.files[&testkit::root().join("test.txt")].clone());
+        h.far = vec![link.clone()];
+        h.execute(command, &[&link.to_string_lossy()]);
+        assert_eq!(rows(&h), ["▾ link", "    a.txt"], "{command}");
+    }
+
+    // 行く先の途中にあるので開けたもの
+    for path in ["link", "."] {
+        let mut h = Harness::new("|test");
+        h.write("link/sub/a.txt", "");
+        h.write(
+            "w.code-workspace",
+            &format!(r#"{{"folders": [{{"path": "link/sub"}}, {{"path": "{path}"}}]}}"#),
+        );
+        h.far = vec![testkit::root().join("link")];
+        h.keys("C-c w q");
+        h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+        look_around(&mut h);
+        assert_eq!(rows(&h)[1], "▸ sub");
+        assert!(rows(&h).iter().any(|row| row.trim() == "▸ link"), "{:?}", rows(&h));
+    }
+}
+
 /// 今のファイルがネットワークの上にあれば、打ったものがそう見えなくても、行き先はそこになる。Windows のほかでは、`//host` はこの PC の `/host` のこと。
 #[cfg(windows)]
 #[test]

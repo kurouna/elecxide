@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Duration;
 
 use editor::{Cells, DateTime, Host, Sizes, TextMeasure, Typeface};
 
@@ -14,6 +15,7 @@ pub struct FakeHost {
     /// `set_clipboard` で最後に入ったもの。
     ours: Option<String>,
     pub now: DateTime,
+    pub uptime: Duration,
     pub seed: u64,
     measure: Cells,
     /// 幅を測った回数。本物は、測るたびに文字を並べるので遅い。
@@ -32,6 +34,7 @@ impl FakeHost {
             clipboard: None,
             ours: None,
             now: NOW,
+            uptime: Duration::ZERO,
             seed: 0,
             measure: Cells { tab_width },
             measured: Cell::new(0),
@@ -111,6 +114,10 @@ impl Host for FakeHost {
 
     fn now(&self) -> DateTime {
         self.now
+    }
+
+    fn uptime(&self) -> Duration {
+        self.uptime
     }
 
     fn seed(&self) -> u64 {

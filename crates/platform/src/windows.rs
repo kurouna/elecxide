@@ -55,6 +55,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCDESTROY,
 };
 
+// 外に見せるものは `lib.rs` が選ぶ
+pub use crate::tray::*;
+
 use crate::Area;
 use crate::listeners::{are_all, of_tcp_table};
 
@@ -93,7 +96,7 @@ pub fn is_dir_link(file_type: FileType, _path: &Path) -> bool {
     file_type.is_symlink_dir()
 }
 
-fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
+pub(crate) fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
         _ => None,
@@ -316,7 +319,7 @@ unsafe extern "system" fn watch_ime(
 }
 
 /// OS から呼ばれている間のパニックは、外へ出ると、保存していないものごとプロセスを終わらせる。1 度の知らせを諦めて続ける。
-fn guard(run: impl FnOnce()) {
+pub(crate) fn guard(run: impl FnOnce()) {
     // 何が起きたかは、パニックの知らせがもう書いている。ここで持つものは、どこで止まっても壊れない
     let _ = catch_unwind(AssertUnwindSafe(run));
 }

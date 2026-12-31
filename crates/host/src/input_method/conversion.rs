@@ -136,7 +136,9 @@ impl Conversion {
             Input::Click { .. }
             | Input::Press { .. }
             | Input::Drop { .. }
-            | Input::Host(HostEvent::CloseRequested) => composer.commit().map(|inputs| (inputs, true)),
+            | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested) => {
+                composer.commit().map(|inputs| (inputs, true))
+            }
             _ => return (Said::default(), true),
         };
         match routed {

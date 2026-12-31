@@ -6,6 +6,7 @@ pub(super) mod panel;
 pub(super) mod settings_panel;
 pub(super) mod tree;
 pub(super) mod undo;
+pub(super) mod workspace;
 
 use crate::command::CommandSpec;
 use crate::commands::agent;
@@ -20,6 +21,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     panel::COMMANDS,
     settings_panel::COMMANDS,
     undo::COMMANDS,
+    workspace::COMMANDS,
 ];
 
 /// サイドバーの種類。並びは、起動したときに出す順。

@@ -230,3 +230,30 @@ fn a_file_out_of_reach_is_tried_again_next_time() {
     let state = quit(&mut next).expect("state");
     assert_eq!(tabs(&again(&next, &state)), [("b.txt".to_owned(), false), ("a.txt".to_owned(), true)]);
 }
+
+fn in_background(has_tray: bool) -> Harness {
+    let settings = Settings { close_to_tray: true, ..Settings::default() };
+    Harness::with_environment(settings, |env| env.has_tray = has_tray)
+}
+
+/// 閉じても裏で動き続けるとき。書いていないものも残るので、尋ねない。
+#[test]
+fn closing_can_hide_the_window() {
+    let hides = |h: &Harness| h.effects.iter().any(|e| matches!(e, Effect::Hide));
+    let run = |has_tray, event| {
+        let mut h = in_background(has_tray);
+        h.open("a.txt", "|");
+        h.type_text("x");
+        let _ = h.send(Input::Host(event));
+        (hides(&h), h.editor.prompt().is_some())
+    };
+    assert_eq!(run(true, HostEvent::CloseRequested), (true, false));
+    assert_eq!(run(false, HostEvent::CloseRequested), (false, true), "隠すと、出す方法が無い");
+    assert_eq!(run(true, HostEvent::QuitRequested), (false, true));
+
+    let mut h = in_background(true);
+    h.keys("C-x C-c");
+    assert!(hides(&h) && !h.has_quit());
+    h.command("save-buffers-kill-emacs");
+    assert!(h.has_quit());
+}

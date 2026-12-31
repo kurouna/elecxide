@@ -30,6 +30,8 @@ pub struct Harness {
     pub effects: Vec<Effect>,
     /// ネットワークの上のパスに触る頼みごと。
     pub shares: Vec<String>,
+    /// ネットワークの上へのリンク。
+    pub far: Vec<PathBuf>,
     /// どのフォルダも、ここにいる作業ツリーとする。
     pub head: Option<git::Head>,
     /// git の代わり。頼まれたことと、信頼した保管庫かを受け取る。
@@ -56,20 +58,23 @@ impl Default for Harness {
 
 impl Harness {
     pub fn with_settings(settings: Settings) -> Self {
-        Self::with_mozc(settings, None)
+        Self::with_environment(settings, |_| {})
     }
 
-    /// Mozc の helper を同梱している OS で始める。
-    pub fn with_mozc(settings: Settings, mozc: Option<PathBuf>) -> Self {
-        let env = Environment {
+    /// 起動のしかたを `change` で替えて始める。
+    pub fn with_environment(settings: Settings, change: impl FnOnce(&mut Environment)) -> Self {
+        let mut env = Environment {
             home: root().join("home"),
             current_dir: root(),
             config_dir: root().join("config"),
-            mozc,
+            mozc: None,
+            notices: Some(root().join("NOTICES")),
+            has_tray: false,
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
             fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],
         };
+        change(&mut env);
         let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap");
         let host = FakeHost::new(settings.tab_width);
         Self {
@@ -77,6 +82,7 @@ impl Harness {
             host,
             files: BTreeMap::new(),
             hold: false,
+            far: Vec::new(),
             held: Vec::new(),
             effects: Vec::new(),
             shares: Vec::new(),

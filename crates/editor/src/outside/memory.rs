@@ -67,11 +67,15 @@ impl Editor {
     pub(crate) fn note_recent(&mut self, id: BufferId) {
         let Some(buffer) = self.buffers.get(id).filter(|b| b.stamp.is_some()) else { return };
         let Some(path) = buffer.path.clone() else { return };
-        if self.memory.recent.first().is_some_and(|first| self.is_same(first, &path)) {
+        self.note_recent_file(&path);
+    }
+
+    pub(crate) fn note_recent_file(&mut self, path: &Path) {
+        if self.memory.recent.first().is_some_and(|first| self.is_same(first, path)) {
             return;
         }
         let mut recent = std::mem::take(&mut self.memory.recent);
-        recent.retain(|p| !self.is_same(p, &path));
+        recent.retain(|p| !self.is_same(p, path));
         recent.insert(0, path.to_string_lossy().into_owned());
         recent.truncate(RECENT_MAX);
         self.memory.recent = recent;

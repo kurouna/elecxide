@@ -16,6 +16,16 @@ pub enum InputMethod {
     Mozc,
 }
 
+/// 日本語入力の状態を、モードラインに出すか。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImeIndicator {
+    /// 分かるときだけ出す。
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 /// カーソルの形。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CursorShape {
@@ -81,6 +91,12 @@ pub struct Settings {
     pub font_lock: bool,
     pub tab_width: usize,
 
+    // ウィンドウ
+    /// コマンドが 1 つのペインを分けるとき、長いほうの辺を分ける。
+    pub split_longest: bool,
+    /// 閉じても終えず、通知領域のアイコンから出せるようにしておく。
+    pub close_to_tray: bool,
+
     // 編集
     /// 段落を折る桁。
     pub wrap_column: usize,
@@ -104,6 +120,8 @@ pub struct Settings {
     // ファイル
     /// ファイルを開き直したら、前にいた位置から始める。
     pub save_place: bool,
+    /// ファイルの無いバッファで、相対パスの基準にするフォルダ。
+    pub current_dir: Option<PathBuf>,
     /// git に設定のコマンドを実行させてよい保管庫。
     pub trusted_repositories: Vec<PathBuf>,
 
@@ -138,6 +156,7 @@ pub struct Settings {
 
     // 日本語入力
     pub input_method: InputMethod,
+    pub ime_indicator: ImeIndicator,
     pub mozc_helper: Option<PathBuf>,
     /// 学習と辞書を置くフォルダ。無ければ、設定のフォルダの中。
     pub mozc_profile: Option<PathBuf>,
@@ -168,6 +187,8 @@ impl Default for Settings {
             show_datetime: false,
             font_lock: true,
             tab_width: 4,
+            split_longest: false,
+            close_to_tray: false,
             wrap_column: 70,
             electric_pair: false,
             electric_indent: false,
@@ -182,6 +203,7 @@ impl Default for Settings {
             migemo_search: true,
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
+            current_dir: None,
             trusted_repositories: Vec::new(),
             shell_timeout: TIMEOUT,
             claude_command: "claude -p".into(),
@@ -199,6 +221,7 @@ impl Default for Settings {
             cursor_vfx: effects::OFF.into(),
             crt: Crt::Auto,
             input_method: InputMethod::Os,
+            ime_indicator: ImeIndicator::Auto,
             mozc_helper: None,
             mozc_profile: None,
             input_context: true,

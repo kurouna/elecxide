@@ -8,7 +8,7 @@ use serde_json::Value;
 use style::Theme;
 
 use crate::field::{Field, Kind};
-use crate::values::{Crt, CursorShape, InputMethod, Settings};
+use crate::values::{Crt, CursorShape, ImeIndicator, InputMethod, Settings};
 use Kind::{Choice, Flag, Folders, Fonts, Lines, Number, Path, Suggested, Text};
 
 /// 設定の 1 項目。
@@ -84,6 +84,8 @@ const CURSOR_SHAPE: Kind = choice!(cursor_shape:
     "bar" => CursorShape::Bar, "block" => CursorShape::Block, "underline" => CursorShape::Underline);
 const CRT: Kind = choice!(crt: "auto" => Crt::Auto, "on" => Crt::On, "off" => Crt::Off);
 const INPUT_METHOD: Kind = choice!(input_method: "os" => InputMethod::Os, "mozc" => InputMethod::Mozc);
+const IME_INDICATOR: Kind = choice!(ime_indicator:
+    "auto" => ImeIndicator::Auto, "on" => ImeIndicator::On, "off" => ImeIndicator::Off);
 
 #[rustfmt::skip]
 pub const SECTIONS: &[Section] = &[
@@ -116,6 +118,12 @@ pub const SECTIONS: &[Section] = &[
             Suggested(field!(datetime_format), DATETIME_FORMATS), "the format of the date and time; MM is the month, mm the minute"),
         setting("fontLockMode", "font-lock-mode", "Font lock mode", &["font-lock-mode", "global-font-lock-mode"],
             Flag(field!(font_lock)), "whether syntax highlighting is applied"),
+    ]},
+    Section { title: "Window", settings: &[
+        setting("splitWindowPreferLongest", "split-window-prefer-longest", "Split along the longer edge", &["split-window-prefer-longest"],
+            Flag(field!(split_longest)), "whether an automatic split divides the longer edge of the pane"),
+        setting("closeToTray", "close-to-tray", "Run in background", &[],
+            Flag(field!(close_to_tray)), "whether closing the window only hides it in the notification area"),
     ]},
     Section { title: "Editing", settings: &[
         setting("electricPairMode", "electric-pair-mode", "Electric pair mode", &["electric-pair-mode"],
@@ -154,6 +162,8 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(desktop_save)), "whether the files and panes of the last run come back"),
         setting("savePlaceMode", "save-place-mode", "Save place mode", &["save-place-mode"],
             Flag(field!(save_place)), "whether a reopened file starts where you left it"),
+        setting("currentDirectory", "current-directory", "Current directory", &[],
+            Path(field!(current_dir)), "the folder that buffers without a file work in; default is where the editor was started"),
         setting("gitTrustedRepositories", "git-trusted-repositories", "Trusted Git repositories", &[],
             Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
     ]},
@@ -196,6 +206,8 @@ pub const SECTIONS: &[Section] = &[
     Section { title: "Japanese input", settings: &[
         setting("japaneseInputMethod", "japanese-input-method", "Japanese input method", &[],
             INPUT_METHOD, "how Japanese is typed"),
+        setting("showImeIndicator", "show-ime-indicator", "IME indicator", &[],
+            IME_INDICATOR, "whether the mode line shows the input mode; auto if it is known"),
         setting("mozcHelperPath", "mozc-helper-path", "Mozc helper", &[],
             Path(field!(mozc_helper)), "where the Mozc helper program is; empty for the bundled one"),
         setting("mozcProfileDir", "mozc-profile-dir", "Mozc profile folder", &[],

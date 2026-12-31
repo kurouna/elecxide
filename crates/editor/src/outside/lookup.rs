@@ -64,6 +64,16 @@ impl<T: PartialEq, K: Ord> Lookup<T, K> {
         }
     }
 
+    /// この頼みごとは、答えずに終わった。前の答えがあれば、使い続ける。無ければ、まだ調べていないことにし、調べていたものを返す。
+    pub fn withheld(&mut self, request: Request) -> Option<K> {
+        if let Some(known) = self.all.values_mut().find(|k| k.asked == Some(request) && k.answer.is_some()) {
+            known.asked = None;
+            return None;
+        }
+        self.version += 1;
+        self.all.extract_if(.., |_, k| k.asked == Some(request)).next().map(|(key, _)| key)
+    }
+
     /// 要らなくなった答えを忘れる。調べている途中のものは残す。
     pub fn keep(&mut self, is_wanted: impl Fn(&K, &T) -> bool) {
         let before = self.all.len();

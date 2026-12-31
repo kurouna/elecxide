@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use host::input_method::bundled;
+use host::bundled::{helper, notices};
 use host::{Paths, engine_of};
 use settings::{InputMethod, Settings};
 
@@ -17,11 +17,11 @@ fn the_helper_beside_the_program_comes_first() {
     let dir = tempfile::tempdir().expect("dir");
     let release = dir.path().join("target").join("release");
     let program = release.join("elecxide");
-    assert_eq!(bundled(&program), None);
+    assert_eq!(helper(&program), None);
     let in_source = helper_in(&dir.path().join("vendor").join("mozc"));
-    assert_eq!(bundled(&program), Some(in_source), "取ってきて組み立てただけで使える");
+    assert_eq!(helper(&program), Some(in_source), "取ってきて組み立てただけで使える");
     let beside = helper_in(&release.join("mozc"));
-    assert_eq!(bundled(&program), Some(beside));
+    assert_eq!(helper(&program), Some(beside));
 }
 
 /// 入れたフォルダの上には、だれでも書けることがある。
@@ -30,7 +30,21 @@ fn folders_above_an_installed_program_are_not_searched() {
     let dir = tempfile::tempdir().expect("dir");
     helper_in(&dir.path().join("vendor").join("mozc"));
     for installed in ["elecxide", "apps/elecxide/elecxide", "apps/release/elecxide", "target/elecxide"] {
-        assert_eq!(bundled(&dir.path().join(installed)), None, "{installed}");
+        assert_eq!(helper(&dir.path().join(installed)), None, "{installed}");
+    }
+}
+
+#[test]
+fn the_notices_are_found_too() {
+    let dir = tempfile::tempdir().expect("dir");
+    let release = dir.path().join("target").join("debug");
+    fs::create_dir_all(&release).expect("dir");
+    let program = release.join("elecxide");
+    assert_eq!(notices(&program), None);
+    for folder in [dir.path(), &release] {
+        let path = folder.join("LICENSES-THIRD-PARTY.txt");
+        fs::write(&path, "").expect("notices");
+        assert_eq!(notices(&program), Some(path));
     }
 }
 

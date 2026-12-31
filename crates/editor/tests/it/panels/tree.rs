@@ -152,7 +152,7 @@ fn added_folders_are_remembered() {
     h.editor.restore(json!({ "workspaceFolders": [src] }).as_object().expect("object"));
     h.keys("q C-c w");
     assert_eq!(lines(&h), ["  ▸ lib", "    two.rs"]);
-    h.command("close-workspace");
+    h.command("close-workspace").keys("n");
     assert_eq!((asked(&h), h.message()), (json!([]), "Workspace closed"));
     assert_eq!(lines(&h)[1], "    a.txt");
 }

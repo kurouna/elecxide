@@ -5,6 +5,7 @@ use text::LineEnding;
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, Traits};
 use crate::commands::prompt;
 use crate::commands::{LAYOUT, NONE, TEXT};
+use crate::editor::Editor;
 use crate::environment::paths;
 use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
@@ -134,6 +135,14 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .args(&[ArgSpec::new(prompt::ENCODING, |_| "Encoding: ".into())]),
+    CommandSpec::new("get-encoding", "Show the encoding used to save this buffer", TEXT, |c| {
+        c.echo(format!("Encoding: {}", c.editor.buffer().encoding));
+        Ok(())
+    }),
+    CommandSpec::new("get-line-terminator", "Show the line ending used to save this buffer", TEXT, |c| {
+        c.echo(format!("Line terminator: {}", c.editor.buffer().line_ending.label()));
+        Ok(())
+    }),
     CommandSpec::new("set-line-terminator", "Set the line ending used to save this buffer", TEXT, |c| {
         let ending =
             [LineEnding::Lf, LineEnding::CrLf, LineEnding::Cr].into_iter().find(|e| e.label() == c.arg(0));
@@ -180,19 +189,44 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             })
             .needed(|ask| ask.editor.buffer().is_modified()),
         ]),
-    CommandSpec::new("quit", "Exit the application", NONE, |c| {
-        let discards = c.arg(0) == "n";
-        if !discards {
-            c.editor.save_modified()?;
-        }
-        c.editor.quit(discards);
-        Ok(())
-    })
-    .args(&[prompt::yes_or_no(|ask| {
-        format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", ask.editor.modified_names())
-    })
-    .needed(|ask| !ask.editor.modified().is_empty())]),
+    CommandSpec::new(
+        "quit",
+        "Exit the application, or hide its window if it runs in the background",
+        NONE,
+        |c| {
+            if c.editor.hides_window() {
+                c.editor.hide();
+                return Ok(());
+            }
+            exit(c)
+        },
+    )
+    .args(&[SAVE_FIRST.needed(|ask| !ask.editor.hides_window() && has_changes(ask))]),
+    CommandSpec::new(
+        "save-buffers-kill-emacs",
+        "Exit the application, even if it runs in the background",
+        NONE,
+        exit,
+    )
+    .args(&[SAVE_FIRST.needed(has_changes)]),
 ];
+
+const SAVE_FIRST: ArgSpec = prompt::yes_or_no(|ask| {
+    format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", ask.editor.modified_names())
+});
+
+fn has_changes(ask: &Ask<'_>) -> bool {
+    ask.editor.has_unsaved()
+}
+
+fn exit(c: &mut Context<'_>) -> CommandResult {
+    let discards = c.arg(0) == "n";
+    if !discards {
+        c.editor.save_modified()?;
+    }
+    c.editor.quit(discards);
+    Ok(())
+}
 
 const NO_FILE: &str = "Buffer is not visiting a file";
 
@@ -247,4 +281,11 @@ fn kill(c: &mut Context<'_>, and_window: bool) -> CommandResult {
         c.editor.windows.delete(active);
     }
     Ok(())
+}
+
+impl Editor {
+    /// 閉じても終えず、隠すだけか。出す方法の無い OS では、終える。
+    fn hides_window(&self) -> bool {
+        self.settings().close_to_tray && self.env.has_tray
+    }
 }

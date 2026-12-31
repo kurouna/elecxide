@@ -31,6 +31,21 @@ fn closing_asks_about_what_is_not_saved() {
     assert_eq!(app.ends().path().join("a.txt").metadata().expect("a.txt").len(), 4);
 }
 
+/// 閉じても裏で動き続ける。この画面には通知領域が無いので、隠す代わりに最小化する。
+#[test]
+fn closing_can_leave_it_running() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("background", r#", "closeToTray": true"#, "a");
+    app.type_text("b");
+    app.actor.close().expect("close");
+    app.type_text("c");
+    assert_eq!(app.saved(), "bca");
+    app.run("save-buffers-kill-emacs");
+    app.ends();
+}
+
 #[test]
 fn settings_and_keys_are_read_and_kept() {
     if is_skipped() {

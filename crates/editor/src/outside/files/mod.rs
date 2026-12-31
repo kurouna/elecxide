@@ -8,11 +8,12 @@ use std::path::{Path, PathBuf};
 
 use crate::editor::Editor;
 use crate::environment::paths;
-use crate::event::{Effect, Renamed, Request};
+use crate::event::{Effect, Renamed, Reply, Request};
 use crate::event::{LoadedFile, OpenError, SaveError, SavedFile};
 use crate::model::buffer::{Buffer, BufferId, SavePoint};
 use crate::model::listing::Spot;
 use crate::model::marks::Marker;
+use crate::outside::host::Host;
 
 /// 見せるペイン。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +41,16 @@ pub(crate) enum OpenUse {
     Revert(BufferId),
     /// grep の結果を置き換える。
     Sweep,
+    /// ワークスペースのファイルとして読み、フォルダを並べる。
+    Workspace,
+}
+
+impl OpenUse {
+    /// そのまま見せて、そちらへ移るだけか。中の行へ行くものは含まない。
+    pub fn is_plain_visit(&self) -> bool {
+        let is_going = |pane: &Pane| matches!(pane, Pane::Here | Pane::Beside { stay: false });
+        matches!(self, Self::Visit { read_only: false, pane, spot: None } if is_going(pane))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -158,10 +169,18 @@ impl Editor {
         }
     }
 
-    pub(super) fn file_saved(&mut self, request: Request, result: Result<SavedFile, SaveError>) {
-        if let Some(at) = self.files.saving.iter().position(|s| s.request == request) {
-            let saving = self.files.saving.remove(at);
-            self.saved(saving, result);
+    pub(super) fn file_saved(
+        &mut self,
+        request: Request,
+        result: Result<SavedFile, SaveError>,
+        host: &mut dyn Host,
+    ) {
+        match self.files.saving.iter().position(|s| s.request == request) {
+            Some(at) => {
+                let saving = self.files.saving.remove(at);
+                self.saved(saving, result);
+            }
+            None => self.answered(request, Reply::Saved(result), true, host),
         }
     }
 
@@ -198,13 +217,8 @@ impl Editor {
         });
         let ends = [(!is_folder).then(|| to.to_owned()), from.file_name().map(|name| to.join(name))];
         let rests: Vec<_> = std::iter::once(PathBuf::new()).chain(open().filter_map(inside)).collect();
-        let new = ends.into_iter().flatten().flat_map(|end| {
-            // 空のものをつなぐと、終わりに区切りが付く
-            let join = move |rest: &PathBuf| {
-                if rest.as_os_str().is_empty() { end.clone() } else { end.join(rest) }
-            };
-            rests.iter().map(join)
-        });
+        let new =
+            ends.into_iter().flatten().flat_map(|end| rests.iter().map(move |rest| paths::under(&end, rest)));
         let is_taken = |new: &PathBuf| {
             open().any(|other| inside(other).is_none() && paths::same_file(other, new, &self.env))
         };
@@ -217,13 +231,12 @@ impl Editor {
                 let done = if moved { "Renamed to" } else { "Now visiting" };
                 self.echo(format!("{done} {}", path.display()));
                 let inside = |(id, b): (BufferId, &Buffer)| {
-                    let rest = paths::below(b.path.as_deref()?, from, &self.env)?;
-                    Some((id, if rest.as_os_str().is_empty() { path.clone() } else { path.join(rest) }))
+                    Some((id, paths::moved(b.path.as_deref()?, from, &path, &self.env)?))
                 };
                 for (id, path) in self.buffers.iter().filter_map(inside).collect::<Vec<_>>() {
                     self.set_path(id, path);
                 }
-                self.features.tree_moved();
+                self.tree_renamed(from, &path);
                 if *is_in_tree {
                     self.select_in_tree(path);
                 }

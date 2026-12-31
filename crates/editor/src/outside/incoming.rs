@@ -9,7 +9,7 @@ impl Editor {
     pub(crate) fn host_event(&mut self, event: HostEvent, host: &mut dyn Host) {
         match event {
             HostEvent::Opened(request, result) => self.file_opened(request, result),
-            HostEvent::Saved(request, result) => self.file_saved(request, result),
+            HostEvent::Saved(request, result) => self.file_saved(request, result, host),
             HostEvent::Renamed(request, result) => self.file_renamed(request, result),
             HostEvent::Highlighted { buffer, seq, language, spans } => {
                 if let Some(buffer) = self.buffers.get_mut(buffer).filter(|b| b.language.name == language) {
@@ -41,13 +41,17 @@ impl Editor {
                 }
             }
             HostEvent::Touched => self.touched(),
-            HostEvent::CloseRequested => {
-                self.abort_minibuffer();
-                self.finish_mode();
-                self.keyboard.cancel();
-                self.run_named("quit", Vec::new(), host);
-            }
+            HostEvent::CloseRequested => self.run_afresh("quit", host),
+            HostEvent::QuitRequested => self.run_afresh("save-buffers-kill-emacs", host),
         }
+    }
+
+    /// 途中のことをやめて、コマンドを始める。
+    fn run_afresh(&mut self, command: &str, host: &mut dyn Host) {
+        self.abort_minibuffer();
+        self.finish_mode();
+        self.keyboard.cancel();
+        self.run_named(command, Vec::new(), host);
     }
 
     /// 外で何かが変わったかもしれない。

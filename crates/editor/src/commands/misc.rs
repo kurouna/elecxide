@@ -1,6 +1,4 @@
-//! どの分野でもない基本のコマンド: `M-x`、取りやめ、前置引数、版、タブの移動、折り返しの切り替え。
-
-use constants::ui::WINDOW_TITLE;
+//! どの分野でもない基本のコマンド: `M-x`、取りやめ、前置引数、タブの移動、折り返しの切り替え。
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context};
 use crate::commands::prompt;
@@ -30,10 +28,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         let argument = Argument::universal(c.prefix);
         c.echo(argument.label());
         c.editor.keyboard.argument = Some(argument);
-        Ok(())
-    }),
-    CommandSpec::new("version", "Show the version", NONE, |c| {
-        c.echo(format!("{WINDOW_TITLE} {}", env!("CARGO_PKG_VERSION")));
         Ok(())
     }),
     CommandSpec::new("next-tab", "Show the next file in the order of the tabs", TEXT, |c| tab(c, 1)),

@@ -9,7 +9,7 @@ mod session;
 
 use document::{Form, Format, LineKind};
 
-use crate::command::{CommandResult, CommandSpec, Context};
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{NONE, TEXT, about};
 use crate::display;
 use crate::editor::Editor;
@@ -66,6 +66,13 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
         show(c, Format::Html)
     }),
     CommandSpec::new("browse-url-of-file", "Open this HTML file in the web browser", TEXT, browse),
+    CommandSpec::new("navigate-url", "Open a web address in the web browser", TEXT, |c| {
+        let address = link::web_address(c.arg(0))
+            .ok_or("Not a web address: type a host, or an address that starts with http:// or https://")?;
+        c.editor.effects.push(Effect::Browse(address));
+        Ok(())
+    })
+    .args(&[ArgSpec::new(Source::Text("url"), |_| "URL: ".into())]),
     CommandSpec::new("preview-text", "Read the current buffer wrapped at words", TEXT, |c| {
         show(c, Format::Text)
     }),

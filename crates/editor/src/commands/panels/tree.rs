@@ -2,6 +2,7 @@
 //!
 //! 開いているフォルダの中身だけを裏で調べるので、プロジェクトの大きさによらない。
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -9,6 +10,7 @@ use style::Face;
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
+use crate::commands::panels::workspace::Workspace;
 use crate::commands::{INTERNAL, NONE, TEXT, prompt};
 use crate::editor::Editor;
 use crate::environment::paths;
@@ -27,12 +29,25 @@ const FOLDERS: &str = "workspaceFolders";
 /// 見せないもの。
 const HIDDEN: &str = ".git";
 
+impl Tree {
+    /// 使う人が足したフォルダか。
+    fn is_root(&self, path: &Path) -> bool {
+        self.folders.iter().any(|root| root.path == path)
+    }
+
+    /// 使う人の頼みで、見せているフォルダを調べ直す。
+    pub(super) fn read_again(&mut self) {
+        self.again = self.dirs.iter().cloned().collect();
+        self.listed.doubt();
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Tree {
     /// 使う人が足したフォルダ。
-    folders: Vec<PathBuf>,
+    pub(super) folders: Vec<Root>,
     /// 足したフォルダが無いときに見せる、最後に使ったプロジェクト。
-    project: Option<PathBuf>,
+    pub(in crate::commands) project: Option<PathBuf>,
     pub(crate) listed: Lookup<Vec<DirEntry>>,
     /// 見せているフォルダ。
     dirs: Vec<PathBuf>,
@@ -42,9 +57,48 @@ pub(crate) struct Tree {
     opened_to: Option<PathBuf>,
     /// 途中のフォルダを開けて行く先。着いたら無くなる。
     reach: Option<PathBuf>,
+    /// 行く先の途中なので開けてやったフォルダ。使う人が開いたものとは違い、中を調べてよいとは限らない。
+    passed: BTreeSet<PathBuf>,
+    /// 使う人が、もう 1 度調べるように頼んだフォルダ。
+    again: BTreeSet<PathBuf>,
     /// 選んでおく項目の番号。
     at: Option<usize>,
-    version: u64,
+    pub(super) version: u64,
+}
+
+/// 根に並べるもの。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Root {
+    pub path: PathBuf,
+    /// ワークスペースのファイルが付けた呼び名。
+    pub name: Option<String>,
+    /// 足したのではなく、見に行ったので並んでいる。開いているワークスペースには入れない。
+    pub is_visited: bool,
+}
+
+impl Root {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, name: None, is_visited: false }
+    }
+
+    pub fn label(&self) -> String {
+        self.name.clone().unwrap_or_else(|| paths::name_of(&self.path))
+    }
+
+    /// 覚えるときの形。呼び名が無ければ、パスだけ。
+    fn kept(&self) -> Value {
+        if self.name.is_none() && !self.is_visited {
+            return json!(self.path);
+        }
+        json!({ "path": self.path, "name": self.name, "visited": self.is_visited })
+    }
+
+    fn restored(value: &Value) -> Option<Self> {
+        let path = PathBuf::from(value.as_str().or_else(|| value.get("path")?.as_str())?);
+        let name = value.get("name").and_then(Value::as_str).map(str::to_owned);
+        let is_visited = value.get("visited").and_then(Value::as_bool).unwrap_or(false);
+        path.is_absolute().then_some(Self { path, name, is_visited })
+    }
 }
 
 pub(in crate::commands) const FILES: PanelSpec = PanelSpec {
@@ -56,7 +110,14 @@ pub(in crate::commands) const FILES: PanelSpec = PanelSpec {
         stamp: |e| {
             let tree = &e.features.tree;
             let shown = u64::from(e.windows.target_view().buffer.0);
-            vec![tree.version, tree.listed.version, tree.listed.doubts, e.projects.version, shown]
+            vec![
+                tree.version,
+                tree.listed.version,
+                tree.listed.doubts,
+                e.projects.version,
+                e.settings_version,
+                shown,
+            ]
         },
         build,
         follow: |e, _| e.features.tree.at,
@@ -75,16 +136,11 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::directory(|_| "Dired: ".into())]),
     CommandSpec::new("add-folder-to-workspace", "Add a folder to the file tree", NONE, |c| {
         let dir = PathBuf::from(c.arg(0));
-        c.editor.add_folder(dir);
+        c.editor.add_folder(Root::new(dir));
         c.editor.open_panel(&FILES);
         Ok(())
     })
     .args(&[prompt::directory(|_| "Add folder: ".into())]),
-    CommandSpec::new("close-workspace", "Remove every added folder from the file tree", NONE, |c| {
-        c.editor.set_folders(Vec::new());
-        c.echo("Workspace closed");
-        Ok(())
-    }),
     CommandSpec::new("tree-new-file", "Create a file in this folder", INTERNAL, |c| create(c, false))
         .args(&[name_in(|ask| format!("New file in {}: ", folder_label(ask)))]),
     CommandSpec::new("tree-new-folder", "Create a folder in this folder", INTERNAL, |c| create(c, true))
@@ -102,11 +158,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("tree-trash", "Move this file or folder to the trash", INTERNAL, trash)
         .requires(on_a_file)
         .args(&[prompt::yes_or_no(|ask| format!("Move {} to the trash? (y or n) ", name_label(ask)))
-            .needed(|ask| {
-                path_of(ask.subject).is_some_and(|p| !ask.editor.features.tree.folders.contains(&p))
-            })]),
+            .needed(|ask| path_of(ask.subject).is_some_and(|p| !ask.editor.features.tree.is_root(&p)))]),
     CommandSpec::new("tree-reload", "Read the folders again", INTERNAL, |c| {
-        c.editor.features.tree.listed.doubt();
+        c.editor.features.tree.read_again();
         Ok(())
     }),
 ];
@@ -169,9 +223,11 @@ fn create(c: &mut Context<'_>, is_dir: bool) -> CommandResult {
 fn trash(c: &mut Context<'_>) -> CommandResult {
     let path = path_of(c.subject.as_ref()).ok_or(NOTHING_HERE)?;
     let tree = &c.editor.features.tree;
-    if tree.folders.contains(&path) {
-        let rest = tree.folders.iter().filter(|f| **f != path).cloned().collect();
+    if tree.is_root(&path) {
+        let rest = tree.folders.iter().filter(|root| root.path != path).cloned().collect();
         c.editor.set_folders(rest);
+        // 今のプロジェクトの中のものなら、そこでは閉じておく
+        c.editor.features.panels.set_open(Target::Folder(path.clone()), false);
         c.echo(format!("Removed {} from the file tree", path.display()));
     } else if c.arg(0) == "y" {
         c.editor.start(Task::Trash(path), None, |e, answer, _| {
@@ -197,10 +253,11 @@ fn build(e: &mut Editor) -> Page {
     let wanted = goal.or(current);
     tree.dirs.clear();
     tree.at = None;
-    let mut tree = Builder { wanted, page: Page::default(), e };
+    let mut page = Page::default();
+    Workspace::headline(e, &mut page);
+    let mut tree = Builder { wanted, page, e };
     for root in roots {
-        let name = paths::name_of(&root);
-        tree.folder(&root, &name, 0);
+        tree.folder(&root.path, &root.label(), 0);
     }
     tree.page.or_note("No folder. Press a to add one")
 }
@@ -219,10 +276,12 @@ impl Builder<'_> {
         let e = &mut *self.e;
         let rest = e.features.tree.reach.as_ref().and_then(|path| paths::below(path, dir, &e.env));
         let steps = rest.map_or(0, |rest| rest.components().count());
-        if steps > 0 {
+        if steps > 0 && !e.features.panels.is_open(&target, false) {
             e.features.panels.set_open(target.clone(), true);
+            e.features.tree.passed.insert(dir.to_owned());
         }
-        // ネットワークの上のものは、使う人が開くまで調べない
+        // ネットワークの上のものは、使う人が開くまで調べない。リンクの先がそうかは、調べる側が見る
+        let is_chosen = e.features.panels.is_open(&target, false) && !e.features.tree.passed.contains(dir);
         let opens_itself = depth == 0 && !paths::is_network(dir);
         let is_open = e.features.panels.is_open(&target, opens_itself);
         let face = if depth == 0 { Face::Heading } else { Face::Function };
@@ -231,9 +290,9 @@ impl Builder<'_> {
             return;
         }
         let e = &mut *self.e;
-        e.features.tree.dirs.push(dir.to_owned());
-        e.list_folder(dir);
+        e.list_folder(dir, is_chosen);
         let Some(entries) = e.features.tree.listed.get(dir).cloned() else { return };
+        e.features.tree.dirs.push(dir.to_owned());
         if steps == 1 {
             e.features.tree.reach = None;
         }
@@ -262,25 +321,41 @@ impl Builder<'_> {
 
 impl Editor {
     /// 根になるフォルダ。
-    fn tree_roots(&mut self) -> Vec<PathBuf> {
+    fn tree_roots(&mut self) -> Vec<Root> {
         let dir = self.buffers[self.windows.target_view().buffer].dir();
         if let Some(project) = dir.and_then(|dir| self.projects.get(dir)) {
             self.features.tree.project = Some(project.root.clone());
         }
         let tree = &self.features.tree;
         if tree.folders.is_empty() {
-            return vec![tree.project.as_ref().unwrap_or(&self.env.current_dir).clone()];
+            let project = tree.project.as_deref().unwrap_or_else(|| self.current_dir());
+            return vec![Root::new(project.to_owned())];
         }
         tree.folders.clone()
     }
 
     /// フォルダの中身を、知らなければ裏で調べる。
-    fn list_folder(&mut self, dir: &Path) {
-        if self.features.tree.listed.wants(dir) {
-            let request = self.start(Task::ListDir { dir: dir.to_owned() }, None, |e, answer, _| {
-                if let Reply::Entries(entries) = answer.reply {
-                    e.features.tree.listed.answered(answer.request, entries);
+    ///
+    /// 使う人の選んだものでも、ひとりでに調べ直すときは確かめさせる。間に、よそへのリンクに替わっていることがある。
+    fn list_folder(&mut self, dir: &Path, is_chosen: bool) {
+        let tree = &mut self.features.tree;
+        if tree.listed.wants(dir) {
+            let is_first = tree.listed.get(dir).is_none();
+            let is_asked = tree.again.remove(dir) || is_first || paths::is_network(dir);
+            let is_chosen = is_chosen && is_asked;
+            let task = Task::ListDir { dir: dir.to_owned(), is_chosen };
+            let request = self.start(task, None, |e, answer, _| match answer.reply {
+                Reply::Entries(entries) => e.features.tree.listed.answered(answer.request, entries),
+                Reply::Withheld => {
+                    let tree = &mut e.features.tree;
+                    if let Some(dir) = tree.listed.withheld(answer.request) {
+                        // 使う人が開くのを待つ
+                        tree.passed.remove(&dir);
+                        tree.reach = None;
+                        e.features.panels.set_open(Target::Folder(dir), false);
+                    }
                 }
+                _ => {}
             });
             self.features.tree.listed.asked(dir.to_owned(), request);
         }
@@ -292,32 +367,53 @@ impl Editor {
         self.features.tree.dirs.iter().filter(move |_| is_shown).map(PathBuf::as_path)
     }
 
-    fn set_folders(&mut self, folders: Vec<PathBuf>) {
-        self.remember_state(FOLDERS, json!(folders));
-        self.features.tree.folders = folders;
-        self.features.tree.version += 1;
+    pub(super) fn set_folders(&mut self, folders: Vec<Root>) {
+        self.remember_state(FOLDERS, folders.iter().map(Root::kept).collect());
+        let tree = &mut self.features.tree;
+        tree.folders = folders;
+        tree.version += 1;
     }
 
-    fn add_folder(&mut self, dir: PathBuf) {
-        if paths::is_network(&dir) {
-            // 今、使う人が選んだものは調べてよい
-            self.features.panels.set_open(Target::Folder(dir.clone()), true);
-        }
+    /// ファイルかフォルダの名前が変わった。足したフォルダなら、後を追う。
+    pub(crate) fn tree_renamed(&mut self, from: &Path, to: &Path) {
+        self.features.tree.read_again();
+        self.workspace_moved(from, to);
         let mut folders = self.features.tree.folders.clone();
-        if !folders.contains(&dir) {
-            folders.push(dir.clone());
+        for root in &mut folders {
+            if let Some(path) = paths::moved(&root.path, from, to, &self.env) {
+                root.path = path;
+            }
+        }
+        if folders != self.features.tree.folders {
             self.set_folders(folders);
         }
+    }
+
+    /// 使う人が今選んだので、中を調べてよい。
+    fn choose_folder(&mut self, dir: &Path) {
+        self.features.tree.passed.remove(dir);
+        self.features.panels.set_open(Target::Folder(dir.to_owned()), true);
+    }
+
+    fn add_folder(&mut self, root: Root) {
+        let dir = root.path.clone();
+        self.choose_folder(&dir);
+        let mut folders = self.features.tree.folders.clone();
+        match folders.iter_mut().find(|root| paths::same_file(&root.path, &dir, &self.env)) {
+            Some(old) => old.is_visited &= root.is_visited,
+            None => folders.push(root),
+        }
+        self.set_folders(folders);
         self.select_in_tree(dir);
     }
 
-    /// フォルダをツリーで見せる。根の外のものなら、ツリーに足す。
+    /// フォルダをツリーで見せる。根の外のものなら、ツリーに並べる。
     pub(crate) fn visit_dir(&mut self, dir: PathBuf) {
-        if self.tree_roots().iter().any(|root| paths::below(&dir, root, &self.env).is_some()) {
-            self.features.panels.set_open(Target::Folder(dir.clone()), true);
+        if self.tree_roots().iter().any(|root| paths::below(&dir, &root.path, &self.env).is_some()) {
+            self.choose_folder(&dir);
             self.select_in_tree(dir);
         } else {
-            self.add_folder(dir);
+            self.add_folder(Root { is_visited: true, ..Root::new(dir) });
         }
         self.open_panel(&FILES);
     }
@@ -345,7 +441,7 @@ impl Editor {
 
     /// ディスクに手を付けた後。
     fn touched_tree(&mut self, reply: Reply) {
-        self.features.tree.listed.doubt();
+        self.features.tree.read_again();
         if let Reply::Done(Err(reason)) = reply {
             self.echo(reason);
         }
@@ -354,7 +450,7 @@ impl Editor {
 
     pub(crate) fn restore_folders(&mut self, state: &Map<String, Value>) {
         let folders = state.get(FOLDERS).and_then(Value::as_array).into_iter().flatten();
-        let folders = folders.filter_map(Value::as_str).map(PathBuf::from).filter(|p| p.is_absolute());
-        self.features.tree.folders = folders.collect();
+        self.features.tree.folders = folders.filter_map(Root::restored).collect();
+        self.restore_workspace(state);
     }
 }

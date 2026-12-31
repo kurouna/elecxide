@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::rc::Rc;
+use std::time::Duration;
 
 use constants::ui::{
     ADVANCE_CACHE_MAX, BAR_FONT_SIZE, BAR_LINE_HEIGHT, BORDER, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT,
@@ -366,6 +367,10 @@ impl Host for UiHost<'_> {
 
     fn now(&self) -> DateTime {
         host::now()
+    }
+
+    fn uptime(&self) -> Duration {
+        host::uptime()
     }
 
     fn seed(&self) -> u64 {

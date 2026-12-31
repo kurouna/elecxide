@@ -183,3 +183,57 @@ fn the_code_at_the_cursor_is_copied_by_a_key() {
     h.keys("n n w");
     assert_eq!(h.host.clipboard.as_deref(), Some("let a = 1;\n\n  b"));
 }
+
+/// 書き方の足りない行き先は、補ってから渡す。
+#[test]
+fn a_typed_address_goes_to_the_browser() {
+    let cases = [
+        ("example.com/a", "https://example.com/a"),
+        ("example.com:8080", "https://example.com:8080"),
+        (" https://example.com/a?b#c ", "https://example.com/a?b#c"),
+        ("http://example.com", "http://example.com"),
+        ("HTTPS://example.com", "HTTPS://example.com"),
+        ("localhost:3000/x", "http://localhost:3000/x"),
+        ("LocalHost", "http://LocalHost"),
+        ("127.0.0.1:80", "http://127.0.0.1:80"),
+        ("[::1]:3000", "http://[::1]:3000"),
+        ("例え.jp", "https://例え.jp"),
+        ("example.com/login?next=https://a.com", "https://example.com/login?next=https://a.com"),
+        ("web.archive.org/web/2020/https://a.com", "https://web.archive.org/web/2020/https://a.com"),
+    ];
+    for (typed, expected) in cases {
+        let mut h = Harness::new("|");
+        h.command("navigate-url").type_text(typed).keys("Enter");
+        assert_eq!(browsed(&h), Some(expected), "{typed}: {}", h.message());
+    }
+}
+
+#[test]
+fn an_address_that_is_not_of_the_web_is_refused() {
+    let refused = [
+        "",
+        "  ",
+        "javascript:alert(1)",
+        "javascript:1",
+        "file:///C:/a.html",
+        "mailto:a@example.com",
+        "ms-settings:x",
+        "C:\\a.exe",
+        r"\\host\share",
+        "//host/share",
+        "https://",
+        "https:example.com",
+        "https:///a",
+        "a b",
+        "https://a b",
+        "?q",
+        "/a",
+        "#a",
+    ];
+    for typed in refused {
+        let mut h = Harness::new("|");
+        h.execute("navigate-url", &[typed]);
+        assert_eq!(browsed(&h), None, "{typed}");
+        assert!(h.message().starts_with("Not a web address"), "{typed}: {}", h.message());
+    }
+}

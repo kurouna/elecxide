@@ -7,6 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 use constants::files::{COLOR_CONFIG, CONFIG, EXIT_TIMEOUT, KEYBINDS};
+use constants::input_method::{JAPANESE, LATIN};
 use editor::{
     Chord, Editor, Effect, Environment, FileDialog, Frame, Handled, Host, HostEvent, Input, Key, Keymaps,
     QUIT_KEY, Reply, Store, TextMeasure,
@@ -47,15 +48,15 @@ pub enum Request {
     Browse(String),
     /// ファイルを選ぶ画面を出す。閉じたら `HostEvent::Reply` で返す。
     Choose(editor::Request, FileDialog),
+    /// 動いたまま、ウィンドウを隠す。
+    Hide,
     Quit,
 }
 
-/// 日本語入力の状態を表す文字。
-const JAPANESE: &str = "あ";
-const LATIN: &str = "A";
-
 /// `state.json` の中の、ウィンドウの場所の名前。
 const WINDOW: &str = "window";
+/// `state.json` の中の、隠しても動いていると知らせたかの名前。
+const TOLD_HIDDEN: &str = "toldHidden";
 
 pub struct Session {
     editor: Editor,
@@ -76,6 +77,8 @@ pub struct Session {
     os_input_method: Option<bool>,
     /// 前に覚えた、ウィンドウの場所。
     placement: Option<Placement>,
+    /// 隠しても動いていることを、もう知らせたか。
+    told_hidden: bool,
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
     /// 走っている仕事と、それに伝える口。
@@ -89,6 +92,7 @@ impl Session {
 
     /// 変換エンジンの選び方を差し替えて始める。
     pub fn with_engine(paths: &Paths, files: Vec<PathBuf>, wake: Wake, choose_engine: ChooseEngine) -> Self {
+        let _ = crate::uptime();
         let config_file = paths.config.join(CONFIG);
         let (settings, mut problems) = store::settings(&config_file, &paths.config.join(COLOR_CONFIG));
 
@@ -97,6 +101,8 @@ impl Session {
             current_dir: paths.current.clone(),
             config_dir: paths.config.clone(),
             mozc: paths.mozc.clone(),
+            notices: paths.program.as_deref().and_then(crate::bundled::notices),
+            has_tray: platform::HAS_TRAY,
             line_ending: LineEnding::detect(platform::LINE_ENDING).unwrap_or(LineEnding::Lf),
             ignore_path_case: platform::IGNORE_PATH_CASE,
             fonts: Vec::new(),
@@ -157,6 +163,7 @@ impl Session {
             state_file,
             conversion,
             placement: state.get(WINDOW).and_then(Placement::read),
+            told_hidden: state.contains_key(TOLD_HIDDEN),
             held: VecDeque::new(),
             late: None,
             events,
@@ -219,6 +226,15 @@ impl Session {
             self.run_effect(Effect::Remember { store: Store::State, key: WINDOW, value: placement.write() });
             self.placement = Some(placement);
         }
+    }
+
+    /// 隠しても動いていることを、これから知らせるべきか。真を返すのは 1 度だけで、次に起動しても覚えている。
+    pub fn should_tell_hidden(&mut self) -> bool {
+        let is_first = !std::mem::replace(&mut self.told_hidden, true);
+        if is_first {
+            self.run_effect(Effect::Remember { store: Store::State, key: TOLD_HIDDEN, value: true.into() });
+        }
+        is_first
     }
 
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -285,7 +301,7 @@ impl Session {
     fn may_overtake(&self, input: &Input) -> bool {
         match input {
             // 打った文字があれば、それを入れてから未保存かを確かめる
-            Input::Host(HostEvent::CloseRequested) => self.held.is_empty(),
+            Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested) => self.held.is_empty(),
             Input::Host(_) | Input::Resize { .. } | Input::Scroll { .. } | Input::ScrollTo { .. } => true,
             _ => self.is_answering(),
         }
@@ -443,6 +459,7 @@ impl Session {
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);
             }
+            Effect::Hide => return self.requests.push(Request::Hide),
             Effect::Quit => {
                 return self.requests.push(Request::Quit);
             }

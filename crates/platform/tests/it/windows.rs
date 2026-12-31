@@ -2,15 +2,19 @@
 
 use std::cell::Cell;
 use std::num::NonZeroIsize;
+use std::path::Path;
 use std::rc::Rc;
 
+use platform::stage::Stage;
+use platform::{Tray, TrayEvent, TrayText};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Input::Ime::{IMN_SETOPENSTATUS, ImmAssociateContextEx};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONVERT, VK_F23, VK_F24, VK_OEM_AUTO, VK_OEM_ENLW};
+use windows_sys::Win32::UI::Shell::NIN_SELECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, MSG, PM_REMOVE, PeekMessageW, SendMessageW, WM_IME_NOTIFY, WM_KEYDOWN,
-    WM_NULL,
+    CreateWindowExW, DestroyWindow, FindWindowW, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, SendMessageW,
+    WM_APP, WM_IME_NOTIFY, WM_KEYDOWN, WM_NULL, WM_QUERYENDSESSION, WM_USER,
 };
 
 struct Hidden(HWND);
@@ -253,4 +257,97 @@ fn a_file_held_for_a_moment_is_tried_again() {
         std::fs::remove_file(&path)
     });
     assert_eq!((refused.is_err(), tries), (true, constants::files::BUSY_TRIES));
+}
+
+/// 見えない画面で働く。使う人の通知領域にも、手前のウィンドウにも触れない。
+fn on_a_stage(name: &str, act: impl FnOnce() + Send + 'static) {
+    let name = name.to_owned();
+    let run = move || {
+        let _stage = Stage::new(&name).expect("a hidden desktop");
+        act();
+    };
+    if let Err(panic) = std::thread::spawn(run).join() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// アイコンの知らせに付ける番号。`platform::tray` と同じもの。
+const TOLD: u32 = WM_APP + 1;
+
+/// 名前で見つけた、見えないウィンドウに尋ねる。
+fn ask(config: &Path, what: u32) {
+    let title = format!("elecxide tray {}\0", config.display()).to_lowercase();
+    let title: Vec<u16> = title.encode_utf16().collect();
+    // SAFETY: 題は NUL で終わる。見つからなければ、何も送られない。
+    unsafe { SendMessageW(FindWindowW(std::ptr::null(), title.as_ptr()), TOLD, 0, what as isize) };
+}
+
+fn is_visible(window: &Hidden) -> bool {
+    // SAFETY: 生きているウィンドウ。
+    unsafe { IsWindowVisible(window.0) != 0 }
+}
+
+fn hide(tray: &Tray, window: &Hidden) {
+    tray.hide_window();
+    window.queued_keys();
+    assert!(!is_visible(window), "隠す頼みは、次に知らせを読むときに効く");
+}
+
+#[test]
+fn the_tray_icon_brings_the_window_back() {
+    on_a_stage("tray", || {
+        let (window, config) = (Hidden::new(), Path::new("C:/A/config"));
+        let told = Rc::new(Cell::new(None));
+        let heard = told.clone();
+        let text = TrayText { name: "test", show: "Show", quit: "Quit" };
+        let tray = Tray::new(&window, text, config, move |event| heard.set(Some(event))).expect("tray");
+        assert!(!tray.is_shown(), "通知領域の無い画面");
+        assert!(!platform::summon(config), "起動の途中で、まだ見えないもの");
+        for what in [NIN_SELECT, NIN_SELECT | 1, WM_USER + 5] {
+            ask(config, what);
+            assert_eq!((told.take(), is_visible(&window)), (Some(TrayEvent::Show), true));
+            hide(&tray, &window);
+        }
+        ask(config, WM_KEYDOWN);
+        assert_eq!(told.take(), None);
+
+        // 同じ設定で、もう 1 つ見えているもの
+        let (seen, untold) = (Hidden::new(), Rc::new(Cell::new(None)));
+        let heard = untold.clone();
+        let text = TrayText { name: "test", show: "Show", quit: "Quit" };
+        let another = Tray::new(&seen, text, config, move |event| heard.set(Some(event))).expect("tray");
+        assert!(!platform::summon(Path::new("C:/B/config")), "別の設定で動いているもの");
+        assert!(platform::summon(Path::new("C:/a/Config")), "後から起こすと、隠れているものが出る");
+        assert_eq!((told.take(), is_visible(&window)), (Some(TrayEvent::Show), true));
+        assert!(!platform::summon(config), "見えているなら、もう 1 つ開いてよい");
+
+        hide(&tray, &window);
+        hide(&another, &seen);
+        assert!(platform::summon(config) && platform::summon(config) && !platform::summon(config));
+        assert_eq!((told.take(), untold.take()), (Some(TrayEvent::Show), Some(TrayEvent::Show)), "1 つずつ");
+        drop(another);
+        seen.close();
+
+        drop(tray);
+        assert_eq!(Rc::strong_count(&told), 1);
+        assert!(!platform::summon(config));
+        window.close();
+    });
+}
+
+/// 保存していないものがある間は、黙って終わらされない。
+#[test]
+fn shutting_down_can_be_held() {
+    on_a_stage("shutdown", || {
+        let window = Hidden::new();
+        // SAFETY: 閉じるまで生きているウィンドウ。
+        let may_end = || unsafe { SendMessageW(window.0, WM_QUERYENDSESSION, 0, 0) } != 0;
+        assert!(may_end());
+        platform::hold_shutdown(&window, Some("Unsaved"));
+        assert!(!may_end() && is_visible(&window), "わけを見せるために、出てくる");
+        platform::hold_shutdown(&window, None);
+        assert!(may_end());
+        platform::hold_shutdown(&window, Some("Unsaved"));
+        window.close();
+    });
 }

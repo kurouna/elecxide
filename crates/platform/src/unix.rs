@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use raw_window_handle::HasWindowHandle;
 
-use crate::Area;
+use crate::{Area, TrayEvent, TrayText};
 
 pub const LINE_ENDING: &str = "\n";
 /// 見張っているフォルダの、上のフォルダの名前を変えられないか。
@@ -68,6 +68,37 @@ pub fn ime_writes_japanese(_window: &impl HasWindowHandle) -> Option<bool> {
 pub fn on_ime_change(_window: &impl HasWindowHandle, _notify: impl Fn() + 'static) {}
 
 pub fn color_title_bar(_window: &impl HasWindowHandle, _background: [u8; 3], _text: [u8; 3], _dark: bool) {}
+
+/// 通知領域に置くアイコンは無い。
+pub const HAS_TRAY: bool = false;
+
+#[derive(Debug)]
+pub struct Tray;
+
+impl Tray {
+    pub fn new(
+        _window: &impl HasWindowHandle,
+        _text: TrayText,
+        _config: &Path,
+        _notify: impl Fn(TrayEvent) + 'static,
+    ) -> Option<Self> {
+        None
+    }
+
+    pub fn is_shown(&self) -> bool {
+        false
+    }
+
+    pub fn hide_window(&self) {}
+
+    pub fn tell(&self, _title: &str, _message: &str) {}
+}
+
+pub fn summon(_config: &Path) -> bool {
+    false
+}
+
+pub fn hold_shutdown(_window: &impl HasWindowHandle, _reason: Option<&str>) {}
 
 pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
     fs::File::open("/dev/urandom")?.read_exact(bytes)

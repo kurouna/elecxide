@@ -61,6 +61,8 @@ pub enum Effect {
     Watch(Vec<PathBuf>),
     /// OS の標準のブラウザなどで開く。
     Browse(String),
+    /// 動いたまま、ウィンドウを隠す。
+    Hide,
     Quit,
 }
 

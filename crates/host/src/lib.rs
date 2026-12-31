@@ -5,6 +5,7 @@
 mod analyst;
 mod arguments;
 pub mod backlog;
+pub mod bundled;
 pub mod clipboard;
 mod clock;
 mod disk;
@@ -20,7 +21,7 @@ pub mod translation;
 pub mod worker;
 
 pub use arguments::Arguments;
-pub use clock::{now, seed};
+pub use clock::{now, seed, uptime};
 pub use disk::{codec, files, folders, local, search, watcher};
 pub use input_method::conversion::{ChooseEngine, engine_of};
 pub use input_method::lexicon;

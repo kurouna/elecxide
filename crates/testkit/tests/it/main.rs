@@ -128,8 +128,10 @@ const ASKED: &[(&str, &[&str])] = &[
             "doubt_changes",
             "end_waiting",
             "is_macro_waiting",
+            "is_saving_workspace",
             "is_writing_git",
             "keep_origin",
+            "opens_as_workspace",
             "outline_found",
             "quit_plugin",
             "release",
@@ -140,7 +142,9 @@ const ASKED: &[(&str, &[&str])] = &[
             "sweep_opened",
             "tree_dirs",
             "tree_moved",
+            "tree_renamed",
             "visit_dir",
+            "workspace_loaded",
         ],
     ),
     ("model", &[]),
@@ -273,6 +277,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("git", &["constants"]),
     ("lexicon", &["constants", "text"]),
     ("migemo", &["constants", "text"]),
+    ("workspace", &[]),
     (
         "editor",
         &[
@@ -291,6 +296,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "text",
             "transform",
             "translate",
+            "workspace",
         ],
     ),
     (

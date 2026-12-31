@@ -18,7 +18,7 @@ use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
-use crate::{files, folders, lexicon, plugins, search, translation};
+use crate::{files, folders, lexicon, local, plugins, search, translation};
 
 const FELL: &str = "Something went wrong inside the editor";
 
@@ -51,7 +51,10 @@ pub fn to_the_end(task: &Task, send: impl Fn(Reply, bool), work: impl FnOnce(&dy
 /// 何も動かさずに終わるのは、それぞれの仕事の役目。
 pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
     match task {
-        Task::ListDir { dir } => send(Reply::Entries(files::list(dir)), true),
+        Task::ListDir { dir, is_chosen } => {
+            let is_far = !is_chosen && local::end_of(dir) == local::End::Elsewhere;
+            send(if is_far { Reply::Withheld } else { Reply::Entries(files::list(dir)) }, true);
+        }
         Task::Project { dir } => send(Reply::Project(repository::project(dir)), true),
         Task::Create { path, is_dir } => send(Reply::Done(files::create(path, *is_dir)), true),
         Task::Trash(path) => {

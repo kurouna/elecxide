@@ -27,6 +27,7 @@ use view::EditorView;
 /// ウィンドウを開き、閉じるまで戻らない。開けなければ、わけを知らせて、失敗として終わる。
 pub fn run(paths: Paths, files: Vec<PathBuf>) {
     let (wake, woken) = unbounded();
+    let config = paths.config.clone();
     // ウィンドウを作っている間に、裏でファイルを読ませる
     let session = Session::start(&paths, files, Arc::new(move || _ = wake.unbounded_send(())));
     gpui_platform::application().run(move |cx: &mut App| {
@@ -45,8 +46,9 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
             titlebar: Some(TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..Default::default() }),
             ..Default::default()
         };
-        let opening = cx
-            .open_window(options, move |window, cx| cx.new(|cx| EditorView::new(session, woken, window, cx)));
+        let opening = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| EditorView::new(session, config, woken, window, cx))
+        });
         cx.spawn(async move |cx| {
             if let Err(e) = opening.await {
                 // ウィンドウが無いと、終わらせる方法も無い。macOS の `quit` は、この関数へ戻らずに成功として終わる

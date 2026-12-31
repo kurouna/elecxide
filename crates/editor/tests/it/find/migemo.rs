@@ -216,7 +216,7 @@ fn a_task_that_ends_is_asked_again_but_not_forever() {
 #[test]
 fn the_bundled_helper_is_enough() {
     let own = |mozc: Option<&str>| {
-        let mut h = Harness::with_mozc(Settings::default(), mozc.map(Into::into));
+        let mut h = Harness::with_environment(Settings::default(), |env| env.mozc = mozc.map(Into::into));
         h.open("a.txt", "|記者");
         h.keys("C-s k i s h a");
         tasks(&h).len()

@@ -8,6 +8,7 @@ mod expand;
 mod fill;
 mod indent;
 mod lines;
+mod list;
 mod paragraph;
 mod rectangle;
 mod transpose;
@@ -23,6 +24,7 @@ pub use lines::{
     Duplicates, Filter, LastNewline, duplicate_lines, filter_lines, remove_lines, sort_lines,
     trailing_whitespace,
 };
+pub use list::{NextItem, next_item};
 pub use paragraph::{is_blank_line, paragraph_around, paragraph_before};
 pub use rectangle::{Rectangle, insert_rectangle};
 pub use transpose::{transpose_paragraphs, transpose_sentences};

@@ -748,6 +748,19 @@ fn closing_waits_for_the_typed_text_only() {
     assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("xa", 0));
 }
 
+/// 隠しても動いていることは、1 度だけ知らせる。
+#[test]
+fn hiding_is_explained_once() {
+    let mut r = start(&[("a.txt", "a"), ("config.json", r#"{ "closeToTray": true }"#)], &["a.txt"]);
+    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
+    let expected = if platform::HAS_TRAY { Request::Hide } else { Request::Quit };
+    assert_eq!(r.session.take_requests(), [expected]);
+    assert_eq!([r.session.should_tell_hidden(), r.session.should_tell_hidden()], [true, false]);
+    assert!(r.session.shut_down());
+    let mut r = start_in(r.dir, &[], Box::new(host::engine_of));
+    assert!(!r.session.should_tell_hidden(), "次に起動しても覚えている");
+}
+
 /// 開き終わらないファイルがあっても、閉じるときの問いには答えられる。
 #[test]
 fn the_question_of_closing_is_answered_while_a_file_is_still_opening() {

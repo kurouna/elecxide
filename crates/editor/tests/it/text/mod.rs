@@ -5,6 +5,7 @@ mod indent;
 mod insert;
 mod kill;
 mod lines;
+mod list;
 mod mark;
 mod motion;
 mod protect;

@@ -1,6 +1,5 @@
 //! 元: elecxzy `utils/mozc/{routing,MozcController}.test.ts`、`electron/main/MozcService.integration.test.ts`
 
-mod bundled;
 mod lexicon;
 mod lookup;
 

@@ -24,9 +24,16 @@ impl Editor {
         self.start_opening(OpenPlan::here(path.into()));
     }
 
-    /// 相対パスの基準。今のファイルのフォルダ、無ければ起動したフォルダ。
+    /// 相対パスの基準。今のファイルのフォルダ、無ければ `current_dir`。
     pub(crate) fn base_dir(&self) -> PathBuf {
-        self.buffer().dir().unwrap_or(&self.env.current_dir).to_owned()
+        self.buffer().dir().unwrap_or_else(|| self.current_dir()).to_owned()
+    }
+
+    /// ファイルの無いバッファで基準になるフォルダ。使う人が決めていなければ、起動したフォルダ。
+    pub(crate) fn current_dir(&self) -> &Path {
+        let chosen = self.settings().current_dir.as_deref();
+        // `config.json` に書いたものが読めない形なら、使わない。ネットワークの上は、触るだけで名乗ることになる
+        chosen.filter(|dir| dir.is_absolute() && !paths::is_network(dir)).unwrap_or(&self.env.current_dir)
     }
 
     pub(crate) fn buffer_visiting(&self, path: &Path) -> Option<BufferId> {
@@ -37,6 +44,11 @@ impl Editor {
         let plan = OpenPlan { path: paths::clean(&plan.path), ..plan };
         if self.files.opening.is_some() {
             return self.keyboard.steps.push_back(Step::Open(plan));
+        }
+        if self.opens_as_workspace(&plan) {
+            let path = plan.path.to_string_lossy().into_owned();
+            // 今のものを書いてあるかを、尋ねることがある
+            return self.keyboard.steps.push_front(Step::Run("open-workspace", vec![path]));
         }
         if let &OpenUse::Visit { read_only, pane, ref spot } = &plan.usage
             && let Some(id) = self.buffer_visiting(&plan.path).filter(|id| !self.buffers[*id].is_unread)
@@ -152,14 +164,22 @@ impl Editor {
         }
     }
 
-    /// 別のペインを選ぶ。1 つしか無ければ分ける。
+    /// 別のペインを選ぶ。1 つしか無ければ、設定が無い限り `axis` に分ける。
     pub(crate) fn select_other_window(&mut self, axis: Axis) {
         self.remember_point();
+        let axis = if self.settings().split_longest { self.longer_edge() } else { axis };
         let next = match self.windows.neighbor(1) {
             only if only == self.windows.target() => self.windows.split(axis),
             next => next,
         };
         self.windows.select(next);
+    }
+
+    /// 今のペインの、長いほうの辺を分ける向き。同じ長さなら、上下に分ける。
+    fn longer_edge(&self) -> Axis {
+        let target = self.windows.target();
+        let rect = self.rects().into_iter().find(|(id, _)| *id == target).map(|(_, rect)| rect);
+        if rect.is_some_and(|rect| rect.width > rect.height) { Axis::Row } else { Axis::Column }
     }
 
     pub(super) fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
@@ -193,8 +213,9 @@ impl Editor {
                     Err(reason) => self.fail(reason),
                 }
             }
+            (OpenUse::Workspace, Some(loaded)) => self.workspace_loaded(&plan.path, &loaded),
             // 読み直しの返事は `read_again` に届く
-            (OpenUse::Revert(_) | OpenUse::Sweep, _) | (OpenUse::Insert(..), None) => {}
+            (OpenUse::Revert(_) | OpenUse::Sweep, _) | (OpenUse::Insert(..) | OpenUse::Workspace, None) => {}
         }
     }
 

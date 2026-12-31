@@ -1,12 +1,13 @@
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::ui::{
     BOTTOM_HEIGHT, BOTTOM_MARGIN, LIST_LINE_HEIGHT, LIST_MARGIN, MODE_LINE_HEIGHT, SPARE_PIXELS,
-    TAB_BAR_HEIGHT, TEXT_EDGE, TEXT_MARGIN, WINDOW_TITLE,
+    TAB_BAR_HEIGHT, TEXT_EDGE, TEXT_MARGIN, TRAY_NOTICE, TRAY_QUIT, TRAY_SHOW, UNSAVED, WINDOW_TITLE,
 };
 use editor::{Frame, Handled, HostEvent, Input, Sizes, TabBar};
-use futures_channel::mpsc::{UnboundedReceiver, unbounded};
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
     Context, DispatchPhase, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton,
@@ -14,6 +15,7 @@ use gpui::{
     WindowBounds, canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
+use platform::{Tray, TrayEvent, TrayText};
 use settings::Settings;
 use style::{Part, Theme};
 
@@ -68,6 +70,13 @@ pub(crate) struct EditorView {
     pictures: Rasters<Arc<RenderImage>>,
     /// 最小化していないときの、ウィンドウの場所。
     place: WindowBounds,
+    /// 閉じても動き続ける間の、通知領域のアイコン。
+    tray: Option<Tray>,
+    /// 設定のフォルダ。
+    config: PathBuf,
+    /// 保存していないものがあるので、シャットダウンを断っている。
+    holds_shutdown: bool,
+    tray_events: UnboundedSender<TrayEvent>,
 }
 
 const SIZES: Sizes = Sizes {
@@ -84,6 +93,7 @@ const SIZES: Sizes = Sizes {
 impl EditorView {
     pub fn new(
         mut session: Session,
+        config: PathBuf,
         mut woken: UnboundedReceiver<()>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -137,6 +147,15 @@ impl EditorView {
             }
         })
         .detach();
+        let (tray_events, mut asked) = unbounded();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(event) = asked.next().await {
+                if this.update_in(cx, |view, window, cx| view.tray_asked(event, window, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         let (frame, theme) = (Rc::new(session.frame(&metrics)), Rc::new(theme));
         let painter = Painter {
             frame: frame.clone(),
@@ -147,7 +166,7 @@ impl EditorView {
             pointed_code: None,
             pictures: Rc::default(),
         };
-        Self {
+        let mut view = Self {
             text: cx.new(|_| TextLayer::new(painter.clone())),
             cursor: cx.new(|cx| CursorLayer::new(painter, cx)),
             theme,
@@ -165,6 +184,52 @@ impl EditorView {
             pointer: (-1., -1.),
             pictures: Rasters::new(SPARE_PIXELS),
             place: window.window_bounds(),
+            tray: None,
+            config,
+            holds_shutdown: false,
+            tray_events,
+        };
+        view.follow_tray(window);
+        view
+    }
+
+    /// 閉じても動き続ける設定の間だけ、アイコンを出しておく。
+    fn follow_tray(&mut self, window: &Window) {
+        if !self.shown_by.close_to_tray {
+            self.tray = None;
+        } else if self.tray.is_none() {
+            let text = TrayText { name: WINDOW_TITLE, show: TRAY_SHOW, quit: TRAY_QUIT };
+            let events = self.tray_events.clone();
+            self.tray = Tray::new(window, text, &self.config, move |event| _ = events.unbounded_send(event));
+        }
+    }
+
+    /// アイコンから頼まれた。ウィンドウは、もう出ている。
+    fn tray_asked(&mut self, event: TrayEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            TrayEvent::Show => self.changed(window, cx),
+            TrayEvent::Quit => _ = self.input(Input::Host(HostEvent::QuitRequested), window, cx),
+        }
+    }
+
+    fn hide(&mut self, window: &Window, cx: &Context<Self>) {
+        self.keep_place(window, cx);
+        // アイコンが無いのに隠すと、もう出す方法が無い
+        let Some(tray) = self.tray.as_ref().filter(|tray| tray.is_shown()) else {
+            return window.minimize_window();
+        };
+        tray.hide_window();
+        if self.session.should_tell_hidden() {
+            tray.tell(WINDOW_TITLE, TRAY_NOTICE);
+        }
+    }
+
+    /// 保存していないものがある間は、サインアウトやシャットダウンで黙って終わらされないようにする。
+    fn guard_unsaved(&mut self, window: &Window) {
+        let has_unsaved = self.session.editor().has_unsaved();
+        if has_unsaved != self.holds_shutdown {
+            self.holds_shutdown = has_unsaved;
+            platform::hold_shutdown(window, has_unsaved.then_some(UNSAVED));
         }
     }
 
@@ -206,6 +271,7 @@ impl EditorView {
                 Request::ToggleOsInputMethod => platform::toggle_ime(window),
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
+                Request::Hide => self.hide(window, cx),
                 Request::Quit => {
                     self.keep_place(window, cx);
                     // 待ち切れなくても、使う人をこれ以上は待たせない
@@ -214,6 +280,7 @@ impl EditorView {
                 }
             }
         }
+        self.guard_unsaved(window);
         self.follow_settings(window, cx);
         self.show_frame();
         self.show_layers(window, cx);
@@ -285,6 +352,10 @@ impl EditorView {
             self.theme = Rc::new(new.theme());
             color_title_bar(&self.theme, window);
         }
+        if new.close_to_tray != old.close_to_tray {
+            self.follow_tray(window);
+        }
+        let new = &self.shown_by;
         let text = |s: &Settings| (s.font_size, s.tab_width, s.fonts.clone());
         if text(new) != text(&old) {
             self.metrics = Metrics::new(window.text_system().clone(), self.installed_fonts.clone(), new);

@@ -24,6 +24,8 @@ pub enum Task {
     /// フォルダの中身を 1 段だけ並べる。
     ListDir {
         dir: PathBuf,
+        /// 使う人が今選んだものか。そうでなければ、リンクがネットワークへ続くものは調べない。
+        is_chosen: bool,
     },
     /// `dir` を含むプロジェクトのファイルを並べる。
     ListFiles {

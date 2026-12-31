@@ -5,6 +5,7 @@ mod diff;
 mod display;
 mod extension;
 mod find;
+mod info;
 mod input;
 mod japanese;
 mod language;

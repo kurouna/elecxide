@@ -4,6 +4,7 @@ mod expand;
 mod fill;
 mod indent;
 mod lines;
+mod list;
 mod rectangle;
 mod transpose;
 

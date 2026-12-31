@@ -50,6 +50,22 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
     }
 }
 
+/// 使う人が選んでいないフォルダは、リンクの先がネットワークの上でないと分かるまで、触らない。
+#[test]
+fn a_folder_nobody_chose_is_followed_first() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("a.txt"), "").expect("write");
+    let list = |dir: PathBuf| {
+        let said = RefCell::new(None);
+        let task = Task::ListDir { dir, is_chosen: false };
+        tasks::run(&task, None, &crate::stopped(), |reply, _| _ = said.replace(Some(reply)));
+        said.into_inner()
+    };
+    assert!(matches!(list(dir.path().into()), Some(Reply::Entries(all)) if all.len() == 1));
+    assert!(matches!(list(dir.path().join("none")), Some(Reply::Entries(all)) if all.is_empty()));
+    assert!(matches!(list("//host/share".into()), Some(Reply::Withheld)));
+}
+
 /// 読み直しは、文字コードも改行もほどいた、ファイルの今の内容にする編集を返す。
 #[test]
 fn a_file_is_read_again_with_its_encoding() {

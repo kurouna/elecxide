@@ -218,7 +218,7 @@ impl Editor {
 
     /// 書き終わっていれば終える。待つ間に打った分が残っていれば、終えずに知らせる。
     pub(crate) fn quit_when_ready(&mut self) {
-        if !self.files.saving.is_empty() || !self.files.renaming.is_empty() {
+        if !self.files.saving.is_empty() || !self.files.renaming.is_empty() || self.is_saving_workspace() {
             return;
         }
         if self.is_writing_git() {
@@ -234,9 +234,25 @@ impl Editor {
         if !left.is_empty() {
             return self.echo(format!("Not exiting: {} has unsaved changes", self.names(&left)));
         }
+        self.note_all();
+        self.effects.push(Effect::Quit);
+    }
+
+    /// 次に始めるときのために、開いているものと、見ていた所を覚える。
+    fn note_all(&mut self) {
         let all: Vec<_> = self.buffers.ids().collect();
         self.note_places(&all);
         self.note_session();
-        self.effects.push(Effect::Quit);
+    }
+
+    /// 終えずに、ウィンドウだけを隠す。隠れたまま終わらされることもある。
+    pub(crate) fn hide(&mut self) {
+        self.note_all();
+        self.effects.push(Effect::Hide);
+    }
+
+    /// 保存していないものがあるか。
+    pub fn has_unsaved(&self) -> bool {
+        self.buffers.iter().any(|(_, b)| b.is_modified())
     }
 }

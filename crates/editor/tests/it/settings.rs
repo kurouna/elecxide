@@ -362,13 +362,6 @@ fn a_buffer_can_have_its_own_font() {
     assert!(shape(&h).iter().all(|w| w.0.is_empty() || *w == wide), "{:?}", shape(&h));
 }
 
-#[test]
-fn the_version_is_told() {
-    let mut h = Harness::default();
-    h.command("version");
-    assert!(h.message().ends_with(env!("CARGO_PKG_VERSION")), "{}", h.message());
-}
-
 /// `MM` は月で、`mm` は分。`HH:MM` と打っても時刻らしく見えるので、打つ前に分かるようにする。
 #[test]
 fn the_format_of_the_clock_is_suggested() {

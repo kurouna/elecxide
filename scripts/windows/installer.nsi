@@ -46,8 +46,8 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 elecxzy project"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Japanese"
 
-LangString RUNNING ${LANG_ENGLISH} "${NAME} is running. Close it, then press Retry."
-LangString RUNNING ${LANG_JAPANESE} "${NAME} が動いています。終了してから「再試行」を押してください。"
+LangString RUNNING ${LANG_ENGLISH} "${NAME} is running. Quit it (also from its notification area icon), then press Retry."
+LangString RUNNING ${LANG_JAPANESE} "${NAME} が動いています。終了してから「再試行」を押してください。通知領域にアイコンがあれば、右クリックして終了します。"
 LangString DESKTOP ${LANG_ENGLISH} "Desktop shortcut"
 LangString DESKTOP ${LANG_JAPANESE} "デスクトップのショートカット"
 

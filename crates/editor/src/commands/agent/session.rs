@@ -330,7 +330,7 @@ impl Editor {
     }
 
     fn open_from_talk(&mut self, path: &Path, line: Option<usize>) -> CommandResult {
-        let root = self.buffer().dir().unwrap_or(&self.env.current_dir);
+        let root = self.buffer().dir().unwrap_or_else(|| self.current_dir());
         let path = if path.is_absolute() { path.to_owned() } else { paths::join(root, path) };
         // 押しただけで、ほかの PC に名乗らせない
         if paths::is_network(&path) {

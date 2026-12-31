@@ -47,7 +47,7 @@ fn every_platform_has_the_same_names() {
     let src = root().join("crates/platform/src");
     let read = |file: &Path| fs::read_to_string(src.join(file)).unwrap_or_else(|e| panic!("{file:?}: {e}"));
     let read = |file: &str| read(Path::new(file)).replace("\r\n", "\n");
-    let shared = read("unix.rs");
+    let shared = ["unix", "tray"].map(|part| (part, declared(&read(&format!("{part}.rs")))));
     for (user, prefix, files) in [
         ("lib.rs", "os::", &["windows.rs", "linux.rs", "macos.rs"][..]),
         ("process/mod.rs", "os::", &["process/windows.rs", "process/unix.rs"]),
@@ -58,8 +58,10 @@ fn every_platform_has_the_same_names() {
         for file in files {
             let source = read(file);
             let mut has = declared(&source);
-            if source.contains("use crate::unix::*") {
-                has.extend(declared(&shared));
+            for (part, names) in &shared {
+                if source.contains(&format!("use crate::{part}::*")) {
+                    has.extend(names.iter().cloned());
+                }
             }
             has.extend(listed(&source, "crate::unix::"));
             let missing: Vec<_> = used.difference(&has).collect();

@@ -10,6 +10,7 @@ mod files;
 mod find;
 mod font;
 mod history;
+mod info;
 mod japanese;
 mod language;
 mod lists;
@@ -33,7 +34,9 @@ use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{candidates, grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{git as git_panel, git::actions as git_actions, outline, panel, settings_panel, tree};
+use panels::{
+    git as git_panel, git::actions as git_actions, outline, panel, settings_panel, tree, workspace,
+};
 use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
@@ -86,6 +89,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
         about::COMMANDS,
         expansion::COMMANDS,
         font::COMMANDS,
+        info::COMMANDS,
         macros::COMMANDS,
         minibuffer::COMMANDS,
         misc::COMMANDS,
@@ -114,6 +118,7 @@ pub(crate) struct Features {
     last_search: (String, bool),
     panels: panel::Panels,
     tree: tree::Tree,
+    workspace: workspace::Workspace,
     outline: outline::Outline,
     plugins: plugins::Plugins,
     previews: preview::Previews,
@@ -128,6 +133,7 @@ pub(crate) struct Features {
     sweep: Option<Box<Sweep>>,
     translator: translation::Translator,
     waits: answer::Waits,
+    wanted_dir: files::folder::Wanted,
     yank: Option<kill::Yank>,
 }
 
@@ -135,6 +141,11 @@ impl Features {
     /// ディスクの上で、何かが動いたかもしれない。ツリーを読み直す。
     pub fn tree_moved(&mut self) {
         self.tree.listed.doubt();
+    }
+
+    /// 今のフォルダを決めた。前に見ていたプロジェクトより、そちらを見せる。
+    pub(in crate::commands) fn leave_project(&mut self) {
+        self.tree.project = None;
     }
 
     /// 消えたバッファについて覚えていたことを捨てる。

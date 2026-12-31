@@ -2,6 +2,7 @@
 
 use std::ops::{Deref, Range};
 use std::rc::Rc;
+use std::time::Duration;
 
 use text::{byte_at_column, column_at_byte};
 use transform::DateTime;
@@ -75,6 +76,8 @@ pub trait Host: TextMeasure {
     fn set_clipboard(&mut self, text: &str);
     /// その土地の今の時刻。
     fn now(&self) -> DateTime;
+    /// 起動してからの時間。
+    fn uptime(&self) -> Duration;
     /// 乱数の種。呼ぶたびに違う。
     fn seed(&self) -> u64;
 }

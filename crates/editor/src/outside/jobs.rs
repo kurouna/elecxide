@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::editor::Editor;
-use crate::event::{Effect, FileDialog, Reply, Request, Task};
+use crate::event::{Effect, FileDialog, Reply, Request, SaveRequest, Task};
 use crate::model::buffer::BufferId;
 use crate::outside::host::Host;
 
@@ -142,6 +142,14 @@ impl Editor {
         let request = self.request();
         self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
         self.effects.push(Effect::Timer { request, after });
+        request
+    }
+
+    /// どのバッファのものでもないファイルを書く。返事は `Reply::Saved`。
+    pub(crate) fn write(&mut self, save: SaveRequest, receiver: Receiver) -> Request {
+        let request = self.request();
+        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
+        self.effects.push(Effect::Save(request, save));
         request
     }
 

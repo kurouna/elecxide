@@ -6,6 +6,12 @@ pub const APP_NAME: &str = "elecxide";
 /// 版。どのクレートも `Cargo.toml` の 1 か所から取る。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// 配る物に添える、権利の表記。
+pub mod license {
+    /// 使っているものの表記。配るときは実行ファイルの隣、リポジトリでは一番上。`crates/testkit/tests/it/licenses.rs` が作る。
+    pub const NOTICES: &str = "LICENSES-THIRD-PARTY.txt";
+}
+
 /// 本文の木。
 pub mod text {
     /// 違いを行ごとに求める行の数の、両側を合わせた上限。1 行ごとに数十バイトを使うので、改行ばかりの大きな本文では求めない。
@@ -274,6 +280,12 @@ pub mod style {
 pub mod ui {
     /// 幅を覚えておく文字の数。日本語の文書でよく使う字が収まる。
     pub const ADVANCE_CACHE_MAX: usize = 16 * 1024;
+    /// 通知領域のアイコンのメニューと、初めて隠したときの知らせ。
+    pub const TRAY_SHOW: &str = "Show elecxide";
+    pub const TRAY_QUIT: &str = "Quit elecxide";
+    /// シャットダウンを断るわけ。OS の画面に出る。
+    pub const UNSAVED: &str = "There are unsaved files.";
+    pub const TRAY_NOTICE: &str = "Still running in the notification area.\nRight-click the icon to quit.";
     pub const WINDOW_TITLE: &str = super::APP_NAME;
     pub const WINDOW_SIZE: (f32, f32) = (1000., 750.);
     /// 覚えておいた大きさがこれより小さければ、ここまで広げて開く。
@@ -660,6 +672,10 @@ pub mod syntax {
 /// 変換エンジン。
 pub mod input_method {
     use std::time::Duration;
+
+    /// モードラインに出す、日本語が打てる状態とそうでない状態。
+    pub const JAPANESE: &str = "あ";
+    pub const LATIN: &str = "A";
 
     /// 変換エンジンの実行ファイル。拡張子は OS ごとに付ける。
     pub const HELPER: &str = "mozc_emacs_helper";

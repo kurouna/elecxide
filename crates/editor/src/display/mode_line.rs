@@ -3,6 +3,8 @@
 use std::path::Path;
 
 use constants::display::{COLUMN_SCAN_BYTES, SELECTION_COUNT_BYTES};
+use constants::input_method::LATIN;
+use settings::ImeIndicator;
 use text::Wrap;
 
 use crate::command::counted;
@@ -265,6 +267,16 @@ impl Editor {
         buffer.actions.iter().map(shown).collect()
     }
 
+    /// 日本語入力の状態として出す文字。
+    fn input_mode(&self) -> Option<String> {
+        let state = self.notes.input_method.clone();
+        match self.settings().ime_indicator {
+            ImeIndicator::Auto => state,
+            ImeIndicator::On => state.or_else(|| Some(LATIN.into())),
+            ImeIndicator::Off => None,
+        }
+    }
+
     pub(super) fn mode_line(
         &self,
         window: WindowId,
@@ -324,7 +336,7 @@ impl Editor {
             language: self.preview_label(view.buffer).unwrap_or(buffer.language.name),
             is_overwrite: self.keyboard.overwrite,
             is_recording: is_active && self.keyboard.macros.is_recording(),
-            input_method: self.notes.input_method.clone().filter(|_| is_active),
+            input_method: self.input_mode().filter(|_| is_active),
             clock: self.clock.shown.clone().filter(|_| is_active),
         }
     }

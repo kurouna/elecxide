@@ -21,6 +21,8 @@ fn main() {
         exit(serve(&args.next().unwrap_or_default().to_string_lossy()));
     }
     match prepared(args) {
+        // 隠れたまま動いているものがあれば、もう 1 つ起こさずに、それを出す
+        Ok((paths, files)) if files.is_empty() && platform::summon(&paths.config) => {}
         Ok((paths, files)) => ui_gpui::run(paths, files),
         Err(reason) => {
             platform::alarm(&reason);
@@ -38,6 +40,6 @@ fn prepared(args: impl Iterator<Item = OsString>) -> Result<(Paths, Vec<PathBuf>
     let config = config.ok_or("The home folder is unknown: start with --config-dir <folder>")?;
     let home = home.unwrap_or_else(|| config.clone());
     let program = std::env::current_exe().ok();
-    let mozc = program.as_deref().and_then(host::input_method::bundled);
+    let mozc = program.as_deref().and_then(host::bundled::helper);
     Ok((Paths { config, home, current, program, mozc }, files))
 }

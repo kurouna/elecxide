@@ -26,9 +26,9 @@ impl Editor {
         }
     }
 
-    /// 本文のペインで見ているファイルのフォルダ。ファイルでなければ、起動したフォルダ。
+    /// 本文のペインで見ているファイルのフォルダ。ファイルでなければ、`current_dir`。
     pub(crate) fn dir_shown(&self) -> &Path {
-        self.buffers[self.windows.target_view().buffer].dir().unwrap_or(&self.env.current_dir)
+        self.buffers[self.windows.target_view().buffer].dir().unwrap_or_else(|| self.current_dir())
     }
 
     pub(crate) fn branch_of(&self, buffer: &Buffer) -> Option<String> {

@@ -1,5 +1,6 @@
 mod arguments;
 mod background;
+mod bundled;
 mod clipboard;
 mod disk;
 mod figures;
@@ -39,7 +40,7 @@ fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
 fn mozc_helper() -> Option<PathBuf> {
     let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/elecxide");
     let helper = std::env::var_os("ELECXIDE_MOZC_HELPER").map(PathBuf::from);
-    let helper = helper.or_else(|| host::input_method::bundled(&program));
+    let helper = helper.or_else(|| host::bundled::helper(&program));
     assert!(helper.is_some() || !cfg!(windows), "同梱の Mozc が見つからない");
     if helper.is_none() {
         eprintln!("skipped: no Mozc here");

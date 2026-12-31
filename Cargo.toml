@@ -41,6 +41,7 @@ transform = { path = "crates/transform" }
 translate = { path = "crates/translate" }
 ui-gpui = { path = "crates/ui-gpui" }
 wasm = { path = "crates/wasm" }
+workspace = { path = "crates/workspace" }
 
 bitflags = "2"
 chardetng = "1.0.0"

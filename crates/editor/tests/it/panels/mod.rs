@@ -4,3 +4,4 @@ mod settings;
 mod sidebar;
 mod tree;
 mod undo_history;
+mod workspace;

@@ -1,6 +1,5 @@
 //! 自前の変換エンジンで日本語を打つ。どの打鍵をエンジンに渡すかと、返事を編集器の入力に直すところ。
 
-mod bundled;
 pub(crate) mod conversion;
 pub mod lexicon;
 pub mod lookup;
@@ -12,7 +11,6 @@ use std::io;
 use constants::input_method::{CANCEL_STEPS, RECONVERT_STEPS};
 use editor::{Chord, Input, Key, Preedit};
 
-pub use bundled::bundled;
 pub use mozc::Mozc;
 
 /// 打鍵 1 つへの返事。

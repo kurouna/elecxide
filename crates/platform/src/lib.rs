@@ -30,6 +30,8 @@ pub mod listeners;
 mod process;
 #[cfg(all(windows, feature = "stage"))]
 pub mod stage;
+#[cfg(windows)]
+mod tray;
 
 pub use clipboard::{clipboard_version, read_clipboard, write_clipboard};
 pub use process::{
@@ -38,10 +40,25 @@ pub use process::{
 };
 
 pub use os::{
-    CONVERT_KEY, FONTS, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, WIDTH_KEY, color_title_bar,
-    file_picker, ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized, on_ime_change,
-    request_redraw, set_composition_area, toggle_ime,
+    CONVERT_KEY, FONTS, HAS_TRAY, IGNORE_PATH_CASE, LINE_ENDING, Tray, WATCH_BLOCKS_RENAME, WIDTH_KEY,
+    color_title_bar, file_picker, hold_shutdown, ime_writes_japanese, is_dir_link, is_heard_only_by,
+    is_minimized, on_ime_change, request_redraw, set_composition_area, summon, toggle_ime,
 };
+
+/// 通知領域のアイコンと、そのメニューの文字。
+#[derive(Clone, Copy, Debug)]
+pub struct TrayText {
+    pub name: &'static str,
+    pub show: &'static str,
+    pub quit: &'static str,
+}
+
+/// 通知領域のアイコンから頼まれたこと。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrayEvent {
+    Show,
+    Quit,
+}
 
 /// 実行ファイルの名前の終わり。
 pub const PROGRAM_SUFFIX: &str = std::env::consts::EXE_SUFFIX;

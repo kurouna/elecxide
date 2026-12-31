@@ -56,6 +56,7 @@ crates/
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
   lexicon/              Mozc のユーザー辞書: ファイルの中身、語の確かめ、ほかの IME から写した語の読み取り
   migemo/               ローマ字かひらがなの問いから、日本語の本文で探す言葉を作る。変換の候補は外から受け取る
+  workspace/            `*.code-workspace` の読み書き。フォルダの並びだけを替え、ほかは書いてあるまま残す
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫 (git のリポジトリ) での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
   platform/             OS 依存のすべて。cfg(target_os) と unsafe はここだけ
@@ -74,7 +75,7 @@ docs/  .github/workflows/
 ```
 app → ui-gpui → { host, effects }           host → { editor, settings, compare, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
 markdown → html → document → { style, text }    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo }            settings → { style, effects }
+editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo, workspace }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
 calc → constants    { lexicon, migemo } → text
@@ -128,7 +129,7 @@ let frame = editor.frame(&host);               // 表示する内容 (意味で�
 | 待たせる打鍵 | 待つ列は `Session` に 1 本だけ。ファイルを開いている間も、変換エンジンの起動中も、同じ列に並べて順に流す。画面は止めない。`C-g` で取りやめる |
 | 保存中の編集 | 保存点は「書き始めた版」に置く。書いている間の編集は未保存のまま残る |
 | 続けての保存 | 書く仕事は 1 本の列で順に行う。読む仕事は、列で自分より前の書き込みが済んだら別のスレッドで走る。遅いドライブが後の保存を待たせない |
-| 終了 (`C-x C-c` もウィンドウの × も同じ道) | 書き終わるのを待ち、失敗したら終了をやめる。捨ててよいと答えた変更だけを捨て、終える瞬間にもう一度確かめる |
+| 終了 (`C-x C-c` もウィンドウの × も同じ道) | 書き終わるのを待ち、失敗したら終了をやめる。捨ててよいと答えた変更だけを捨て、終える瞬間にもう一度確かめる。裏で動き続ける設定なら、尋ねずに `Effect::Hide` で隠すだけ |
 | Mozc への打鍵 | 上限時間付きで同期 (実測 1 ms 未満)。後の打鍵が追い越さない |
 | 保存してからの検索 | 検索も保存と同じ列を通して始めるので、保存した内容が見つかる |
 | git の書き込み | 時間では切らない。1 度に 1 つで、`git-stop` で使う人が止める。終了は終わるのを待つ |
@@ -456,6 +457,10 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - **AI の CLI には、指示も本文も標準入力で渡す。** シェルが読むのは設定の 1 行だけなので、本文に何が書いてあっても実行されない。
 - `Ctrl+C` は、自分の写し (`--interrupt <pid>`) を短く動かして送る。送り手は相手のコンソールに入る必要があり、編集器がすると巻き込まれる。
 - 文字コードの判定は BOM → UTF-8 → UTF-16 → 日本語など (chardetng)。**元のバイト列に戻せない読み方をしたら読み取り専用にする。**
+- **フォルダの中身を調べる頼み (`Task::ListDir`) には、使う人が今選んだものかを添える。** ワークスペースのファイルや前回の状態から来た
+  フォルダは、リンクがネットワークへ続いていれば、開くまで調べない。行く先の途中なので開けてやったものと、ひとりでに調べ直すときも同じ。
+- ワークスペースの保存は、最後に読み書きした並び、今の並び、ディスクの今の並びの 3 つを合わせる (`workspace::merge`)。変更があるかも、
+  印を持たずに並びを比べて決める。
 - **ネットワークの上のもの (`\\host\…`) には、使う人が選ぶまで触らない。** 打った文字をフォルダに直すのは `paths::resolve_nearby` だけ。
   見分けるのは `paths::is_network`。`\\?\C:\` と `\\?\Volume{…}\` は、この PC のドライブの長い書き方なので触ってよい。
   打った形でも、絶対パスにした形でも確かめる。起動した後にひとりでに起こることは、`outside/network.rs` の試験が見張る。
@@ -465,6 +470,12 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   書けない文字がある、または開いた後にディスク側が変わっていれば、書かずに知らせる。
 - `platform`: 設定の場所、標準のフォントと改行、IME の候補の位置、すぐ描かせる処理。OS ごとの実装を 1 ファイルずつ持ち、
   無い機能は何もしない。
+- 通知領域のアイコン (`platform::Tray`) の知らせは、そのためだけの見えないウィンドウが受ける。本文のウィンドウに受けさせると、メニューを
+  出しただけで本文が手前に出て、隠れた本文に打鍵が入る。ウィンドウを出すのも、その知らせの中で行う。UI の中から出すと、大きさや向きが
+  変わったことの知らせを UI が受け取れない。
+- 隠れたまま動いている間にもう一度起動すると、新しい方は隠れている方に出るよう頼んで終わる (`platform::summon`)。相手は設定のフォルダで見分ける。
+  隠れているものが無いときと、開くファイルを渡したときは、別のウィンドウを開く。
+- 保存していないものがある間は、サインアウトやシャットダウンを断り、わけを OS の画面に出す (`platform::hold_shutdown`)。
 - Mozc は子プロセスと標準入出力で話す。**必ず専用の `--profile_dir` を渡す** (既定の場所は利用者の Emacs の学習データ)。
   起動と片付けは裏で 1 つずつ行い、応えないエンジンも画面を止めない。`mozc-restart` は、今のものを手放して起こし直す。
 - 自前のエンジンを選んでいる間は、入れていなくても OS の IME を外す。両方が動くと、どちらで打っているのか分からなくなる。
@@ -472,7 +483,7 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - 変換し直し (`mozc-reconvert`) と確定の取り消しでは、本文を確定まで書き換えない。元の文字は画面で隠すだけなので、やめれば何も残らず、
   undo にも載らない (`input/conversion.rs`)。
 - Mozc の helper はリポジトリに入れて配る (`vendor/mozc`、Windows だけ)。取ってきて組み立てれば、そのまま使える。探すのは実行ファイルの隣と、
-  `cargo` が組み立てたものならリポジトリの中だけ (`host::input_method::bundled`)。`mozcHelperPath` を書けば、そちらを使う。
+  `cargo` が組み立てたものならリポジトリの中だけ (`host::bundled::helper`)。`mozcHelperPath` を書けば、そちらを使う。
 - ユーザー辞書のファイルは `host::input_method::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
   知らない項目は読んだまま書き戻し、読めないファイルには書かない。前の中身を `user_dictionary.db.bak` に残す。
 - 検索の候補 (migemo) は、**別の helper** を、設定のフォルダに置いた辞書の写しで動かして引く (`host::input_method::lookup`)。入力中の文字にも学習にも

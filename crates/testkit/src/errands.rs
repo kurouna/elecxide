@@ -129,7 +129,12 @@ impl Harness {
                 };
                 HostEvent::Renamed(request, result)
             }
-            Effect::Start(request, Task::ListDir { dir }) => {
+            Effect::Start(request, Task::ListDir { dir, is_chosen: false })
+                if self.far.iter().any(|far| dir.starts_with(far)) =>
+            {
+                HostEvent::Reply { request, reply: Reply::Withheld, done: true }
+            }
+            Effect::Start(request, Task::ListDir { dir, .. }) => {
                 let names = self.files.keys().filter_map(|p| p.strip_prefix(&dir).ok());
                 let mut entries: Vec<_> = names
                     .filter_map(|p| {

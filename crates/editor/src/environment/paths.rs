@@ -72,6 +72,31 @@ pub(crate) fn below(path: &Path, dir: &Path, env: &Environment) -> Option<PathBu
     Some(inner.as_path().to_owned())
 }
 
+/// `from` を `to` に変えたときの、`path` の新しい名前。関わりが無ければ `None`。
+pub(crate) fn moved(path: &Path, from: &Path, to: &Path, env: &Environment) -> Option<PathBuf> {
+    below(path, from, env).map(|rest| under(to, &rest))
+}
+
+/// `dir` の下の `rest`。空なら `dir` そのもの。ただつなぐと、終わりに区切りが付く。
+pub(crate) fn under(dir: &Path, rest: &Path) -> PathBuf {
+    if rest.as_os_str().is_empty() { dir.to_owned() } else { dir.join(rest) }
+}
+
+/// `base` から数えたパス。区切りはどの OS でも `/`。ドライブが違えば、絶対パスのまま。
+pub(crate) fn relative(path: &Path, base: &Path, env: &Environment) -> String {
+    let (path_parts, base_parts): (Vec<_>, Vec<_>) =
+        (path.components().collect(), base.components().collect());
+    let is_same = |(a, b): &(&Component<'_>, &Component<'_>)| same_file(Path::new(a), Path::new(b), env);
+    let common = path_parts.iter().zip(&base_parts).take_while(is_same).count();
+    if common == 0 {
+        return path.to_string_lossy().into_owned();
+    }
+    let ups = base_parts[common..].iter().map(|_| "..".into());
+    let parts = ups.chain(path_parts[common..].iter().map(|part| part.as_os_str().to_string_lossy()));
+    let parts: Vec<std::borrow::Cow<'_, str>> = parts.collect();
+    if parts.is_empty() { ".".into() } else { parts.join("/") }
+}
+
 /// 家の中なら `~` から始める。
 pub(crate) fn abbreviate(path: &Path, env: &Environment) -> String {
     match path.strip_prefix(&env.home) {

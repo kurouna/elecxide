@@ -1,4 +1,6 @@
 use std::hash::{BuildHasher, RandomState};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use editor::DateTime;
 
@@ -14,6 +16,13 @@ pub fn now() -> DateTime {
         minute: small(now.minute()),
         second: small(now.second()),
     }
+}
+
+static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// 初めて呼んだときからの時間。`Session` が、始まるときに 1 度呼ぶ。
+pub fn uptime() -> Duration {
+    STARTED.elapsed()
 }
 
 /// 乱数の種。`RandomState` は作るたびに鍵が変わるので、何も渡さなくても違う値になる。

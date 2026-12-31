@@ -1,7 +1,8 @@
 //! 元: elecxzy `hooks/useLayout.dom.test.ts`、`core/WindowConfigRing.test.ts`
 
-use editor::{Axis, Content, Layout, Rect, WindowId};
-use testkit::Harness;
+use editor::{Axis, Content, Input, Layout, Rect, WindowId};
+use settings::Settings;
+use testkit::{Harness, SIZES};
 
 fn shape(h: &Harness) -> String {
     fn show(l: &Layout) -> String {
@@ -244,4 +245,28 @@ fn a_pane_grows_and_shrinks_by_the_same_step() {
 
 fn editor_path(name: &str) -> String {
     testkit::root().join(name).to_string_lossy().into_owned()
+}
+
+/// 1 つのペインを分けるときの向き。頼まれた `C-x 2` と `C-x 3` には、設定が効かない。
+#[test]
+fn an_automatic_split_can_follow_the_longer_edge() {
+    const OTHER: &str = "switch-to-buffer-other-window";
+    let split = |is_on: bool, (width, height): (f32, f32), command: &str| {
+        let mut h = Harness::with_settings(Settings { split_longest: is_on, ..Settings::default() });
+        h.open("a.txt", "|");
+        let _ = h.send(Input::Resize { width, height, line_height: 1., sizes: SIZES });
+        if command == OTHER {
+            h.execute(command, &["*scratch*"])
+        } else {
+            h.command(command)
+        };
+        shape(&h)
+    };
+    let (wide, tall) = ((200., 50.), (50., 200.));
+    assert_eq!([split(false, wide, OTHER), split(false, tall, OTHER)], ["row(0 1)", "row(0 1)"]);
+    assert_eq!([split(true, wide, OTHER), split(true, tall, OTHER)], ["row(0 1)", "col(0 1)"]);
+    assert_eq!(split(true, wide, "list-buffers"), "row(0 1)", "ふだんは上下に分けるもの");
+    assert_eq!(split(false, wide, "list-buffers"), "col(0 1)");
+    assert_eq!(split(true, tall, "split-window-right"), "row(0 1)");
+    assert_eq!(split(true, wide, "split-window-below"), "col(0 1)");
 }

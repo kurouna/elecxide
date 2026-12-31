@@ -6,7 +6,7 @@ use editor::{
     WindowFrame, drop_segments,
 };
 use git::Head;
-use settings::Settings;
+use settings::{ImeIndicator, Settings};
 use testkit::{Harness, WideBands};
 
 fn window(h: &Harness) -> WindowFrame {
@@ -195,6 +195,20 @@ fn the_input_method() {
     let _ = h.send(Input::Host(HostEvent::InputMethod(Some("あ".into()))));
     let shown: Vec<_> = h.frame().windows.into_iter().map(|w| w.mode_line.input_method.is_some()).collect();
     assert_eq!(shown, [true, false], "打っているペインにだけ出す");
+}
+
+#[test]
+fn the_input_method_is_shown_as_asked() {
+    let shown = |setting: ImeIndicator, state: Option<&str>| {
+        let settings = Settings { ime_indicator: setting, ..Settings::default() };
+        let mut h = Harness::with_settings(settings);
+        let _ = h.send(Input::Host(HostEvent::InputMethod(state.map(str::to_owned))));
+        mode_line(&h).input_method
+    };
+    let (on, off) = (Some("あ".to_owned()), Some("A".to_owned()));
+    assert_eq!([shown(ImeIndicator::Auto, Some("あ")), shown(ImeIndicator::Auto, None)], [on.clone(), None]);
+    assert_eq!([shown(ImeIndicator::On, Some("あ")), shown(ImeIndicator::On, None)], [on, off]);
+    assert_eq!([shown(ImeIndicator::Off, Some("あ")), shown(ImeIndicator::Off, None)], [None, None]);
 }
 
 #[test]

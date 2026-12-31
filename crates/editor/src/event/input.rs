@@ -191,4 +191,6 @@ pub enum HostEvent {
     /// ウィンドウが選ばれたか、ほかへ移ったか。
     Activated(bool),
     CloseRequested,
+    /// 裏で動き続ける設定でも、終えるように頼まれた。
+    QuitRequested,
 }

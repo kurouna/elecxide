@@ -18,6 +18,8 @@ use crate::model::revision::Revision;
 pub enum Reply {
     /// `Task::ListDir` の返事。
     Entries(Vec<DirEntry>),
+    /// `Task::ListDir` で、使う人が選ぶまで調べないもの。
+    Withheld,
     /// `Task::ListFiles` で見つけた分。
     Files(FileList),
     /// `Task::Grep` で見つけた分。
@@ -36,6 +38,8 @@ pub enum Reply {
     Lexicon(Result<Box<lexicon::Answer>, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
+    /// `Editor::write` で書いた結果。
+    Saved(Result<crate::event::SavedFile, crate::event::SaveError>),
     /// `Task::Reload` の返事。
     Reloaded(Result<LoadedFile<Box<Revision>>, OpenError>),
     /// `Task::Compare` の返事。途中でやめたか、できなかったなら、その理由。

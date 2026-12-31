@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use text::normalize_newlines;
-use transform::{break_line, indentation, newline_indent};
+use transform::{NextItem, break_line, indentation, newline_indent, next_item};
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source, repeated};
 use crate::commands::EDITS_FIELD;
@@ -144,8 +144,32 @@ pub(super) fn empty_pair(doc: &Doc<'_>) -> Option<Range<usize>> {
     (close_of(open) == Some(close)).then(|| at - open.len_utf8()..at + close.len_utf8())
 }
 
-/// 改行を入れる。`indent` なら、括弧の段に合わせて字下げする。
+/// Markdown の箇条書きの中なら、次の項目を始めるか、中身の無い項目を消して終える。
+fn continue_list(doc: &mut Doc<'_>) -> bool {
+    if doc.buffer.language.name != "Markdown" || doc.selection().is_some() {
+        return false;
+    }
+    let (line, at) = (doc.cursor_line(), doc.cursor());
+    let text = doc.text().slice(line.clone()).into_owned();
+    match next_item(&text, at - line.start) {
+        Some(NextItem::Start(head)) => {
+            // 後ろの空白は、次の項目の印に続けない
+            let after = &text[at - line.start..];
+            let blanks = after.len() - after.trim_start_matches([' ', '\t']).len();
+            let inserted = format!("\n{head}");
+            doc.replace_to(at..at + blanks, &inserted, EditKind::Paste, at + inserted.len());
+        }
+        Some(NextItem::End) => doc.replace_to(line.clone(), "", EditKind::Paste, line.start),
+        None => return false,
+    }
+    true
+}
+
+/// 改行を入れる。`indent` なら、括弧の段に合わせて字下げする。でなければ、箇条書きを続ける。
 pub(in crate::commands) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
+    if !indent && c.prefix.is_none() && continue_list(&mut c.doc()) {
+        return Ok(());
+    }
     let count = c.count();
     let tab_width = c.editor.settings().tab_width;
     let electric = c.editor.settings().electric_pair;
