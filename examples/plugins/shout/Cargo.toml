@@ -1,4 +1,4 @@
-# gpuixzy のプラグインの見本。作り方は docs/PLUGINS.md。
+# elecxide のプラグインの見本。作り方は docs/PLUGINS.md。
 [package]
 name = "shout"
 version = "1.0.0"
@@ -18,5 +18,5 @@ lto = true
 panic = "abort"
 strip = true
 
-# gpuixzy 本体のまとまりには入れない
+# elecxide 本体のまとまりには入れない
 [workspace]

@@ -10,11 +10,11 @@ mod process;
 #[test]
 fn folders_are_absolute() {
     /// 環境を変えて動かし直した写しだという印。中身は、その環境。
-    const AGAIN: &str = "GPUIXZY_TEST_AGAIN";
+    const AGAIN: &str = "ELECXIDE_TEST_AGAIN";
     const RELATIVE: &str = "here";
     let (home, config) = (platform::home_dir(), platform::config_dir());
     assert!(home.as_ref().is_none_or(|dir| dir.is_absolute()), "{home:?}");
-    assert!(config.as_ref().is_none_or(|dir| dir.is_absolute() && dir.ends_with("gpuixzy")), "{config:?}");
+    assert!(config.as_ref().is_none_or(|dir| dir.is_absolute() && dir.ends_with("elecxide")), "{config:?}");
     match std::env::var(AGAIN).as_deref() {
         Ok(RELATIVE) => return assert_eq!((home, config), (None, None), "相対パスは使わない"),
         // 空なら、書いていないのと同じにする OS と、しない OS がある

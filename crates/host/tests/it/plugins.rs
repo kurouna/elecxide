@@ -343,9 +343,9 @@ fn the_folder_is_made_where_the_links_lead() {
 
     let far = home.path().join("far");
     #[cfg(windows)]
-    let made = std::os::windows::fs::symlink_dir(r"\\gpuixzy-no-such-host\share", &far);
+    let made = std::os::windows::fs::symlink_dir(r"\\elecxide-no-such-host\share", &far);
     #[cfg(unix)]
-    let made = std::os::unix::fs::symlink("//gpuixzy-no-such-host/share", &far);
+    let made = std::os::unix::fs::symlink("//elecxide-no-such-host/share", &far);
     if !crate::can_link(&made) {
         return;
     }

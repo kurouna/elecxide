@@ -146,7 +146,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("settings", &["constants", "effects", "style"]),
     ("effects", &["constants", "style"]),
     ("syntax", &["constants", "style", "text"]),
-    ("platform", &[]),
+    ("platform", &["constants"]),
     ("stopwatch", &["platform"]),
     ("git", &["constants"]),
     (

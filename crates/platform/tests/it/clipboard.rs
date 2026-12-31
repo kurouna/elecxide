@@ -127,7 +127,7 @@ fn put(units: &[u16]) {
 }
 
 fn leave_the_users_station() -> usize {
-    let name: Vec<u16> = format!("gpuixzy-{}\0", std::process::id()).encode_utf16().collect();
+    let name: Vec<u16> = format!("elecxide-{}\0", std::process::id()).encode_utf16().collect();
     let null = std::ptr::null();
     // SAFETY: 名前は NUL で終わり、ほかの引数は無くてよい。失敗は確かめ、使う人の所では続けない。
     unsafe {

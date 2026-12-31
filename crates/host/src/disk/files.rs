@@ -6,6 +6,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
+use constants::APP_NAME;
 use editor::{
     DirEntry, FileStamp, FileState, LoadedFile, OpenError, Renamed, SaveError, SaveGuard, SaveRequest,
     SavedFile,
@@ -111,7 +112,7 @@ fn temporary_beside(target: &Path) -> io::Result<(PathBuf, File)> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     loop {
         let n = NEXT.fetch_add(1, Relaxed);
-        let path = target.with_file_name(format!(".gpuixzy-{}-{n}.tmp", std::process::id()));
+        let path = target.with_file_name(format!(".{APP_NAME}-{}-{n}.tmp", std::process::id()));
         match File::create_new(&path) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             made => return made.map(|file| (path, file)),

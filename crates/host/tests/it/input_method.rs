@@ -97,11 +97,11 @@ fn a_dead_engine_is_an_error() {
     assert!(c.key(Chord::parse("F9").expect("key")).is_err());
 }
 
-/// 本物の helper。`GPUIXZY_MOZC_HELPER` に実行ファイルの場所を入れたときだけ動かす。
+/// 本物の helper。`ELECXIDE_MOZC_HELPER` に実行ファイルの場所を入れたときだけ動かす。
 #[test]
 fn the_real_helper_converts() {
-    let Some(helper) = std::env::var_os("GPUIXZY_MOZC_HELPER").map(PathBuf::from) else {
-        return eprintln!("GPUIXZY_MOZC_HELPER is not set; skipped");
+    let Some(helper) = std::env::var_os("ELECXIDE_MOZC_HELPER").map(PathBuf::from) else {
+        return eprintln!("ELECXIDE_MOZC_HELPER is not set; skipped");
     };
     let profile = tempfile::tempdir().expect("profile");
     let mut c = Composer::new(Mozc::start(&helper, profile.path()).expect("start"));

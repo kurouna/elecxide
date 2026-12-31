@@ -1,6 +1,6 @@
-# gpuixzy
+# elecxide
 
-Emacs の UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の思想を受け継ぐ、Rust 製のテキストエディタ。「gpuixzy」は開発名。
+Emacs の UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の思想を受け継ぐ、Rust 製のテキストエディタ。名前は elec + xyzzy の x + oxide (錆) から。
 
 ```powershell
 cargo run --release -p app -- <ファイル>
@@ -20,8 +20,8 @@ cargo run --release -p app -- <ファイル>
 設定は `config.json`、キーは `keybinds.json`、配色の上書きは `color-config.json` に書く。編集器が覚えるもの (前に開いていたファイル、ウィンドウの場所など) は
 `state.json` にある。傷んでいたら `state.damaged.json` に退けて始め直す。別のフォルダを使うには `--config-dir <フォルダ>` を付ける。
 
-置き場所は、Windows では `%APPDATA%\gpuixzy`、macOS では `~/Library/Application Support/gpuixzy`、Linux では `$XDG_CONFIG_HOME/gpuixzy`
-(無ければ `~/.config/gpuixzy`)。`C-c s` で、すべての設定を並べたサイドバーが出る。
+置き場所は、Windows では `%APPDATA%\elecxide`、macOS では `~/Library/Application Support/elecxide`、Linux では `$XDG_CONFIG_HOME/elecxide`
+(無ければ `~/.config/elecxide`)。`C-c s` で、すべての設定を並べたサイドバーが出る。
 
 ## 日本語入力
 
@@ -36,7 +36,7 @@ cargo run --release -p app -- <ファイル>
 `C-u` を付けると、訳先を選べる。訳先が日本語なら、文体も選べる。`C-g` でやめ、`M-x translate-stop-engine` でエンジンのメモリを空ける。
 
 - 兄弟アプリ [elecdex](https://github.com/kurouna/elecdex) の TRANSLATE で、先に SETUP を済ませておく。使うのは、elecdex がライセンスへの同意を得て
-  取ってきたエンジン (`llama-server`、llama.cpp、MIT) とモデルで、gpuixzy には同梱しない。
+  取ってきたエンジン (`llama-server`、llama.cpp、MIT) とモデルで、elecxide には同梱しない。
 - モデルの PLaMo 3 Translate は、Preferred Networks が [PLaMo コミュニティライセンス](https://plamo.preferredai.jp/info/plamo-community-license-ja) の下で提供している。
   訳文を公表するときは PLaMo 3 Translate の出力であることを示し、法律・医療・金融などの重要な判断で、訳文を唯一の根拠にしない。
   商業目的で使うには、Preferred Networks への登録と、ライセンスの売上の条件を満たすことが要る。
@@ -71,9 +71,9 @@ OS で違う所 (`crates/platform`) を変えたら、Linux と macOS 向けの�
 bash scripts/check-other-systems.sh
 ```
 
-Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。
+Mozc を使うテストは、環境変数 `ELECXIDE_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。
 学習データを汚さないよう、必ず一時フォルダを渡して起動する。
-翻訳を本物のエンジンで試すテストは、`GPUIXZY_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
+翻訳を本物のエンジンで試すテストは、`ELECXIDE_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
 
 ## ライセンス
 

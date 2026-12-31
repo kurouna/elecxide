@@ -1,4 +1,4 @@
-# gpuixzy の開発ルール
+# elecxide の開発ルール
 
 Emacs の操作感を持つ、速くて省メモリなテキストエディタ (Rust + gpui)。元の仕様は `../elecxzy-dev`。読むだけで、書き換えない。
 

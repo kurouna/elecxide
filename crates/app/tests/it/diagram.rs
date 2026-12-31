@@ -20,7 +20,7 @@ fn draw(source: &str, control: &Control) -> Result<Picture, Fault> {
         font: "MS Gothic".into(),
         size: 14.,
     };
-    let program = Path::new(env!("CARGO_BIN_EXE_gpuixzy"));
+    let program = Path::new(env!("CARGO_BIN_EXE_elecxide"));
     Apart { program: Some(program), control, limit: DIAGRAM_TIMEOUT }.draw("mermaid", source, &ink)
 }
 

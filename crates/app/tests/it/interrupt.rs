@@ -20,7 +20,7 @@ fn an_interrupt_ends_the_program_and_keeps_the_shell() {
     let (sender, replies) = channel();
     let (start, heard) = (dir.path().to_owned(), control.clone());
     thread::spawn(move || {
-        let program = Path::new(env!("CARGO_BIN_EXE_gpuixzy"));
+        let program = Path::new(env!("CARGO_BIN_EXE_elecxide"));
         live::run(&start, Some(program), &heard, |reply, _| _ = sender.send(reply));
     });
     let mut said = String::new();

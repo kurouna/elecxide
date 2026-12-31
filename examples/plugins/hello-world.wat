@@ -1,4 +1,4 @@
-;; A small plugin for gpuixzy. Run it with  M-x hello-world
+;; A small plugin for elecxide. Run it with  M-x hello-world
 ;;
 ;; This file is written only when the plugins folder is made, so feel free to edit or delete it.
 ;; After a change, M-x reload-plugins reads it again. docs/PLUGINS.md describes every function here.

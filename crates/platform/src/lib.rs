@@ -9,6 +9,8 @@ use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use constants::APP_NAME;
+
 #[cfg(unix)]
 mod unix;
 
@@ -37,9 +39,6 @@ pub use os::{
     is_dir_link, is_heard_only_by, is_minimized, on_ime_change, request_redraw, set_composition_area,
     toggle_ime,
 };
-
-/// 設定を置くフォルダなど、OS の中で自分のものを見分ける名前。
-const APP_NAME: &str = "gpuixzy";
 
 /// ウィンドウの中の長方形。物理ピクセル。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

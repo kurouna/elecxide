@@ -1,4 +1,4 @@
-//! gpuixzy との約束 (ABI 1) のとおりに、文字列を受け渡す。中身は `shout.rs`。
+//! elecxide との約束 (ABI 1) のとおりに、文字列を受け渡す。中身は `shout.rs`。
 
 mod shout;
 

@@ -212,7 +212,7 @@ fn what_cannot_be_shown_tells_why() {
 /// 設定のフォルダが分からなければ、エンジンを探さずに、わけを返す。
 #[test]
 fn a_translator_without_a_home_tells_why() {
-    const AGAIN: &str = "GPUIXZY_TEST_AGAIN";
+    const AGAIN: &str = "ELECXIDE_TEST_AGAIN";
     if std::env::var_os(AGAIN).is_some() {
         let said = RefCell::new(Vec::new());
         tasks::run(&Task::Translator, None, &crate::stopped(), |reply, _| said.borrow_mut().push(reply));

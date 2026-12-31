@@ -242,7 +242,7 @@ fn only_the_last_errors_are_told() {
 #[test]
 fn a_network_folder_is_refused() {
     if cfg!(windows) {
-        let mut talk = Talk::start(Path::new(r"\\gpuixzy.invalid\share"), "echo here".into());
+        let mut talk = Talk::start(Path::new(r"\\elecxide.invalid\share"), "echo here".into());
         talk.until(|t| t.ended.is_some());
         assert!(matches!(&talk.ended, Some(Err(reason)) if reason.contains("network folder")));
         assert_eq!(talk.lines, Vec::<String>::new());

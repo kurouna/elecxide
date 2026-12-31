@@ -1,8 +1,8 @@
 //! 調整値と上限。数値はここに名前と理由を付けて置き、ほかのクレートには直書きしない。
 //! (利用者が変えられる設定の既定値は `settings` が持つ)
 
-/// このエディタの名前。
-pub const APP_NAME: &str = "gpuixzy";
+/// このエディタの名前。設定のフォルダと、書いている間の一時ファイルの名前にも使う。実行ファイルの名前は `crates/app/Cargo.toml` にある。
+pub const APP_NAME: &str = "elecxide";
 
 /// 本文の木。
 pub mod text {

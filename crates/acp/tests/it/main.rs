@@ -18,7 +18,7 @@ struct Peer {
 
 impl Peer {
     fn new() -> Self {
-        let mut client = Client::new("/work", "gpuixzy", "0.1.0");
+        let mut client = Client::new("/work", "elecxide", "0.1.0");
         let acts = client.begin();
         let mut peer = Self { client, sent: Vec::new(), events: Vec::new(), gave_up: None };
         peer.run(acts);

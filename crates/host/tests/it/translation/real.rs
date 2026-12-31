@@ -1,4 +1,4 @@
-//! 本物のエンジン。`GPUIXZY_ELECDEX` に、用意の済んだ elecdex のフォルダを入れたときだけ動かす。
+//! 本物のエンジン。`ELECXIDE_ELECDEX` に、用意の済んだ elecdex のフォルダを入れたときだけ動かす。
 //!
 //! elecdex のものは読むだけで、文はここに書いたものだけを訳させる。
 
@@ -112,8 +112,8 @@ fn template(launch: &Launch, passage: &Passage<'_>) -> String {
 
 #[test]
 fn the_real_engine_translates_both_ways_and_leaves_nothing() {
-    let Some(elecdex) = std::env::var_os("GPUIXZY_ELECDEX").map(PathBuf::from) else {
-        return eprintln!("GPUIXZY_ELECDEX is not set; skipped");
+    let Some(elecdex) = std::env::var_os("ELECXIDE_ELECDEX").map(PathBuf::from) else {
+        return eprintln!("ELECXIDE_ELECDEX is not set; skipped");
     };
     let home = elecdex.parent().expect("a folder").to_owned();
     let (launches, control) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Control::default()));

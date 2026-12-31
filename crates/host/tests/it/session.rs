@@ -390,8 +390,8 @@ fn mozc_without_its_helper_is_explained_when_it_is_chosen() {
 /// 変換エンジンを使っている間も、終了の確認に答えられ、すぐに終われる。
 #[test]
 fn quitting_with_the_real_helper_is_quick() {
-    let Some(helper) = std::env::var_os("GPUIXZY_MOZC_HELPER") else {
-        return eprintln!("GPUIXZY_MOZC_HELPER is not set; skipped");
+    let Some(helper) = std::env::var_os("ELECXIDE_MOZC_HELPER") else {
+        return eprintln!("ELECXIDE_MOZC_HELPER is not set; skipped");
     };
     let config = serde_json::json!({ "japaneseInputMethod": "mozc", "mozcHelperPath": helper.to_str() });
     let mut r = start(&[("a.txt", ""), ("config.json", &config.to_string())], &["a.txt"]);

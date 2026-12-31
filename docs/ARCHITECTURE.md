@@ -1,7 +1,7 @@
-# gpuixzy の設計
+# elecxide の設計
 
 Emacs の UI/UX を再現する elecxzy の思想を受け継ぐ、次世代のテキストエディタ。Rust でゼロから作る。
-elecxzy (`../elecxzy-dev`, Electron) の仕様・UI/UX・テストケースを参考にし、コードは移植しない。「gpuixzy」は開発名。
+elecxzy (`../elecxzy-dev`, Electron) の仕様・UI/UX・テストケースを参考にし、コードは移植しない。
 
 ## 1. 目標
 
@@ -63,7 +63,7 @@ crates/
   testkit/              テスト専用の共通部品と、構成の検査
   stopwatch/            テスト専用。計算の量を、スレッドが CPU を使った時間で測る
 examples/plugins/       プラグインの見本。hello-world.wat はバイナリに埋め込み、shout と docs/PLUGINS.md の例は試験が動かす
-spike/                  使い捨ての計測 (ワークスペースの外)
+spike/                  使い捨ての計測 (ワークスペースの外で、git に入れない)
 docs/  .github/workflows/
 ```
 
@@ -352,7 +352,7 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
 | 全高を px で持ち、50 万 px ごとに原点をずらす | VS Code | 補正が要る。大きいファイルほど px の値が粗い |
 | 先頭の行番号・バイト位置で持つ | Scintilla (行)、Fresh (100 MB 超だけバイト) | 行単位で飛ぶ、または大きさで方式が変わる |
 
-gpuixzy は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさでも同じ 1 本の経路**にする。
+elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大きさでも同じ 1 本の経路**にする。
 
 - 描く段の y は「錨からの段数 × 行の高さ」。画面の中の小さい数しか出ないので、何億行でも精度が落ちない。
 - 錨は `ChangeLog` でずれる。別のペインや undo が上の方を変えても、見ている所は動かない。

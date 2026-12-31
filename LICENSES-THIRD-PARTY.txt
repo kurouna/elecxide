@@ -1,6 +1,6 @@
-Third-party software and materials in gpuixzy
+Third-party software and materials in elecxide
 
-gpuixzy itself is under the MIT License (see LICENSE). It contains the software listed below, each under
+elecxide itself is under the MIT License (see LICENSE). It contains the software listed below, each under
 its own license. Where a choice is offered, any of the licenses may be chosen. Keep this file and LICENSE
 together with the program when you pass it on.
 
