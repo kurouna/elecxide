@@ -1,5 +1,7 @@
 //! 文字と改行の入力。括弧の補完と自動の字下げもここで決める。
 
+use std::ops::Range;
+
 use text::normalize_newlines;
 use transform::{break_line, indentation, newline_indent};
 
@@ -135,6 +137,13 @@ fn apply_pair(doc: &mut Doc<'_>, pair: Pair) {
     }
 }
 
+/// カーソルが、中身の無い対の間にあれば、その対。
+pub(super) fn empty_pair(doc: &Doc<'_>) -> Option<Range<usize>> {
+    let (text, at) = (doc.text(), doc.cursor());
+    let (open, close) = (text.char_before(at)?, text.char_at(at)?);
+    (close_of(open) == Some(close)).then(|| at - open.len_utf8()..at + close.len_utf8())
+}
+
 /// 改行を入れる。`indent` なら、括弧の段に合わせて字下げする。
 pub(in crate::commands) fn newline(c: &mut Context<'_>, indent: bool) -> CommandResult {
     let count = c.count();
@@ -144,9 +153,7 @@ pub(in crate::commands) fn newline(c: &mut Context<'_>, indent: bool) -> Command
     let mut doc = c.doc();
     let range = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
     let text = doc.text();
-    let next = text.char_at(range.end);
-    let empty_pair =
-        range.is_empty() && text.char_before(range.start).and_then(close_of).is_some_and(|c| next == Some(c));
+    let empty_pair = range.is_empty() && empty_pair(&doc).is_some();
     let (mut to, mut inner, mut closing) = (range.end, String::new(), String::new());
     if indent {
         let line = text.line_start(text.line_of(range.start));

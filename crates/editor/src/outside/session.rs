@@ -49,6 +49,11 @@ impl Editor {
         self.read_shown();
     }
 
+    /// 開けたので、ほかと同じ扱いに戻す。残すと、閉じても次に出てくる。
+    pub(crate) fn note_reached(&mut self, path: &Path) {
+        self.session.unreached.retain(|missed| !paths::same_file(Path::new(missed), path, &self.env));
+    }
+
     /// 今の状態を、前と違っていれば覚える。
     pub(crate) fn note_session(&mut self) {
         if !self.session.is_kept || !self.settings().desktop_save {
@@ -56,8 +61,7 @@ impl Editor {
         }
         let tabs = self.buffers.tabs().iter().map(|id| &self.buffers[*id]);
         let mut files: Vec<_> = tabs.filter_map(kept_path).collect();
-        let unreached = self.session.unreached.iter().filter(|path| !files.contains(path));
-        files.extend(unreached.cloned().collect::<Vec<_>>());
+        files.extend(self.session.unreached.iter().cloned());
         let focus = self.windows.ids().iter().position(|w| *w == self.windows.target());
         let layout = self.layout_value(self.windows.layout());
         let session = json!({ "files": files, "layout": layout, "focus": focus });

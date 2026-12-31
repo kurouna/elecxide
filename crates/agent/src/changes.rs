@@ -1,10 +1,11 @@
 //! ファイルの書き換えを、消した行と足した行の並びにする。
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::path::PathBuf;
 
 use compare::{Options, hunks, lines};
-use constants::agent::{DIFF_CONTEXT, LINE_CHARS, OPEN_LINES};
+use constants::agent::{DIFF_CONTEXT, LINE_CHARS};
 use style::Face;
 
 use crate::visible::visible;
@@ -13,7 +14,8 @@ use crate::visible::visible;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
-    shown: Shown,
+    /// 消した行と足した行と、その前後。
+    lines: Vec<(String, Option<Face>)>,
 }
 
 /// 行の並びと、その色。
@@ -28,27 +30,39 @@ pub struct Shown {
 impl Change {
     /// `old` が無ければ、新しいファイル。
     pub fn new(path: impl Into<PathBuf>, old: Option<&str>, new: &str) -> Self {
-        Self { path: path.into(), shown: difference(old.unwrap_or_default(), new) }
+        Self { path: path.into(), lines: difference(old.unwrap_or_default(), new) }
     }
 
     /// 前と同じ中身を書く。
     pub(crate) fn is_same(&self) -> bool {
-        self.shown.text.is_empty()
+        self.lines.is_empty()
     }
 
-    /// `most` 行まで。
+    /// 省かずに、すべて。
+    pub(crate) fn whole(&self) -> Shown {
+        self.shown(self.lines.len(), |line| line.into())
+    }
+
+    /// `most` 行まで。長い行は切る。
     pub(crate) fn head(&self, most: usize) -> Shown {
-        let all = &self.shown;
-        let Some((end, _)) = all.text.match_indices('\n').nth(most.saturating_sub(1)) else {
-            return all.clone();
-        };
-        let hidden = all.hidden + all.text[end + 1..].split('\n').count();
-        let spans = all.spans.iter().filter(|(at, _)| at.end <= end).cloned().collect();
-        Shown { text: all.text[..end].to_owned(), spans, hidden }
+        self.shown(most, cut)
+    }
+
+    fn shown(&self, most: usize, cut: fn(&str) -> Cow<'_, str>) -> Shown {
+        let mut shown = Shown { hidden: self.lines.len().saturating_sub(most), ..Shown::default() };
+        for (i, (line, face)) in self.lines.iter().take(most).enumerate() {
+            if i > 0 {
+                shown.text.push('\n');
+            }
+            let start = shown.text.len();
+            shown.text.push_str(&cut(line));
+            shown.spans.extend(face.map(|face| (start..shown.text.len(), face)));
+        }
+        shown
     }
 }
 
-fn difference(old: &str, new: &str) -> Shown {
+fn difference(old: &str, new: &str) -> Vec<(String, Option<Face>)> {
     let (old, new) = (lines(old), lines(new));
     let mut all: Vec<(&str, &str, Option<Face>)> = Vec::new();
     let mut last = 0;
@@ -67,21 +81,14 @@ fn difference(old: &str, new: &str) -> Shown {
         last = (hunk.new.end + DIFF_CONTEXT).min(next);
         all.extend(new[hunk.new.end..last].iter().map(|line| ("  ", *line, None)));
     }
-    let mut shown = Shown { hidden: all.len().saturating_sub(OPEN_LINES), ..Shown::default() };
-    for (i, (mark, line, face)) in all.into_iter().take(OPEN_LINES).enumerate() {
-        if i > 0 {
-            shown.text.push('\n');
-        }
-        let start = shown.text.len();
-        shown.text.push_str(mark);
-        shown.text.push_str(&visible(&cut(line.trim_end_matches('\r'))));
-        shown.spans.extend(face.map(|face| (start..shown.text.len(), face)));
-    }
-    shown
+    let whole = |(mark, line, face): (&str, &str, _)| {
+        (format!("{mark}{}", visible(line.trim_end_matches('\r'))), face)
+    };
+    all.into_iter().map(whole).collect()
 }
 
 /// 1 行に詰めたファイルでは、1 行が何 MB にもなる。
-pub(crate) fn cut(line: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn cut(line: &str) -> Cow<'_, str> {
     match line.char_indices().nth(LINE_CHARS) {
         Some((end, _)) => format!("{}… ({} bytes more)", &line[..end], line.len() - end).into(),
         None => line.into(),

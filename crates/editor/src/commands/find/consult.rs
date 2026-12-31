@@ -16,7 +16,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(NAME, "Go to a line by typing some words in it", TEXT, |c| {
         let at = locate(c.editor.buffer().text(), c.arg(0)).ok_or("No such line")?;
         let mut doc = c.doc();
-        doc.push_mark();
+        doc.leave_mark();
         doc.set_cursor(at.start);
         Ok(())
     })

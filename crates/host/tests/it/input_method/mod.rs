@@ -20,6 +20,10 @@ struct Fake {
 }
 
 impl Engine for Fake {
+    fn name(&self) -> &'static str {
+        "Fake"
+    }
+
     fn send(&mut self, key: &str) -> io::Result<Reply> {
         self.sent.borrow_mut().push(key.into());
         let mut committed = String::new();

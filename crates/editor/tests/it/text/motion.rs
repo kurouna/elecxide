@@ -157,3 +157,24 @@ fn the_other_pane_scrolls_without_being_chosen() {
     h.keys("C-M-V");
     assert_eq!(tops(&h), before);
 }
+
+/// 選んでいる途中で飛ぶと、選択が伸びる。始まりは動かない。
+#[test]
+fn a_jump_extends_the_selection() {
+    for keys in ["M-g g 3 Enter", "M-g c 7 Enter", "M->", "M-s l t h r e e Enter", "C-x r j a"] {
+        let mut h = Harness::new("one\ntwo\n|three");
+        h.keys("C-x r Space a M-< C-f C-Space").keys(keys);
+        assert!(h.state().starts_with("o¦ne\nt"), "{keys}: {}", h.state());
+    }
+}
+
+/// 飛んだ先の前後が見える。
+#[test]
+fn going_to_a_line_puts_it_in_the_middle() {
+    let mut h = Harness::new(&format!("|{}", "x\n".repeat(200)));
+    h.keys("M-g g 1 0 0 Enter");
+    let window = h.frame().windows.remove(0);
+    let row = window.rows.iter().position(|row| row.line == 99).expect("shown");
+    let rows = window.rows.len();
+    assert!((rows / 2 - 2..rows / 2 + 2).contains(&row), "{row} / {rows}");
+}

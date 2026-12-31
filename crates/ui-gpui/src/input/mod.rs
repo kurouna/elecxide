@@ -2,5 +2,5 @@
 
 mod ime;
 pub mod keys;
-pub(crate) mod mouse;
+pub mod mouse;
 pub mod wheel;

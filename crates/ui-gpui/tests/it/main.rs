@@ -6,7 +6,9 @@ mod keys;
 // macOS は、主スレッドでしか書体を作れない。試験はほかのスレッドで走る
 #[cfg(not(target_os = "macos"))]
 mod measure;
+mod mouse;
 mod places;
+mod popup;
 mod rasters;
 mod shrink;
 mod speech;

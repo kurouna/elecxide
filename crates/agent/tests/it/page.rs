@@ -2,6 +2,7 @@ use agent::{
     Change, Choice, Event, Place, Press, Rest, Speaker, State, Step, StepState, Talk, ToolChange,
     ToolContent, ToolKind, ToolState,
 };
+use constants::agent::{LINE_CHARS, OPEN_LINES};
 use style::Face;
 
 use crate::{agent_says, question, root, sheet, tool};
@@ -107,12 +108,15 @@ fn a_tool_shows_its_state_kind_and_places() {
 #[test]
 fn a_question_shows_everything_it_is_about() {
     let mut talk = talk();
-    let mut change = edit(Some("a"), &"b\n".repeat(100));
+    // 答えた後なら省く長さ
+    let (long, tail) = ("c".repeat(LINE_CHARS + 1) + "end", "the last line");
+    let mut change = edit(Some("a"), &format!("{}{long}\n{tail}\n", "b\n".repeat(OPEN_LINES)));
     change.command = Some("rm -rf x\nls".into());
     talk.asked("go".into());
     talk.take(Event::Asked(question(3, change)));
     let shown = sheet(&talk);
-    assert!(shown.text.contains("rm -rf x\nls") && !shown.text.contains("more lines"), "{}", shown.text);
+    assert!(shown.text.contains("rm -rf x\nls") && !shown.text.contains(" more"), "{}", shown.text);
+    assert!(shown.text.contains(&long) && shown.text.contains(tail));
     assert!(
         shown.text.contains("Allow this?  [Allow]    [Reject]")
             && shown.text.ends_with("Waiting for your answer")

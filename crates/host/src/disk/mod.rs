@@ -3,6 +3,7 @@
 pub mod codec;
 pub mod files;
 pub mod folders;
+mod ignored;
 pub mod local;
 pub mod search;
 pub(crate) mod store;

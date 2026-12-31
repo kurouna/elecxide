@@ -27,6 +27,9 @@ pub struct Reply {
 
 /// 変換エンジン。キーの名前は mozc_emacs_helper のもの (`space`、`enter`、印字できる文字は番号)。
 pub trait Engine {
+    /// 知らせに出す名前。
+    fn name(&self) -> &'static str;
+
     fn send(&mut self, key: &str) -> io::Result<Reply>;
 
     /// `text` の読みを変換し直す。できないエンジンなら `None`。
@@ -46,6 +49,10 @@ pub trait Engine {
 }
 
 impl<E: Engine + ?Sized> Engine for Box<E> {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+
     fn send(&mut self, key: &str) -> io::Result<Reply> {
         (**self).send(key)
     }
@@ -81,12 +88,12 @@ pub struct Redone {
     /// 編集器へ渡すもの。断ったときも、その前に確定した文字がある。
     pub inputs: Vec<Input>,
     /// できなかったわけ。
-    pub refusal: Option<&'static str>,
+    pub refusal: Option<String>,
 }
 
 impl Redone {
     /// 変換中の文字は無いと伝える。
-    fn refused(mut inputs: Vec<Input>, why: &'static str) -> Self {
+    fn refused(mut inputs: Vec<Input>, why: String) -> Self {
         inputs.push(Input::Preedit(Preedit::default()));
         Self { inputs, refusal: Some(why) }
     }
@@ -137,13 +144,13 @@ impl<E: Engine> Composer<E> {
 
     /// 本文の `text` を変換し直し始める。
     pub fn reconvert(&mut self, text: &str) -> io::Result<Redone> {
-        let mut inputs = self.commit()?;
+        let (name, mut inputs) = (self.engine.name(), self.commit()?);
         self.committed = None;
         let Some(mut reply) = self.engine.reconvert(text)? else {
-            return Ok(Redone::refused(inputs, "This Mozc helper cannot convert text again"));
+            return Ok(Redone::refused(inputs, format!("This {name} cannot convert text again")));
         };
         if reply.preedit.text.is_empty() {
-            return Ok(Redone::refused(inputs, "Mozc cannot convert this text again"));
+            return Ok(Redone::refused(inputs, format!("{name} cannot convert this text again")));
         }
         // 読みから変換し直すので、先頭の候補は元の表記と限らない。元の表記を選んでおく
         let steps = steps_to(&reply.preedit, text);
@@ -157,12 +164,13 @@ impl<E: Engine> Composer<E> {
 
     /// 確定したばかりの `text` を、変換中に戻す。
     pub fn undo_commit(&mut self, text: &str) -> io::Result<Redone> {
-        let nothing = || Redone::refused(Vec::new(), "Mozc has nothing to take back");
+        let name = self.engine.name();
+        let nothing = || Redone::refused(Vec::new(), format!("{name} has nothing to take back"));
         if self.is_composing || self.committed.take().is_none_or(|last| last != text) {
             return Ok(nothing());
         }
         let Some(reply) = self.engine.undo()? else {
-            return Ok(Redone::refused(Vec::new(), "This Mozc helper cannot take back a conversion"));
+            return Ok(Redone::refused(Vec::new(), format!("This {name} cannot take back a conversion")));
         };
         if reply.preedit.text.is_empty() {
             return Ok(nothing());

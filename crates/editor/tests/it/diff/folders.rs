@@ -48,6 +48,20 @@ fn same_files_can_be_hidden() {
     assert_eq!(files(&h).len(), 5);
 }
 
+/// 片側だけを替えて比べ直しても、比べるために開いたものは、終わりに閉じる。
+#[test]
+fn a_side_used_again_is_closed_at_the_end() {
+    let mut h = Harness::new("|test");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.write(name, name);
+    }
+    h.execute("diff", &[&path("a.txt"), &path("b.txt")]);
+    h.execute("diff", &[&path("a.txt"), &path("c.txt")]);
+    h.keys("q");
+    let left: Vec<_> = h.editor.buffers().filter(|(_, b)| b.name.len() == 5).map(|(_, b)| &b.name).collect();
+    assert_eq!(left, [""; 0]);
+}
+
 #[test]
 fn a_file_is_opened_and_left() {
     let mut h = listed();

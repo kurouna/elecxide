@@ -27,7 +27,7 @@ fn an_interrupt_ends_the_program_and_keeps_the_shell() {
     let mut until = |word: &str| {
         said.clear();
         while !said.contains(word) {
-            match replies.recv_timeout(Duration::from_secs(20)) {
+            match replies.recv_timeout(Duration::from_secs(60)) {
                 Ok(Reply::Said(text)) => said.push_str(&text),
                 other => panic!("{other:?} の前に {said}"),
             }

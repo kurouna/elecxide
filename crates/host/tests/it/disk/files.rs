@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
-use host::files::{create, list, load, rename, save};
+use host::files::{create, list, load, rename, replace, save};
 use text::LineEnding;
 
 use super::unlisted;
@@ -30,6 +30,23 @@ fn saving_and_loading() {
     assert_eq!((loaded.content.as_str(), loaded.stamp), ("a\r\nb\r\n\r\nc", saved.stamp));
     assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1, "一時ファイルが残らない");
     assert_eq!(load(dir.path()).err(), Some(OpenError::IsDirectory));
+}
+
+/// 途中で元のファイルが無くなったら、一時ファイルが残っている唯一の写し。
+#[test]
+fn the_only_copy_left_is_not_removed() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "old").expect("write");
+    let old = fs::metadata(&path).expect("metadata");
+    let refuse = || Err(std::io::Error::other("refused"));
+    replace(&path, b"new", Some(&old), |_, _| refuse()).expect_err("refused");
+    assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1, "元があれば、一時ファイルは要らない");
+    let lose = |_: &Path, target: &Path| fs::remove_file(target).and_then(|()| refuse());
+    let error = replace(&path, b"new", Some(&old), lose).expect_err("refused").to_string();
+    let left = fs::read_dir(dir.path()).expect("dir").next().expect("a copy").expect("entry").path();
+    assert_eq!(fs::read(&left).expect("read"), b"new");
+    assert!(error.contains(&left.display().to_string()), "{error}");
 }
 
 #[test]

@@ -168,7 +168,9 @@ pub(crate) fn is_visible(rows: &Rows<'_>, view: &View, at: usize) -> bool {
 
 /// カーソルが見えるようにスクロールする。少し外れたら必要なだけ、1 画面より遠ければ中央に。
 /// 変換中の文字や絵で段が伸びていれば、その下の端も見せる。
-pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View) {
+///
+/// `taken` は、カーソルの段の右の端で、ほかのものが使っている幅。
+pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32) {
     let page = f64::from(rows.screen.rows);
     let room = (page - 1. - rows.tail(view.cursor) as f64).max(0.);
     let limit = page.ceil() as usize + 1;
@@ -192,7 +194,7 @@ pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View) {
         view.scroll_x = 0.;
         return;
     }
-    let width = rows.screen.width;
+    let width = (rows.screen.width - taken).max(1.);
     let x = cursor_x(rows, view.cursor);
     let margin = width * HORIZONTAL_SCROLL_MARGIN;
     let limit = (width - margin / 2.).max(1.);

@@ -306,6 +306,10 @@ fn an_untrusted_repository_does_not_reach_elsewhere() {
         ("config", "[CORE] WorkTree=\"\\\\\\\\host\\\\share\"\n"),
         ("config", "[include]\n\tpath = other\n"),
         ("config", "[includeIf \"gitdir:**\"]\n\tpath = other\n"),
+        ("config", "[core]\n\texcludesfile = //host/share\n"),
+        ("config", "[core]\n\tattributesFile = //host/share\n"),
+        ("config", "[mailmap]\n\tfile = //host/share\n"),
+        ("config", "[diff]\n\torderFile = //host/share\n"),
         ("commondir", "//host/share\n"),
         ("objects/info/alternates", "//host/share\n"),
         ("objects/info/alternates", "\"\\057\\057host\"\n"),
@@ -317,10 +321,6 @@ fn an_untrusted_repository_does_not_reach_elsewhere() {
         assert_eq!(run(dir.path(), false, Operation::Status), refused, "{content}");
         assert_eq!(run(dir.path(), false, Operation::Log { count: 1 }), refused, "{content}");
     }
-    let dir = repository();
-    write(dir.path(), "config", "[core]\n\texcludesfile = //host/share\n");
-    let reason = run(dir.path(), false, Operation::Status).expect_err("refused");
-    assert_eq!(reason, "Not trusted: its settings can run commands (core.excludesfile)");
 }
 
 /// 中身を借りているだけの保管庫と、別に作った作業ツリーは見られる。

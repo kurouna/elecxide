@@ -470,6 +470,18 @@
     "Backspace": "scroll-down-command",
     "q": "quit-window"
   },
+  "about": {
+    "Enter": "preview-follow-link",
+    "Tab": "preview-next-link",
+    "S-Tab": "preview-previous-link",
+    "n": "next-line",
+    "p": "previous-line",
+    "j": "next-line",
+    "k": "previous-line",
+    "Space": "scroll-up-command",
+    "Backspace": "scroll-down-command",
+    "q": "quit-window"
+  },
   "preview": {
     "Enter": "preview-follow-link",
     "Tab": "preview-next-link",

@@ -145,7 +145,7 @@ fn jump(c: &mut Context<'_>) -> CommandResult {
         Register::Point { buffer, at } => {
             c.editor.show_buffer(buffer);
             let mut doc = c.doc();
-            doc.push_mark();
+            doc.leave_mark();
             doc.set_cursor(at.at());
         }
         Register::Windows(configuration) => c.editor.restore_windows(configuration),

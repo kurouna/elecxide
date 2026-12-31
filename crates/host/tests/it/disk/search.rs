@@ -119,6 +119,52 @@ fn ignored_files_are_left_out() {
     assert_eq!(root(&dir.path().join("src")), dir.path());
 }
 
+/// 近くに書いたものほど強い。`!` は、上で除いたものを戻す。
+#[test]
+fn nearer_rules_win() {
+    let dir = tree(&[
+        (".git/info/exclude", b"*.tmp\n"),
+        (".gitignore", b"\xEF\xBB\xBF*.log\nlogs/\n!keep.tmp\n"),
+        ("a/.gitignore", b"!b.log\n/top.txt\n"),
+        ("a/b.log", b"x"),
+        ("a/c.log", b"x"),
+        ("a/top.txt", b"x"),
+        ("a/d/top.txt", b"x"),
+        ("a/logs/x.txt", b"x"),
+        ("a/.ignore", b"!c.log\n"),
+        ("keep.tmp", b"x"),
+        ("lost.tmp", b"x"),
+    ]);
+    let all = [".gitignore", "a/.gitignore", "a/.ignore", "a/b.log", "a/c.log", "a/d/top.txt", "keep.tmp"];
+    assert_eq!(listed(dir.path()), all);
+    // 途中のフォルダから始めても同じ
+    assert_eq!(listed(&dir.path().join("a").join("d")), ["top.txt"]);
+    let inner = [".gitignore", ".ignore", "b.log", "c.log", "d/top.txt"];
+    assert_eq!(listed(&dir.path().join("a")), inner);
+}
+
+/// 作業ツリーでなければ、`.gitignore` は使わない。
+#[test]
+fn git_rules_need_a_repository() {
+    let dir = tree(&[(".gitignore", b"a\n"), (".ignore", b"b\n"), ("a", b""), ("b", b"")]);
+    if root(dir.path()) == dir.path() {
+        assert_eq!(listed(dir.path()), [".gitignore", ".ignore", "a"]);
+    }
+}
+
+/// リンクの先は、触るだけで相手に名乗ることがある。
+#[test]
+fn rules_behind_a_link_are_not_read() {
+    for name in [".gitignore", ".ignore"] {
+        let dir = tree(&[(".git/config", b""), ("a.txt", b"")]);
+        let far = tree(&[("rules", b"a.txt\n")]);
+        if !crate::link_file(&dir.path().join(name), &far.path().join("rules")) {
+            return;
+        }
+        assert_eq!(listed(dir.path()), ["a.txt"], "{name}");
+    }
+}
+
 #[test]
 fn without_a_repository_the_folder_is_the_root() {
     let dir = tree(&[("a/b.txt", b"")]);

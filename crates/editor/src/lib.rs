@@ -18,9 +18,10 @@ mod window;
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY, linked_file};
 pub use display::arrange::{Arrangement, Cell};
+pub use display::fold::{CUT, fit};
 pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
-    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame,
+    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame, tail_room,
 };
 pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
 pub use display::place::Block;
@@ -29,8 +30,8 @@ pub use environment::Environment;
 pub use event::{
     Action, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison, GrepQuery,
     Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome,
-    Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile,
-    SearchEnd, SearchSummary, Sizes, Store, Symbol, Task,
+    Pick, Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest,
+    SavedFile, SearchEnd, SearchSummary, Sizes, Store, Symbol, Task,
 };
 pub use extension::Edits;
 pub use input::keys::keymap::{Keymap, Keymaps, Lookup};

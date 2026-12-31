@@ -1,5 +1,6 @@
 //! コマンド。分野ごとのモジュールが表 `COMMANDS` を持ち、`Catalog` が束ねる。
 
+mod about;
 mod agent;
 mod answer;
 mod calc;
@@ -82,6 +83,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     shell::COMMANDS,
     translation::COMMANDS,
     &[
+        about::COMMANDS,
         expansion::COMMANDS,
         font::COMMANDS,
         macros::COMMANDS,
@@ -139,6 +141,7 @@ impl Features {
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
         self.previews.forget(id);
+        self.panels.forget(id);
         self.release(id);
     }
 
@@ -161,6 +164,7 @@ pub const LAYERS: &[Layer] = &[
     Layer::SEARCH,
     Layer::REPLACE,
     Layer::JUMP,
+    about::LAYER,
     agent::COMPOSER_LAYER,
     agent::TALK_LAYER,
     apropos::LAYER,

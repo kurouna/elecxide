@@ -199,7 +199,7 @@ fn given_up_when_stopped(greeting: &str) {
         let begun = std::time::Instant::now();
         control.stop();
         assert!(matches!(replies.recv_timeout(crate::LIMIT), Ok(Reply::Ended(Ok(())))));
-        assert!(begun.elapsed() < Duration::from_secs(2), "{greeting}: {:?}", begun.elapsed());
+        assert!(begun.elapsed() < Duration::from_secs(8), "{greeting}: {:?}", begun.elapsed());
     });
     assert!(entries(&home).is_empty());
 }

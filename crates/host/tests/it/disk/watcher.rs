@@ -2,7 +2,7 @@ use std::fs;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use constants::files::WATCH_QUIET;
+use constants::files::{WATCH_QUIET, WATCH_RETRY};
 use host::watcher::{Watcher, changed_paths};
 
 /// 何も届かないことを確かめる長さ。まとめる時間より長い。
@@ -70,6 +70,34 @@ fn watched_folders_can_still_be_renamed() {
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+}
+
+/// `git checkout` は、フォルダを消して作り直すことがある。まだ無かったフォルダも、できれば見張る。
+#[test]
+fn a_folder_made_again_is_watched_again() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (inner, late) = (dir.path().join("inner"), dir.path().join("late"));
+    fs::create_dir(&inner).expect("dir");
+    let (watcher, told) = start();
+    watcher.watch(vec![inner.clone(), late.clone()]);
+    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
+    while told.recv_timeout(QUIET).is_ok() {}
+    fs::remove_dir(&inner).expect("remove");
+    // 消えかけの名前では、しばらく作れない
+    platform::patiently(|| fs::create_dir(&inner)).expect("made again");
+    fs::create_dir(&late).expect("dir");
+    for dir in [inner, late] {
+        // 見張り直せたかは外から見えないので、届くまで書く
+        let start = Instant::now();
+        for n in 0.. {
+            while told.recv_timeout(WATCH_RETRY * 2).is_ok() {}
+            fs::write(dir.join("a.txt"), n.to_string()).expect("write");
+            if told.recv_timeout(WATCH_RETRY).is_ok() {
+                break;
+            }
+            assert!(start.elapsed() < crate::LIMIT, "{}", dir.display());
+        }
+    }
 }
 
 #[test]

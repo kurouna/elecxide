@@ -1,6 +1,6 @@
 //! 終えたときの状態に戻す。
 
-use editor::{Axis, Content, Effect, HostEvent, Input, Layout, Store, Task, Weight};
+use editor::{Axis, Content, Effect, HostEvent, Input, Layout, OpenError, Reply, Store, Task, Weight};
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use settings::Settings;
@@ -111,6 +111,34 @@ fn a_file_that_is_gone_is_dropped() {
     assert_eq!(tabs(&h), [("a.txt".to_owned(), false)]);
     assert!(h.message().ends_with("gone.txt is no longer on disk"));
     assert!(!h.editor.is_opening());
+}
+
+/// つながっていなかっただけのファイルは次も試すが、開けたら、ほかと同じ扱いに戻る。
+#[test]
+fn a_file_reached_later_is_forgotten_when_closed() {
+    let mut h = Harness::default();
+    h.write("a.txt", "a");
+    h.write("b.txt", "b");
+    let layout = json!({ "file": full("a.txt") });
+    h.hold = true;
+    start(&mut h, &json!({ "files": [full("a.txt"), full("b.txt")], "layout": layout }));
+    let away = |effect| match effect {
+        Effect::Start(request, Task::Load { .. }) => HostEvent::Reply {
+            request,
+            reply: Reply::Loaded(Err(OpenError::Other("away".into()))),
+            done: true,
+        },
+        other => panic!("{other:?}"),
+    };
+    let replies: Vec<_> = std::mem::take(&mut h.held).into_iter().map(away).collect();
+    replies.into_iter().for_each(|reply| _ = h.send(Input::Host(reply)));
+    h.reply();
+    let files = |h: &mut Harness| quit(h).expect("kept")["files"].clone();
+    assert_eq!(files(&mut h), json!([full("b.txt"), full("a.txt")]));
+    h.keys("C-x C-f").type_text("a.txt").keys("Enter");
+    assert_eq!(h.text(), "a");
+    h.keys("C-x k Enter");
+    assert_eq!(files(&mut h), json!([full("b.txt")]));
 }
 
 #[test]

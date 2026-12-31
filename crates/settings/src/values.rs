@@ -61,6 +61,8 @@ pub struct Settings {
     pub line_wrapping: bool,
     pub highlight_line: bool,
     pub show_paren: bool,
+    /// ファイルを指定せずに起動したとき、案内を見せる。
+    pub show_startup_screen: bool,
     /// 本文の上に、開いているファイルのタブを出す。
     pub show_file_tabs: bool,
     /// 書き換えたファイルを、間をおいて保存する。
@@ -156,6 +158,7 @@ impl Default for Settings {
             line_wrapping: false,
             highlight_line: false,
             show_paren: true,
+            show_startup_screen: true,
             show_file_tabs: false,
             auto_save: true,
             auto_save_interval: AUTO_SAVE_MINUTES,

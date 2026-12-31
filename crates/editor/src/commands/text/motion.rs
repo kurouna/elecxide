@@ -173,9 +173,7 @@ fn indentation(c: &mut Context<'_>) -> CommandResult {
 fn edge(c: &mut Context<'_>, start: bool) -> CommandResult {
     let tenths = c.prefix.map(|p| if let Prefix::Number(n) = p { n.clamp(0, 10) as usize } else { 0 });
     let mut doc = c.doc();
-    if !doc.view.is_mark_active() {
-        doc.push_mark();
-    }
+    doc.leave_mark();
     let text = doc.text();
     let at = match tenths {
         Some(n) if n > 0 => {
@@ -220,6 +218,12 @@ fn other(c: &mut Context<'_>, direction: i64) -> CommandResult {
 /// 数を打たなければ中央、0 以上は上から数えた段、負は下から。
 fn recenter(c: &mut Context<'_>) -> CommandResult {
     let n = c.prefix.and_then(Prefix::typed);
+    place_cursor(c, n);
+    Ok(())
+}
+
+/// カーソルを画面の `n` 段目に見せる。
+fn place_cursor(c: &mut Context<'_>, n: Option<i64>) {
     c.on_screen(|rows, view| {
         let last = (rows.screen.rows as i64 - 1).max(0);
         let row = match n {
@@ -230,16 +234,16 @@ fn recenter(c: &mut Context<'_>) -> CommandResult {
         let cursor = rows.anchor(&rows.row_at(view.cursor));
         view.top = display::clamp(rows, rows.step(&cursor, -row as f64));
     });
-    Ok(())
 }
 
 fn goto_line(c: &mut Context<'_>) -> CommandResult {
     let n = prompt::number(c.arg(0))?;
     let mut doc = c.doc();
-    doc.push_mark();
+    doc.leave_mark();
     let line = usize::try_from(n.saturating_sub(1)).unwrap_or(0).min(doc.text().line_count() - 1);
     let at = doc.text().line_start(line);
     doc.set_cursor(at);
+    place_cursor(c, None);
     Ok(())
 }
 
@@ -247,7 +251,7 @@ fn goto_line(c: &mut Context<'_>) -> CommandResult {
 fn goto_char(c: &mut Context<'_>) -> CommandResult {
     let mut left = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
     let mut doc = c.doc();
-    doc.push_mark();
+    doc.leave_mark();
     let mut at = 0;
     for chunk in doc.text().chunks(0..doc.len()) {
         match chunk.char_indices().nth(left) {

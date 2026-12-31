@@ -3,7 +3,7 @@
 use agent::{Event, Order as Wish};
 use editor::{Bottom, Effect, HostEvent, Input};
 use serde_json::json;
-use testkit::{Harness, root};
+use testkit::{Harness, SIZES, root};
 
 use super::{TOGGLE, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
 
@@ -40,6 +40,27 @@ fn a_folder_is_asked_about_once() {
     end(&mut h, Err("x".into()));
     h.command("agent-new-conversation");
     assert_eq!((h.editor.prompt(), started(&h).len()), (None, 2));
+}
+
+/// 何を許すのかは、狭くても終わりまで読める。
+#[test]
+fn what_is_asked_can_be_read_in_a_narrow_window() {
+    let mut h = Harness::default();
+    h.open("a.rs", "|");
+    let shown = |h: &Harness| {
+        let Bottom::Prompt { popup, .. } = h.frame().bottom else { panic!("no question") };
+        assert!(!popup.is_choice);
+        popup.items
+    };
+    h.command(TOGGLE);
+    let whole = shown(&h);
+    let _ = h.send(Input::Resize { width: 16., height: 24., line_height: 1., sizes: SIZES });
+    let narrow = shown(&h);
+    assert!(narrow.len() > 2 && narrow.iter().all(|row| row.chars().count() <= 14), "{narrow:?}");
+    assert_eq!(narrow.concat(), whole.concat());
+    let _ = h.send(Input::Resize { width: 16., height: 5., line_height: 1., sizes: SIZES });
+    let cut = shown(&h);
+    assert_eq!((cut.len(), cut.last().map(String::as_str)), (4, Some("…")), "入りきらなければ、そう分かる");
 }
 
 /// 隠しても、話も書きかけの依頼も残り、仕事は続く。

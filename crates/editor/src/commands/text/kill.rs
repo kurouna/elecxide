@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use constants::display::SUMMARY_CHARS;
 use constants::editing::MAX_YANK_REPEAT;
 use text::{Direction, Pattern, shorten};
@@ -82,7 +84,7 @@ pub(in crate::commands) fn summary(text: &str) -> String {
 /// 引数なしは行末まで (行末なら改行を)、0 は行頭まで、`n` は `n` 行、負は後ろ向き。
 ///
 /// `visual-line-mode` の引数なしは段の終わりまで。
-fn kill_line(c: &mut Context<'_>) -> CommandResult {
+fn rest_of_line(c: &mut Context<'_>) -> Result<(Range<usize>, KillSide), String> {
     let n = c.number();
     if n.is_none() && c.doc().buffer.visual_line {
         let row = c.on_screen(|rows, view| {
@@ -90,8 +92,7 @@ fn kill_line(c: &mut Context<'_>) -> CommandResult {
             row.wraps().then(|| view.cursor..rows.next_start(&row))
         });
         if let Some(range) = row {
-            c.kill(range, KillSide::After);
-            return Ok(());
+            return Ok((range, KillSide::After));
         }
     }
     let doc = c.doc();
@@ -113,7 +114,12 @@ fn kill_line(c: &mut Context<'_>) -> CommandResult {
     if target == at {
         return Err(if side == KillSide::After { "End of buffer" } else { "Beginning of buffer" }.into());
     }
-    c.kill(at.min(target)..at.max(target), side);
+    Ok((at.min(target)..at.max(target), side))
+}
+
+fn kill_line(c: &mut Context<'_>) -> CommandResult {
+    let (range, side) = rest_of_line(c)?;
+    c.kill(range, side);
     Ok(())
 }
 
@@ -159,10 +165,10 @@ fn copy_region(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
+/// `kill-line` で消えるものを、消さずに写す。
 fn copy_line(c: &mut Context<'_>) -> CommandResult {
-    let doc = c.doc();
-    let range = doc.cursor()..doc.cursor_line().end;
-    c.save_kill(range, KillSide::After);
+    let (range, side) = rest_of_line(c)?;
+    c.save_kill(range, side);
     c.echo("Copied to kill ring");
     Ok(())
 }

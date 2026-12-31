@@ -10,7 +10,7 @@ use constants::editing::PROMPT_HISTORY_MAX;
 use crate::command::{Accepts, Ask, Candidate, CommandResult, CommandSpec, Prefix, Source};
 use crate::editor::Editor;
 use crate::environment::paths;
-use crate::event::{Input, Reply, Request, Task};
+use crate::event::{Input, Pick, Reply, Request, Task};
 use crate::input::keys::{Chord, Key};
 use crate::input::mode::Mode;
 use crate::input::prompt::minibuffer::{Listing, Minibuffer};
@@ -103,6 +103,15 @@ impl Editor {
         }
     }
 
+    /// マクロが、候補のそろうのを待っている。そろう前に選ぶと、記録したときと違うものになる。
+    pub(crate) fn is_macro_choosing(&self) -> bool {
+        let Some(mb) = self.mode.prompt().filter(|_| self.keyboard.is_running_macro()) else { return false };
+        [mb.task, mb.listing.as_ref().map(|l| l.request)]
+            .into_iter()
+            .flatten()
+            .any(|job| self.is_running(job))
+    }
+
     /// 閉じて、尋ねる前の状態に戻す。
     pub(crate) fn close_minibuffer(&mut self) -> Option<Minibuffer> {
         self.show_origin();
@@ -113,6 +122,13 @@ impl Editor {
         self.keyboard.last_command = mb.previous;
         self.keyboard.macros.resume_sequence(mb.recorded_at);
         Some(mb)
+    }
+
+    /// 答えずに閉じる。尋ねていたコマンドにも、答えが無かったことを伝える。
+    pub(crate) fn abort_minibuffer(&mut self) {
+        if let Some(asked) = self.close_minibuffer() {
+            (asked.command.aborted)(self);
+        }
     }
 
     /// 候補を見せるために変えたものを、元に戻す。
@@ -146,6 +162,28 @@ impl Editor {
         }
         preview(self, &value);
         self.display.reveal = true;
+    }
+
+    /// 候補をマウスで選ぶ。
+    pub(crate) fn pick(&mut self, pick: Pick, host: &mut dyn Host) {
+        if self.keyboard.macros.is_recording() || self.keyboard.is_running_macro() {
+            // 番号で残しても、次に打つときの候補が同じとは限らない
+            if !matches!(pick, Pick::Point(_)) {
+                self.notice("Choose with the keys while recording a macro");
+            }
+            return;
+        }
+        self.keyboard.cancel();
+        let Some(mb) = self.mode.prompt_mut() else { return };
+        match pick {
+            Pick::Turn(direction) => mb.turn(direction),
+            Pick::Point(at) | Pick::Accept(at) if at < mb.candidates.len() => mb.selected = Some(at),
+            // 見えている間に、候補が減った
+            Pick::Point(_) | Pick::Accept(_) => return,
+        }
+        if let Pick::Accept(_) = pick {
+            self.accept(host);
+        }
     }
 
     /// 打ち込んだ内容で確定する。受け付けられなければ、理由を出して開いたままにする。
@@ -194,7 +232,13 @@ impl Editor {
         let Some(mb) = self.mode.prompt() else { return };
         let value = match value.and_then(|v| (mb.spec().check)(&self.asking(mb), v)) {
             Ok(value) => value,
-            Err(reason) => return self.notice(reason),
+            Err(reason) => {
+                // 残りの打鍵は、受け付けられた後のもの。開いたままの問いに打ち込まない
+                if self.keyboard.is_running_macro() {
+                    self.fail(reason.clone());
+                }
+                return self.notice(reason);
+            }
         };
         let Some(mb) = self.close_minibuffer() else { return };
         let kind = mb.spec().source.history();
@@ -213,10 +257,19 @@ impl Editor {
         let next = match (mb.history_at, older) {
             (None, true) => 0,
             (Some(at), true) => at + 1,
-            (None | Some(0), false) => return Err("End of history; no next item".into()),
+            (None, false) => return Err("End of history; no next item".into()),
+            (Some(0), false) => {
+                mb.history_at = None;
+                let unsent = std::mem::take(&mut mb.unsent);
+                mb.set_input(&unsent);
+                return Ok(());
+            }
             (Some(at), false) => at - 1,
         };
         let item = self.prompts.get(kind, next).ok_or("Beginning of history; no preceding item")?;
+        if mb.history_at.is_none() {
+            mb.unsent = mb.input();
+        }
         mb.set_input(item);
         mb.history_at = Some(next);
         Ok(())

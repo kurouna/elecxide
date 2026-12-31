@@ -48,25 +48,29 @@ pub(in crate::commands) fn start(c: &mut Context<'_>, query: &str) -> CommandRes
 }
 
 /// 見えている一致。1 文字ならすべて、2 文字以上なら語の先頭だけ。
+///
+/// 画面の字ではなく、本文を探す。変換中の文字や薄く見せている続きは本文に無く、位置もずれる。
 fn places(c: &mut Context<'_>, query: &str) -> Vec<Place> {
     let pattern = Pattern::literal(&query.to_lowercase(), false);
     let is_word = query.chars().nth(1).is_some();
     let mut places = Vec::new();
-    for window in c.editor.frame(c.host).windows {
-        let Some(id) = c.editor.windows.view(window.id).map(|v| v.buffer) else { continue };
+    for window in c.editor.windows.ids() {
+        let ranges = c.editor.with_rows(window, c.host, |rows, view| {
+            let top = Some(rows.top(&view.top));
+            let count = (view.top.hidden + f64::from(rows.screen.rows)).ceil() as usize;
+            let all = std::iter::successors(top, |row| rows.next(row)).take(count);
+            all.filter(|row| row.is_text()).map(|row| rows.shown_text(&row, view.cursor)).collect::<Vec<_>>()
+        });
+        let Some(id) = c.editor.windows.view(window).map(|v| v.buffer) else { continue };
         let Some(buffer) = c.editor.buffers.get_mut(id) else { continue };
-        let mut found = Vec::new();
-        for row in &window.rows {
-            let start = buffer.text().line_start(row.line) + row.start;
-            let matches = pattern.matches_in(&row.text).map(|m| start + m.start);
-            found.extend(matches.filter(|at| !is_word || buffer.text().word_range_at(*at).start == *at));
-        }
-        found.truncate(JUMP_MAX_PLACES);
-        places.extend(found.into_iter().map(|at| Place {
-            window: window.id,
-            buffer: id,
-            at: buffer.marker(at),
-        }));
+        let text = buffer.text();
+        let found = ranges.iter().flatten().flat_map(|range| {
+            // 前の段から続く一致は、前の段で見つけてある
+            let starts = pattern.matches_across(text, range.clone()).into_iter().map(|m| m.start);
+            starts.filter(|at| range.contains(at) && (!is_word || text.word_range_at(*at).start == *at))
+        });
+        let found: Vec<_> = found.take(JUMP_MAX_PLACES).collect();
+        places.extend(found.into_iter().map(|at| Place { window, buffer: id, at: buffer.marker(at) }));
     }
     places
 }
@@ -83,10 +87,7 @@ impl crate::editor::Editor {
         self.remember_point();
         self.windows.select(place.window);
         let mut doc = self.doc();
-        // 選択の途中なら、選択を伸ばす
-        if !doc.view.is_mark_active() {
-            doc.push_mark();
-        }
+        doc.leave_mark();
         doc.set_cursor(place.at.at());
     }
 }

@@ -1,66 +1,140 @@
 //! マウスを、編集器の入力に直す。
 
-use editor::{Action, Axis, Border, BufferId, Input, Rect, WindowId};
+use editor::{Action, Axis, Border, Bottom, BufferId, Frame, Input, Pick, Rect, TextMeasure, WindowId};
 use gpui::{
     Context, CursorStyle, ExternalPaths, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ScrollDelta, ScrollEvent, TouchPhase, Window,
 };
 
-use crate::layout::geometry::{Hit, Pointer, contains};
+use crate::input::wheel::tab_shift;
+use crate::layout::geometry::{Geometry, Hit, Pointer, contains};
 use crate::view::EditorView;
 
 /// ボタンを押したまま動かしているもの。
-#[derive(Clone)]
-pub(crate) enum Drag {
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drag {
     Select(WindowId),
     Thumb { window: WindowId, grab: f32 },
     Border(Border),
     Tab(BufferId),
 }
 
+/// 押したときの、ボタンのほかの様子。
+#[derive(Clone, Copy, Debug)]
+pub struct Press {
+    pub button: MouseButton,
+    pub x: f32,
+    pub y: f32,
+    pub clicks: usize,
+    pub has_shift: bool,
+}
+
+impl Press {
+    /// `hit` を押したら、つかむものと、編集器に渡すもの。
+    pub fn on(self, hit: Hit) -> (Option<Drag>, Option<Input>) {
+        let Self { x, y, clicks, .. } = self;
+        let act = |window, action| (None, Some(Input::Press { window, action }));
+        match (self.button, hit) {
+            (MouseButton::Left, Hit::Text(id)) => {
+                let click = Input::Click { window: id, x, y, extend: self.has_shift, clicks };
+                (Some(Drag::Select(id)), Some(click))
+            }
+            (MouseButton::Left, Hit::Thumb { window, grab }) => (Some(Drag::Thumb { window, grab }), None),
+            (MouseButton::Left, Hit::Border(border)) if clicks == 2 => {
+                (None, Some(Input::ResetBorder { border: border.id }))
+            }
+            (MouseButton::Left, Hit::Border(border)) => (Some(Drag::Border(border)), None),
+            (MouseButton::Left, Hit::Tab(buffer)) => {
+                (Some(Drag::Tab(buffer)), act(None, Action::Show(buffer)).1)
+            }
+            (MouseButton::Left, Hit::CloseTab(buffer))
+            | (MouseButton::Middle, Hit::Tab(buffer) | Hit::CloseTab(buffer)) => {
+                act(None, Action::Close(buffer))
+            }
+            (MouseButton::Left, Hit::Candidate(n)) => (None, Some(Input::Candidate(Pick::Accept(n)))),
+            (MouseButton::Left, Hit::Press { window, action }) => act(Some(window), action),
+            (MouseButton::Right, Hit::Text(id)) => act(Some(id), Action::Command(PASTE)),
+            _ => (None, None),
+        }
+    }
+}
+
+impl Drag {
+    /// 点まで動かしたら、編集器に渡すもの。`is_done` は、ボタンを離したとき。
+    pub fn to(
+        &self,
+        (x, y): (f32, f32),
+        is_done: bool,
+        frame: &Frame,
+        geometry: &Geometry,
+        measure: &dyn TextMeasure,
+    ) -> Option<Input> {
+        Some(match self {
+            Self::Border(border) => {
+                let at = if border.axis == Axis::Row { x } else { y };
+                Input::DragBorder { border: border.id.clone(), at, is_done }
+            }
+            Self::Select(_) if is_done => Input::Release,
+            // 残りは、動かしたときに済んでいる
+            _ if is_done => return None,
+            Self::Select(id) => Input::Drag { window: *id, x, y },
+            Self::Thumb { window, grab } => {
+                let pane = frame.windows.iter().find(|w| w.id == *window)?;
+                Input::ScrollTo { window: *window, progress: geometry.progress(pane, y, *grab) }
+            }
+            Self::Tab(buffer) => {
+                let bar = frame.tabs.as_ref()?;
+                let to = geometry.tab_drop(bar, measure, *buffer, x);
+                bar.tabs.get(to).filter(|t| t.buffer != *buffer)?;
+                Input::MoveTab { buffer: *buffer, to }
+            }
+        })
+    }
+}
+
+/// もう選んである候補か。
+fn is_selected(frame: &Frame, n: usize) -> bool {
+    matches!(&frame.bottom, Bottom::Prompt { popup, .. } if popup.selected.is_some_and(|s| popup.first + s == n))
+}
+
 /// 右のボタンで貼り付ける。
 const PASTE: &str = "yank";
 
 impl EditorView {
+    fn hit(&self, (x, y): (f32, f32)) -> Option<Hit> {
+        self.geometry().hit(&self.frame, &self.metrics, x, y)
+    }
+
     pub(crate) fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         let (x, y) = (e.position.x.into(), e.position.y.into());
-        let Some(hit) = self.geometry().hit(&self.frame, &self.metrics, x, y) else { return };
-        let input = match (e.button, hit) {
-            (MouseButton::Left, Hit::Text(id)) => {
-                self.drag = Some(Drag::Select(id));
-                Input::Click { window: id, x, y, extend: e.modifiers.shift, clicks: e.click_count }
-            }
-            (MouseButton::Left, Hit::Thumb { window: id, grab }) => {
-                self.drag = Some(Drag::Thumb { window: id, grab });
-                return self.drag_to(x, y, false, window, cx);
-            }
-            (MouseButton::Left, Hit::Border(border)) if e.click_count == 2 => {
-                Input::ResetBorder { border: border.id }
-            }
-            (MouseButton::Left, Hit::Border(border)) => return self.drag = Some(Drag::Border(border)),
-            (MouseButton::Left, Hit::Tab(buffer)) => {
-                self.drag = Some(Drag::Tab(buffer));
-                Input::Press { window: None, action: Action::Show(buffer) }
-            }
-            (MouseButton::Left, Hit::CloseTab(buffer))
-            | (MouseButton::Middle, Hit::Tab(buffer) | Hit::CloseTab(buffer)) => {
-                Input::Press { window: None, action: Action::Close(buffer) }
-            }
-            (MouseButton::Left, Hit::Press { window: id, action }) => {
-                Input::Press { window: Some(id), action }
-            }
-            (MouseButton::Right, Hit::Text(id)) => {
-                Input::Press { window: Some(id), action: Action::Command(PASTE) }
-            }
-            _ => return,
-        };
-        let _ = self.input(input, window, cx);
+        let Some(hit) = self.hit((x, y)) else { return };
+        if let (MouseButton::Left, Hit::MoreTabs(by)) = (e.button, &hit) {
+            return self.scroll_tabs(*by, window, cx);
+        }
+        let press = Press { button: e.button, x, y, clicks: e.click_count, has_shift: e.modifiers.shift };
+        let (drag, input) = press.on(hit);
+        let is_thumb = matches!(drag, Some(Drag::Thumb { .. }));
+        self.drag = drag.or(self.drag.take());
+        if let Some(input) = input {
+            let _ = self.input(input, window, cx);
+        } else if is_thumb {
+            // つまみの外を押したら、そこまで動く
+            self.drag_to(x, y, false, window, cx);
+        }
     }
 
     pub(crate) fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let before = (self.pointed_code(), self.is_on_button());
-        self.pointer = (e.position.x.into(), e.position.y.into());
+        let old = std::mem::replace(&mut self.pointer, (e.position.x.into(), e.position.y.into()));
+        // 止まっているポインタの下に一覧が出ただけで選ぶと、打った名前と違うものが確定する
+        if self.pointer != old
+            && self.drag.is_none()
+            && let Some(Hit::Candidate(n)) = self.hit(self.pointer)
+            && !is_selected(&self.frame, n)
+        {
+            let _ = self.input(Input::Candidate(Pick::Point(n)), window, cx);
+        }
         if (self.pointed_code(), self.is_on_button()) != before {
             self.show_layers(window, cx);
             cx.notify();
@@ -75,31 +149,10 @@ impl EditorView {
 
     /// 引いているものを、点まで動かす。`is_done` は、ボタンを離したとき。
     fn drag_to(&mut self, x: f32, y: f32, is_done: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let frame = self.frame.clone();
-        let input = match &self.drag {
-            Some(Drag::Border(border)) => {
-                let at = if border.axis == Axis::Row { x } else { y };
-                Input::DragBorder { border: border.id.clone(), at, is_done }
-            }
-            Some(Drag::Select(_)) if is_done => Input::Release,
-            // 残りは、動かしたときに済んでいる
-            _ if is_done => return,
-            Some(Drag::Select(id)) => Input::Drag { window: *id, x, y },
-            Some(Drag::Thumb { window: id, grab }) => {
-                let Some(pane) = frame.windows.iter().find(|w| w.id == *id) else { return };
-                Input::ScrollTo { window: *id, progress: self.geometry().progress(pane, y, *grab) }
-            }
-            Some(Drag::Tab(buffer)) => {
-                let Some(bar) = &frame.tabs else { return };
-                let to = self.geometry().tab_drop(bar, &self.metrics, *buffer, x);
-                if bar.tabs.get(to).is_none_or(|t| t.buffer == *buffer) {
-                    return;
-                }
-                Input::MoveTab { buffer: *buffer, to }
-            }
-            None => return,
-        };
-        let _ = self.input(input, window, cx);
+        let Some(drag) = &self.drag else { return };
+        if let Some(input) = drag.to((x, y), is_done, &self.frame, &self.geometry(), &self.metrics) {
+            let _ = self.input(input, window, cx);
+        }
     }
 
     pub(crate) fn mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,7 +168,12 @@ impl EditorView {
             ScrollDelta::Lines(lines) => -lines.y,
             ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / line_height,
         };
-        if !e.modifiers.control || matches!(e.touch_phase, TouchPhase::Started | TouchPhase::Ended) {
+        let is_on_tabs = self.frame.tabs.as_ref().is_some_and(|bar| contains(bar.rect, x, y));
+        if is_on_tabs && !e.modifiers.control {
+            return self.scroll_tabs(tab_shift(e.delta), window, cx);
+        }
+        let is_counted = e.modifiers.control || self.geometry().choices(&self.frame).is_some();
+        if !is_counted || matches!(e.touch_phase, TouchPhase::Started | TouchPhase::Ended) {
             self.notches.rest();
         }
         if rows == 0. {
@@ -131,14 +189,24 @@ impl EditorView {
             let _ = self.input(press, window, cx);
             return;
         }
-        let frame = self.frame.clone();
-        if let Some(bar) = frame.tabs.as_ref().filter(|bar| contains(bar.rect, x, y)) {
-            self.tab_scroll += rows * self.metrics.line_height;
-            self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, false);
-            self.show_layers(window, cx);
+        if self.geometry().choices(&self.frame).is_some_and(|(place, _)| contains(place.rect, x, y)) {
+            let turn = self.notches.turn(rows);
+            if turn != 0 {
+                let _ = self.input(Input::Candidate(Pick::Turn(turn.into())), window, cx);
+            }
         } else if let Some(id) = self.pane_at(x, y) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
+    }
+
+    /// タブの並びを左へ送る。
+    fn scroll_tabs(&mut self, by: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let frame = self.frame.clone();
+        let Some(bar) = &frame.tabs else { return };
+        self.tab_scroll += by;
+        self.tab_scroll = self.geometry().tab_scroll(bar, &self.metrics, false);
+        self.show_layers(window, cx);
+        cx.notify();
     }
 
     /// ポインタのあるコードのかたまり。
@@ -150,9 +218,7 @@ impl EditorView {
 
     /// ポインタが、押せる所にあるか。何かを引いている間は、通っても押せない。
     fn is_on_button(&self) -> bool {
-        let (x, y) = self.pointer;
-        self.drag.is_none()
-            && self.geometry().hit(&self.frame, &self.metrics, x, y).is_some_and(|hit| hit.is_pressable())
+        self.drag.is_none() && self.hit(self.pointer).is_some_and(|hit| hit.is_pressable())
     }
 
     /// ポインタの形が変わる所。後のものほど手前。

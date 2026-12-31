@@ -13,6 +13,10 @@ pub trait TextMeasure {
     /// カーソルを置く横位置。
     fn x_at(&self, line: &str, byte: usize) -> f32;
     fn width(&self, line: &str) -> f32;
+    /// 太字での幅。
+    fn strong_width(&self, line: &str) -> f32 {
+        self.width(line)
+    }
     /// `range` の文字が占める左端と右端。
     fn span(&self, line: &str, range: Range<usize>) -> (f32, f32);
     /// `x` にある文字の始まり。行より右は行末。

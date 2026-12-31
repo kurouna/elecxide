@@ -118,3 +118,11 @@ proptest! {
         }
     }
 }
+
+/// 問いに打っている間は、本文の続きを探さない。
+#[test]
+fn nothing_is_suggested_while_asking() {
+    let mut h = with_preview("resultAccumulator re|");
+    h.type_text("s").keys("M-x").type_text("res").keys("C-g");
+    assert_eq!(preview(&h), None);
+}

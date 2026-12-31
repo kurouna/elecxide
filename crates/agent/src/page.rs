@@ -162,7 +162,7 @@ impl Page<'_> {
                 ToolContent::Change(change) => {
                     // 題の行から開けるので、繰り返さない。2 つ以上あれば、どれの書き換えかを示す
                     let is_named = matches!(&tool.places[..], [place] if place.path == change.path);
-                    self.change(i, change, is_folded, is_named);
+                    self.change((i, tool), change, is_folded, is_named);
                 }
                 ToolContent::Text(text) if !is_folded => self.read(&beginning(text)),
                 ToolContent::Text(_) => {}
@@ -230,8 +230,8 @@ impl Page<'_> {
         self.add(Content::Code { language: language.into(), text, spans: Vec::new() });
     }
 
-    /// 書き換えは、畳んでいても初めの方を見せる。何が変わったかは、いつも見えていてほしい。
-    fn change(&mut self, i: usize, change: &Change, is_folded: bool, is_named: bool) {
+    /// 書き換えは、畳んでいても初めの方を見せる。何が変わったかは、いつも見えていてほしい。許可を求めている間は、すべてを見せる。
+    fn change(&mut self, (i, tool): (usize, &Tool), change: &Change, is_folded: bool, is_named: bool) {
         if change.is_same() {
             // 黙っていると、何を許すのか分からない
             if !is_folded {
@@ -239,7 +239,10 @@ impl Page<'_> {
             }
             return;
         }
-        let shown = change.head(if is_folded { CLOSED_DIFF_LINES } else { OPEN_LINES });
+        let shown = match tool.questions.is_empty() {
+            false => change.whole(),
+            true => change.head(if is_folded { CLOSED_DIFF_LINES } else { OPEN_LINES }),
+        };
         let place = Place { path: change.path.clone(), line: None };
         let open = Press::Open { path: change.path.clone(), line: None };
         if !is_named {

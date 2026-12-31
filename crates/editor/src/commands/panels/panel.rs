@@ -183,6 +183,11 @@ impl Panels {
         self.fold_version += 1;
     }
 
+    /// 無くなったバッファの行の、開け閉めを忘れる。
+    pub(in crate::commands) fn forget(&mut self, id: BufferId) {
+        self.folds.retain(|(target, _)| target.buffer() != Some(id));
+    }
+
     /// 選んでいるサイドバーでも、次に作るときに行を合わせ直す。
     pub(in crate::commands) fn follow_again(&mut self, spec: &PanelSpec) {
         self.all.get_mut(spec.name).into_iter().for_each(|p| p.followed = None);

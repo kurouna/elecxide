@@ -17,6 +17,10 @@ struct Repository {
     fails: Option<String>,
     written: Vec<Operation>,
     logs: usize,
+    /// コミットのファイルを調べた回数。
+    files: usize,
+    /// ファイルを初めに調べたときは、読めない。
+    is_slow: bool,
 }
 
 type Shared = Rc<RefCell<Repository>>;
@@ -45,7 +49,10 @@ fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Resul
             _ => format!("{revision}\n3\n"),
         }),
         Operation::Show { path, .. } => Err(format!("fatal: no {path}")),
-        Operation::Files { .. } => Ok("M\0src/one.rs\0".into()),
+        Operation::Files { .. } => {
+            r.files += 1;
+            if r.files == 1 && r.is_slow { Err("busy".into()) } else { Ok("M\0src/one.rs\0".into()) }
+        }
         _ => Ok("--- a/x\n+++ b/x\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n@@ -9 +9 @@\n-d\n+e\n".into()),
     }
 }
@@ -373,6 +380,22 @@ fn history_is_read_again_only_when_it_moved() {
     repository.borrow_mut().status = CLEAN.replace("oid 1", "oid 2");
     touch(&mut h);
     assert_eq!(repository.borrow().logs, 2);
+}
+
+/// コミットの中身は変わらないので、ほかの記録をしても調べ直さない。読めなかったものだけを、また調べる。
+#[test]
+fn the_files_of_a_commit_are_read_once() {
+    for is_slow in [false, true] {
+        let (mut h, repository) = harness(true);
+        repository.borrow_mut().is_slow = is_slow;
+        go_to(&mut h, "feat: two");
+        h.keys("Tab");
+        let files = |h: &Harness| lines(h).iter().filter(|line| line.contains("one.rs")).count();
+        assert_eq!(files(&h), if is_slow { 1 } else { 2 }, "{:?}", lines(&h));
+        h.keys("g");
+        assert_eq!(files(&h), 2, "{:?}", lines(&h));
+        assert_eq!((repository.borrow().files, repository.borrow().logs), (1 + usize::from(is_slow), 2));
+    }
 }
 
 #[test]

@@ -17,7 +17,7 @@ use crate::commands::panels::git::actions::{Asked, Running, TRUST_COMMAND};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
 use crate::environment::paths;
-use crate::event::{Reply, Task};
+use crate::event::{Reply, Request, Task};
 use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Target, Thing};
 use crate::outside::jobs::Receiver;
@@ -35,7 +35,7 @@ pub(crate) struct Git {
     root: Option<PathBuf>,
     status: Lookup<Answer<Status>>,
     log: Lookup<Answer<Vec<Commit>>>,
-    /// 開いたコミットで変わったファイル。コミットの中身は変わらないので、調べ直さない。
+    /// 開いたコミットで変わったファイル。コミットの中身は変わらないので、調べ直さない。履歴から外れたら忘れる。
     files: Lookup<Answer<Vec<FileChange>>, (PathBuf, String)>,
     /// 走っている、保管庫を変える操作。
     pub(super) running: Option<Running>,
@@ -44,6 +44,15 @@ pub(crate) struct Git {
     /// 選んでおく項目の番号。
     at: Option<usize>,
     pub(super) version: u64,
+}
+
+impl Git {
+    /// 読み直した履歴に無いコミットと、読めなかったコミットの答えを忘れる。
+    fn keep_files_of(&mut self, request: Request, commits: &[Commit]) {
+        let Some(root) = self.log.asked_for(request).cloned() else { return };
+        self.files
+            .keep(|(of, id), files| of != &root || files.is_ok() && commits.iter().any(|c| c.id == *id));
+    }
 }
 
 /// 1 行。どの保管庫のものかを持つので、後から見ている保管庫が替わっても、別のものに手を付けない。
@@ -367,6 +376,7 @@ impl Editor {
             let request = self.start_git(root, Operation::Log { count: LOG_COUNT }, |e, answer, _| {
                 if let Reply::Git(output) = answer.reply {
                     let commits = output.map(|output| git::commits(&output));
+                    e.features.git.keep_files_of(answer.request, commits.as_deref().unwrap_or_default());
                     e.features.git.log.answered(answer.request, commits);
                 }
             });
@@ -397,6 +407,5 @@ impl Editor {
     pub(super) fn doubt_history(&mut self) {
         self.features.git.status.doubt();
         self.features.git.log.doubt();
-        self.features.git.files.doubt();
     }
 }

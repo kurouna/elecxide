@@ -253,3 +253,69 @@ fn the_date_goes_in_as_one_step() {
     h.keys("C-u M-x").type_text("insert-datetime").keys("Enter Enter");
     assert_eq!(h.text(), "x2026年3月2026/03/04 05:06");
 }
+
+/// 自動で入った閉じ括弧は、開き括弧と一緒に消える。
+#[test]
+fn an_empty_pair_is_deleted_together() {
+    for (start, keys, end) in [
+        ("|", "( Backspace", "|"),
+        ("a[|]b", "Backspace", "a|b"),
+        ("(|]", "Backspace", "|]"),
+        ("((|))", "C-u 2 Backspace", "|))"),
+        ("(|)", "C-d", "(|"),
+    ] {
+        let mut h = Harness::new(start);
+        h.editor.configure(Settings { electric_pair: true, ..Settings::default() });
+        assert_eq!(h.keys(keys).state(), end, "{start}");
+    }
+    check("(|)", "Backspace", "|)");
+}
+
+/// 上書き中に消しても、後ろの字の桁は動かない。
+#[test]
+fn deleting_back_while_overwriting_leaves_spaces() {
+    for (start, keys, end) in [
+        ("ab|c", "Backspace", "a| c"),
+        ("abc|d", "C-u 2 Backspace", "a|  d"),
+        ("a日|c", "Backspace", "a|  c"),
+        ("a\n|b", "Backspace", "a|b"),
+        ("(|)", "Backspace", "| )"),
+        ("ab|", "Backspace", "a|"),
+        ("ab|\nc", "Backspace", "a|\nc"),
+        ("a|bc", "C-d", "a|c"),
+    ] {
+        let mut h = Harness::new(start);
+        h.command("toggle-overwrite-mode");
+        assert_eq!(h.keys(keys).state(), end, "{start} {keys}");
+    }
+}
+
+/// 打ち終えた語を、戻らずに直せる。
+#[test]
+fn a_negative_count_changes_the_words_before() {
+    check("one two|", "C-u - M-u", "one TWO|");
+    check("one two| x", "C-u - 2 M-c", "One Two| x");
+    check("ONE tw|O", "C-u - M-l", "ONE tw|O");
+    check("a B|", "C-u - 9 M-l", "a b|");
+}
+
+#[test]
+fn a_swap_needs_a_direction_it_knows() {
+    for keys in ["C-u 0 C-t", "C-u - M-t"] {
+        let mut h = Harness::new("ab|cd");
+        h.keys(keys);
+        assert_eq!(
+            (h.text().as_str(), h.message()),
+            ("abcd", "Cannot swap with a zero or negative argument")
+        );
+    }
+}
+
+/// 桁の多すぎる回数でも、先が無くなれば止まる。
+#[test]
+fn a_count_beyond_all_numbers_stops_at_the_end() {
+    let nines = "9 ".repeat(25);
+    check("a| b", &format!("C-u {nines}M-u"), "a B|");
+    check("a b|c", &format!("C-u - {nines}C-d"), "|c");
+    check("a b|c", &format!("C-u - {nines}Backspace"), "a b|");
+}

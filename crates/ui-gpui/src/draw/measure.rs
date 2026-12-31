@@ -233,6 +233,12 @@ impl TextMeasure for Metrics {
         self.plain(&self.glyphs(line)).width().into()
     }
 
+    fn strong_width(&self, line: &str) -> f32 {
+        let glyphs = self.glyphs(line);
+        let bold = Style { bold: true, ..Style::default() };
+        self.shape(&glyphs.text, &[(glyphs.text.len(), bold)], black()).width().into()
+    }
+
     fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
         let glyphs = self.glyphs(line);
         places(&self.plain(&glyphs)).span(&(glyphs.to_shown(range.start)..glyphs.to_shown(range.end)))
@@ -310,6 +316,10 @@ impl TextMeasure for UiHost<'_> {
 
     fn width(&self, line: &str) -> f32 {
         self.metrics.width(line)
+    }
+
+    fn strong_width(&self, line: &str) -> f32 {
+        self.metrics.strong_width(line)
     }
 
     fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {

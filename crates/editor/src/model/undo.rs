@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
+use constants::display::UNDO_MOMENTS_MAX;
 use constants::editing::{TYPING_GROUP_MAX_OPS, UNDO_SUMMARY_BYTES};
 use text::Text;
 
@@ -203,13 +204,20 @@ impl History {
         self.bytes
     }
 
-    /// 古い方から `excess` 以上を捨て、捨てた量を返す。新しい方から `keep` 回分は残す。
+    /// 今から遠い方から `excess` 以上を捨て、捨てた量を返す。戻す方もやり直す方も、`keep` 回分は残す。
     pub fn shed(&mut self, excess: usize, keep: usize) -> usize {
         self.finish_group();
         let before = self.bytes;
         while before - self.bytes < excess && self.done.len() > keep {
             self.drop_oldest();
         }
+        // やり直す分は、次に何か打てば消えるもの。それでも、戻しただけで読んでいるバッファには残り続ける
+        let mut spared = self.undone.len();
+        while before - self.bytes < excess && spared > keep {
+            spared -= 1;
+            self.bytes -= bytes(&self.undone[self.undone.len() - 1 - spared]);
+        }
+        self.undone.drain(..self.undone.len() - spared);
         before - self.bytes
     }
 
@@ -274,12 +282,15 @@ impl History {
         self.done.back()
     }
 
-    /// 新しい順の、移れる時点。最後は、覚えているうちでいちばん古い本文。
+    /// 新しい順の、移れる時点。最後は、覚えているうちでいちばん古い本文。多ければ、今のまわりだけ。
     pub fn moments(&self) -> Vec<Moment> {
+        let skipped = self.skipped();
         let now = self.current.as_ref().map_or(self.top().0, |g| g.id);
         let done = self.done.iter().chain(&self.current).rev().map(|g| (g, false));
         let groups = self.undone.iter().map(|g| (g, true)).chain(done);
         let mut moments: Vec<_> = groups
+            .skip(skipped)
+            .take(UNDO_MOMENTS_MAX)
             .map(|(group, is_undone)| {
                 let (removed, inserted) = group.summary();
                 Moment {
@@ -292,7 +303,9 @@ impl History {
                 }
             })
             .collect();
-        moments.push(Moment { id: self.base, ..Moment::default() });
+        if self.undone.len() + self.len() < skipped + UNDO_MOMENTS_MAX {
+            moments.push(Moment { id: self.base, ..Moment::default() });
+        }
         for moment in &mut moments {
             moment.is_current = moment.id == now;
             // 打っている途中の群は、まだどの保存とも同じでない
@@ -304,7 +317,12 @@ impl History {
 
     /// 今の時点は、`moments` の何番目か。
     pub fn now_at(&self) -> usize {
-        self.undone.len()
+        self.undone.len() - self.skipped()
+    }
+
+    /// `moments` に入れない、先の方の時点の数。
+    fn skipped(&self) -> usize {
+        self.undone.len().saturating_sub(UNDO_MOMENTS_MAX / 2)
     }
 
     /// その時点へ行くのに戻す回数。負なら、やり直す回数。

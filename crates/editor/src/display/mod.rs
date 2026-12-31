@@ -4,6 +4,7 @@
 //! 前後だけを歩く。
 
 pub(crate) mod arrange;
+pub(crate) mod fold;
 pub(crate) mod form;
 pub(crate) mod frame;
 mod line;

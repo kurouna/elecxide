@@ -74,6 +74,8 @@ pub enum Input {
         window: Option<WindowId>,
         action: Action,
     },
+    /// ミニバッファの候補を、マウスで選ぶ。
+    Candidate(Pick),
     /// タブを `to` 番目へ動かす。
     MoveTab {
         buffer: BufferId,
@@ -109,6 +111,17 @@ pub enum Action {
     Expand(usize),
     /// 押したペインの、この番号のコードを写す。
     CopyCode(usize),
+}
+
+/// 候補の選び方。番号は、全体の中のもの。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    /// 選ぶだけ。
+    Point(usize),
+    /// 選んで、確定する。
+    Accept(usize),
+    /// 1 画面分だけ送る。正なら先へ。
+    Turn(i64),
 }
 
 /// 変換中の表示。

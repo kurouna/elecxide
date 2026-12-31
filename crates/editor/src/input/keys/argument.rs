@@ -35,7 +35,11 @@ impl Argument {
         match self.digits.as_str() {
             "" => self.base,
             "-" => Prefix::Number(-1),
-            digits => Prefix::Number(digits.parse().unwrap_or(i64::MAX)),
+            // 大きすぎれば、向きだけは守る。`-i64::MIN` は溢れるので使わない
+            digits => {
+                let limit = if digits.starts_with('-') { -i64::MAX } else { i64::MAX };
+                Prefix::Number(digits.parse().ok().filter(|n| *n > i64::MIN).unwrap_or(limit))
+            }
         }
     }
 

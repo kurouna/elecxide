@@ -117,9 +117,15 @@ impl Editor {
     }
 
     fn drain(&mut self, host: &mut dyn Host) {
-        while !self.is_waiting()
-            && let Some(step) = self.keyboard.steps.pop_front()
-        {
+        loop {
+            // 打ったときは、1 打ごとに候補を作り直している。再生でも、同じ候補から選ぶ
+            if self.keyboard.is_running_macro() {
+                self.refresh_minibuffer();
+            }
+            if self.is_waiting() {
+                break;
+            }
+            let Some(step) = self.keyboard.steps.pop_front() else { break };
             match step {
                 Step::Input(input) => self.replay(input, host),
                 Step::Open(plan) => self.start_opening(plan),
@@ -228,6 +234,7 @@ impl Editor {
             Input::Release => self.keyboard.grab = None,
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
             Input::Press { window, action } => self.press(window, action, host),
+            Input::Candidate(pick) => self.pick(pick, host),
             Input::Drop { window, paths } => self.dropped(window, paths),
             Input::MoveTab { buffer, to } => self.buffers.move_tab(buffer, to),
             Input::DragBorder { border, at, is_done } => self.move_border(&border, Some(at), is_done),
@@ -263,10 +270,10 @@ impl Editor {
         self.keep_clock(host);
         self.refresh_panels();
         if std::mem::take(&mut self.display.reveal) {
-            self.with_rows(self.windows.focus(), host, display::reveal_cursor);
+            self.reveal_cursor(self.windows.focus(), host);
         }
         for window in std::mem::take(&mut self.display.reveals) {
-            self.with_rows(window, host, display::reveal_cursor);
+            self.reveal_cursor(window, host);
         }
         if let Some((window, lines)) = self.display.shown_lines.take() {
             self.with_rows(window, host, |rows, view| display::reveal_lines(rows, view, lines));
@@ -274,6 +281,11 @@ impl Editor {
         self.align_sides(host);
         self.align_previews(host);
         self.quit_when_ready();
+    }
+
+    fn reveal_cursor(&mut self, window: WindowId, host: &mut dyn Host) {
+        let taken = self.tail_width(window, host);
+        self.with_rows(window, host, |rows, view| display::reveal_cursor(rows, view, taken));
     }
 
     /// ペインの本文を、段の並びとして使う。

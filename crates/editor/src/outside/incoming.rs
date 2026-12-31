@@ -42,7 +42,7 @@ impl Editor {
             }
             HostEvent::Touched => self.touched(),
             HostEvent::CloseRequested => {
-                self.close_minibuffer();
+                self.abort_minibuffer();
                 self.finish_mode();
                 self.keyboard.cancel();
                 self.run_named("quit", Vec::new(), host);

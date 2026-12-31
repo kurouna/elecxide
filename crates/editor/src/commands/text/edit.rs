@@ -1,5 +1,5 @@
 use constants::editing::DATETIME_FORMATS;
-use text::Text;
+use text::{Text, display_width};
 use transform::{Edits, format_datetime};
 
 use crate::command::{
@@ -159,8 +159,12 @@ fn delete(c: &mut Context<'_>, direction: i64) -> CommandResult {
         return rectangle::delete(c);
     }
     let n = c.count() * direction;
+    let (is_paired, is_over) = (c.editor.settings().electric_pair, c.editor.keyboard.overwrite);
+    let tab_width = c.editor.settings().tab_width;
     let mut doc = c.doc();
-    if let Some(range) = doc.selection() {
+    // 自動で入った閉じ括弧も、一緒に消す
+    let pair = if is_paired && !is_over && n == -1 { typing::empty_pair(&doc) } else { None };
+    if let Some(range) = doc.selection().or(pair) {
         doc.replace(range, "", EditKind::Paste);
         return Ok(());
     }
@@ -173,6 +177,14 @@ fn delete(c: &mut Context<'_>, direction: i64) -> CommandResult {
     }
     if from == to {
         return Err(if n > 0 { "End of buffer" } else { "Beginning of buffer" }.into());
+    }
+    // 上書き中は、後ろの字の桁を動かさない
+    if is_over && n < 0 && from != doc.cursor_line().end {
+        let blank =
+            |line: &str| " ".repeat(display_width(line, tab_width).max(usize::from(!line.is_empty())));
+        let blanks: Vec<_> = doc.text().slice(to..from).split('\n').map(blank).collect();
+        doc.replace_to(to..from, &blanks.join(""), EditKind::Paste, to);
+        return Ok(());
     }
     doc.delete(from.min(to)..from.max(to));
     Ok(())
@@ -194,6 +206,9 @@ fn spaces(c: &mut Context<'_>, keep: usize, before_only: bool, full_width: bool)
 
 fn swap(c: &mut Context<'_>, step: impl Fn(&mut Doc<'_>)) -> CommandResult {
     let n = c.count();
+    if n < 1 {
+        return Err("Cannot swap with a zero or negative argument".into());
+    }
     c.repeat(n, step);
     Ok(())
 }
@@ -256,8 +271,30 @@ fn capitalize(s: &str) -> String {
     format!("{}{first}{}", &s[..start], rest.as_str().to_lowercase())
 }
 
+/// `n` 語を変えて進む。負なら前の語を変え、カーソルは動かさない。
 fn change_case(c: &mut Context<'_>, change: impl Fn(&str) -> String) -> CommandResult {
     let n = c.count();
+    if n < 0 {
+        let mut doc = c.doc();
+        let from = doc.cursor();
+        let mut to = from;
+        for _ in 0..n.unsigned_abs() {
+            to = match doc.text().prev_word_start(to) {
+                start if start < to => start,
+                _ => break,
+            };
+        }
+        // 語ごとに変える。まとめて変えると、先頭だけを大文字にするものが 1 語にしか効かない
+        let (mut at, mut changed) = (to, String::new());
+        while at < from {
+            let end = doc.text().next_word_end(at).clamp(at + 1, from);
+            changed.push_str(&change(&doc.text().slice(at..end)));
+            at = end;
+        }
+        let end = to + changed.len();
+        doc.replace_to(to..from, &changed, EditKind::Paste, end);
+        return Ok(());
+    }
     c.repeat(n, |doc| {
         let range = doc.cursor()..doc.text().next_word_end(doc.cursor());
         let changed = change(&doc.text().slice(range.clone()));

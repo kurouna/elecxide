@@ -96,6 +96,7 @@ impl Editor {
     /// 打った後なら、続きを探しておく。ほかのコマンドの後なら消す。
     pub(crate) fn suggest_after(&mut self, command: &CommandSpec) {
         let is_wanted = self.settings().completion_preview
+            && self.mode.is_edit()
             && TYPING.contains(&command.name)
             // マクロの途中では見えないので探さない
             && self.keyboard.steps.is_empty();

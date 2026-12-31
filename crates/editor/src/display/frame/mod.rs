@@ -2,10 +2,11 @@
 
 mod row;
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::display::{CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS};
+use constants::display::{CANDIDATE_ROWS, LEAST_FIELD, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS};
 use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
@@ -13,6 +14,7 @@ use style::Face;
 use self::row::Marks;
 use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
+use crate::display::fold::{fit, folded};
 use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
 use crate::display::place::Place;
@@ -190,6 +192,8 @@ pub enum Bottom {
         shape: CursorShape,
         notice: Option<String>,
         popup: Box<Popup>,
+        /// 右の端に出す、選んでいる候補が何番目か。候補が無ければ空。
+        count: String,
     },
 }
 
@@ -199,11 +203,18 @@ pub struct Popup {
     pub items: Vec<String>,
     /// `items` と同じ並びの、説明と、右端に寄せる文字。説明の無い候補では空。
     pub notes: Vec<[String; 2]>,
+    /// 選べる候補か。問いに添える説明なら、選べない。
+    pub is_choice: bool,
     /// `items` の中で選ばれているもの。
     pub selected: Option<usize>,
     /// `items` の先頭が、全体の何番目か。
     pub first: usize,
     pub total: usize,
+}
+
+/// 一覧の右の端に寄せる文字に使ってよい幅。`right` は右の余白。
+pub fn tail_room(body: Rect, right: f32) -> f32 {
+    body.width / 2. - right
 }
 
 impl Popup {
@@ -212,7 +223,25 @@ impl Popup {
         let total = all.len();
         let page = selected.unwrap_or(0) / CANDIDATE_ROWS * CANDIDATE_ROWS;
         let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
-        Self { items, notes: Vec::new(), selected: selected.map(|s| s - page), first: page, total }
+        Self {
+            items,
+            notes: Vec::new(),
+            selected: selected.map(|s| s - page),
+            first: page,
+            total,
+            is_choice: false,
+        }
+    }
+
+    /// 見せていない候補がある。
+    pub fn is_paged(&self) -> bool {
+        self.total > self.items.len()
+    }
+
+    /// 選んでいるのが、全体の何番目か。
+    pub fn count(&self) -> String {
+        let at = self.selected.map_or("-".into(), |n| (self.first + n + 1).to_string());
+        format!("{at}/{}", self.total)
     }
 }
 
@@ -301,13 +330,21 @@ impl Editor {
         if view.line_marks.is_some() { measure.advance("0") * SIGN_COLUMNS } else { 0. }
     }
 
+    /// 問いの文。入力欄を押し出すほど長ければ、切る。
+    fn prompt_label<'l>(&self, label: &'l str, measure: &Measure<'_>) -> Cow<'l, str> {
+        let around = self.display.viewport.sizes.bottom_margin * 2. + measure.advance("0") * LEAST_FIELD;
+        fit(label, self.bottom_rect().width - around, &**measure)
+    }
+
     /// 問いの後の、入力欄の左端と幅。
     pub(crate) fn field(&self, measure: &dyn TextMeasure) -> (f32, f32) {
         let (all, margin) = (self.bottom_rect(), self.display.viewport.sizes.bottom_margin);
         let measure = Measure::new(measure, Typeface::Field);
-        let label = self.mode.prompt().map_or(0., |mb| measure.width(&mb.label));
-        let x = all.x + margin + label;
-        (x, (all.width - margin - x).max(1.))
+        let Some(mb) = self.mode.prompt() else { return (all.x + margin, (all.width - margin * 2.).max(1.)) };
+        let x = all.x + margin + measure.width(&self.prompt_label(&mb.label, &measure));
+        let count = mb.count();
+        let count = if count.is_empty() { 0. } else { measure.width(&count) + measure.width("  ") };
+        (x, (all.x + all.width - margin - count - x).max(1.))
     }
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
@@ -418,6 +455,15 @@ impl Editor {
         (rows, places, cursor)
     }
 
+    /// カーソルの段の、右の端に寄せる文字と余白の幅。
+    pub(crate) fn tail_width(&self, window: WindowId, measure: &dyn TextMeasure) -> f32 {
+        let Some(view) = self.windows.view(window) else { return 0. };
+        let visual = Rows::new(self.buffers[view.buffer].text(), self.layout(Place::Window(window), measure));
+        let Some((tail, _)) = self.tail(view.buffer, &visual.row_at(view.cursor)) else { return 0. };
+        let room = tail_room(self.body(window), self.right_margin(&*visual.measure));
+        visual.measure.width(&tail).min(room) + self.display.viewport.sizes.text_margin
+    }
+
     fn tail(&self, id: BufferId, at: &VisualRow) -> Option<(String, Face)> {
         let listing = self.buffers[id].listing.as_ref().filter(|_| at.is_first())?;
         listing.item(listing.at_line(at.line())?)?.1.tail().cloned()
@@ -436,20 +482,27 @@ impl Editor {
             let past = visual.measure.x_at(&input.text, cursor) - width;
             input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
             let mut popup = Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected);
+            popup.is_choice = true;
             if let Some(about) = mb.spec().about {
                 let shown = mb.candidates.iter().skip(popup.first).take(popup.items.len());
                 popup.notes = shown.map(|c| about(&self.asking(mb), &c.value)).collect();
             }
             if let Some(details) = mb.spec().details {
-                popup = Popup::new(details(&self.asking(mb)).iter().map(String::as_str), None);
+                // 答える前に読むものなので、切らずに折り返す。段の高さは、入力欄と同じか少し高い一覧のもので数える
+                let (line, sizes) = (self.bottom_rect(), self.display.viewport.sizes);
+                let limit = ((line.y / sizes.list_line) as usize).max(1);
+                let lines = details(&self.asking(mb)).into_iter().map(Cow::from);
+                let items = folded(lines, line.width - sizes.bottom_margin * 2., limit, &*visual.measure);
+                popup = Popup { total: items.len(), items, ..Popup::default() };
             }
             return Bottom::Prompt {
-                label: mb.label.clone(),
+                label: self.prompt_label(&mb.label, &Measure::new(measure, Typeface::Field)).into_owned(),
                 input: Box::new(input),
                 cursor,
                 shape: self.cursor_shape(Place::Field),
                 notice: mb.notice.clone(),
                 popup: Box::new(popup),
+                count: mb.count(),
             };
         }
         if let Some(message) = &self.notes.echo {

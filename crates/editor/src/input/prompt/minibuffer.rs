@@ -46,6 +46,8 @@ pub(crate) struct Minibuffer {
     pub notice: Option<String>,
     /// 履歴の何番目を見ているか。
     pub history_at: Option<usize>,
+    /// 履歴をたどり始める前に打ってあった文字。
+    pub unsent: String,
     /// 候補を作ったときの版。
     pub completed_at: Option<u64>,
     /// 最後に候補を作った入力の版。候補だけが増えたのと見分ける。
@@ -84,6 +86,7 @@ impl Minibuffer {
             listing: None,
             notice: None,
             history_at: None,
+            unsent: String::new(),
             completed_at: None,
             typed_at: None,
             origin: None,
@@ -122,6 +125,15 @@ impl Minibuffer {
         let page = (self.selected.unwrap_or(0) / CANDIDATE_ROWS) as i64 + direction;
         let top = usize::try_from(page).map_or(0, |page| page * CANDIDATE_ROWS);
         self.selected = Some(top.min(last));
+    }
+
+    /// 選んでいるのが、候補の何番目か。候補が無ければ空。
+    pub fn count(&self) -> String {
+        match (self.selected, self.candidates.len()) {
+            (_, 0) => String::new(),
+            (None, total) => format!("-/{total}"),
+            (Some(at), total) => format!("{}/{total}", at + 1),
+        }
     }
 
     /// 選んでいる候補の値。

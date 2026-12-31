@@ -71,7 +71,7 @@ impl Editor {
     pub(super) fn compare_sides(
         &mut self,
         buffers: [BufferId; 2],
-        guests: Vec<BufferId>,
+        mut guests: Vec<BufferId>,
         origin: Option<Origin>,
     ) -> CommandResult {
         if buffers[0] == buffers[1] {
@@ -96,6 +96,9 @@ impl Editor {
         }
         self.windows.select(right);
         self.windows.record(before.clone());
+        // 前の比べ物で開き、今度も使うものは、今度の終わりに閉じる
+        let (kept, unused): (Vec<_>, Vec<_>) = old.into_iter().partition(|id| buffers.contains(id));
+        guests.extend(kept);
         self.features.diff.session = Some(Session {
             windows: [left, right],
             buffers,
@@ -111,7 +114,7 @@ impl Editor {
             is_new: true,
             is_editing: false,
         });
-        self.close_guests(&old);
+        self.close_guests(&unused);
         Ok(())
     }
 

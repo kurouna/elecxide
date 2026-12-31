@@ -89,6 +89,10 @@ impl Editor {
         self.jobs.running.entry(request).and_modify(|job| job.quit = quit);
     }
 
+    pub(crate) fn is_running(&self, request: Request) -> bool {
+        self.jobs.running.contains_key(&request)
+    }
+
     /// 使う人が、何かの終わるのを待っている。
     pub(crate) fn is_awaited(&self) -> bool {
         self.jobs.running.values().any(|job| job.quit.is_some())

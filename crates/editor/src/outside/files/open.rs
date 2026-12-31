@@ -74,7 +74,7 @@ impl Editor {
 
     /// 次の打鍵を、まだ渡してはいけないか。
     pub fn is_waiting(&self) -> bool {
-        self.is_opening() || self.is_macro_waiting()
+        self.is_opening() || self.is_macro_waiting() || self.is_macro_choosing()
     }
 
     /// 待っていることをすべてやめ、残りのマクロも捨てる。
@@ -130,7 +130,7 @@ impl Editor {
                 (found.start, if found.is_empty() { line } else { found })
             }
         };
-        doc.push_mark();
+        doc.leave_mark();
         doc.set_cursor(at);
         let locus = doc.buffer.span(found);
         self.display.locus = Some((id, locus));
@@ -200,6 +200,7 @@ impl Editor {
 
     /// 読んだファイルのバッファ。名前だけのバッファがあれば、それに入れる。
     pub(crate) fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
+        self.note_reached(path);
         let id = self.buffer_visiting(path).unwrap_or_else(|| self.add_unread(path));
         if self.buffers[id].is_unread {
             self.read_into(id, loaded, read_only);

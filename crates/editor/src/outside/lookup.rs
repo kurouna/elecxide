@@ -64,6 +64,13 @@ impl<T: PartialEq, K: Ord> Lookup<T, K> {
         }
     }
 
+    /// 要らなくなった答えを忘れる。調べている途中のものは残す。
+    pub fn keep(&mut self, is_wanted: impl Fn(&K, &T) -> bool) {
+        let before = self.all.len();
+        self.all.retain(|key, k| k.answer.as_ref().is_none_or(|answer| is_wanted(key, answer)));
+        self.version += u64::from(self.all.len() < before);
+    }
+
     /// 外で変わったかもしれない。次に使うときに調べ直す。
     pub fn doubt(&mut self) {
         self.doubts += 1;

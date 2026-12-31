@@ -10,7 +10,7 @@ mod session;
 use document::{Form, Format, LineKind};
 
 use crate::command::{CommandResult, CommandSpec, Context};
-use crate::commands::{NONE, TEXT};
+use crate::commands::{NONE, TEXT, about};
 use crate::display;
 use crate::editor::Editor;
 use crate::event::{Effect, Reply, Task};
@@ -167,6 +167,10 @@ impl Editor {
         if self.is_agent_talk() {
             return self.press_talk(link, host);
         }
+        if let Some(command) = about::command_of(buffer, link) {
+            self.run_named(&command, Vec::new(), host);
+            return Ok(());
+        }
         self.open_link(link, &form, host)
     }
 
@@ -182,7 +186,7 @@ impl Editor {
                 let line = form.anchors.iter().find(|(anchor, _)| *anchor == name).map(|(_, line)| *line);
                 let line = line.ok_or_else(|| format!("No such anchor: #{name}"))?;
                 let mut doc = self.doc();
-                doc.push_mark();
+                doc.leave_mark();
                 let start = doc.text().line_start(line);
                 doc.set_cursor(start);
                 self.with_rows(self.windows.focus(), host, |rows, view| {

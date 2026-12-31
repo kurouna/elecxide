@@ -2,6 +2,7 @@
 
 use editor::WindowFrame;
 use proptest::prelude::*;
+use settings::Settings;
 use testkit::Harness;
 
 fn panel(h: &Harness) -> WindowFrame {
@@ -93,4 +94,27 @@ fn a_moment_that_is_gone_is_refused() {
         assert_eq!(h.text(), "ab xy", "{moment:?}");
         assert!(!h.message().is_empty(), "{moment:?}");
     }
+}
+
+/// 上限を大きくしても、並べるのは今のまわりだけ。1 文字打つたびに並べ直す。
+#[test]
+fn a_long_history_is_listed_around_now() {
+    let mut h = Harness::with_settings(Settings { max_undo: 5000, ..Settings::default() });
+    h.open("a.txt", "|");
+    for n in 0..1500 {
+        h.type_text(&n.to_string()).keys("Enter");
+    }
+    let steps = h.editor.buffer().undo_steps();
+    assert!(steps > 2000, "{steps}");
+    h.keys("C-c u");
+    let count = |h: &Harness| h.editor.buffer().text().line_count();
+    assert_eq!((count(&h), lines(&h)[0].ends_with('●')), (1000, true));
+    h.keys("q");
+    for _ in 0..800 {
+        h.keys("C-/");
+    }
+    h.keys("C-c u");
+    let now = panel(&h);
+    let tail = now.rows[now.cursor.expect("cursor").row].tail.as_ref().map(|(tail, _)| tail.as_str());
+    assert_eq!((count(&h), tail), (1000, Some("●")));
 }

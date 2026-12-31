@@ -1,9 +1,9 @@
 //! アウトライン。元: elecxzy `hooks/useOutlineSidebar*.test.ts`、`components/OutlineSidebar*.dom.test.tsx`
 
-use editor::{BufferId, HostEvent, Input, Symbol, WindowFrame};
+use editor::{BufferId, HostEvent, Input, Sizes, Symbol, WindowFrame, tail_room};
 use proptest::prelude::*;
 use style::Face;
-use testkit::Harness;
+use testkit::{Harness, SIZES};
 
 fn symbol(name: &str, start: usize, depth: usize) -> Symbol {
     Symbol { name: name.into(), kind: "h1", face: Face::Heading, start, depth }
@@ -129,4 +129,42 @@ fn headings_of_an_older_text_are_dropped() {
     assert!(!lines(&h).iter().any(|l| l.contains("old")), "{:?}", lines(&h));
     tell(&mut h, id, Some(vec![symbol("new", 0, 0)]));
     assert_eq!(lines(&h), ["  new"]);
+}
+
+/// 長い見出しの中のカーソルは、右の端に寄せた文字の下に隠れない。
+#[test]
+fn the_cursor_is_not_under_what_is_at_the_right() {
+    let mut h = Harness::new("|# A\n");
+    h.keys("C-c o");
+    let id = h.editor.outlined().expect("wanted");
+    tell(&mut h, id, Some(vec![Symbol { kind: "an-interface", ..symbol(&"x".repeat(100), 0, 0) }]));
+    let shown = |h: &Harness| {
+        let w = panel(h);
+        let (cursor, end) = (w.cursor.expect("cursor"), w.rect.width - w.right);
+        let row = &w.rows[cursor.row];
+        let tail = row.tail.as_ref().map_or(0, |(tail, _)| tail.len()) as f32;
+        let tail = tail.min(tail_room(w.body, w.right));
+        (w.gutter + cursor.byte as f32 - row.scroll_x, end - tail)
+    };
+    h.keys("C-e");
+    let (x, end) = shown(&h);
+    assert!(x < end && panel(&h).rows[0].scroll_x > 0., "{x} {end}");
+}
+
+/// 一覧の行の高さは、本文と違う。画面に入る段は、一覧の高さで数える。
+#[test]
+fn a_list_scrolls_by_its_own_height() {
+    let mut h = Harness::new("|# A\n");
+    let sizes = Sizes { list_line: 3., ..SIZES };
+    let _ = h.send(Input::Resize { width: 80., height: 24., line_height: 1., sizes });
+    h.keys("C-c o");
+    let id = h.editor.outlined().expect("wanted");
+    tell(&mut h, id, Some((0..30).map(|n| symbol(&format!("h{n}"), 0, 0)).collect()));
+    for _ in 0..29 {
+        h.keys("C-n");
+        let w = panel(&h);
+        let bottom = (w.cursor.expect("cursor").row as f64 + 1. - f64::from(w.hidden)) * 3.;
+        assert!(bottom <= f64::from(w.body.height), "{bottom} {}", w.body.height);
+    }
+    assert_eq!(line(&h), "h29");
 }

@@ -1,5 +1,17 @@
 //! ホイールの量を、段の数え方に直す。
 
+use constants::ui::BAR_LINE_HEIGHT;
+use gpui::ScrollDelta;
+
+/// タブの並びを左へ送る幅。横に並んでいるので、横に回したらその分だけ、縦に回しても送る。
+pub fn tab_shift(delta: ScrollDelta) -> f32 {
+    let (x, y) = match delta {
+        ScrollDelta::Lines(lines) => (lines.x * BAR_LINE_HEIGHT, lines.y * BAR_LINE_HEIGHT),
+        ScrollDelta::Pixels(pixels) => (pixels.x.into(), pixels.y.into()),
+    };
+    if x.abs() > y.abs() { -x } else { -y }
+}
+
 /// 量を貯めて、1 行の分が貯まるごとに 1 段とする。
 ///
 /// タッチパッドと細かく回るホイールは、1 行に満たない量を何十回も知らせる。1 度の知らせで 1 段とすると、

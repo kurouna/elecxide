@@ -1,6 +1,6 @@
 //! 設定のサイドバー。元: elecxzy `components/SettingsSidebar*.dom.test.tsx`
 
-use editor::{Bottom, Effect, WindowFrame};
+use editor::{Bottom, Effect, HostEvent, Input, WindowFrame};
 use settings::Setting;
 use testkit::Harness;
 
@@ -105,4 +105,8 @@ fn sections_close_and_words_narrow() {
     assert_eq!(bottom(&h), "Filter settings: git trust");
     h.keys("C-g l");
     assert_eq!(panel(&h).rows.len(), all, "やめれば、すべて見せる");
+    // 閉じるボタンも、問いをやめるのは同じ
+    h.type_text("x").keys("/").type_text("git trust");
+    let _ = h.send(Input::Host(HostEvent::CloseRequested));
+    assert_eq!(panel(&h).rows.len(), all);
 }

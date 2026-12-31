@@ -73,7 +73,7 @@ docs/  .github/workflows/
 
 ```
 app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
-markdown → html → document    mermaid → document → { style, text }
+markdown → html → document → { style, text }    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
@@ -99,7 +99,9 @@ calc → constants    { lexicon, migemo } → text
 | `ui-gpui/input/` | キー、マウス、IME を `Input` に直す |
 
 `editor/src` の中にも向きがある。`environment` → `model` → `window` → `search` が土台で (後のものが前のものを使う)、画面も入力も機能も知らない。
-`display` と `outside` は `commands` を知らない。正しい一覧は同じファイルの `FOLDERS` で、試験が見張る。
+`display` と `outside` は `commands` の型を使わない。正しい一覧は同じファイルの `FOLDERS` で、試験が見張る。
+機能に尋ねることが要るとき (モードラインの札、薄く見せる続きなど) は `Editor` のメソッドを通す。尋ねてよいものも同じファイルの `ASKED` に並べ、
+増えたら試験が落ちる。`input` は振り分ける所なので、機能を直に呼ぶ。
 
 - `text` / `editor` は **OS・ファイル・スレッド・時計・UI を知らない**。gpui に依存するのは `ui-gpui` と `app` だけ、`unsafe` は `platform` だけ。
   これは `crates/testkit/tests` で検査する。
@@ -201,7 +203,7 @@ let frame = editor.frame(&host);               // 表示する内容 (意味で�
 - `View` = 1 つのペインで 1 つのバッファを見ている状態: カーソル、マーク、マークリング、目標の位置、スクロール。
 - 本文を変える入口は `Buffer::apply` だけ。コマンドは `Doc { buffer, view }` を通す。ほかのビューは `ChangeLog` を読んで自分でずれる (配って回る処理を作らない)。
 - 編集の後も覚えておく位置は `Marker` (点) と `Span` (範囲) で持つ。検索の一致も一覧の行き先も、本文が変われば一緒に動く。
-- 選択の形 (`Shape`: 文字、行、矩形) はビューが持つ。矩形は `transform` が桁から編集の列を作り、1 回の編集で当てる。
+- 選択の形 (`Shape`: 文字、矩形) はビューが持つ。矩形は `transform` が桁から編集の列を作り、1 回の編集で当てる。
 - Undo の合体・トランザクション・保存点・上限の規則は elecxzy と同じ。トランザクションは閉包で囲み、閉じ忘れを作れない。
   undo は操作したビューのカーソルを動かす。
 - undo の量は、すべてのバッファの合計で抑える (`Buffers::trim_undo` の 1 か所)。使っていないバッファの古い方から捨てる。
@@ -291,7 +293,8 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
   - 試し見 (`Pane::Peek`) は `target()` の見え方を控え、やめれば戻す。確定すれば捨てる。
 - 開け閉めは 1 つの規則: 隠れている → 出して選ぶ。出ている → 選ぶ。選んでいる → 隠す。
   `q` `C-g` `Esc` と確定は隠すが、`s` で留めたものは出したまま本文へ戻る。留めたものは次の起動でも出る。
-- **押せる所は `Frame` が持つ。** `Segment { text, action }`、`Tab`、`Border`。`Action` は `Command(名前)`、`Show`、`Close`、`Follow` (リンク)、`CopyCode`。
+- **押せる所は `Frame` が持つ。** `Segment { text, action }`、`Tab`、`Border`。`Action` は `Command(名前)`、`Show`、`Close`、`Follow` (リンク)、`CopyCode`、
+  `Expand` (切れた行の全体を見せる)。候補の一覧と、隠れたタブの印は `Frame` に無く、`ui-gpui/layout` が置いて押した所を答える。
   UI は `Input::Press { window, action }` を返すだけ。右ボタンの貼り付けも Ctrl とホイールの拡大も、ここを通る。
   打ちかけのキー・検索・問いの途中にどうするかは `Editor::interrupt` が 1 か所で決める。
 - タブの並びは `Buffers` が持つ。帯を左右に送る幅だけは UI が持つ。
@@ -348,7 +351,7 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
 - elecxzy の Default (空色) は `classic` と呼び、elecxzy と同じく標準の配色にする。`default-theme` は標準の配色に戻すコマンドにする。
 - 色の上書きは `color-config.json` に配色ごとに持つ。配色を替えても消えない。
 - CRT は `auto / on / off`。`auto` は配色の `"crt": true` に従う。elecxzy の `true / false` も読む。
-- **フォントはバッファごと。** 代わりを順に並べた列。大きさは全体で 1 つなので、段の高さは揃ったまま。
+- **フォントはバッファごと。** 代わりを順に並べた列。本文の大きさは全体で 1 つなので、本文の段の高さは揃ったまま。
 
 ### 5.10 巨大ファイルの表示
 
@@ -369,7 +372,7 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   つまみを引く操作と位置の対応も 1 つの式で済む。
 - 長大な 1 行は、カーソル付近の決まったバイト数だけを組む。
 - 色分けは見えている範囲だけを裏で求める。届かなくても本文は出る。
-- 段は、どのペインでも同じ高さ。
+- 1 つのペインの中の段は、どれも同じ高さ。高さはペイン (`WindowFrame::line_height`) が答え、サイドバーの一覧は本文と違う。
 
 ### 5.11 プレビュー
 
@@ -386,6 +389,12 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - 読むのは裏の仕事 `Task::Typeset`。1 つのプレビューに同時に 1 つだけ頼み、終わったときに本文が進んでいれば、最後の本文でもう 1 度頼む。
   見えていないプレビューは読み直さない。
 - 元の本文に付いて行くのは、比較の `align_sides` と同じ所 (スクロールを決めた後)。プレビューだけを送っても、元は動かない。
+- 並べ終わったものと今の本文の違いは、受け取った所 (`Buffer::show_sheet`) で求める。裏へ移すと、待つ間に進んだ本文との突き合わせが要る。
+  2.7 MB の本文の半分の行が変わっても 14 ms、行を並べ替えただけの 2 MB で 65 ms なので、移さない。
+- Markdown の中の HTML は、かたまりなら `html::parse_part` に渡し、文の中のタグなら `inline.rs` が開いた順に積んで、対になるものだけを効かせる。
+  名前 (`id`) はどちらからも拾う。脚注は、使った順に番号を振って最後に並べる。
+- **案内 (`about-elecxide`) も同じ道で描く。** `assets/about/about.html` の `{{key:…}}` に今の割り当てを差し込んで `Task::Typeset` に渡す。
+  `command:` のリンクは、案内のバッファの中でだけ効く。
 - リンクは `commands/preview/link.rs` が、文書の中・ブラウザ・ファイルの 3 つに分ける。ほかの書き方とネットワークの上のファイルは開かない。
 - **図も差し替えられる。** `document::Draw` (言葉と書かれたものを渡すと絵が返る) が口で、道具の表は `host::worker::preview::engines` の
   `ENGINES`。描く間はコードを先に見せ、終わったら絵に替える。書き誤りの間は、前の絵に理由を添える。描いた図はプレビューごとに持ち、
@@ -516,7 +525,7 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   会話と依頼のように読み書きする中身 (`Kept`) は、本文と同じ書体で出す。
   書体の名前も寸法も `constants::ui` の 1 か所にある (`Fonts`、`BAR_*`、`FIELD_*`、`LIST_*` など)。OS に合う書体は `platform::FONTS` が選ぶ。
   高さは描く側が `Input::Resize` の `sizes` で伝える。書体は `Typeface` で選び、描くのも、カーソルや押す所を求めるのも、
-  `TextMeasure::in_typeface` の同じ実測を通す。ペインの書体と段の高さは `WindowFrame` が答える (`typeface()`、`line_height`)。左右の余白も `constants::ui` の固定の幅。
+  `TextMeasure::in_typeface` の同じ実測を通す。ペインの書体と段の高さは `WindowFrame` が答える (`typeface()`、`line_height`)。帯とミニバッファの左右の余白と、一覧の左の余白も、`constants::ui` の固定の幅。
 - 書体は、選んだもの、標準の並び (`settings::FONTS`)、OS の等幅のもの (`platform::FONTS.mono`) の順に、あるものを使う。あるかは gpui に探させる。
   日本語の Windows の一覧には `メイリオ` としか載らないので、一覧と比べると `Meiryo` が見つからない。
 - 標準の書体 JetBrains Mono は埋め込み、起動のたびに gpui へ渡す (`draw/fonts.rs`)。入れていない PC でも同じ見た目になる。

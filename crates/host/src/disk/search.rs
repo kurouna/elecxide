@@ -15,32 +15,25 @@ use constants::search::{
     MAX_WORKERS, QUEUE_PER_WORKER, SKIPPED_DIRS,
 };
 use editor::{FileMatches, GrepQuery, MatchedLine, SearchEnd, SearchSummary};
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use ignore::{DirEntry, WalkBuilder};
 use text::{Pattern, normalize_newlines};
 
+use super::ignored::Ignored;
 use crate::process::control::Control;
-use crate::{codec, local, repository};
+use crate::{codec, local};
 
 /// `.gitignore` に従い、名前の順にたどる。リンクはたどらない。
 fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
-    let excluded = repository::excludes(dir).map(|(root, file)| {
-        let mut rules = GitignoreBuilder::new(root);
-        // 読めない行は無いものとする
-        rules.add(file);
-        rules.build().unwrap_or_else(|_| Gitignore::empty())
-    });
-    let excluded = excluded.unwrap_or_else(Gitignore::empty);
+    let ignored = Ignored::of(dir);
     let is_wanted = move |entry: &DirEntry| {
         let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
         let is_skipped = is_dir && SKIPPED_DIRS.iter().any(|d| entry.file_name() == *d);
-        entry.depth() == 0 || !is_skipped && !excluded.matched(entry.path(), is_dir).is_ignore()
+        entry.depth() == 0 || !is_skipped && !ignored.has(entry.path(), is_dir)
     };
     WalkBuilder::new(dir)
-        .hidden(false)
+        // 除くものを任せると、リンクになった `.gitignore` の先がネットワークの上でも読みに行く
+        .standard_filters(false)
         .follow_links(false)
-        // 任せると、`.git` に書いてある先がネットワークの上でも読みに行く
-        .git_exclude(false)
         .sort_by_file_name(Ord::cmp)
         .filter_entry(is_wanted)
         .build()

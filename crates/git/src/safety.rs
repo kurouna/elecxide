@@ -170,6 +170,7 @@ fn is_harmless(key: &str) -> bool {
             CORE.contains(&name) || matches!(name, "hookspath" | "editor" | "pager" | "fsmonitor")
         }
         ("sequence", None) => name == "editor",
+        ("mailmap", None) => true,
         ("gpg" | "pager" | "alias", _) => true,
         ("remote", Some(_)) => REMOTE.contains(&name),
         ("branch", Some(_)) | ("maintenance" | "commitgraph" | "color", Some(_)) => true,
@@ -185,14 +186,21 @@ fn is_harmless(key: &str) -> bool {
 
 /// 見るだけで、値のファイルを読む項目。
 fn is_path(key: &str) -> bool {
-    ["core.excludesfile", "core.attributesfile", "core.worktree"].iter().any(|k| k.eq_ignore_ascii_case(key))
+    let paths =
+        ["core.excludesfile", "core.attributesfile", "core.worktree", "diff.orderfile", "mailmap.file"];
+    paths.iter().any(|k| k.eq_ignore_ascii_case(key))
 }
 
 /// 設定のファイルが、保管庫の外を読ませるか。git は設定を書き出すだけでも読むので、git を動かす前に調べる。
 ///
+/// どの項目のファイルを、どの操作が読むかは、git の版で変わる。だから項目を選ばず、ネットワークの上を指す値をすべて断る。
 /// git と同じには読まない。迷うものは、読ませる方に数える。
 pub fn reads_elsewhere(config: &str) -> bool {
-    let config = config.to_ascii_lowercase();
+    // 行の終わりの `\` は、次の行へ続く
+    let config = config.to_ascii_lowercase().replace("\\\r\n", "").replace("\\\n", "");
+    if config.lines().any(names_network) {
+        return true;
+    }
     let is_elsewhere = |(at, name): (usize, &str)| {
         let rest = config[at + name.len()..].lines().next().unwrap_or_default().trim_start();
         // `worktreeConfig` は別の項目
@@ -202,6 +210,18 @@ pub fn reads_elsewhere(config: &str) -> bool {
         })
     };
     config.contains("[include") || config.match_indices("worktree").any(is_elsewhere)
+}
+
+/// `=` の後ろに、ネットワークの上のパスがあるか。押し出し先と取り込み元は、見るだけなら触らない。
+fn names_network(line: &str) -> bool {
+    line.match_indices('=').any(|(at, _)| {
+        let name = line[..at].trim_end().rsplit(|c: char| !c.is_ascii_alphanumeric()).next();
+        // 引用符は値のどこにでも書ける。`\\` は 1 つの `\` で、Windows はどちら向きの線も同じに読む
+        let value = line[at + 1..].replace("\\\"", "").replace('"', "").replace("\\\\", "/");
+        // `https://` は、そういう名前のフォルダにしかならない
+        let is_path = |(at, _): (usize, &str)| !value[..at].ends_with(':');
+        !matches!(name, Some("url" | "pushurl")) && value.match_indices("//").any(is_path)
+    })
 }
 
 /// `LIST_CONFIG` の結果から、見るだけでも何かを実行しうる、保管庫の持ち込んだ項目を選ぶ。

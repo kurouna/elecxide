@@ -42,6 +42,8 @@ fn files_opened_in_a_macro_are_waited_for() {
     h.keys("C-x ( C-x C-f").type_text("log.txt").keys("Enter x C-x )");
     h.hold = true;
     h.keys("C-x k Enter y C-x e");
+    // フォルダの一覧を待ってから、ファイルを開く
+    h.reply_once();
     h.held.retain(|e| matches!(e, editor::Effect::Open { .. }));
     h.reply();
     assert_eq!((h.editor.buffer().name.as_str(), h.text().as_str()), ("log.txt", "x"));
@@ -113,6 +115,7 @@ fn a_macro_given_up_while_opening_is_undone_at_once() {
     h.keys("C-x k b . t x t Enter C-e");
     h.hold = true;
     h.keys("C-x e");
+    h.reply_once();
     assert_eq!((h.text().as_str(), h.editor.is_opening()), ("a (b) ca (b) c", true));
     h.editor.stop_waiting();
     h.hold = false;
@@ -120,4 +123,33 @@ fn a_macro_given_up_while_opening_is_undone_at_once() {
     assert_eq!(h.text(), "a (b) c");
     h.keys("C-u 2 C-x e");
     assert!(!h.message().contains("cannot run itself"), "再生は終わっている");
+}
+
+/// 候補を選ぶ問いは、再生でも、記録したときと同じものになる。
+#[test]
+fn the_same_candidate_is_chosen_again() {
+    let mut h = Harness::new("|");
+    h.write("sub/one.txt", "1");
+    h.write("sub/two.txt", "2");
+    // 一覧から矢印で選ぶ。答えが遅れて届いても待つ
+    h.keys("C-x ( C-x C-f").type_text("su").keys("Tab C-n C-n Enter C-x )");
+    assert_eq!(h.editor.buffer().name, "two.txt");
+    h.keys("C-x k Enter");
+    h.hold = true;
+    h.keys("C-x e");
+    for _ in 0..4 {
+        h.reply_once();
+    }
+    assert_eq!((h.editor.buffer().name.as_str(), h.text().as_str()), ("two.txt", "2"));
+}
+
+#[test]
+fn a_refused_answer_stops_the_macro() {
+    let mut h = Harness::new("|a\nb");
+    h.keys("C-x ( M-s l").type_text("b").keys("Enter C-d q C-x )");
+    assert_eq!(h.text(), "a\nq");
+    // もう `b` の行が無いので選べない。続きの `C-d q` は、問いにも本文にも打たれない
+    h.keys("C-x e");
+    assert_eq!(h.text(), "a\nq");
+    assert_eq!(h.editor.prompt().map(|(_, input)| input), Some("b".into()));
 }

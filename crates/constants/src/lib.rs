@@ -3,6 +3,8 @@
 
 /// このエディタの名前。設定のフォルダと、書いている間の一時ファイルの名前にも使う。実行ファイルの名前は `crates/app/Cargo.toml` にある。
 pub const APP_NAME: &str = "elecxide";
+/// 版。どのクレートも `Cargo.toml` の 1 か所から取る。
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// 本文の木。
 pub mod text {
@@ -93,6 +95,8 @@ pub mod display {
     pub const SUMMARY_CHARS: usize = 200;
     /// 履歴の一覧で、入れた文字と消した文字をそれぞれ見せる長さ。
     pub const UNDO_SUMMARY_CHARS: usize = 60;
+    /// 履歴の一覧に並べる時点の上限。今の時点のまわりを見せる。並べ直すのは、1 文字打つたび。
+    pub const UNDO_MOMENTS_MAX: usize = 1000;
     /// 設定の一覧で、右端に見せる値の長さ。
     pub const SETTING_VALUE_CHARS: usize = 20;
     /// 片側のサイドバーの幅。全体に対する割合。
@@ -137,6 +141,8 @@ pub mod display {
     pub const FALLBACK_ROWS: f32 = 26.;
     /// ミニバッファの候補を一度に見せる数。
     pub const CANDIDATE_ROWS: usize = 12;
+    /// 問いがどれだけ長くても、入力欄に残す幅。数字の幅で数える。
+    pub const LEAST_FIELD: f32 = 8.;
 }
 
 /// ファイルを裏で調べる。
@@ -145,6 +151,8 @@ pub mod search {
 
     /// これより大きいファイルは調べない。
     pub const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
+    /// これより大きい `.gitignore` は読まない。
+    pub const MAX_IGNORE_FILE_BYTES: u64 = 1024 * 1024;
     pub const MAX_MATCHES: usize = 10_000;
     pub const MAX_PROJECT_FILES: usize = 100_000;
     /// 一覧に見せる 1 行のバイト数。
@@ -303,6 +311,8 @@ pub mod ui {
     pub const TAB_BAR_HEIGHT: f32 = 34.;
     /// タブの題の左の余白。
     pub const TAB_MARGIN: f32 = 12.;
+    /// 見えていないタブがある印の幅。
+    pub const TAB_MARK_WIDTH: f32 = 20.;
     /// ミニバッファとエコー行の文字の大きさと行の高さ、いちばん下の行の高さ。これも本文に引かれない。
     pub const FIELD_FONT_SIZE: f32 = 14.;
     pub const FIELD_LINE_HEIGHT: f32 = 21.;
@@ -391,6 +401,9 @@ pub mod files {
     pub const WATCH_QUIET: Duration = Duration::from_millis(100);
     /// 読み直した後に、読む間の変更が無かったかを見るまでの時間。書かれ続けるファイルを読み続けないようにする。
     pub const RECHECK: Duration = Duration::from_millis(1000);
+    /// 見張れなかったフォルダを試し直すまでの間。試すたびに倍にする。
+    pub const WATCH_RETRY: Duration = Duration::from_millis(500);
+    pub const WATCH_RETRY_MAX: Duration = Duration::from_secs(60);
     /// 変わり続けていても、これだけ経ったら 1 度伝える。
     pub const WATCH_LIMIT: Duration = Duration::from_millis(1000);
     /// 終えるとき、書き込みを待つ上限。

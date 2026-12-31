@@ -1,6 +1,6 @@
 //! 元: elecxzy `utils/{minibufferCandidateUtils,commandFilter,minibufferEditUtils}.test.ts`、`hooks/useMinibuffer.dom.test.ts`
 
-use editor::{Bottom, Effect, Popup, common_prefix, filter_candidates, resolve_candidate};
+use editor::{Bottom, Effect, Input, Pick, Popup, common_prefix, filter_candidates, resolve_candidate};
 use testkit::{Harness, root};
 
 const COMMANDS: &[&str] = &["find-file", "find-file-read-only", "kill-buffer", "write-file"];
@@ -110,6 +110,16 @@ fn history() {
     assert_eq!(h.state(), "a\nb\n|c");
 }
 
+/// 履歴を見て回っても、打ちかけは失われない。
+#[test]
+fn what_was_typed_comes_back() {
+    let mut h = Harness::new("|a\nb\nc");
+    h.keys("M-g g 2 Enter M-g g 3 Enter M-g g 1 0 M-p M-p M-n M-n");
+    assert_eq!(input(&h), "10");
+    h.keys("M-n");
+    assert_eq!(h.message(), "End of history; no next item");
+}
+
 #[test]
 fn walking_through_folders() {
     let mut h = Harness::new("|");
@@ -194,4 +204,64 @@ fn candidates_are_turned_by_the_page() {
     assert_eq!(at(&h).as_ref(), first.first(), "端では止まる");
     h.keys("C-x C-f C-g").keys("M-x").type_text("zzz").keys("C-v");
     assert_eq!(at(&h), None);
+}
+
+fn pick(h: &mut Harness, pick: Pick) {
+    let _ = h.send(Input::Candidate(pick));
+}
+
+fn count(h: &Harness) -> String {
+    let Bottom::Prompt { count, .. } = h.frame().bottom else { panic!("prompt") };
+    count
+}
+
+/// 候補は、指すだけで選ばれ、押せば確定する。元: elecxzy `components/Minibuffer.dom.test.ts`
+#[test]
+fn candidates_are_chosen_by_the_mouse() {
+    let mut h = Harness::new("a\nb|");
+    h.keys("M-x").type_text("beginning-of-");
+    assert_eq!(count(&h), "-/2");
+    pick(&mut h, Pick::Point(1));
+    assert_eq!((popup(&h).selected, count(&h).as_str()), (Some(1), "2/2"));
+    pick(&mut h, Pick::Accept(9));
+    assert_eq!(popup(&h).selected, Some(1), "もう無い候補は、選ばない");
+    pick(&mut h, Pick::Accept(0));
+    assert_eq!(h.state(), "|a\nb");
+    pick(&mut h, Pick::Accept(0));
+    assert_eq!(h.state(), "|a\nb", "問いが無ければ、何もしない");
+}
+
+#[test]
+fn the_wheel_turns_the_page() {
+    let mut h = Harness::new("|");
+    h.keys("M-x");
+    let first = popup(&h).items;
+    pick(&mut h, Pick::Turn(1));
+    let second = popup(&h);
+    assert!(second.items != first && second.selected == Some(0), "{second:?}");
+    pick(&mut h, Pick::Turn(-1));
+    assert_eq!(popup(&h).items, first);
+}
+
+/// マクロには、番号では残せない。残せないことを、その場で言う。
+#[test]
+fn a_macro_does_not_take_the_mouse() {
+    let mut h = Harness::new("a\nb|");
+    h.keys("C-x ( M-x").type_text("beginning-of-");
+    pick(&mut h, Pick::Accept(1));
+    let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("prompt") };
+    assert_eq!(notice.as_deref(), Some("Choose with the keys while recording a macro"));
+    h.keys("C-g C-x )");
+    assert_eq!(h.state(), "a\nb|");
+}
+
+/// 長い問いでも、打つ所が残る。
+#[test]
+fn a_long_question_leaves_room_for_the_answer() {
+    let mut h = Harness::new("|");
+    h.open(&"n".repeat(200), "|x");
+    h.type_text("y");
+    h.keys("C-x k Enter");
+    let Bottom::Prompt { label, .. } = h.frame().bottom else { panic!("prompt") };
+    assert!(label.ends_with('…') && (60..=71).contains(&label.chars().count()), "{label}");
 }

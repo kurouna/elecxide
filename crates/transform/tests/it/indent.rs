@@ -90,6 +90,20 @@ fn text_that_spans_lines_is_left_alone() {
     assert_eq!(run(&source, 1..4, &Dialect::JAVASCRIPT, TAB), ["let a = `", "  x", "  `;", "b"]);
 }
 
+/// 文字列やコメントの終わりの行の空白は、中身なので、段の基準にしない。
+#[test]
+fn the_end_of_a_comment_is_not_a_level() {
+    for (source, from) in [
+        (vec!["{", "    /*", "     * a", "     */", "b"], 4),
+        (vec!["{", "    let a = `", "x`;", "b"], 3),
+        (vec!["{", "    f(`", "x`, {", "        b"], 3),
+        (vec!["{", "    /* a", "", "  b */", "", "c"], 5),
+    ] {
+        let whole = run(&source, 0..source.len(), &Dialect::JAVASCRIPT, TAB);
+        assert_eq!(run(&source, from..source.len(), &Dialect::JAVASCRIPT, TAB), whole, "{source:?}");
+    }
+}
+
 #[test]
 fn tabs_are_kept_where_they_are_used() {
     assert_eq!(js("a {\n\tb\nc {\nd"), "a {\n\tb\n\tc {\n\t\td");
@@ -178,17 +192,33 @@ const BLOCKS: &[(&[&str], usize)] = &[
     (&["if (a) { if (b) {", "}}"], 2),
 ];
 
-/// 正しく字下げされたプログラム。
-fn program() -> impl Strategy<Value = Vec<String>> {
-    let statement = prop::sample::select(vec!["a();", "const x = 1;", "return y;", ""])
+/// 行をまたぐコメントと文字列。2 行目からの行頭は中身なので、字下げではない。
+const SPANS: &[&[&str]] = &[
+    &["/* a (", "      {", "", "  */"],
+    &["const s = `", "x {", "        `;"],
+    &["f(`", " a`, (x) => x);"],
+    &["g(); /*", "*/ h();"],
+];
+
+/// 中身の行の段。
+const CONTENT: usize = usize::MAX;
+
+/// 正しく字下げされたプログラムと、行頭が字下げかどうか。
+fn program() -> impl Strategy<Value = Vec<(String, bool)>> {
+    let simple = prop::sample::select(vec!["a();", "const x = 1;", "return y;", ""])
         .prop_map(|s| vec![(0, s.to_owned())]);
+    let spanning = prop::sample::select(SPANS).prop_map(|lines| {
+        let level = |i| if i == 0 { 0 } else { CONTENT };
+        lines.iter().enumerate().map(|(i, line)| (level(i), (*line).to_owned())).collect()
+    });
+    let statement = prop_oneof![4 => simple, 1 => spanning];
     let nested = statement.prop_recursive(3, 40, 3, |inner| {
         let body = prop::collection::vec(inner, 0..3).prop_map(|b| b.concat());
         (prop::sample::select(BLOCKS), prop::collection::vec(body, 3)).prop_map(
             |((parts, levels), bodies)| {
                 let mut out = vec![(0, parts[0].to_owned())];
                 for (part, body) in parts[1..].iter().zip(bodies) {
-                    out.extend(body.into_iter().map(|(level, line)| (level + levels, line)));
+                    out.extend(body.into_iter().map(|(level, line)| (level.saturating_add(levels), line)));
                     out.push((0, (*part).to_owned()));
                 }
                 out
@@ -197,8 +227,9 @@ fn program() -> impl Strategy<Value = Vec<String>> {
     });
     prop::collection::vec(nested, 1..5).prop_map(|blocks| {
         let line = |(level, line): (usize, String)| match line.as_str() {
-            "" => line,
-            _ => " ".repeat(level * TAB) + &line,
+            _ if level == CONTENT => (line, false),
+            "" => (line, true),
+            _ => (" ".repeat(level * TAB) + &line, true),
         };
         blocks.concat().into_iter().map(line).collect()
     })
@@ -218,12 +249,15 @@ proptest! {
         program in program(),
         (from, to) in (any::<prop::sample::Index>(), any::<prop::sample::Index>()),
     ) {
+        let (program, is_indented): (Vec<_>, Vec<_>) = program.into_iter().unzip();
         let whole: Vec<_> = program.iter().map(String::as_str).collect();
         let (from, to) = (from.index(whole.len()), to.index(whole.len()));
         let range = from.min(to)..from.max(to) + 1;
         prop_assert_eq!(&run(&whole, range.clone(), &Dialect::JAVASCRIPT, TAB), &program);
         let mut stripped = whole.clone();
-        stripped[range.clone()].iter_mut().for_each(|l| *l = l.trim_start());
+        for i in range.clone().filter(|i| is_indented[*i]) {
+            stripped[i] = stripped[i].trim_start();
+        }
         prop_assert_eq!(&run(&stripped, range, &Dialect::JAVASCRIPT, TAB), &program);
     }
 

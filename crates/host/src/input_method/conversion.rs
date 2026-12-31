@@ -161,9 +161,7 @@ impl Conversion {
             return Said { inputs, ..Said::message("Mozc is not in use (set-japanese-input-method)") };
         };
         match ask(composer) {
-            Ok(Redone { inputs, refusal }) => {
-                Said { inputs, message: refusal.map(Into::into), toggles_os: false }
-            }
+            Ok(Redone { inputs, refusal }) => Said { inputs, message: refusal, toggles_os: false },
             Err(e) => self.fail(&e),
         }
     }

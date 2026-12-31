@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use constants::files::{WATCH_LIMIT, WATCH_QUIET};
+use constants::files::{WATCH_LIMIT, WATCH_QUIET, WATCH_RETRY, WATCH_RETRY_MAX};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher as _};
 use platform::{IGNORE_PATH_CASE, WATCH_BLOCKS_RENAME};
 
@@ -85,72 +85,111 @@ pub fn changed_paths(event: notify::Result<notify::Event>) -> Option<Vec<PathBuf
     }
 }
 
-fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> bool) {
-    let mut watcher: Option<RecommendedWatcher> = None;
-    let mut watched: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
-    let mut wanted = Wanted::new();
-    // 頼んだフォルダのすぐ中か、そのフォルダ自身。中まで見張ると、ほかの変更も届く
-    let concerns = |wanted: &Wanted, path: &Path| {
+/// 見張っているものと、見張りたいもの。
+struct Watch {
+    events: Sender<Order>,
+    watcher: Option<RecommendedWatcher>,
+    watched: BTreeMap<PathBuf, RecursiveMode>,
+    wanted: Wanted,
+    /// まだ見張れていないフォルダを試し直す時と、その次までの間。
+    retry: Option<(Instant, Duration)>,
+}
+
+impl Watch {
+    /// 頼んだフォルダのすぐ中か、そのフォルダ自身。中まで見張ると、ほかの変更も届く。
+    fn concerns(&self, path: &Path) -> bool {
         let path = key(path);
         !WATCH_BLOCKS_RENAME
-            || wanted.contains_key(&path)
-            || path.parent().is_some_and(|dir| wanted.contains_key(dir))
+            || self.wanted.contains_key(&path)
+            || path.parent().is_some_and(|dir| self.wanted.contains_key(dir))
+    }
+
+    /// 見張りを `wanted` に合わせる。新しく見張り始めたら `true`。
+    fn cover(&mut self) -> bool {
+        let outer = outermost(&self.wanted);
+        if self.watcher.is_none() {
+            let events = self.events.clone();
+            let changed = move |event: notify::Result<notify::Event>| {
+                if let Some(paths) = changed_paths(event) {
+                    let _ = events.send(Order::Changed(paths));
+                }
+            };
+            // 見張れない所でも、ウィンドウに戻ったときには調べるので、困るほどではない
+            self.watcher = notify::recommended_watcher(changed).ok();
+        }
+        let Some(watcher) = &mut self.watcher else { return false };
+        for (dir, _) in self.watched.iter().filter(|(dir, mode)| outer.get(*dir) != Some(mode)) {
+            let _ = watcher.unwatch(dir);
+        }
+        let (count, mut is_new) = (outer.len(), false);
+        let is_watched = |(dir, mode): &(PathBuf, RecursiveMode)| {
+            self.watched.get(dir) == Some(mode) || {
+                let is_ok = watcher.watch(dir, *mode).is_ok();
+                is_new |= is_ok;
+                is_ok
+            }
+        };
+        self.watched = outer.into_iter().filter(is_watched).collect();
+        // 消えていて見張れないフォルダが戻っても、OS は知らせてこない
+        let wait = self.retry.map_or(WATCH_RETRY, |(_, wait)| (wait * 2).min(WATCH_RETRY_MAX));
+        self.retry = (self.watched.len() < count).then(|| (Instant::now() + wait, wait));
+        is_new
+    }
+
+    /// 見張っているフォルダそのものに何かあった。消えて作り直されると、見張りは前のものに付いたまま、何も知らせてこない。
+    fn doubt(&mut self, paths: &[PathBuf]) {
+        let named: Vec<_> = paths.iter().map(|path| key(path)).collect();
+        let lost: Vec<_> = self.watched.keys().filter(|dir| named.contains(&key(dir))).cloned().collect();
+        for dir in lost {
+            let _ = self.watcher.as_mut().map(|watcher| watcher.unwatch(&dir));
+            self.watched.remove(&dir);
+            self.retry = Some((Instant::now() + WATCH_RETRY, WATCH_RETRY));
+        }
+    }
+}
+
+fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> bool) {
+    let mut watch = Watch {
+        events: events.clone(),
+        watcher: None,
+        watched: BTreeMap::new(),
+        wanted: Wanted::new(),
+        retry: None,
     };
     // 変わり始めた時
     let mut since: Option<Instant> = None;
     loop {
-        let order = match since {
+        let order = match (since, watch.retry) {
             // 変わり続けていても、いつまでも待たない
-            Some(at) if at.elapsed() >= WATCH_LIMIT => Err(RecvTimeoutError::Timeout),
-            Some(_) => inbox.recv_timeout(WATCH_QUIET),
-            None => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            (Some(at), _) if at.elapsed() >= WATCH_LIMIT => Err(RecvTimeoutError::Timeout),
+            (Some(_), _) => inbox.recv_timeout(WATCH_QUIET),
+            (None, Some((at, _))) => inbox.recv_timeout(at.saturating_duration_since(Instant::now())),
+            (None, None) => inbox.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
-        match order {
+        let is_new = match order {
             // どこが変わったか分からない知らせも、逃さない
             Ok(Order::Changed(paths)) => {
-                if paths.is_empty() || paths.iter().any(|path| concerns(&wanted, path)) {
-                    since.get_or_insert_with(Instant::now);
-                }
+                watch.doubt(&paths);
+                paths.is_empty() || paths.iter().any(|path| watch.concerns(path))
             }
             Ok(Order::Watch(dirs)) => {
-                wanted = dirs.into_iter().map(|dir| (key(&dir), dir)).collect();
-                let outer = outermost(&wanted);
-                if watcher.is_none() {
-                    let events = events.clone();
-                    let changed = move |event: notify::Result<notify::Event>| {
-                        if let Some(paths) = changed_paths(event) {
-                            let _ = events.send(Order::Changed(paths));
-                        }
-                    };
-                    // 見張れない所でも、ウィンドウに戻ったときには調べるので、困るほどではない
-                    watcher = notify::recommended_watcher(changed).ok();
-                }
-                let Some(watcher) = &mut watcher else { continue };
-                for (dir, _) in watched.iter().filter(|(dir, mode)| outer.get(*dir) != Some(mode)) {
-                    let _ = watcher.unwatch(dir);
-                }
-                // 消えていたフォルダは覚えずにおき、次に頼まれたときにもう一度試す
-                let mut is_new = false;
-                let is_watched = |(dir, mode): &(PathBuf, RecursiveMode)| {
-                    watched.get(dir) == Some(mode) || {
-                        let is_ok = watcher.watch(dir, *mode).is_ok();
-                        is_new |= is_ok;
-                        is_ok
-                    }
-                };
-                watched = outer.into_iter().filter(is_watched).collect();
-                if is_new {
-                    // 見張り始める前に変わったものは、OS が知らせてこない。始めたところで、見てもらう
-                    since.get_or_insert_with(Instant::now);
-                }
+                watch.wanted = dirs.into_iter().map(|dir| (key(&dir), dir)).collect();
+                watch.retry = None;
+                watch.cover()
             }
-            Err(RecvTimeoutError::Timeout) => {
+            Err(RecvTimeoutError::Timeout) if since.is_some() => {
                 since = None;
                 if !notify() {
                     return;
                 }
+                false
             }
+            Err(RecvTimeoutError::Timeout) => watch.cover(),
             Ok(Order::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // 見張り始める前に変わったものは、OS が知らせてこない。始めたところで、見てもらう
+        if is_new {
+            since.get_or_insert_with(Instant::now);
         }
     }
 }

@@ -168,3 +168,26 @@ fn the_rest_of_a_line_is_copied_and_stays() {
         ("one t|wo\nthree", Some("wo"))
     );
 }
+
+/// `kill-line` で消えるものと、いつも同じものが写る。
+#[test]
+fn copying_a_line_takes_what_killing_it_would() {
+    for (start, prefix) in [
+        ("on|e\ntwo\nthree", ""),
+        ("one|\ntwo", ""),
+        ("o|ne\ntwo\nthree", "C-u 2 "),
+        ("one\ntw|o", "C-u 0 "),
+        ("one\ntw|o", "C-u - "),
+    ] {
+        let (mut copied, mut killed) = (Harness::new(start), Harness::new(start));
+        copied.keys(&format!("{prefix}C-c C-k"));
+        killed.keys(&format!("{prefix}C-k"));
+        let newest = |h: &Harness| h.editor.kill_ring().iter().next().map(|k| k.text.clone());
+        assert_eq!(copied.state(), start);
+        assert_eq!(newest(&copied), newest(&killed), "{start} {prefix}");
+        assert!(newest(&copied).is_some());
+    }
+    let mut h = Harness::new("a|");
+    h.keys("C-c C-k");
+    assert_eq!((h.message(), h.editor.kill_ring().iter().count()), ("End of buffer", 0));
+}

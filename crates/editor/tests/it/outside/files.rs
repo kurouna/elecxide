@@ -492,6 +492,22 @@ fn undo_of_all_buffers_stays_within_the_limit() {
     assert_eq!(h.editor.buffer().undo_steps(), 0, "しばらく使っていない方から忘れる");
 }
 
+/// 戻しただけで使っていないバッファの、やり直す分も忘れる。
+#[test]
+fn what_can_be_redone_counts_toward_the_limit() {
+    let mut h = Harness::new("|");
+    let big = "x".repeat(constants::editing::UNDO_MAX_BYTES / 3 * 2);
+    let _ = h.send(Input::Text(big.clone()));
+    h.keys("C-/");
+    assert_eq!(h.text(), "");
+    h.open("two.txt", "|");
+    let _ = h.send(Input::Text(big));
+    h.keys("C-x b Enter M-_");
+    assert_eq!(h.text(), "", "やり直せない");
+    h.type_text("a").keys("C-/");
+    assert_eq!(h.text(), "", "履歴は壊れていない");
+}
+
 /// 渡され方が違っても、同じファイルは 1 つのバッファになり、同じ書き方で見せる。
 #[test]
 fn a_path_is_written_one_way() {

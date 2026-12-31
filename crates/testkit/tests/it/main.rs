@@ -101,6 +101,77 @@ fn folders_of_the_editor_depend_one_way() {
     assert!(wrong.is_empty(), "使ってはいけない向き: {wrong:#?}");
 }
 
+/// 画面と外の世界との受け渡しが、`Editor` のメソッドを通して機能に尋ねること。コマンドの型は使わない。
+///
+/// 足すのは、機能に尋ねるほかにないときだけ。増えていくようなら、機能の側から登録させる。
+const ASKED: &[(&str, &[&str])] = &[
+    (
+        "display",
+        &[
+            "agent_choices",
+            "agent_title",
+            "diff_label",
+            "expansion",
+            "is_copied",
+            "item_here",
+            "no_candidates",
+            "pin",
+            "preview_label",
+            "suggestion",
+        ],
+    ),
+    (
+        "outside",
+        &[
+            "doubt_changes",
+            "end_waiting",
+            "is_macro_waiting",
+            "is_writing_git",
+            "keep_origin",
+            "outline_found",
+            "quit_plugin",
+            "restore_folders",
+            "restore_panels",
+            "select_in_tree",
+            "stop_sweep",
+            "sweep_opened",
+            "tree_dirs",
+            "visit_dir",
+        ],
+    ),
+    ("model", &[]),
+    ("window", &[]),
+    ("search", &[]),
+];
+
+#[test]
+fn features_are_asked_only_what_is_listed() {
+    let inside: Vec<_> = sources("src")
+        .into_iter()
+        .filter_map(|(path, source)| {
+            let path = path.to_string_lossy().replace('\\', "/");
+            Some((path.split_once("editor/src/")?.1.to_owned(), code(&source)))
+        })
+        .collect();
+    let named = |source: &str, head: &str| -> std::collections::BTreeSet<String> {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        let after = source.split(head).skip(1);
+        after.map(|s| s.split(|c| !is_name(c)).next().unwrap_or_default().to_owned()).collect()
+    };
+    let is_feature = |path: &str| path.starts_with("commands/");
+    let theirs =
+        inside.iter().filter(|(path, _)| is_feature(path)).flat_map(|(_, s)| named(s, "pub(crate) fn "));
+    let others: Vec<_> =
+        inside.iter().filter(|(p, _)| !is_feature(p)).flat_map(|(_, s)| named(s, "fn ")).collect();
+    let only_theirs: std::collections::BTreeSet<_> = theirs.filter(|name| !others.contains(name)).collect();
+    for (folder, listed) in ASKED {
+        let sources = inside.iter().filter(|(path, _)| path.starts_with(&format!("{folder}/")));
+        let asked: std::collections::BTreeSet<_> =
+            sources.flat_map(|(_, s)| named(s, ".")).filter(|name| only_theirs.contains(name)).collect();
+        assert_eq!(asked.iter().map(String::as_str).collect::<Vec<_>>(), *listed, "{folder}");
+    }
+}
+
 #[test]
 fn unsafe_code_lives_in_platform() {
     only_in(&["platform", "testkit"], "unsafe", |code| words(code).any(|word| word == "unsafe"));

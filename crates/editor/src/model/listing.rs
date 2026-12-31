@@ -116,6 +116,17 @@ impl Target {
         (&**thing as &dyn Any).downcast_ref()
     }
 
+    /// 1 つのバッファについてのものなら、そのバッファ。
+    pub fn buffer(&self) -> Option<BufferId> {
+        match self {
+            Self::Place { buffer, .. }
+            | Self::Buffer(buffer)
+            | Self::Command { buffer, .. }
+            | Self::Symbol { buffer, .. } => Some(*buffer),
+            Self::File { .. } | Self::Run { .. } | Self::Folder(_) | Self::Section(_) | Self::Own(_) => None,
+        }
+    }
+
     /// ディスクの上のものなら、そのパス。
     pub fn path(&self) -> Option<PathBuf> {
         match self {

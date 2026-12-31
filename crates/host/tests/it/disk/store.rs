@@ -34,7 +34,7 @@ fn kept(r: &mut Running, name: &str) -> String {
 
 #[test]
 fn files_written_by_other_tools_are_read() {
-    let config = as_other_tools_write(r#"{"tabWidth": 3, "mine": "日本"}"#);
+    let config = as_other_tools_write(r#"{"tabWidth": 3, "mine": "日本", "showStartupScreen": false}"#);
     let keys = as_other_tools_write(r#"{"C-t": "mark-whole-buffer"}"#);
     for (config, keys) in config.iter().zip(&keys) {
         let mut r = start_with_bytes(&[("config.json", config), ("keybinds.json", keys)]);
@@ -105,4 +105,21 @@ fn state_damaged_while_running_is_put_aside_too() {
     r.keys("C-x r m");
     says(&mut r, "state.json was damaged");
     assert!(kept(&mut r, "state.json").contains("a.txt"));
+}
+
+/// 設定を別の所で管理して、リンクを置く人がいる。
+#[test]
+fn a_linked_config_stays_a_link() {
+    let (dir, far) = (tempfile::tempdir().expect("dir"), tempfile::tempdir().expect("dir"));
+    let (link, real) = (dir.path().join("config.json"), far.path().join("mine.json"));
+    fs::write(&real, r#"{"showStartupScreen": false}"#).expect("write");
+    if !crate::link_file(&link, &real) {
+        return;
+    }
+    let mut r = start_in(dir, &[], Box::new(host::engine_of));
+    r.run("line-number-mode");
+    assert!(kept(&mut r, "config.json").contains("lineNumberMode"));
+    let is_link = |path: &std::path::Path| fs::symlink_metadata(path).expect("metadata").is_symlink();
+    assert!(is_link(&r.dir.path().join("config.json")));
+    assert!(fs::read_to_string(&real).expect("read").contains("lineNumberMode"));
 }

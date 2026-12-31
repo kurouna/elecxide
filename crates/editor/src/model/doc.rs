@@ -212,6 +212,13 @@ impl Doc<'_> {
         self.view.push_mark(self.view.cursor);
     }
 
+    /// 飛ぶ前に、元の位置をマークに残す。選んでいる途中なら、マークは選択の始まりなので動かさず、選択を伸ばす。
+    pub fn leave_mark(&mut self) {
+        if !self.view.is_mark_active() {
+            self.push_mark();
+        }
+    }
+
     pub fn set_mark(&mut self, at: usize) {
         self.view.push_mark(self.buffer.text().floor(at));
         self.view.selecting = Some(Shape::Text);

@@ -2,7 +2,7 @@
 
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -12,9 +12,22 @@ use editor::{Action, Bottom, Chord, Handled, HostEvent, Input};
 use host::input_method::{Engine, Reply, StartEngine};
 use host::placement::Placement;
 use host::{ChooseEngine, Paths, Request, Session};
+use serde_json::Value;
 use style::Face;
 use tempfile::TempDir;
 use testkit::{FakeHost, SIZES};
+
+/// 案内が出ると空の `*scratch*` から始まらないので、書いていなければ止めておく。
+fn start_empty(config: &Path) {
+    // 読めない設定を試すものは、そのままにする
+    let written = if config.exists() { fs::read_to_string(config) } else { Ok("{}".into()) };
+    let Some(Value::Object(mut settings)) = written.ok().and_then(|json| serde_json::from_str(&json).ok())
+    else {
+        return;
+    };
+    settings.entry("showStartupScreen").or_insert(false.into());
+    fs::write(config, Value::Object(settings).to_string()).expect("config");
+}
 
 pub struct Running {
     pub session: Session,
@@ -38,6 +51,7 @@ pub(crate) fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEn
 /// 用意の済んだフォルダで始める。
 pub(crate) fn start_in(dir: TempDir, open: &[&str], engine: ChooseEngine) -> Running {
     let root = dir.path().to_owned();
+    start_empty(&root.join("config.json"));
     let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
@@ -170,8 +184,7 @@ fn a_changed_setting_is_written_back() {
     assert_eq!(r.session.editor().settings().tab_width, 2);
     r.run("line-number-mode");
     let path = r.dir.path().join("config.json");
-    let expected =
-        "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"lineNumberMode\": true\n}\n";
+    let expected = "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"showStartupScreen\": false,\n  \"lineNumberMode\": true\n}\n";
     let deadline = Instant::now() + crate::LIMIT;
     while fs::read_to_string(&path).expect("read") != expected {
         assert!(Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
@@ -213,6 +226,10 @@ fn a_missing_helper_falls_back() {
 struct Shout;
 
 impl Engine for Shout {
+    fn name(&self) -> &'static str {
+        "Shout"
+    }
+
     fn send(&mut self, key: &str) -> io::Result<Reply> {
         let c = key.parse().ok().and_then(char::from_u32);
         let committed = c.map(|c| c.to_uppercase().to_string()).unwrap_or_default();
@@ -312,6 +329,10 @@ fn waiting_for_the_engine_can_be_given_up() {
 struct Farewell(Sender<&'static str>);
 
 impl Engine for Farewell {
+    fn name(&self) -> &'static str {
+        "Farewell"
+    }
+
     fn send(&mut self, _: &str) -> io::Result<Reply> {
         Ok(Reply::default())
     }
@@ -366,6 +387,10 @@ struct Stuck {
 }
 
 impl Engine for Stuck {
+    fn name(&self) -> &'static str {
+        "Stuck"
+    }
+
     fn send(&mut self, _: &str) -> io::Result<Reply> {
         Err(io::ErrorKind::TimedOut.into())
     }
@@ -492,7 +517,7 @@ fn quitting_with_the_real_helper_is_quick() {
     assert_eq!(r.session.take_requests(), [Request::Quit]);
     let start = Instant::now();
     assert!(r.session.shut_down());
-    assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+    assert!(start.elapsed() < constants::input_method::EXIT_TIMEOUT, "{:?}", start.elapsed());
 }
 
 /// 学習を書き終えないエンジンがあれば、上限で諦めて、終わっていないと言う。もう 1 度呼べば、続きを待つ。
@@ -951,7 +976,8 @@ fn a_file_on_the_command_line_leaves_the_last_run_alone() {
     r.until("開く", |s| s.editor().buffer().name == "a.txt");
     assert!(!r.session.editor().buffers().any(|(_, b)| b.name == "old.txt"));
     let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    r.session.poll(&mut r.host);
+    // 書くのは裏なので、終わりを待ってから見る
+    r.end();
     let kept = fs::read_to_string(r.dir.path().join("state.json")).expect("read");
     let kept: serde_json::Value = serde_json::from_str(&kept).expect("json");
     assert_eq!(kept["session"], state["session"]);
@@ -967,4 +993,19 @@ fn mozc_without_its_helper_is_explained_when_it_is_wanted() {
     assert!(is_told(&r), "{:?}", r.session.editor().message());
     r.keys("a C-\\");
     assert!(!is_told(&r), "{:?}", r.session.editor().message());
+}
+
+/// ファイルを指定せずに始めたら、案内を見せる。前のファイルに戻るなら、見せない。
+#[test]
+fn the_welcome_page_is_shown_only_when_nothing_is_open() {
+    let on = ("config.json", r#"{"showStartupScreen": true}"#);
+    let mut r = start(&[on], &[]);
+    r.until("案内", |s| s.editor().buffer().text().to_string().contains("Open a file"));
+    assert_eq!(r.session.editor().buffer().name, "*elecxide*");
+    let mut r = start(&[on, ("a.txt", "x")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    let file = r.dir.path().join("a.txt").display().to_string();
+    let state = serde_json::json!({ "session": { "files": [file], "layout": { "file": file }, "focus": 0 } });
+    let r = start(&[on, ("a.txt", "x"), ("state.json", &state.to_string())], &[]);
+    assert!(r.session.editor().buffers().all(|(_, b)| b.name != "*elecxide*"));
 }

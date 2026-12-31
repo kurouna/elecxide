@@ -1,14 +1,13 @@
 //! 切れて見えない行の全体を、カーソルのそばに折り返して見せる。次に何かを打つまで出しておく。
 
-use constants::ui::{EXPANSION_BYTES, EXPANSION_FRAME, EXPANSION_MARGIN};
-use text::{grapheme_end, grapheme_start};
+use constants::ui::{EXPANSION_FRAME, EXPANSION_MARGIN};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::TEXT;
+use crate::display::fold::{CUT, folded, most_bytes};
 use crate::display::frame::Popup;
 use crate::editor::Editor;
 use crate::model::buffer::BufferId;
-use crate::outside::host::TextMeasure;
 use crate::window::layout::WindowId;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
@@ -43,8 +42,6 @@ fn toggle(c: &mut Context<'_>) -> CommandResult {
     let limit = ((((viewport.height / viewport.line_height - 1.) / 2.) - EXPANSION_FRAME) as usize).max(1);
     let digit = c.host.advance("0");
     let width = (viewport.width - digit * EXPANSION_MARGIN).max(digit);
-    // どの文字の幅でも、1 段にはこれで足りる
-    let widest = (width / digit) as usize * EXPANSION_BYTES;
     let text = c.editor.buffer().text();
     let view = c.editor.view();
     let selected = view.region(text).filter(|r| !r.is_empty() && !view.is_rectangle());
@@ -52,52 +49,18 @@ fn toggle(c: &mut Context<'_>) -> CommandResult {
     if range.is_empty() {
         return Err("Line is empty".into());
     }
-    let end = text.floor(range.end.min(range.start + widest * limit));
+    let end = text.floor(range.end.min(range.start + most_bytes(width, limit, c.host)));
     let shown = text.slice(range.start..end);
     let tab = " ".repeat(c.editor.settings().tab_width);
-    let mut rows = Vec::new();
-    for line in shown.split('\n') {
-        fold(&line.replace('\t', &tab), width, widest, limit, c.host, &mut rows);
-        if rows.len() > limit {
-            break;
-        }
-    }
-    if rows.len() > limit || end < range.end {
+    let lines = shown.split('\n').map(|line| line.replace('\t', &tab).into());
+    let mut rows = folded(lines, width, limit, c.host);
+    if end < range.end && rows.last().is_some_and(|last| last != CUT) {
         rows.truncate(limit.saturating_sub(1));
-        rows.push("…".into());
+        rows.push(CUT.into());
     }
     let of = (view.buffer, c.editor.buffer().log().seq());
     c.editor.display.expansion = Some(Expansion { rows, window, line, of, typed });
     Ok(())
-}
-
-/// `width` に収まるように切る。`limit` 段を超えたら、残りは見せないので、そこでやめる。
-fn fold(
-    line: &str,
-    width: f32,
-    widest: usize,
-    limit: usize,
-    measure: &(impl TextMeasure + ?Sized),
-    rows: &mut Vec<String>,
-) {
-    let mut rest = line;
-    loop {
-        let head = &rest[..rest.floor_char_boundary(widest)];
-        if head.len() == rest.len() && measure.width(rest) <= width {
-            return rows.push(rest.to_owned());
-        }
-        let mut at = if measure.width(head) <= width { head.len() } else { measure.byte_at(head, width) };
-        while at > 0 && measure.width(&head[..at]) > width {
-            at = grapheme_start(head, at - 1);
-        }
-        // 1 文字も入らなくても、先へ進む
-        let at = if at == 0 { grapheme_end(rest, 0) } else { at };
-        rows.push(rest[..at].to_owned());
-        rest = &rest[at..];
-        if rest.is_empty() || rows.len() > limit {
-            return;
-        }
-    }
 }
 
 impl Editor {

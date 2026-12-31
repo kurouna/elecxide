@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- 起動したときと M-x about-elecxide で見せる案内。elecxide の中で描くので、スタイルは効かない。
+     2 重の波括弧は差し込みで、banner、version、key:コマンド がある。`command:` のリンクは、押すとそのコマンドを動かす。 -->
+<html lang="en">
+<title>About elecxide</title>
+<p><img src="{{banner}}" alt="elecxide"></p>
+<p><strong>elecxide {{version}}</strong> is a small, fast editor that works like Emacs, ready to use as installed.<br>
+Emacs の操作感を持つ、軽くて速いテキストエディタです。インストールしてすぐに使えます。</p>
+<p>▸ <a href="command:find-file-dialog">Open a file</a>  ▸ <a href="command:browse-recent-files">Recent files</a>  ▸ <a href="command:toggle-workspace-sidebar">Files</a>  ▸ <a href="command:open-config">Settings</a>  ▸ <a href="command:command-list">All commands</a></p>
+<blockquote><p><kbd>C-</kbd> is Ctrl and <kbd>M-</kbd> is Alt: <kbd>C-x C-f</kbd> means Ctrl+X, then Ctrl+F. Click a command below to run it, or press <kbd>Tab</kbd> and <kbd>Enter</kbd>.<br>
+<kbd>C-</kbd> は Ctrl、<kbd>M-</kbd> は Alt です。<kbd>C-x C-f</kbd> は「Ctrl+X のあと Ctrl+F」です。下のコマンドは、クリックか <kbd>Tab</kbd> と <kbd>Enter</kbd> で動きます。</p></blockquote>
+<h2>Files / ファイル</h2>
+<table>
+<tr><th>Keys</th><th>Command</th><th>コマンド</th></tr>
+<tr><td>{{key:find-file}}</td><td><a href="command:find-file">Open a file</a></td><td>ファイルを開く</td></tr>
+<tr><td>{{key:find-file-dialog}}</td><td><a href="command:find-file-dialog">Open with the system dialog</a></td><td>OS の画面で選んで開く</td></tr>
+<tr><td>{{key:save-buffer}}</td><td><a href="command:save-buffer">Save</a></td><td>保存する</td></tr>
+<tr><td>{{key:write-file-dialog}}</td><td><a href="command:write-file-dialog">Save as, with the system dialog</a></td><td>OS の画面で名前を付けて保存する</td></tr>
+<tr><td>{{key:switch-to-buffer}}</td><td><a href="command:switch-to-buffer">Switch to another buffer</a></td><td>バッファを切り替える</td></tr>
+<tr><td>{{key:kill-buffer}}</td><td><a href="command:kill-buffer">Close the buffer</a></td><td>バッファを閉じる</td></tr>
+<tr><td>{{key:quit}}</td><td><a href="command:quit">Quit elecxide</a></td><td>elecxide を終了する</td></tr>
+</table>
+<h2>Editing / 編集</h2>
+<table>
+<tr><th>Keys</th><th>Command</th><th>コマンド</th></tr>
+<tr><td>{{key:set-mark-command}}</td><td><a href="command:set-mark-command">Start a selection, then move</a></td><td>選択を始めて、カーソルを動かす</td></tr>
+<tr><td>{{key:kill-ring-save}}</td><td><a href="command:kill-ring-save">Copy the selection</a></td><td>選択範囲をコピーする</td></tr>
+<tr><td>{{key:kill-region}}</td><td><a href="command:kill-region">Cut the selection</a></td><td>選択範囲を切り取る</td></tr>
+<tr><td>{{key:yank}}</td><td><a href="command:yank">Paste</a></td><td>貼り付ける</td></tr>
+<tr><td>{{key:undo}}</td><td><a href="command:undo">Undo</a></td><td>元に戻す</td></tr>
+<tr><td>{{key:redo}}</td><td><a href="command:redo">Redo</a></td><td>やり直す</td></tr>
+<tr><td>{{key:isearch-forward}}</td><td><a href="command:isearch-forward">Search as you type</a></td><td>打ちながら検索する</td></tr>
+<tr><td>{{key:keyboard-quit}}</td><td><a href="command:keyboard-quit">Cancel; press it when in doubt</a></td><td>中断する。困ったときはまずこれ</td></tr>
+</table>
+<h2>Windows and sidebars / ウィンドウとサイドバー</h2>
+<table>
+<tr><th>Keys</th><th>Command</th><th>コマンド</th></tr>
+<tr><td>{{key:split-window-below}}</td><td><a href="command:split-window-below">Split top and bottom</a></td><td>上下に分割する</td></tr>
+<tr><td>{{key:split-window-right}}</td><td><a href="command:split-window-right">Split left and right</a></td><td>左右に分割する</td></tr>
+<tr><td>{{key:other-window}}</td><td><a href="command:other-window">Move to the other window</a></td><td>別のウィンドウへ移る</td></tr>
+<tr><td>{{key:delete-other-windows}}</td><td><a href="command:delete-other-windows">Keep only this window</a></td><td>このウィンドウだけを残す</td></tr>
+<tr><td>{{key:toggle-workspace-sidebar}}</td><td><a href="command:toggle-workspace-sidebar">Files</a></td><td>ファイルのツリー</td></tr>
+<tr><td>{{key:toggle-git-sidebar}}</td><td><a href="command:toggle-git-sidebar">Git</a></td><td>Git</td></tr>
+<tr><td>{{key:outline-view}}</td><td><a href="command:outline-view">Outline of the buffer</a></td><td>見出しと関数の一覧</td></tr>
+<tr><td>{{key:toggle-agent-sidebar}}</td><td><a href="command:toggle-agent-sidebar">AI coding agent</a></td><td>AI コーディングエージェント</td></tr>
+<tr><td>{{key:open-config}}</td><td><a href="command:open-config">Settings</a></td><td>設定</td></tr>
+</table>
+<h2>Help / ヘルプ</h2>
+<table>
+<tr><th>Keys</th><th>Command</th><th>コマンド</th></tr>
+<tr><td>{{key:execute-extended-command}}</td><td><a href="command:execute-extended-command">Run any command by name</a></td><td>名前でコマンドを動かす</td></tr>
+<tr><td>{{key:command-list}}</td><td><a href="command:command-list">Every command and its keys</a></td><td>すべてのコマンドとキー</td></tr>
+<tr><td>{{key:apropos-command}}</td><td><a href="command:apropos-command">Find a command by a word</a></td><td>言葉からコマンドを探す</td></tr>
+<tr><td>{{key:set-theme}}</td><td><a href="command:set-theme">Choose a color theme</a></td><td>配色を選ぶ</td></tr>
+</table>
+<hr>
+<p>{{key:about-elecxide}} shows this page again. To start with an empty <code>*scratch*</code>, <a href="command:toggle-show-startup-screen">turn the startup screen on or off</a>.<br>
+この案内は {{key:about-elecxide}} でもう一度見られます。起動時に空の <code>*scratch*</code> を出すには、<a href="command:toggle-show-startup-screen">起動画面を切り替え</a>ます。</p>
+<p><a href="https://github.com/kurouna/elecxide">github.com/kurouna/elecxide</a> · MIT License · © elecxzy project</p>
+</html>

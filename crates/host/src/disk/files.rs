@@ -56,8 +56,7 @@ pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {
 /// 途中で落ちても、前の内容か新しい内容のどちらかが必ず残る。
 pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
     let failed = |e: io::Error| SaveError::Other(e.to_string());
-    let target = follow_link(&request.path).map_err(failed)?;
-    let now = match fs::metadata(&target) {
+    let now = match fs::metadata(&request.path) {
         Ok(meta) => Some(meta),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(failed(e)),
@@ -75,7 +74,7 @@ pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
     let put = |new: &Path, target: &Path| {
         if now.is_some() { platform::replace_file(new, target) } else { platform::rename(new, target) }
     };
-    let meta = replace(&target, &bytes, now.as_ref(), put).map_err(failed)?;
+    let meta = replace(&request.path, &bytes, now.as_ref(), put).map_err(failed)?;
     Ok(SavedFile { stamp: stamp(&meta) })
 }
 
@@ -122,9 +121,10 @@ fn temporary_beside(target: &Path) -> io::Result<(PathBuf, File)> {
 
 /// 同じフォルダの一時ファイルに書き、ディスクに届いてから置き換える。
 ///
-/// 替えるのは `put`。利用者のファイルなら、付いている印も残すもの (`platform::replace_file`) を渡す。
-pub(crate) fn replace(
-    target: &Path,
+/// 替えるのは `put`。利用者のファイルなら、付いている印も残すもの (`platform::replace_file`) を渡す。`path` がリンクなら、
+/// リンクは残し、先のファイルを替える。設定を別の所で管理している人がいる。
+pub fn replace(
+    path: &Path,
     bytes: &[u8],
     old: Option<&Metadata>,
     put: impl FnOnce(&Path, &Path) -> io::Result<()>,
@@ -132,15 +132,17 @@ pub(crate) fn replace(
     if old.is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
     }
-    if target.file_name().is_none() {
+    if path.file_name().is_none() {
         return Err(ErrorKind::InvalidInput.into());
     }
+    let target = &follow_link(path)?;
     let (temporary, mut file) = temporary_beside(target)?;
     let written = (|| {
-        file.write_all(bytes)?;
+        // 書いた後にすると、自分だけのものにしてあった中身を、その間ほかの人が読める
         if let Some(old) = old {
             file.set_permissions(old.permissions())?;
         }
+        file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
         // 置き換えた後に見ると、その間にほかが書いたものを、自分の書いたものと取り違える
@@ -150,9 +152,12 @@ pub(crate) fn replace(
         let now = fs::metadata(target).ok().filter(|now| stamp(now) != stamp(&written));
         Ok(now.filter(|_| fs::read(target).is_ok_and(|now| now == bytes)).unwrap_or(written))
     })();
-    if written.is_err() {
-        let _ = platform::patiently(|| fs::remove_file(&temporary));
+    let Err(e) = &written else { return written };
+    if old.is_some() && fs::symlink_metadata(target).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+        // 置き換えの途中で元のファイルが無くなった。一時ファイルが、残っている唯一の写し
+        return Err(io::Error::new(e.kind(), format!("{e}; the text is in {}", temporary.display())));
     }
+    let _ = platform::patiently(|| fs::remove_file(&temporary));
     written
 }
 

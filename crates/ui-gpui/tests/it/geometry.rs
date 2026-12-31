@@ -3,14 +3,14 @@
 use constants::ui::{CURSOR_WIDTH, FIELD_LINE_HEIGHT, MODE_LINE_MARGIN};
 use editor::{
     Action, Arrangement, Axis, Border, BorderId, Bottom, BufferId, Cell, Cells, CodeFrame, Cursor,
-    CursorShape, Edge, Frame, Icon, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Rect, Row,
-    Stroke, StrokeKind, TabBar, TextMeasure, Typeface, WindowFrame, WindowId,
+    CursorShape, Edge, Frame, Icon, ModeLine, Picture, PictureFormat, PictureFrame, PictureSource, Popup,
+    Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure, Typeface, WindowFrame, WindowId, fit,
 };
 use proptest::prelude::*;
 use settings::Settings;
 use style::Face;
 use testkit::{Harness, WIDE_FONT, WideBands};
-use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer, fit};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
 
 const G: Geometry = Geometry { width: 100., height: 120., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
@@ -84,6 +84,7 @@ fn the_caret_is_where_the_text_is() {
         shape: CursorShape::Bar,
         notice: None,
         popup: Default::default(),
+        count: String::new(),
     };
     assert_eq!(
         G.caret_row(&Frame { bottom, ..f }, &CELLS),
@@ -157,6 +158,7 @@ fn the_minibuffer_is_measured_in_its_own_font() {
         shape: CursorShape::Block,
         notice: None,
         popup: Default::default(),
+        count: String::new(),
     };
     let mut f =
         Frame { bottom, bottom_rect: Rect { x: 0., y: 200., width: 100., height: 28. }, ..frame(None) };
@@ -166,8 +168,10 @@ fn the_minibuffer_is_measured_in_its_own_font() {
     // 余白の 3、倍の幅の問いが 12、手前の 2 文字が 4
     assert_eq!(caret.rect, Rect { x: 19., y: 204., width: 2., height: FIELD_LINE_HEIGHT });
     let row = G.caret_row(&f, &measure).expect("row");
-    let popup = G.popup(&row, 30., 10., &measure);
-    assert_eq!((popup.x, popup.y), (19., 194.), "下に入らなければ、上に出す");
+    let popup = Popup { items: vec!["a".into()], ..Popup::default() };
+    let wide = Geometry { width: 300., ..G };
+    let place = wide.popup(&row, &popup, 10., &measure);
+    assert_eq!((place.rect.x, place.rect.y), (19., 194.), "下に入らなければ、上に出す");
 }
 
 /// 狭い所の文字は、書記素の途中では切らず、続きがあると分かるようにする。印は 2 桁。
@@ -223,7 +227,7 @@ fn a_list_is_placed_by_its_own_font_and_line() {
     assert_eq!(hits.map(|(x, y)| G.hit(&f, &measure, x, y) == press), [false, true, true, false, false]);
 }
 
-/// 本文の字が大きくなると、本文の余白は広がる。モードラインとミニバッファの余白は、そのまま。
+/// モードラインとミニバッファの余白は、本文の余白に引かれない。
 #[test]
 fn margins_of_the_bands_do_not_follow_the_text() {
     let bottom = Bottom::Prompt {
@@ -233,6 +237,7 @@ fn margins_of_the_bands_do_not_follow_the_text() {
         shape: CursorShape::Bar,
         notice: None,
         popup: Default::default(),
+        count: String::new(),
     };
     let mut f = Frame { bottom, ..frame(None) };
     f.windows[0].rect.width = 400.;
@@ -241,6 +246,34 @@ fn margins_of_the_bands_do_not_follow_the_text() {
         let first = G.mode_line(&f.windows[0], &CELLS).first().expect("first").1.x;
         assert_eq!((first, G.caret(&f, &CELLS).expect("caret").rect.x), (MODE_LINE_MARGIN, 3.));
     }
+}
+
+/// 太字は、ふつうの字より広い。その幅で場所を取らないと、次のものと重なる。
+#[test]
+fn a_strong_name_has_room() {
+    struct Bold;
+    impl TextMeasure for Bold {
+        fn x_at(&self, line: &str, byte: usize) -> f32 {
+            CELLS.x_at(line, byte)
+        }
+        fn width(&self, line: &str) -> f32 {
+            CELLS.width(line)
+        }
+        fn strong_width(&self, line: &str) -> f32 {
+            CELLS.width(line) * 1.5
+        }
+        fn span(&self, line: &str, range: std::ops::Range<usize>) -> (f32, f32) {
+            CELLS.span(line, range)
+        }
+        fn byte_at(&self, line: &str, x: f32) -> usize {
+            CELLS.byte_at(line, x)
+        }
+    }
+    let mut w = frame(None).windows[0].clone();
+    (w.rect.width, w.mode_line.name) = (400., "main.rs".into());
+    let placed = G.mode_line(&w, &Bold);
+    let at = placed.iter().position(|(s, ..)| s.text == "main.rs").expect("name");
+    assert_eq!(placed[at].1.width, 10.5);
 }
 
 /// ピンは絵で描く。名前の長さによらず、いつも同じ幅で、押せる。
@@ -293,6 +326,12 @@ fn the_shown_tab_is_scrolled_into_view() {
             let scroll = g.tab_scroll(&bar, &CELLS, true);
             let place = Geometry { tab_scroll: scroll, ..G }.tabs(&bar, &CELLS)[shown].all;
             assert!(place.x >= 10. - 1e-3 && place.x + place.width <= 210. + 1e-3, "{shown} {place:?}");
+            let g = Geometry { tab_scroll: scroll, ..G };
+            let marks = g.more_tabs(&bar, &g.tabs(&bar, &CELLS));
+            assert_eq!(marks.map(|m| m.is_some()), [shown > 0, shown < 5], "{shown}: 隠れている側にだけ出る");
+            let left = marks[0].map_or(10., |m| m.x + m.width);
+            let right = marks[1].map_or(210., |m| m.x);
+            assert!(place.x >= left - 1e-3 && place.x + place.width <= right + 1e-3, "印の下に隠れない");
         }
     }
     let bar = bar(&mut h, 0);
@@ -310,6 +349,10 @@ fn tabs_are_hit_and_dropped() {
     let (second, id) = (places[1], bar.tabs[1].buffer);
     assert_eq!(G.hit(&f, &CELLS, second.title.x, 5.), Some(Hit::Tab(id)));
     assert_eq!(G.hit(&f, &CELLS, second.close.x + 1., 5.), Some(Hit::CloseTab(id)));
+    // 右の端の印を押せば、帯の半分だけ送る。下に隠れたタブは押せない
+    assert_eq!(G.hit(&f, &CELLS, 209., 5.), Some(Hit::MoreTabs(100.)));
+    let scrolled = Geometry { tab_scroll: 100., ..G };
+    assert_eq!(scrolled.hit(&f, &CELLS, 11., 5.), Some(Hit::MoreTabs(-100.)));
     let middle = |n: usize| places[n].all.x + places[n].all.width / 2.;
     let drop = |x| G.tab_drop(&bar, &CELLS, id, x);
     assert_eq!(
@@ -634,25 +677,4 @@ fn a_picture_is_placed_from_its_first_row() {
 fn pictures_are_behind_everything_laid_over_the_text() {
     assert!(Piece::ORDER.is_sorted_by(|a, b| a < b), "どれも 1 度だけ描く");
     assert_eq!(Piece::ORDER[..2], [Piece::Rows, Piece::Pictures]);
-}
-
-/// 候補は、離して置いた文字や大きい文字の中でも、カーソルのある所に出る。
-#[test]
-fn candidates_appear_at_the_cursor() {
-    let cells = vec![Cell { start: 0, x: 0. }, Cell { start: 2, x: 20. }];
-    let arrangement = Arrangement { size: 2., cells };
-    let (text, shape) = ("a\tlink", CursorShape::Bar);
-    let row = |y| CaretRow {
-        text,
-        arrangement: &arrangement,
-        byte: 3,
-        x: 5.,
-        y,
-        height: 10.,
-        typeface: Typeface::Text(&[]),
-        shape,
-    };
-    let place = |y, width| G.popup(&row(y), width, 30., &CELLS);
-    assert_eq!(place(10., 40.), Rect { x: 27., y: 20., width: 40., height: 30. });
-    assert_eq!((place(100., 40.).y, place(10., 90.).x), (70., 10.), "はみ出さない");
 }

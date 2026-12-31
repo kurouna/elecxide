@@ -36,22 +36,33 @@ pub fn reindent(text: &Text, lines: Range<usize>, dialect: &'static Dialect, tab
     let tab = tab_width as i64;
     let mut scanner = Scanner::new(dialect);
     let near = text.line_start(lines.start).saturating_sub(INDENT_LOOK_BACK_MAX_BYTES);
+    // 字下げを信じてよい、最後の行。文字列とコメントの続きの行頭は、字下げではない
+    let mut context = None;
     for line in text.line_of(text.floor(near))..lines.start {
         // 遡れる所が行の途中なら、その行は読まない
         if text.line_start(line) >= near {
+            if !scanner.continues() && !is_blank_line(text, line) {
+                context = Some(line);
+            }
             scanner.line(&text.line(line));
         }
     }
     // 段の基準は、直前の行の字下げから取る
     scanner.forget_brackets();
-    let context = (0..lines.start).rev().find(|l| !is_blank_line(text, *l));
-    let mut columns = context.map_or(0, |line| {
-        let line = text.line(line);
+    let context = context.or_else(|| (0..lines.start).rev().find(|l| !is_blank_line(text, *l)));
+    let mut columns = context.map_or(0, |first| {
+        let mut scanner = Scanner::new(dialect);
         // 巨大な行は、改行したときと同じく、字下げを写すだけにする
-        let is_huge = line.len() > INDENT_SCAN_MAX_BYTES;
-        let levels = if is_huge { Levels::default() } else { Scanner::new(dialect).line(&line) };
+        let mut read = |line: &str| {
+            if line.len() > INDENT_SCAN_MAX_BYTES { Levels::default() } else { scanner.line(line) }
+        };
+        let line = text.line(first);
+        let levels = read(&line);
         // 行頭の閉じ括弧の分は、もう字下げに出ている
-        (columns_of(indentation(&line), tab_width) + (levels.net - levels.lowest) * tab).max(0)
+        let columns = columns_of(indentation(&line), tab_width) + (levels.net - levels.lowest) * tab;
+        // その行で始まった文字列やコメントが終わった後にも、括弧がある
+        let after: i64 = (first + 1..lines.start).map(|line| read(&text.line(line)).net).sum();
+        (columns + after * tab).max(0)
     });
     // 文字列とコメントの続きは字下げではないので、タブか空白かを決めるのにも使わない
     let mut more_tabs: i64 = context.map_or(0, |line| tab_vote(&text.line(line)));

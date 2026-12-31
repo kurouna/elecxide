@@ -164,14 +164,29 @@ fn settings_that_point_elsewhere_are_seen() {
         "[core] WORKTREE=\\\\\\\\host",
         "worktree = \" //host\"",
         "[Include]\npath=x",
+        // どの項目でも
+        "[mailmap]\n\tfile = //host/x",
+        "[mailmap]file=\"\"//host/x",
+        "[core]\n\tattributesFile = \"\\\\\\\\host\\\\x\"",
+        "[core]\n\tattributesFile = /\\\\host/x",
+        "[diff]\n\torderFile = /\\\n/host/x",
+        "[diff \"a=b\"] x = 1\n[a \"=\"] [diff] orderFile = //host/x",
+        "[core]\n\texcludesFile = :(optional)//host/x",
     ] {
         assert!(safety::reads_elsewhere(config), "{config}");
     }
-    for config in
-        ["", "[core]\n\tworktree = ../../../sub", "[extensions]\n\tworktreeConfig = true", "worktree = C:/x"]
-    {
+    for config in [
+        "",
+        "[core]\n\tworktree = ../../../sub",
+        "[extensions]\n\tworktreeConfig = true",
+        "worktree = C:/x",
+        "[remote \"origin\"]\n\turl = https://host/x.git\n\tpushurl = //nas/x.git",
+        "[core]\n\teditor = \"C:\\\\Program Files\\\\x.exe\"",
+        "[url \"https://a/\"]\n\tinsteadOf = a:",
+    ] {
         assert!(!safety::reads_elsewhere(config), "{config}");
     }
     assert_eq!(risky(&[("local", "core.excludesfile", "//host/x")]), ["core.excludesfile"]);
-    assert_eq!(risky(&[("local", "core.excludesfile", "x")]), [""; 0]);
+    assert_eq!(risky(&[("local", "core.excludesfile", "x"), ("local", "mailmap.file", "x")]), [""; 0]);
+    assert_eq!(risky(&[("local", "diff.orderFile", "//host/x")]), ["diff.orderFile"]);
 }

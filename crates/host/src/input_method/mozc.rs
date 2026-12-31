@@ -159,6 +159,10 @@ fn quoted(text: &str) -> io::Result<String> {
 }
 
 impl Engine for Mozc {
+    fn name(&self) -> &'static str {
+        "Mozc"
+    }
+
     fn send(&mut self, key: &str) -> io::Result<Reply> {
         self.press(key).map(|reply| output_of(&reply))
     }

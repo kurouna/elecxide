@@ -103,6 +103,8 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(highlight_line)), "whether the cursor line is highlighted"),
         setting("showParenMode", "show-paren-mode", "Show paren mode", &["show-paren-mode"],
             Flag(field!(show_paren)), "whether the matching bracket is highlighted"),
+        setting("showStartupScreen", "show-startup-screen", "Startup screen", &["toggle-show-startup-screen"],
+            Flag(field!(show_startup_screen)), "whether the welcome page is shown when starting without a file"),
         setting("showFileTabs", "show-file-tabs", "File tab bar", &["toggle-file-tabs"],
             Flag(field!(show_file_tabs)), "whether the open files are listed as tabs above the text"),
         setting("showGitBranch", "show-git-branch", "Show Git branch", &["toggle-show-git-branch"],

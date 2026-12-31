@@ -126,6 +126,7 @@ impl Session {
         editor.restore(&state);
         if files.is_empty() {
             editor.restore_session(&state);
+            editor.show_startup();
         }
 
         let conversion = Conversion::start(choose_engine, &settings, paths, wake.clone());

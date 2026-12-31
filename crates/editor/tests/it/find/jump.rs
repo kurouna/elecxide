@@ -140,3 +140,19 @@ fn letters_are_taken_as_keys() {
     assert_eq!(h.send(Input::Text("b".into())), Handled::Yes);
     assert_eq!(h.state(), "ab |ab");
 }
+
+/// 薄く見せている続きや、折り返しの切れ目に、惑わされない。
+#[test]
+fn labels_come_from_the_text() {
+    let mut h = Harness::new("|abcdef xy ab");
+    h.editor.configure(settings::Settings { completion_preview: true, ..Default::default() });
+    h.keys("C-e Backspace Backspace").type_text("abc").keys("C-'").type_text("a").keys("Enter b");
+    assert_eq!(h.state(), "abcdef xy |abc");
+
+    let mut h = Harness::new("|abc x abcdef");
+    h.editor.configure(settings::Settings { completion_preview: true, ..Default::default() });
+    h.keys("C-f C-f C-f Backspace").type_text("c").keys("C-'").type_text("x").keys("Enter");
+    assert_eq!(labels(&h), [(0, 4, "a".to_owned())]);
+    h.keys("a");
+    assert_eq!(h.state(), "abc |x abcdef");
+}

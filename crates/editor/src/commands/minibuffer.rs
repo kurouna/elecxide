@@ -11,9 +11,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("minibuffer-complete", "Complete the input", PROMPT, complete),
     CommandSpec::new("minibuffer-abort", "Cancel the prompt", PROMPT, |c| {
-        if let Some(asked) = c.editor.close_minibuffer() {
-            (asked.command.aborted)(c.editor);
-        }
+        c.editor.abort_minibuffer();
         c.editor.files.cancel_quit();
         Err("Quit".into())
     }),

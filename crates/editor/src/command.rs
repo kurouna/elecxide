@@ -393,7 +393,16 @@ impl Context<'_> {
         if n == 1 {
             step(&mut doc);
         } else if n > 1 {
-            doc.transaction(|doc| (0..n).for_each(|_| step(doc)));
+            doc.transaction(|doc| {
+                for _ in 0..n {
+                    let before = (doc.buffer.log().seq(), doc.cursor());
+                    step(doc);
+                    // もう先が無い。残りの回数は何も変えない
+                    if before == (doc.buffer.log().seq(), doc.cursor()) {
+                        break;
+                    }
+                }
+            });
         }
     }
 

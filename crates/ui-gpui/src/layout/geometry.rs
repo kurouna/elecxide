@@ -5,12 +5,12 @@ use std::ops::Range;
 
 use constants::ui::{
     BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, FIELD_LINE_HEIGHT, MIN_THUMB_HEIGHT, MODE_LINE_MARGIN,
-    PADDING, TAB_MARGIN, TAB_TITLE_WIDTH, THUMB_INSET,
+    PADDING, TAB_MARGIN, TAB_MARK_WIDTH, TAB_TITLE_WIDTH, THUMB_INSET,
 };
 use editor::{
-    Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
-    Rect, Row, Segment, TabBar, TextMeasure, Typeface, WindowFrame, WindowId, drop_segments, grapheme_end,
-    grapheme_start,
+    Action, Arrangement, Axis, Border, Bottom, BufferId, CUT, CodeFrame, Cursor, CursorShape, Frame,
+    PictureFrame, Rect, Row, Segment, TabBar, TextMeasure, Tone, Typeface, WindowFrame, WindowId,
+    drop_segments, fit, grapheme_end, tail_room,
 };
 
 use crate::layout::follow::Place;
@@ -31,6 +31,10 @@ pub enum Hit {
     Tab(BufferId),
     /// タブを閉じる印。
     CloseTab(BufferId),
+    /// 見えていないタブがある印と、押したときに並びを送る幅。
+    MoreTabs(f32),
+    /// ミニバッファの候補。番号は、全体の中のもの。
+    Candidate(usize),
     Press {
         window: WindowId,
         action: Action,
@@ -46,7 +50,10 @@ pub enum Hit {
 impl Hit {
     /// 押すと何かが起きる所か。見ただけで分かるように、ポインタの形を変える。
     pub fn is_pressable(&self) -> bool {
-        matches!(self, Self::Tab(_) | Self::CloseTab(_) | Self::Press { .. })
+        matches!(
+            self,
+            Self::Tab(_) | Self::CloseTab(_) | Self::MoreTabs(_) | Self::Candidate(_) | Self::Press { .. }
+        )
     }
 }
 
@@ -107,18 +114,6 @@ pub fn copy_label(code: &CodeFrame) -> &'static str {
     if code.is_copied { "Copied" } else { "Copy" }
 }
 
-/// 段が続いているのに切れている印。
-pub const CUT: &str = "…";
-
-/// `room` に収まるように切り、切ったら印を付ける。印が入らないほど狭くても、印は残す。
-pub fn fit<'s>(s: &'s str, room: f32, measure: &dyn TextMeasure) -> Cow<'s, str> {
-    if measure.width(s) <= room {
-        return s.into();
-    }
-    let end = grapheme_start(s, measure.byte_at(s, (room - measure.advance(CUT)).max(0.)));
-    format!("{}{CUT}", s[..end].trim_end()).into()
-}
-
 /// ペインの本文に描くもの。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Piece {
@@ -166,9 +161,20 @@ impl Geometry {
         let end = places.last().map_or(0., |p| left(p.all) + p.all.width);
         let mut scroll = self.tab_scroll;
         if let Some((_, p)) = bar.tabs.iter().zip(&places).find(|(t, _)| reveal && t.is_shown) {
-            scroll = scroll.max(left(p.all) + p.all.width - bar.rect.width).min(left(p.all));
+            // 端の印の下に隠れない所まで
+            scroll = scroll.max(left(p.all) + p.all.width + TAB_MARK_WIDTH - bar.rect.width);
+            scroll = scroll.min(left(p.all) - TAB_MARK_WIDTH);
         }
         scroll.min(end - bar.rect.width).max(0.)
+    }
+
+    /// 見えていないタブがある印。左と右。
+    pub fn more_tabs(&self, bar: &TabBar, places: &[TabPlace]) -> [Option<Rect>; 2] {
+        let mark = Rect { width: TAB_MARK_WIDTH.min(bar.rect.width / 2.), ..bar.rect };
+        let end = bar.rect.x + bar.rect.width;
+        // 端数の誤差で、印だけが残らないようにする
+        let is_over = places.last().is_some_and(|p| p.all.x + p.all.width > end + 0.5);
+        [(self.tab_scroll > 0.5).then_some(mark), is_over.then_some(Rect { x: end - mark.width, ..mark })]
     }
 
     /// つかんだタブを `x` で離したときの番号。ほかのタブの真ん中を越えたら入れ替わる。
@@ -185,7 +191,11 @@ impl Geometry {
         let widths = |side: &[Segment]| -> Vec<[f32; 2]> {
             let joint = |i: usize, s: &Segment| if i == 0 { 0. } else { measure.width(s.joint) };
             // 絵は、字の高さと同じくらいの、真四角に描く
-            let own = |s: &Segment| measure.width(if s.icon.is_some() { "00" } else { &s.text });
+            let own = |s: &Segment| match (s.icon, s.tone) {
+                (Some(_), _) => measure.width("00"),
+                (None, Tone::Strong) => measure.strong_width(&s.text),
+                _ => measure.width(&s.text),
+            };
             side.iter().enumerate().map(|(i, s)| [joint(i, s), own(s)]).collect()
         };
         let all = |side: &[Segment]| widths(side).iter().flatten().sum::<f32>();
@@ -283,11 +293,18 @@ impl Geometry {
 
     pub fn hit(&self, frame: &Frame, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<Hit> {
         let inside = |r: Rect| contains(r, x, y);
+        if let Some(choice) = self.choice_at(frame, x, y) {
+            return choice.map(Hit::Candidate);
+        }
         if let Some(border) = frame.borders.iter().find(|b| inside(self.grip(b))) {
             return Some(Hit::Border(border.clone()));
         }
         if let Some(bar) = frame.tabs.as_ref().filter(|bar| inside(bar.rect)) {
             let places = self.tabs(bar, measure);
+            let marks = self.more_tabs(bar, &places);
+            if let Some(n) = marks.iter().position(|mark| mark.is_some_and(inside)) {
+                return Some(Hit::MoreTabs(bar.rect.width / 2. * [-1., 1.][n]));
+            }
             let (tab, place) = bar.tabs.iter().zip(places).find(|(_, p)| inside(p.all))?;
             let is_close = inside(place.close);
             return Some(if is_close { Hit::CloseTab(tab.buffer) } else { Hit::Tab(tab.buffer) });
@@ -376,14 +393,6 @@ impl Geometry {
         Rect { x: right - width, y, width, height: w.line_height }
     }
 
-    /// カーソルのそばに出す候補の場所。下に入らなければ上に出す。
-    pub fn popup(&self, caret: &CaretRow<'_>, width: f32, height: f32, measure: &dyn TextMeasure) -> Rect {
-        let below = caret.y + caret.height;
-        let y = if below + height <= self.height { below } else { (caret.y - height).max(0.) };
-        let x = self.cursor(caret, measure).x.min(self.width - width).max(0.);
-        Rect { x, y, width, height }
-    }
-
     /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
     pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
         let CaretRow { text, arrangement, byte, x, y, height, typeface, shape } = *row;
@@ -468,8 +477,7 @@ impl Geometry {
         let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let right = w.body.x + w.body.width - w.right;
-        let room = right - (w.body.x + w.body.width / 2.);
-        let shown = fit(tail, room, measure);
+        let shown = fit(tail, tail_room(w.body, w.right), measure);
         Some((right - measure.width(&shown), shown))
     }
 

@@ -36,6 +36,9 @@ pub(crate) struct Shelf<'a> {
 
 impl Fetch for Shelf<'_> {
     fn fetch(&self, source: &str, _: Option<&Figure>) -> Figure {
+        if let Some(picture) = Picture::embedded(source) {
+            return Figure { file: None, shown: Ok(Arc::new(picture)) };
+        }
         let found = |path| self.files.get(&path).and_then(|f| boxed(&f.content).ok());
         let shown = match editor::linked_file(source, self.dir.as_deref()) {
             Some(path) => {
