@@ -2,7 +2,7 @@
 
     python scripts/package.py [makensis.exe]
 
-インストーラーを作る NSIS は、引数、PATH、electron-builder が置いたものの順に探す。無ければ zip だけを作る。
+インストーラーを作る NSIS は、引数、PATH、いつもの置き場所、electron-builder が置いたものの順に探す。無ければ zip だけを作る。
 """
 
 import hashlib
@@ -53,7 +53,8 @@ def build():
 
 
 def makensis():
-    asked = sys.argv[1] if len(sys.argv) > 1 else shutil.which("makensis")
+    usual = Path(os.environ.get("ProgramFiles(x86)", "")) / "NSIS/makensis.exe"
+    asked = sys.argv[1] if len(sys.argv) > 1 else shutil.which("makensis") or (usual.is_file() and usual)
     cache = Path(os.environ.get("LOCALAPPDATA", "")) / "electron-builder/Cache/nsis"
     found = [Path(asked)] if asked else sorted(cache.glob("nsis-3*/Bin/makensis.exe"))
     return found[-1] if found else None

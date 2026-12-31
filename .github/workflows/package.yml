@@ -1,0 +1,41 @@
+name: package
+
+# Windows の配布物を作り、入れて消すところまで確かめる。版のタグなら、下書きのリリースに付ける。公開は人がする。
+# タグのときは、試験が通った後に `test.yml` が呼ぶ。手で走らせれば、リリースには触らず、作れることだけを確かめられる
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # 日本語の知らせを、計算機の文字コードで書こうとして止まらない
+  PYTHONUTF8: 1
+
+jobs:
+  windows:
+    # インストーラーを作る NSIS が、`windows-latest` には入っていない
+    runs-on: windows-2022
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # 書き込める鍵は、下書きを作る所にだけ渡す
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python scripts/package.py
+      - run: python scripts/windows/check-installer.py
+      - name: Show the hashes
+        run: cat target/dist/SHA256SUMS.txt
+      - name: Attach to a draft release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/draft-release.sh "$TAG"

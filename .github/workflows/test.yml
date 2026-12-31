@@ -26,6 +26,10 @@ jobs:
     # 組み立てたものは保存しない。タグの保存はほかのタグから使えないので、溜まるだけになる
     steps:
       - uses: actions/checkout@v6
+      # 配布物の名前と版の情報は、`Cargo.toml` から取る
+      - name: The tag is the version
+        shell: bash
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - name: Install libraries for the window
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
@@ -46,3 +50,9 @@ jobs:
           path: test-${{ matrix.os }}.log
           if-no-files-found: ignore
           retention-days: 7
+
+  package:
+    needs: test
+    permissions:
+      contents: write
+    uses: ./.github/workflows/package.yml

@@ -1,0 +1,26 @@
+#!/bin/bash
+# `scripts/package.py` の作ったものを、版のタグの下書きのリリースに付ける。`.github/workflows/package.yml` が呼ぶ。
+#
+#   GH_REPO=所有者/名前 bash scripts/draft-release.sh v0.1.0
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tag=$1
+title=elecxide-${tag#v}-windows-x64
+files=("target/dist/$title-setup.exe" "target/dist/$title.zip" target/dist/SHA256SUMS.txt)
+# 名前には Cargo.toml の版が入る。タグと違えば、ここで無い
+for file in "${files[@]}"; do [ -f "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
+
+# 下書きが 2 つできないように、あるかは一覧から調べる。タグの名前で引くと、下書きは見つからないことがある
+state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+case $state in
+  "") gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file .github/release-notes.md ;;
+  true) echo "$tag: the draft is there; only its files are replaced" ;;
+  # 使う人が落としたものと、後から食い違わせない
+  *) echo "$tag is already published" >&2; exit 1 ;;
+esac
+# GitHub が一時的に断ることがある
+for wait in 10 30 60 0; do
+  gh release upload "$tag" --clobber "${files[@]}" && exit 0
+  sleep "$wait"
+done
+exit 1
