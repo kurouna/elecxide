@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use constants::files::WATCH_QUIET;
-use host::watcher::Watcher;
+use host::watcher::{Watcher, changed_paths};
 
 /// 何も届かないことを確かめる長さ。まとめる時間より長い。
 const QUIET: Duration = Duration::from_millis(600);
@@ -90,4 +90,17 @@ fn a_folder_is_watched_however_it_is_written() {
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(dir.path().join("Sub").join("x.txt"), "xyz").expect("write");
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+}
+
+/// OS が知らせきれなかったことを、変わっていないことにしない。
+#[test]
+fn missed_changes_are_still_changes() {
+    use notify::event::{AccessKind, CreateKind, Flag};
+    use notify::{Error, Event, EventKind};
+
+    let at = |kind| Event::new(kind).add_path("a.txt".into());
+    assert_eq!(changed_paths(Ok(at(EventKind::Create(CreateKind::File)))), Some(vec!["a.txt".into()]));
+    assert_eq!(changed_paths(Ok(at(EventKind::Access(AccessKind::Read)))), None);
+    assert_eq!(changed_paths(Ok(Event::new(EventKind::Other).set_flag(Flag::Rescan))), Some(Vec::new()));
+    assert_eq!(changed_paths(Err(Error::generic("overflow"))), Some(Vec::new()));
 }

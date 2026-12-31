@@ -3,12 +3,30 @@ mod clipboard;
 #[cfg(windows)]
 mod windows;
 
+mod listeners;
 mod process;
 
 #[test]
 fn folders_are_absolute() {
-    assert!(platform::home_dir().is_absolute());
-    assert!(platform::config_dir().is_absolute() && platform::config_dir().ends_with("gpuixzy"));
+    // 環境が欠けていたり、相対パスだったりしても、今のフォルダから数えない
+    const AGAIN: &str = "GPUIXZY_TEST_AGAIN";
+    let (home, config) = (platform::home_dir(), platform::config_dir());
+    assert!(home.is_none_or(|dir| dir.is_absolute()));
+    assert!(config.is_none_or(|dir| dir.is_absolute() && dir.ends_with("gpuixzy")));
+    if std::env::var_os(AGAIN).is_some() {
+        return;
+    }
+    assert!(platform::home_dir().is_some() && platform::config_dir().is_some());
+    for value in ["", "here"] {
+        let mut again = std::process::Command::new(std::env::current_exe().expect("this program"));
+        again.args(["--exact", "folders_are_absolute"]).env(AGAIN, "1");
+        ["HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"]
+            .iter()
+            .for_each(|name| _ = again.env(name, value));
+        let output = again.output().expect("run");
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && said.contains("1 passed"), "{value:?}: {said}");
+    }
 }
 
 #[test]

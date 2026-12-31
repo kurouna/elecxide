@@ -1,5 +1,6 @@
 //! 開く、保存する、一覧する。
 
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -36,6 +37,10 @@ pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {
     let meta = fs::metadata(path).map_err(failed)?;
     if meta.is_dir() {
         return Err(OpenError::IsDirectory);
+    }
+    if !meta.is_file() {
+        // 端末や、ほかのプログラムへつながる口。読み終わりが来ないことがある
+        return Err(OpenError::Other("It is not an ordinary file".into()));
     }
     let decoded = codec::decode(fs::read(path).map_err(failed)?);
     Ok(LoadedFile {
@@ -172,12 +177,17 @@ pub fn create(path: &Path, is_dir: bool) -> Result<PathBuf, String> {
 /// たどった先では比べない。`from` がリンクだと、`to` という別のものと同じに見える。
 fn is_another_spelling(from: &Path, to: &Path) -> bool {
     let folded = |path: &Path| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
-    let folder = |path: &Path| path.parent().and_then(|dir| fs::canonicalize(dir).ok());
+    let (Some(old), Some(new)) = (from.parent(), to.parent()) else { return false };
+    // 確かめられないことは、同じだとはみなさない。同じとみなすと、`to` にあるものを上書きする
+    let is_same = || fs::canonicalize(old).is_ok_and(|old| fs::canonicalize(new).is_ok_and(|new| old == new));
     // 大文字と小文字を区別する所では、`to` という名前のものが別にありうる
-    let is_listed = |dir: &Path| {
-        fs::read_dir(dir).is_ok_and(|names| names.flatten().any(|e| Some(&*e.file_name()) == to.file_name()))
-    };
-    folded(from) == folded(to) && folder(from) == folder(to) && !to.parent().is_some_and(is_listed)
+    folded(from) == folded(to) && (old == new || is_same()) && lacks(new, to.file_name())
+}
+
+/// フォルダに、その書き方の名前が無いことが、確かめられたか。
+fn lacks(dir: &Path, name: Option<&OsStr>) -> bool {
+    fs::read_dir(dir)
+        .is_ok_and(|mut names| names.all(|entry| entry.is_ok_and(|entry| Some(&*entry.file_name()) != name)))
 }
 
 /// 名前を変える。行き先に別のファイルがあれば断る。

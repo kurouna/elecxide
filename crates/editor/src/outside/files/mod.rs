@@ -44,8 +44,8 @@ pub(crate) enum OpenUse {
         pane: Pane,
         spot: Option<Spot>,
     },
-    /// カーソルの位置に入れる。
-    Insert,
+    /// 頼んだバッファの、頼んだときのカーソルの位置に入れる。
+    Insert(BufferId, Marker),
     Revert(BufferId),
 }
 
@@ -66,6 +66,14 @@ impl OpenPlan {
 pub(crate) struct Opening {
     request: Request,
     plan: OpenPlan,
+}
+
+/// 名前を変えている途中のもの。
+#[derive(Debug)]
+struct Renaming {
+    request: Request,
+    from: PathBuf,
+    is_in_tree: bool,
 }
 
 #[derive(Debug)]
@@ -106,7 +114,7 @@ pub(crate) struct Files {
     opening: Option<Opening>,
     saving: Vec<Saving>,
     /// 名前を変えている途中のファイルかフォルダ。
-    renaming: Vec<(Request, PathBuf)>,
+    renaming: Vec<Renaming>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
     conflicts: VecDeque<(BufferId, PathBuf)>,
     /// 入力の数がこのままなら、もう尋ねてよい。
@@ -165,9 +173,9 @@ impl Editor {
                 }
             }
             HostEvent::Renamed(request, result) => {
-                if let Some(at) = self.files.renaming.iter().position(|(r, _)| *r == request) {
-                    let (_, from) = self.files.renaming.remove(at);
-                    self.renamed(&from, result);
+                if let Some(at) = self.files.renaming.iter().position(|r| r.request == request) {
+                    let renaming = self.files.renaming.remove(at);
+                    self.renamed(&renaming, result);
                 }
             }
             HostEvent::Highlighted { buffer, seq, language, spans } => {
@@ -218,13 +226,20 @@ impl Editor {
     }
 
     /// ファイルかフォルダの名前を変え、そこにあるファイルのバッファも付いて行かせる。
-    pub(crate) fn rename(&mut self, from: PathBuf, to: PathBuf) {
+    ///
+    /// `is_in_tree` なら、済んだ後に、ツリーで新しい名前のものを選ぶ。
+    pub(crate) fn rename(&mut self, from: PathBuf, to: PathBuf, is_in_tree: bool) -> Result<(), String> {
+        // 同じファイルのバッファが 2 つになると、後で保存した方が、もう片方を消す
+        if self.buffer_visiting(&to).is_some_and(|_| !paths::same_file(&from, &to, &self.env)) {
+            return Err(format!("Another buffer is visiting {}", to.display()));
+        }
         let request = self.request();
         self.effects.push(Effect::Rename { request, from: from.clone(), to });
-        self.files.renaming.push((request, from));
+        self.files.renaming.push(Renaming { request, from, is_in_tree });
+        Ok(())
     }
 
-    fn renamed(&mut self, from: &Path, result: Result<Renamed, String>) {
+    fn renamed(&mut self, Renaming { from, is_in_tree, .. }: &Renaming, result: Result<Renamed, String>) {
         match result {
             Ok(Renamed { path, moved }) => {
                 let done = if moved { "Renamed to" } else { "Now visiting" };
@@ -237,6 +252,9 @@ impl Editor {
                     self.set_path(id, path);
                 }
                 self.features.tree.listed.doubt();
+                if *is_in_tree {
+                    self.select_in_tree(path);
+                }
             }
             Err(reason) => self.fail(reason),
         }

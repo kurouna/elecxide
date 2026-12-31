@@ -51,7 +51,7 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
                 }
             }
             // ほかの仕事への頼みは、シェルには来ない
-            Some(Signal::Order(_)) => {}
+            Some(Signal::Order(_) | Signal::Deaf) => {}
             Some(Signal::Stop) => {
                 running.tree.kill();
                 return send(Reply::Ended(Ok(())), true);

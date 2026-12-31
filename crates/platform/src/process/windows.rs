@@ -44,10 +44,12 @@ impl Tree {
         let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         // SAFETY: 今作ったもので、ほかに持ち主はいない。
         let job = (!job.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(job) });
-        if let Some(job) = &job {
-            // SAFETY: どちらのハンドルも、この間は生きている。入れられなければ、`kill` が子だけを終わらせる。
-            unsafe { AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) };
-        }
+        // SAFETY: どちらのハンドルも、この間は生きている。
+        let holds = |job: &OwnedHandle| unsafe {
+            AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0
+        };
+        // 入れられなければ、空の入れ物は持たない
+        let job = job.filter(holds);
         Self { job, process: child.as_handle().try_clone_to_owned().ok(), id: child.id() }
     }
 
@@ -57,6 +59,7 @@ impl Tree {
         if is_tied {
             limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         }
+        // できなくても、`kill` は効く。編集器が落ちたときに、子が残るだけ
         // SAFETY: 渡すのは、種類に合った構造体とその大きさ。呼び出しの間だけ読まれる。
         unsafe {
             SetInformationJobObject(

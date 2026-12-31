@@ -232,7 +232,10 @@ pub const NOT_TRUSTED: &str = "This repository is not trusted";
 /// 保管庫が、別の所にあるものを読ませるときの文。
 pub const ELSEWHERE: &str = "Not trusted: this repository refers to files elsewhere";
 /// 設定を読めなかったときの文。読めないまま通すと、検査が素通りする。
-pub const UNREADABLE: &str = "Cannot read the settings of this repository (git 2.26 or later is needed)";
+/// 設定を調べられなかった。`reason` が、止めたからか、古い git だからかを伝える。
+pub fn unreadable(reason: &str) -> String {
+    format!("Cannot read the settings of this repository (git 2.26 or later is needed): {reason}")
+}
 
 /// 見るだけの操作を断る文。
 pub fn refusal(risky: &[String]) -> String {

@@ -59,6 +59,8 @@ pub(crate) struct Conversion {
     choose: ChooseEngine,
     /// 今のエンジンを選んだときの設定。
     chosen_by: Settings,
+    /// 起動したときから使えないわけ。まだ言っていない。
+    unsaid: Option<String>,
     paths: Paths,
     wake: Wake,
 }
@@ -74,11 +76,12 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
 }
 
 impl Conversion {
-    /// 選んだエンジンを起動し始める。使えない理由は、選んだときに知らせるので、起動のたびには言わない。
+    /// 選んだエンジンを起動し始める。使えないわけは、起動のたびには言わず、使おうとしたときに 1 度だけ言う。
     pub fn start(choose: ChooseEngine, settings: &Settings, paths: &Paths, wake: Wake) -> Self {
         let (chosen_by, paths) = (settings.clone(), paths.clone());
-        let mut new = Self { state: State::Off, last: None, leaving: None, choose, chosen_by, paths, wake };
-        let _ = new.start_engine();
+        let (state, last, leaving, unsaid) = (State::Off, None, None, None);
+        let mut new = Self { state, last, leaving, choose, chosen_by, unsaid, paths, wake };
+        new.unsaid = new.start_engine().message;
         new
     }
 
@@ -106,7 +109,9 @@ impl Conversion {
 
     pub fn toggle(&mut self) -> Said {
         let toggled = match &mut self.state {
-            State::Off => return Said { toggles_os: true, ..Said::default() },
+            State::Off => {
+                return Said { message: self.unsaid.take(), toggles_os: true, ..Said::default() };
+            }
             State::Starting { is_wanted, .. } => {
                 *is_wanted = true;
                 return Said::message("Starting the input method… (C-g to cancel)");
@@ -220,6 +225,7 @@ impl Conversion {
     /// 設定で選んだエンジンを起動する。
     fn start_engine(&mut self) -> Said {
         self.retire();
+        self.unsaid = None;
         match (self.choose)(&self.chosen_by, &self.paths) {
             Ok(Some(start)) => {
                 let (sender, started) = channel();

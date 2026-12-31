@@ -1,22 +1,34 @@
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::listeners::of_proc;
+
 pub const IGNORE_PATH_CASE: bool = false;
 pub const FONTS: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
 
-pub(crate) fn config_root() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| crate::home_dir().join(".config"), PathBuf::from)
+pub(crate) fn config_root() -> Option<PathBuf> {
+    crate::folder_named("XDG_CONFIG_HOME").or_else(|| Some(crate::home_dir()?.join(".config")))
 }
 
 // 名前を並べると、足したときに忘れる。外に見せるものは `lib.rs` が選ぶ
 pub use crate::unix::*;
 
-/// OS のファイルの一覧で見せる。
-pub fn reveal(path: &Path) {
+pub(crate) fn reveal_command(path: &Path) -> Command {
     // ファイルを選んで見せる決まった方法が無いので、フォルダを開く
-    let dir = path.parent().unwrap_or(path);
-    let _ = Command::new("xdg-open").arg(dir).spawn();
+    let mut command = Command::new("xdg-open");
+    command.arg(path.parent().unwrap_or(path));
+    command
+}
+
+/// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
+pub fn is_heard_only_by(port: u16, id: u32) -> bool {
+    let sockets = fs::read_to_string("/proc/net/tcp").map(|table| of_proc(&table, port)).unwrap_or_default();
+    let Ok(open) = fs::read_dir(format!("/proc/{id}/fd")) else { return false };
+    let open: Vec<_> = open.flatten().filter_map(|entry| fs::read_link(entry.path()).ok()).collect();
+    let is_own = |socket: &u64| open.contains(&PathBuf::from(format!("socket:[{socket}]")));
+    !sockets.is_empty() && sockets.iter().all(is_own)
 }
 
 /// ごみ箱に入れる。

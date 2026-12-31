@@ -42,6 +42,8 @@ pub(crate) use self::text::typing::SELF_INSERT;
 pub(crate) use panels::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
+/// 待っている間に閉じられた。
+pub(crate) const GONE: &str = "The buffer is gone";
 pub(crate) const PROTECTED: &str = "Text is read-only";
 pub(crate) const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 

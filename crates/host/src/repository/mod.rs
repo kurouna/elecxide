@@ -59,7 +59,11 @@ pub fn excludes(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 pub fn is_self_contained(root: &Path, stop: &dyn Fn() -> bool) -> bool {
     let Some(git_dir) = git_dir(root) else { return false };
     let Some(common) = common_dir(&git_dir) else { return false };
-    [&git_dir, &common].into_iter().all(|dir| local::has_no_links(dir, stop) && has_plain_config(dir))
+    // たいていは同じフォルダ。大きな保管庫を 2 度たどらない
+    let is_apart = git_dir != common;
+    local::has_no_links(&common, stop)
+        && (!is_apart || local::has_no_links(&git_dir, stop))
+        && [&git_dir, &common].into_iter().all(|dir| has_plain_config(dir))
         && borrows_nearby(&common.join("objects"), BORROW_DEPTH, stop)
 }
 

@@ -176,8 +176,13 @@ fn run(shared: &Shared, events: &Sender<HostEvent>, wake: &Wake) {
                 queue = shared.ready.wait(queue).unwrap_or_else(PoisonError::into_inner);
             }
         };
-        // 1 つ落ちても、ほかのバッファの色は求め続ける
-        answer_of(|| analyze(id, job, &mut documents, shared, events, wake), |_| {});
+        // 1 つ落ちても、ほかのバッファの色は求め続ける。見出しは、頼んだ側が待っているので、無いと答える
+        let awaited = job.outline.then_some(HostEvent::Outlined { buffer: id, seq: job.seq, symbols: None });
+        let fell = |_| {
+            awaited.into_iter().for_each(|event| _ = events.send(event));
+            wake();
+        };
+        answer_of(|| analyze(id, job, &mut documents, shared, events, wake), fell);
     }
 }
 

@@ -74,6 +74,17 @@ fn outermost(wanted: &Wanted) -> BTreeMap<PathBuf, RecursiveMode> {
     outer.map(|(key, dir)| (dir.clone(), mode(key, wanted))).collect()
 }
 
+/// 変わったもの。空なら、どこかが変わったが、どこかは分からない。何も変わっていなければ `None`。
+///
+/// 変更が多すぎて、OS が知らせきれないことがある。知らせきれなかったことを、変わっていないことにしない。
+pub fn changed_paths(event: notify::Result<notify::Event>) -> Option<Vec<PathBuf>> {
+    match event {
+        Ok(event) if event.need_rescan() => Some(Vec::new()),
+        Ok(event) => (!event.kind.is_access()).then_some(event.paths),
+        Err(_) => Some(Vec::new()),
+    }
+}
+
 fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> bool) {
     let mut watcher: Option<RecommendedWatcher> = None;
     let mut watched: BTreeMap<PathBuf, RecursiveMode> = BTreeMap::new();
@@ -107,10 +118,8 @@ fn run(inbox: &Receiver<Order>, events: &Sender<Order>, notify: impl Fn() -> boo
                 if watcher.is_none() {
                     let events = events.clone();
                     let changed = move |event: notify::Result<notify::Event>| {
-                        if let Ok(event) = event
-                            && !event.kind.is_access()
-                        {
-                            let _ = events.send(Order::Changed(event.paths));
+                        if let Some(paths) = changed_paths(event) {
+                            let _ = events.send(Order::Changed(paths));
                         }
                     };
                     // 見張れない所でも、ウィンドウに戻ったときには調べるので、困るほどではない

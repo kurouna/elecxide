@@ -134,13 +134,14 @@ pub(super) fn run(c: &mut Context<'_>, program: &'static Program, asked: Asked) 
     if replaces {
         rectangle::refuse(e.view())?;
     }
+    // 替わりを始められないなら、動いているものは止めない
+    let line = checked(&asked.line)?;
     if let Some(old) = e.features.runs.find(program).map(|run| run.request) {
         if !asked.restarts {
             return Ok(());
         }
         e.run_quit(old);
     }
-    let line = checked(&asked.line)?;
     let dir = e.base_dir();
     let seconds = (program.seconds)(e.settings());
     let target = if replaces { e.place(asked.range, false) } else { None };

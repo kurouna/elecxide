@@ -241,3 +241,30 @@ fn dired_shows_the_folder_in_the_tree() {
     h.execute("dired", &[&root().join("src").to_string_lossy()]);
     assert_eq!(line(&h), "▾ src");
 }
+
+#[test]
+fn a_name_that_cannot_be_given_changes_nothing() {
+    let mut h = project();
+    h.execute("switch-to-buffer", &["a.txt"]);
+    h.keys("C-c w");
+    let here = line(&h);
+    // まだ書いていないファイルのバッファ
+    h.editor.open(root().join("new.txt"));
+    h.settle();
+    h.execute("switch-to-buffer", &["a.txt"]);
+    h.keys("C-c w R C-a C-k").type_text("new.txt").keys("Enter");
+    assert!(h.message().starts_with("Another buffer is visiting "), "{}", h.message());
+    assert_eq!((line(&h), h.disk("a.txt")), (here.clone(), "a.txt"));
+
+    h.write("b.txt", "keep");
+    h.command("tree-reload");
+    assert!(lines(&h).contains(&"    b.txt".to_owned()), "{:?}", lines(&h));
+    h.keys("R C-a C-k").type_text("b.txt").keys("Enter");
+    assert!(h.message().starts_with("File already exists: "), "{}", h.message());
+    assert_eq!(line(&h), here, "変えられなかったものを選んだまま");
+
+    // あるものと同じ名前で作っても、そちらへは移らない
+    h.keys("c").type_text("b.txt").keys("Enter");
+    assert!(h.message().contains("already exists"), "{}", h.message());
+    assert_eq!(line(&h), here);
+}

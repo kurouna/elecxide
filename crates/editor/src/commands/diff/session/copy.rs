@@ -8,7 +8,6 @@ use crate::commands::{PROTECTED, READ_ONLY};
 use crate::editor::Editor;
 use crate::model::doc::{Doc, Point};
 use crate::model::undo::EditKind;
-use crate::outside::files::Saves;
 
 impl Editor {
     /// カーソルのある違いを、`to` の側へ写す。
@@ -75,12 +74,6 @@ impl Editor {
         if modified.is_empty() {
             self.echo("(No changes need to be saved)");
         }
-        for id in modified {
-            let name = &self.buffers[id].name;
-            let path =
-                self.destination(id).ok_or(format!("{name} has no file; save it with C-x C-w first"))?;
-            self.save(id, path, Saves::Asked)?;
-        }
-        Ok(())
+        self.save_buffers(&modified).map(|_| ())
     }
 }

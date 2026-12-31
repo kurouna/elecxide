@@ -95,9 +95,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         if from == to {
             return Err("File name unchanged".into());
         }
-        c.editor.select_in_tree(to.clone());
-        c.editor.rename(from, to);
-        Ok(())
+        c.editor.rename(from, to, true)
     })
     .requires(on_a_file)
     .args(&[name_in(|ask| format!("Rename {} to: ", name_label(ask))).initial(name_label)]),
@@ -159,11 +157,10 @@ const fn name_in(label: fn(&Ask<'_>) -> String) -> ArgSpec {
 
 fn create(c: &mut Context<'_>, is_dir: bool) -> CommandResult {
     let path = PathBuf::from(c.arg(0));
-    c.editor.select_in_tree(path.clone());
     let receive: Receiver = if is_dir {
-        |e, answer, _| e.touched_tree(answer.reply, false)
+        |e, answer, _| e.made_in_tree(answer.reply, false)
     } else {
-        |e, answer, _| e.touched_tree(answer.reply, true)
+        |e, answer, _| e.made_in_tree(answer.reply, true)
     };
     c.editor.start(Task::Create { path, is_dir }, None, receive);
     Ok(())
@@ -182,7 +179,7 @@ fn trash(c: &mut Context<'_>) -> CommandResult {
                 e.mark_thrown_away(path);
                 e.echo(format!("Moved {} to the trash", path.display()));
             }
-            e.touched_tree(answer.reply, false);
+            e.touched_tree(answer.reply);
         });
     }
     Ok(())
@@ -325,8 +322,8 @@ impl Editor {
         self.open_panel(&FILES);
     }
 
-    /// 途中のフォルダを開け、`path` の行が現れたら選ぶ。
-    fn select_in_tree(&mut self, path: PathBuf) {
+    /// 途中のフォルダを開け、`path` の行が現れたら選ぶ。まだできていないものは渡さない。
+    pub(crate) fn select_in_tree(&mut self, path: PathBuf) {
         let tree = &mut self.features.tree;
         tree.reach = Some(path.clone());
         tree.goal = Some((self.windows.target_view().buffer, path));
@@ -334,16 +331,23 @@ impl Editor {
         self.features.panels.follow_again(&FILES);
     }
 
-    /// ディスクに手を付けた後。
-    fn touched_tree(&mut self, reply: Reply, opens: bool) {
-        self.features.tree.listed.doubt();
-        match reply {
-            Reply::Done(Ok(path)) if opens => {
+    /// 新しく作った後。
+    fn made_in_tree(&mut self, reply: Reply, opens: bool) {
+        if let Reply::Done(Ok(path)) = &reply {
+            self.select_in_tree(path.clone());
+            if opens {
                 self.leave_panel(true);
-                self.start_opening(OpenPlan::here(path));
+                self.start_opening(OpenPlan::here(path.clone()));
             }
-            Reply::Done(Err(reason)) => self.echo(reason),
-            _ => {}
+        }
+        self.touched_tree(reply);
+    }
+
+    /// ディスクに手を付けた後。
+    fn touched_tree(&mut self, reply: Reply) {
+        self.features.tree.listed.doubt();
+        if let Reply::Done(Err(reason)) = reply {
+            self.echo(reason);
         }
         self.check_files();
     }

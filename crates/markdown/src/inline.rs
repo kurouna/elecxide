@@ -22,13 +22,8 @@ impl Inline {
         self.phrase.line
     }
 
-    /// `&#13;` のように番号で書くと、本文の改行をそろえた後にも CR が出てくる。
     pub fn text(&mut self, text: &str) {
-        if text.contains('\r') {
-            self.phrase.text(&text::normalize_newlines(text.to_owned()));
-        } else {
-            self.phrase.text(text);
-        }
+        self.phrase.text(text);
     }
 
     pub fn code(&mut self, code: &str) {

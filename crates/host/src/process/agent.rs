@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use agent::{Act, Driver, Event};
 use constants::agent::{ERRORS_KEPT, LINE_MAX_BYTES, UNREAD_MAX_BYTES};
+use constants::process::PIPE_PATIENCE;
 use editor::{Order, Reply};
 
 use super::control::Control;
@@ -74,6 +75,8 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
     let mut talk = Talk { driver, running, events: Vec::new(), gave_up: None };
     let (mut lines, mut errors) = (Lines::new(LINE_MAX_BYTES), Latest::new(ERRORS_KEPT));
     let (mut open, mut pace, mut exited) = (2, Pace::default(), None::<(Option<i32>, Tail)>);
+    // 頼みを読まなくなったので、終わるのを待っている
+    let mut deaf = None::<Instant>;
     _ = talk.act(|d| d.begin());
     let reason = loop {
         let tail = exited.as_mut().map(|(_, tail)| tail);
@@ -86,7 +89,11 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
         if let Some((code, _)) = exited.as_ref().filter(|(_, tail)| open == 0 || tail.is_full()) {
             break ended(*code, &errors);
         }
-        match running.next([due, exited.as_ref().map(|(_, tail)| tail.due)].into_iter().flatten().min()) {
+        if exited.is_none() && deaf.is_some_and(|due| due <= Instant::now()) {
+            break "The agent closed its input".into();
+        }
+        let ending = exited.as_ref().map_or(deaf, |(_, tail)| Some(tail.due));
+        match running.next([due, ending].into_iter().flatten().min()) {
             Some(Signal::Chunk(chunk)) => {
                 match chunk.stream {
                     Stream::Output => talk.hear(&mut lines, chunk.bytes()),
@@ -99,6 +106,8 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
                 }
             }
             Some(Signal::Closed) => open -= 1,
+            // 終わったからなら、終わり方の方が、わけを詳しく伝える
+            Some(Signal::Deaf) => deaf = Some(Instant::now() + PIPE_PATIENCE),
             Some(Signal::Exited(code)) => exited = Some((code, Tail::new())),
             Some(Signal::Order(Order::Agent(order))) => _ = talk.act(|d| d.tell(order)),
             Some(Signal::Order(_)) => {}

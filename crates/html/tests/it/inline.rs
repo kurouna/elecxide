@@ -116,3 +116,22 @@ fn references_become_characters() {
 fn an_open_mark_can_be_a_character() {
     assert_eq!(shape("a < b <3 << c <"), "p(a < b <3 << c <)");
 }
+
+/// 番号で書いた CR も、見せる本文には入らない。バッファの改行は、いつも LF。
+#[test]
+fn a_carriage_return_by_number_never_reaches_the_text() {
+    for source in [
+        "a&#13;b",
+        "<b>&#13;</b>b",
+        "<pre>a&#13;&#10;b</pre>",
+        "<code>a&#13;b</code>",
+        "<img src=\"a&#13;b\">",
+        "<img alt=\"a&#13;b\" src=c>",
+        "<a href=\"a&#13;b\">c</a>",
+        "<table><tr><td>a&#13;b</table>",
+        "<ul><li>a&#13;b</ul>",
+    ] {
+        let sheet = document::typeset(&read(source));
+        assert!(!sheet.text.contains('\r'), "{source:?}: {:?}", sheet.text);
+    }
+}

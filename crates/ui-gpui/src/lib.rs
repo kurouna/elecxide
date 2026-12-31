@@ -11,7 +11,9 @@ mod place;
 pub mod speech;
 mod view;
 
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::ui::WINDOW_TITLE;
@@ -23,8 +25,10 @@ use host::{Paths, Session};
 use draw::measure::{Board, Ours};
 use view::EditorView;
 
-/// ウィンドウを開き、閉じるまで戻らない。
-pub fn run(paths: Paths, files: Vec<PathBuf>) {
+/// ウィンドウを開き、閉じるまで戻らない。開けなければ、わけを知らせて、偽を返す。
+pub fn run(paths: Paths, files: Vec<PathBuf>) -> bool {
+    let trouble = Rc::<RefCell<Option<String>>>::default();
+    let told = trouble.clone();
     let (wake, woken) = unbounded();
     // ウィンドウを作っている間に、裏でファイルを読ませる
     let session = Session::start(&paths, files, Arc::new(move || _ = wake.unbounded_send(())));
@@ -43,9 +47,20 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
             titlebar: Some(TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..Default::default() }),
             ..Default::default()
         };
-        cx.open_window(options, move |window, cx| cx.new(|cx| EditorView::new(session, woken, window, cx)))
-            .detach_and_log_err(cx);
+        let opening = cx
+            .open_window(options, move |window, cx| cx.new(|cx| EditorView::new(session, woken, window, cx)));
+        cx.spawn(async move |cx| {
+            if let Err(e) = opening.await {
+                // ウィンドウが無いと、終わらせる方法も無い
+                *told.borrow_mut() = Some(format!("Cannot open a window: {e:#}"));
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
         cx.activate(true);
     });
+    let trouble = trouble.take();
+    trouble.iter().for_each(|reason| platform::alarm(reason));
+    trouble.is_none()
 }

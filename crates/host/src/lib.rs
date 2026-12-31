@@ -3,6 +3,7 @@
 //! UI が持つのは [`Session`] だけ。
 
 mod analyst;
+mod arguments;
 pub mod backlog;
 pub mod clipboard;
 mod clock;
@@ -18,6 +19,7 @@ pub mod timers;
 pub mod translation;
 pub mod worker;
 
+pub use arguments::Arguments;
 pub use clock::{now, seed};
 pub use disk::{codec, files, folders, local, search, watcher};
 pub use input_method::conversion::{ChooseEngine, engine_of};

@@ -550,3 +550,43 @@ fn a_file_can_be_opened_only_to_read() {
     h.type_text("x");
     assert_eq!((h.text().as_str(), h.message()), ("bee", "Buffer is read-only"));
 }
+
+/// 読み終えるまでに移っても、頼んだバッファの、頼んだ所に入る。
+#[test]
+fn a_file_goes_in_where_it_was_asked_for() {
+    let part = root().join("part.txt").display().to_string();
+    let mut h = Harness::new("ab|c");
+    h.write("part.txt", "P");
+    h.hold = true;
+    h.execute("insert-file", &[&part]);
+    h.command("scratch-buffer");
+    h.reply();
+    assert!(!h.text().contains('P'), "{}", h.text());
+    h.execute("switch-to-buffer", &["test.txt"]);
+    assert_eq!(h.text(), "abPc");
+
+    let mut h = Harness::new("ab|c");
+    h.write("part.txt", "P");
+    h.hold = true;
+    h.execute("insert-file", &[&part]).command("read-only-mode");
+    h.reply();
+    assert_eq!((h.message(), h.text().as_str()), ("Buffer is read-only", "abc"));
+
+    let mut h = Harness::new("ab|c");
+    h.write("part.txt", "P");
+    h.hold = true;
+    h.execute("insert-file", &[&part]).execute("kill-buffer", &["test.txt"]);
+    h.reply();
+    assert_eq!(h.message(), "The buffer is gone");
+}
+
+/// 別の名前で書いている途中に、すべて保存しても、前のファイルには書かない。
+#[test]
+fn saving_everything_follows_a_new_name() {
+    let mut h = Harness::new("a|");
+    h.type_text("b").hold = true;
+    h.keys("C-x C-w").type_text("new.txt").keys("Enter").type_text("c");
+    h.command("save-some-buffers").keys("y");
+    h.reply();
+    assert_eq!((h.disk("test.txt"), h.disk("new.txt")), ("a", "abc"));
+}

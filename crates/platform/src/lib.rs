@@ -22,6 +22,7 @@ mod os;
 mod os;
 
 mod clipboard;
+pub mod listeners;
 mod process;
 
 pub use clipboard::{clipboard_version, read_clipboard, write_clipboard};
@@ -31,9 +32,9 @@ pub use process::{
 };
 
 pub use os::{
-    FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar,
-    ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized, on_ime_change, request_redraw,
-    set_composition_area, toggle_ime,
+    FONTS, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar, ime_writes_japanese,
+    is_dir_link, is_heard_only_by, is_minimized, on_ime_change, request_redraw, set_composition_area,
+    toggle_ime,
 };
 
 /// 設定を置くフォルダなど、OS の中で自分のものを見分ける名前。
@@ -48,13 +49,28 @@ pub struct Area {
     pub bottom: i32,
 }
 
-pub fn home_dir() -> PathBuf {
-    std::env::var_os(HOME_VARIABLE).map(PathBuf::from).unwrap_or_default()
+/// 使う人のフォルダ。分からなければ `None`。
+///
+/// 絶対パスでないものは使わない。今のフォルダから数えると、開いただけのよそのフォルダにあるものを、自分の設定として読む。
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::home_dir().filter(|dir| dir.is_absolute())
 }
 
 /// 設定と、変換エンジンの学習を置くフォルダ。
-pub fn config_dir() -> PathBuf {
-    os::config_root().join(APP_NAME)
+pub fn config_dir() -> Option<PathBuf> {
+    Some(os::config_root()?.join(APP_NAME))
+}
+
+/// 環境変数に書いてあるフォルダ。絶対パスでなければ、書いていないのと同じ。
+#[cfg(not(target_os = "macos"))]
+fn folder_named(variable: &str) -> Option<PathBuf> {
+    std::env::var_os(variable).map(PathBuf::from).filter(|dir| dir.is_absolute())
+}
+
+/// ウィンドウを出せないときに、使う人に知らせる。読み終えるまで戻らないことがある。
+pub fn alarm(message: &str) {
+    eprintln!("{APP_NAME}: {message}");
+    os::alarm(message);
 }
 
 /// OS のファイルの一覧やごみ箱が読める書き方。Windows では `/` と、頭の `\\?\` を読めない。
@@ -87,8 +103,8 @@ pub fn is_exact(path: &Path) -> bool {
 }
 
 /// OS のファイルの一覧で見せる。
-pub fn reveal(path: &Path) {
-    os::reveal(&plain_path(path));
+pub fn reveal(path: &Path) -> io::Result<()> {
+    os::reveal_command(&plain_path(path)).spawn().map(drop)
 }
 
 /// `new` の中身で `target` を置き換える。`target` は、もうあること。

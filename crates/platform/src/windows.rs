@@ -38,12 +38,11 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsIconic, WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY,
+    IsIconic, MB_ICONERROR, MB_OK, MessageBoxW, WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_NCDESTROY,
 };
 
 use crate::Area;
 
-pub const HOME_VARIABLE: &str = "USERPROFILE";
 pub const LINE_ENDING: &str = "\r\n";
 pub const IGNORE_PATH_CASE: bool = true;
 /// 見張っているフォルダの、上のフォルダの名前を変えられないか。
@@ -52,8 +51,16 @@ pub const WATCH_BLOCKS_RENAME: bool = true;
 pub const FONTS: &[&str] =
     &["JetBrains Mono", "Consolas", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic"];
 
-pub(crate) fn config_root() -> PathBuf {
-    std::env::var_os("APPDATA").map_or_else(crate::home_dir, PathBuf::from)
+pub(crate) fn config_root() -> Option<PathBuf> {
+    crate::folder_named("APPDATA").or_else(|| Some(crate::home_dir()?.join("AppData").join("Roaming")))
+}
+
+/// コンソールが無いので、書き出しただけでは見えない。
+pub(crate) fn alarm(message: &str) {
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (message, title) = (wide(message), wide(crate::APP_NAME));
+    // SAFETY: どちらも NUL で終わり、呼び出しの間生きている。親のウィンドウは無くてよい。
+    unsafe { MessageBoxW(std::ptr::null_mut(), message.as_ptr(), title.as_ptr(), MB_ICONERROR | MB_OK) };
 }
 
 /// 書いたとおりの名前として読まれるか。終わりの `.` と空白は取り除いて読まれるので、`a.` は `a` を指してしまう。
@@ -216,13 +223,14 @@ fn guard(run: impl FnOnce()) {
     let _ = catch_unwind(AssertUnwindSafe(run));
 }
 
-pub(crate) fn reveal(path: &Path) {
+pub(crate) fn reveal_command(path: &Path) -> Command {
     // explorer は、引用符が `/select,` の後ろだけを囲んでいないと読めない。パスに引用符は使えない
     let mut select = OsString::from("/select,\"");
     select.push(path);
     select.push("\"");
-    // 開けなくても、編集には差し支えない
-    let _ = Command::new("explorer.exe").raw_arg(select).spawn();
+    let mut command = Command::new("explorer.exe");
+    command.raw_arg(select);
+    command
 }
 
 fn wide(path: &Path) -> Vec<u16> {

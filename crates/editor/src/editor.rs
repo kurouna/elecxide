@@ -250,6 +250,16 @@ impl Editor {
         Some(Doc { buffer, view })
     }
 
+    /// 裏で待っていたことを、頼まれたバッファに書く。今のペインに見えていなければ、どのペインのカーソルも動かさない。
+    pub(crate) fn with_doc<R>(&mut self, id: BufferId, write: impl FnOnce(&mut Doc<'_>) -> R) -> Option<R> {
+        let window = self.windows.target();
+        let buffer = self.buffers.get_mut(id)?;
+        let mut other = View::new(id, buffer);
+        let view = self.windows.view_mut(window).filter(|v| v.buffer == id).unwrap_or(&mut other);
+        view.catch_up(buffer);
+        Some(write(&mut Doc { buffer, view }))
+    }
+
     /// 名前のコマンドを、使う人の代わりに始める。足りない引数は尋ねる。
     pub(crate) fn run_named(&mut self, name: &str, args: Vec<String>, host: &mut dyn Host) {
         match self.catalog.get(name) {

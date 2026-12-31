@@ -68,6 +68,8 @@ fn a_carriage_return_by_number_is_a_line_feed() {
         "a|b\n-|-\nx&#13;y|1",
         "[a&#13;b](c \"d&#13;\")",
         "![a&#13;b](c)",
+        "![](a&#13;b)",
+        "<img src=\"a&#13;b\">",
         "<b>a&#13;b</b>",
         "```x&#13;y\nz\n```",
         "a[^1]\n\n[^1]: x&#13;y",

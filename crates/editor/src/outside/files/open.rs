@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use text::LineEnding;
 
 use super::{OpenPlan, OpenUse, Opening, Pane, Spot};
+use crate::commands::{GONE, READ_ONLY};
 use crate::editor::Editor;
 use crate::event::{Effect, LoadedFile, OpenError, Reply, Task};
 use crate::input::dispatch::Step;
@@ -171,15 +172,22 @@ impl Editor {
                 let id = self.add_file(&plan.path, loaded, read_only);
                 self.visit(id, pane, spot.as_ref());
             }
-            (OpenUse::Insert, Some(loaded)) => {
-                // 読み終えるまでに、上書きしてよいかなどを尋ね始めていることがある
-                let mut doc = self.pane();
-                let at = doc.cursor();
-                doc.push_mark();
-                doc.replace_to(at..at, &loaded.content, EditKind::Paste, at);
+            (OpenUse::Insert(id, at), Some(loaded)) => {
+                // 読み終えるまでに、よそへ移っていたり、書き換えられなくなっていたりすることがある
+                let inserted = self.with_doc(id, |doc| {
+                    if doc.buffer.read_only {
+                        return Err(READ_ONLY.to_owned());
+                    }
+                    doc.push_mark();
+                    doc.replace_to(at.at()..at.at(), &loaded.content, EditKind::Paste, at.at());
+                    Ok(())
+                });
+                if let Err(reason) = inserted.unwrap_or(Err(GONE.into())) {
+                    self.fail(reason);
+                }
             }
             // 読み直しの返事は `read_again` に届く
-            (OpenUse::Revert(_), _) | (OpenUse::Insert, None) => {}
+            (OpenUse::Revert(_), _) | (OpenUse::Insert(..), None) => {}
         }
     }
 

@@ -372,9 +372,12 @@ impl Editor {
         let saves = self.features.agent.as_ref().and_then(|a| a.saves);
         if saves.is_some_and(|before| before != self.files.failures) {
             // 前の中身を見て働かせない
-            self.unqueue_all();
-            let agent = self.features.agent.as_mut();
-            return agent.into_iter().for_each(|a| a.talk.note("Not sent: a file could not be saved first"));
+            if self.unqueue_all()
+                && let Some(agent) = &mut self.features.agent
+            {
+                agent.talk.note("Not sent: a file could not be saved first");
+            }
+            return;
         }
         if self.files.is_saving() {
             return;
@@ -393,6 +396,8 @@ impl Editor {
     }
 
     pub(crate) fn keep_agent(&mut self) {
+        let is_told_the_same = |a: &Agent| (a.request.is_none()) == (a.talk.state == State::Over);
+        debug_assert!(self.features.agent.as_ref().is_none_or(is_told_the_same), "動いているかが食い違う");
         self.send_queued();
         self.show_what_can_be_done();
         self.draw_agent();

@@ -571,3 +571,25 @@ fn what_cannot_be_stopped_is_left_behind() {
     );
     assert_eq!(SHOP.or_leave(crate::LIMIT, &crate::stopped(), 4, || Ok(1)), Err("Canceled".into()));
 }
+
+/// やめるよう言われて置いていったものも、決めた時間を過ぎれば、終わらないものとして断る。
+#[test]
+fn what_was_canceled_and_never_ends_is_refused_at_once() {
+    static SHOP: Workshop = Workshop::new();
+    const SHORT: Duration = Duration::from_secs(1);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let control = Arc::new(Control::default());
+    let begun = control.clone();
+    let start = Instant::now();
+    let left = SHOP.or_leave(SHORT, &control, 1, move || {
+        begun.stop();
+        _ = wait.recv();
+        Ok(())
+    });
+    assert_eq!(left, Err("Canceled".into()));
+    std::thread::sleep(SHORT.saturating_sub(start.elapsed()) + POLL);
+    let start = Instant::now();
+    assert!(SHOP.or_leave(crate::LIMIT, &Control::default(), 1, || Ok(())).is_err());
+    assert!(start.elapsed() < crate::LIMIT / 2, "{:?}", start.elapsed());
+    drop(release);
+}

@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -67,11 +66,8 @@ fn read(
     control: &Control,
 ) -> Result<Loaded, String> {
     let (opened, _) = local::open_at(dir, &dir.join(file)).ok_or("It cannot be opened")?;
-    let mut bytes = Vec::new();
-    opened.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("It cannot be read: {e}"))?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("It is larger than {} MB", MAX_FILE_BYTES >> 20));
-    }
+    let bytes = local::read_within(opened, MAX_FILE_BYTES).map_err(|e| format!("It cannot be read: {e}"))?;
+    let bytes = bytes.ok_or_else(|| format!("It is larger than {} MB", MAX_FILE_BYTES >> 20))?;
     let runtime = runtime.clone();
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);

@@ -52,6 +52,8 @@ enum Signal {
     Chunk(Chunk),
     /// 流れの 1 つを読み終えた。
     Closed,
+    /// 子が、もう入力を読まない。終わったからのことも、口だけを閉じたこともある。
+    Deaf,
     /// 子が終わった。その番号。
     Exited(Option<i32>),
     Order(Order),
@@ -67,8 +69,12 @@ struct Input {
 impl Input {
     /// 読まれるのを待たない。終わった相手に送っても、読む相手がいないだけ。
     fn send(&self, bytes: Vec<u8>) {
-        self.unread.fetch_add(bytes.len(), Relaxed);
-        let _ = self.lines.send(bytes);
+        let len = bytes.len();
+        // 先に数える。後だと、読まれた分を先に引いてしまう
+        self.unread.fetch_add(len, Relaxed);
+        if self.lines.send(bytes).is_err() {
+            self.unread.fetch_sub(len, Relaxed);
+        }
     }
 
     /// まだ読まれていないバイト数。
@@ -145,13 +151,18 @@ impl<'a> Running<'a> {
         let unread = Arc::<AtomicUsize>::default();
         let input = Input { lines, unread: unread.clone() };
         if let Some(mut pipe) = child.stdin.take() {
-            // 読まれるのをここで待つと、止められなくなる。読まずに終わった子は、終わり方で分かる
+            // 読まれるのをここで待つと、止められなくなる
+            let refused = sender.clone();
             thread::spawn(move || {
-                sent.iter().try_for_each(|line| {
+                let written = sent.iter().try_for_each(|line| {
                     pipe.write_all(&line).and_then(|()| pipe.flush())?;
                     unread.fetch_sub(line.len(), Relaxed);
                     io::Result::Ok(())
-                })
+                });
+                if written.is_err() {
+                    // 待つのをやめた後なら、受け取る人がいない
+                    let _ = refused.send(Signal::Deaf);
+                }
             });
         }
         thread::spawn(move || {

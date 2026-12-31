@@ -174,3 +174,16 @@ fn a_read_only_text_may_be_asked_about() {
     ask(&mut h, "claude-cli", "go");
     assert_eq!(count(&h), 1);
 }
+
+/// 替わりを始められないなら、動いているものは止めない。
+#[test]
+fn a_bad_command_does_not_end_the_running_one() {
+    let mut h = Harness::new("a|");
+    ask(&mut h, "claude-cli", "one");
+    let first = asked(&h).0;
+    h.editor.configure(Settings { claude_command: "claude\u{7}".into(), ..Settings::default() });
+    ask(&mut h, "claude-cli", "two");
+    h.type_text("y");
+    assert_eq!(h.message(), "A command is one line of ordinary characters");
+    assert_eq!((count(&h), super::is_canceled(&h, first)), (1, false));
+}

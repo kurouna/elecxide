@@ -40,7 +40,11 @@ struct Locked {
 impl Locked {
     /// `memory` は、`Locked` より長く生きているもの。
     fn new(memory: HGLOBAL) -> io::Result<Self> {
-        // SAFETY: 生きているメモリ。NULL なら NULL が返る。
+        if memory.is_null() {
+            // 渡した側の失敗。固定しようとすると、そのわけが消える
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: 生きているメモリ。
         let start = NonNull::new(unsafe { GlobalLock(memory) }.cast());
         start.map(|start| Self { memory, start }).ok_or_else(io::Error::last_os_error)
     }
@@ -103,9 +107,13 @@ pub fn read_clipboard() -> io::Result<Option<String>> {
     // SAFETY: 開いている。返るメモリは OS のもので、閉じるまで生きている。
     let memory = unsafe { GetClipboardData(TEXT) };
     let from = Locked::new(memory)?;
+    // SAFETY: 生きているメモリ。大きさが分からなければ 0 が返る。
+    let size = unsafe { GlobalSize(memory) };
+    if size == 0 {
+        return Err(io::Error::last_os_error());
+    }
     // SAFETY: 固定している間、OS の言う大きさまで読める。
-    let units =
-        unsafe { std::slice::from_raw_parts(from.start.as_ptr(), GlobalSize(memory) / size_of::<u16>()) };
+    let units = unsafe { std::slice::from_raw_parts(from.start.as_ptr(), size / size_of::<u16>()) };
     let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
     Ok(Some(String::from_utf16_lossy(&units[..end])))
 }

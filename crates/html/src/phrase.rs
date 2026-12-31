@@ -67,9 +67,14 @@ impl Phrase {
     }
 
     /// 書かれたままの文字。
+    ///
+    /// `&#13;` のように番号で書くと、本文の改行をそろえた後にも CR が出てくる。文字の入口はここだけなので、ここでそろえる。
     pub fn text(&mut self, text: &str) {
-        if let Some(first) = text.chars().next() {
-            self.settle(first);
+        let Some(first) = text.chars().next() else { return };
+        self.settle(if first == '\r' { '\n' } else { first });
+        if text.contains('\r') {
+            self.rich.text.push_str(&text::normalize_newlines(text.to_owned()));
+        } else {
             self.rich.text.push_str(text);
         }
     }

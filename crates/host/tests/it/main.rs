@@ -1,3 +1,4 @@
+mod arguments;
 mod background;
 mod clipboard;
 mod disk;

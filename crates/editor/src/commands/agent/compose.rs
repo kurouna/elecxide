@@ -40,16 +40,15 @@ fn send(c: &mut Context<'_>) -> CommandResult {
     if text.trim().is_empty() {
         return Err("Type a message first".into());
     }
-    if !c.editor.is_agent_running() {
-        let launch = trusted(c)?;
-        c.editor.start_agent(launch);
-    }
+    let launch = if c.editor.is_agent_running() { None } else { Some(trusted(c)?) };
     let failures = c.editor.files.failures;
     let is_saving = c.arg(1) == "y";
     if is_saving {
         let modified = c.editor.modified_for_agent();
         c.editor.save_buffers(&modified)?;
     }
+    // 断られることは、起こす前に済ませる
+    launch.into_iter().for_each(|launch| c.editor.start_agent(launch));
     let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
     agent.sent.push(&text);
     agent.talk.enqueue(text);
@@ -137,12 +136,14 @@ impl Editor {
         self.display.reveals.extend(shown);
     }
 
-    /// まだ送っていない依頼を、書く所に戻す。
-    pub(super) fn unqueue_all(&mut self) {
-        let Some(agent) = &mut self.features.agent else { return };
+    /// まだ送っていない依頼を、書く所に戻す。あったなら真。
+    pub(super) fn unqueue_all(&mut self) -> bool {
+        let Some(agent) = &mut self.features.agent else { return false };
         agent.saves = None;
         let queued: Vec<_> = std::iter::from_fn(|| agent.talk.dequeue()).collect();
+        let had_some = !queued.is_empty();
         self.give_back(queued);
+        had_some
     }
 
     /// 送るのをやめた依頼を、書きかけのものの前に戻す。

@@ -1,7 +1,7 @@
 //! 見ていないものを許さないことと、書いたものを失わないこと。
 
 use agent::{Answer, AnswerKind, Choice, Event, Order as Wish, Question, ToolChange};
-use editor::{Action, Effect, HostEvent, Input, SaveError, Task};
+use editor::{Action, Effect, HostEvent, Input, SaveError, SavedFile, Task};
 use serde_json::json;
 use testkit::{Harness, root};
 
@@ -350,4 +350,58 @@ fn a_command_longer_than_the_screen_is_shown_from_its_beginning() {
     let _ = h.send(Input::Scroll { window, rows: 200. });
     h.keys("C-c C-a");
     assert_eq!(answers(&h), [(1, "once".into())]);
+}
+
+/// 保存できないと分かってから起こすと、頼んでいないのに動いているものが残る。
+#[test]
+fn nobody_is_started_when_a_file_cannot_be_saved() {
+    let mut h = trusting();
+    h.type_text("!").command(TOGGLE);
+    hear(&mut h, vec![Event::Ready]);
+    h.type_text("hi").keys("Enter n");
+    end(&mut h, Ok(()));
+    let before = started(&h).len();
+    h.hold = true;
+    h.keys("C-x o").execute("rename-visited-file", &[&root().join("b.rs").to_string_lossy()]);
+    h.command(TOGGLE).type_text("go").keys("Enter y");
+    assert_eq!(h.message(), "Not saved: the file is being renamed");
+    assert_eq!((started(&h).len(), message(&h).as_str()), (before, "go"));
+}
+
+/// 取り戻した依頼のことは、もう言わない。
+#[test]
+fn a_message_that_was_taken_back_is_not_said_to_be_unsent() {
+    let mut h = trusting();
+    h.type_text("!").command(TOGGLE);
+    hear(&mut h, vec![Event::Ready]);
+    h.hold = true;
+    h.type_text("go").keys("Enter y");
+    let at = h.held.iter().position(|e| matches!(e, Effect::Save(..))).expect("a save");
+    let save = h.held.remove(at);
+    h.reply();
+    let at = talk(&h).find("[take back]").expect("a button");
+    let _ = h.send(Input::Press { window: Some(panes(&h)[0].id), action: Action::Follow(at) });
+    assert_eq!(message(&h), "go");
+    (h.is_disk_full, h.held) = (true, vec![save]);
+    h.reply();
+    assert!(h.message().contains("The disk is full"), "{}", h.message());
+    hear(&mut h, vec![says("later")]);
+    assert!(talk(&h).contains("later") && !talk(&h).contains("Not sent"), "{}", talk(&h));
+}
+
+/// 書いている間に書き換えた分を、続けて書けなかったときも、前の中身を見て働かせない。
+#[test]
+fn nothing_is_sent_when_the_second_half_of_a_save_is_refused() {
+    let mut h = trusting();
+    h.type_text("!").hold = true;
+    h.keys("C-x C-s").type_text("?").command(TOGGLE);
+    hear(&mut h, vec![Event::Ready]);
+    h.type_text("go").keys("Enter y");
+    h.keys("C-x o").execute("rename-visited-file", &[&root().join("b.rs").to_string_lossy()]);
+    let save = h.held.remove(h.held.iter().position(|e| matches!(e, Effect::Save(..))).expect("a save"));
+    let Effect::Save(request, _) = save else { unreachable!() };
+    let stamp = h.files[&root().join("a.rs")].stamp;
+    let _ = h.send(Input::Host(HostEvent::Saved(request, Ok(SavedFile { stamp }))));
+    assert_eq!((h.message(), told(&h).len()), ("Not saved: the file is being renamed", 0));
+    assert_eq!(message(&h), "go");
 }

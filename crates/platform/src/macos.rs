@@ -2,19 +2,31 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::listeners::of_lsof;
+
 pub const IGNORE_PATH_CASE: bool = true;
 pub const FONTS: &[&str] = &["JetBrains Mono", "Menlo", "Hiragino Sans"];
 
-pub(crate) fn config_root() -> PathBuf {
-    crate::home_dir().join("Library").join("Application Support")
+pub(crate) fn config_root() -> Option<PathBuf> {
+    Some(crate::home_dir()?.join("Library").join("Application Support"))
 }
 
 // 名前を並べると、足したときに忘れる。外に見せるものは `lib.rs` が選ぶ
 pub use crate::unix::*;
 
-/// OS のファイルの一覧で見せる。
-pub fn reveal(path: &Path) {
-    let _ = Command::new("open").arg("-R").arg(path).spawn();
+pub(crate) fn reveal_command(path: &Path) -> Command {
+    let mut command = Command::new("open");
+    command.arg("-R").arg(path);
+    command
+}
+
+/// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
+pub fn is_heard_only_by(port: u16, id: u32) -> bool {
+    let mut command = Command::new("/usr/sbin/lsof");
+    command.args(["-nP", "-a", &format!("-i4TCP:{port}"), "-sTCP:LISTEN", "-Fp"]);
+    let answer = command.output().map(|output| output.stdout).unwrap_or_default();
+    let owners = of_lsof(&String::from_utf8_lossy(&answer));
+    !owners.is_empty() && owners.iter().all(|owner| *owner == id)
 }
 
 /// ごみ箱に入れる。

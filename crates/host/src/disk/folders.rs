@@ -58,13 +58,21 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
                 continue;
             }
         };
-        for entry in entries.flatten() {
+        for entry in entries {
             if control.is_stopped() {
                 return Ok(files);
             }
+            let Ok(entry) = entry else {
+                // 続きは分からない。黙って飛ばすと、片方にしか無いことになる
+                files.found.insert(if prefix.is_empty() { "./".into() } else { prefix.clone() }, None);
+                continue;
+            };
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = format!("{prefix}{name}");
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                files.found.insert(path, None);
+                continue;
+            };
             if kind.is_dir() {
                 if !SKIPPED_DIRS.contains(&name.as_str()) {
                     waiting.push((entry.path(), path + "/"));

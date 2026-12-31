@@ -27,10 +27,16 @@ pub fn is_absent(path: &Path) -> bool {
 pub fn read(path: &Path, limit: u64) -> Option<String> {
     metadata(path).filter(|m| m.is_file() && m.len() <= limit)?;
     let file = File::open(path).ok().filter(|file| file.metadata().is_ok_and(|m| m.is_file()))?;
-    // 見た後に伸びていることがある
-    let mut content = String::new();
-    file.take(limit + 1).read_to_string(&mut content).ok()?;
-    (content.len() as u64 <= limit).then_some(content)
+    String::from_utf8(read_within(file, limit).ok()??).ok()
+}
+
+/// 終わりまで読む。`limit` バイトより長ければ `None`。
+///
+/// 先に大きさを見ても、読むまでに伸びていることがある。大きさを限るなら、ここを通す。
+pub fn read_within(from: impl Read, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    from.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
 }
 
 /// ファイルに書いてあったパス `written` が指すフォルダ。相対なら `base` から数える。

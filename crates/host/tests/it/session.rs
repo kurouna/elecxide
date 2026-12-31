@@ -743,3 +743,15 @@ fn a_file_on_the_command_line_leaves_the_last_run_alone() {
     let kept: serde_json::Value = serde_json::from_str(&kept).expect("json");
     assert_eq!(kept["session"], state["session"]);
 }
+
+/// 起動のときに黙っていたわけは、使おうとしたときに 1 度だけ言う。
+#[test]
+fn mozc_without_its_helper_is_explained_when_it_is_wanted() {
+    let mut r = start(&[("config.json", r#"{"japaneseInputMethod": "mozc"}"#)], &[]);
+    let is_told = |r: &Running| r.session.editor().message().is_some_and(|m| m.contains("mozc-helper-path"));
+    r.keys("C-\\");
+    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod], "OS の IME は使える");
+    assert!(is_told(&r), "{:?}", r.session.editor().message());
+    r.keys("a C-\\");
+    assert!(!is_told(&r), "{:?}", r.session.editor().message());
+}

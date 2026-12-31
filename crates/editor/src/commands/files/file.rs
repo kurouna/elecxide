@@ -28,7 +28,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::file(|_| "Find file in other window: ".into())]),
     CommandSpec::new("insert-file", "Insert a file at point", crate::commands::EDITS, |c| {
         let path = PathBuf::from(c.arg(0));
-        c.editor.start_opening(OpenPlan { path, usage: OpenUse::Insert });
+        let doc = c.editor.pane();
+        let at = doc.buffer.marker(doc.view.cursor());
+        let usage = OpenUse::Insert(doc.view.buffer, at);
+        c.editor.start_opening(OpenPlan { path, usage });
         Ok(())
     })
     .args(&[prompt::file(|_| "Insert file: ".into())]),
@@ -57,11 +60,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         if from == to {
             return Err("File name unchanged".into());
         }
-        if c.editor.buffer_visiting(&to).is_some_and(|other| other != id) {
-            return Err(format!("Another buffer is visiting {}", to.display()));
-        }
-        c.editor.rename(from, to);
-        Ok(())
+        c.editor.rename(from, to, false)
     })
     .requires(|e| e.buffer().path.as_ref().map(|_| ()).ok_or(NO_FILE.into()))
     .args(&[RENAME_TO]),

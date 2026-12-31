@@ -32,18 +32,18 @@ check() {
 failed=0
 for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
     check $target
+    ended=$?
     # 組み立ての途中で決まる場所に、シェーダーの代わりを置いて、もう一度
     missing=$(grep -oE '[^`]*shaders\.metallib' "$out/$target.log" | head -1 | tr '\\' '/')
     if [ -n "$missing" ]; then
         : > "$missing"
         check $target
+        ended=$?
     fi
-    if grep -E "^error" -A6 "$out/$target.log"; then
-        failed=1
-    elif tail -1 "$out/$target.log" | grep -q "Finished"; then
+    if [ $ended -eq 0 ]; then
         echo "$target: ok"
     else
-        tail -5 "$out/$target.log"
+        grep -E "^error" -A6 "$out/$target.log" || tail -5 "$out/$target.log"
         failed=1
     fi
 done

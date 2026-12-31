@@ -248,3 +248,15 @@ fn a_network_folder_is_refused() {
         assert_eq!(talk.lines, Vec::<String>::new());
     }
 }
+
+/// 動いたまま入力だけを閉じた相手に、読まれない頼みを送り続けない。Windows では、間に立つシェルが口を開けたままにする。
+#[cfg(unix)]
+#[test]
+fn an_agent_that_closes_its_input_is_given_up() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut talk = Talk::start(dir.path(), "exec 0<&-; echo ready; sleep 300".into());
+    talk.until(|t| !t.lines.is_empty());
+    talk.say("one");
+    talk.until(|t| t.ended.is_some());
+    assert_eq!(talk.ended, Some(Err("The agent closed its input".into())));
+}

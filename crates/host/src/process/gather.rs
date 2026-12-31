@@ -82,8 +82,8 @@ pub(crate) fn gather(
             Some(Signal::Closed) => open -= 1,
             Some(Signal::Exited(code)) => exited = Some((code, Tail::new())),
             Some(Signal::Stop) => break Finish::Stopped,
-            // 入力は、初めに送ったものだけ
-            Some(Signal::Order(_)) => {}
+            // 入力は、初めに送ったものだけ。読み切らないプログラムもあり、それは終わり方で分かる
+            Some(Signal::Order(_) | Signal::Deaf) => {}
             None => break exited.map_or(Finish::TimedOut, |(code, _)| Finish::Exited(code)),
         }
     };

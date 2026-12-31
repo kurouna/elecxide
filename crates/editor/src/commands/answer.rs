@@ -5,7 +5,7 @@ use std::ops::Range;
 use constants::shell::TICK;
 
 use crate::command::CommandResult;
-use crate::commands::{PROTECTED, READ_ONLY};
+use crate::commands::{GONE, PROTECTED, READ_ONLY};
 use crate::editor::Editor;
 use crate::event::Request;
 use crate::input::keymap::Layer;
@@ -13,7 +13,6 @@ use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::language::Language;
 use crate::model::marker::Span;
-use crate::model::view::View;
 use crate::outside::files::Pane;
 
 pub(in crate::commands) const LAYER: Layer = Layer("output");
@@ -137,39 +136,9 @@ impl Editor {
 
     /// 頼んだ所の文字が変わっていなければ、答えと入れ替える。1 回の undo で戻る。
     pub(in crate::commands) fn fill_in(&mut self, place: &Place, text: &str) -> CommandResult {
-        let is_shown = self.windows.target_view().buffer == place.buffer;
-        let window = self.windows.target();
-        let buffer = self.buffers.get_mut(place.buffer).ok_or("The buffer is gone")?;
-        let range = place.span.range();
-        if buffer.read_only {
-            return Err(READ_ONLY.into());
-        }
-        let has_grown = place.is_whole && range != (0..buffer.text().len());
-        if has_grown || buffer.text().slice(range.clone()) != place.before {
-            return Err("The text has changed meanwhile".into());
-        }
-        let mut other = View::new(place.buffer, buffer);
-        let view = self.windows.view_mut(window).filter(|_| is_shown).unwrap_or(&mut other);
-        view.catch_up(buffer);
-        let mut doc = Doc { buffer, view };
-        // ほかの所を書いているなら、そこに居てもらう
-        let was_here = (range.start..=range.end).contains(&doc.cursor());
-        let cursor = doc.cursor();
-        doc.break_undo();
-        let inserted = doc.replace_span(range, text, cursor);
-        doc.break_undo();
-        if doc.buffer.take_refusal() {
-            return Err(PROTECTED.into());
-        }
-        let inserted = inserted.range();
-        let at = match cursor {
-            _ if was_here => inserted.end,
-            before if before < inserted.start => before,
-            after => after + inserted.len() - place.before.len(),
-        };
-        doc.set_cursor(at);
-        if is_shown && was_here {
-            self.display.reveals.push(window);
+        let was_here = self.with_doc(place.buffer, |doc| fill(doc, place, text)).ok_or(GONE)??;
+        if was_here && self.windows.target_view().buffer == place.buffer {
+            self.display.reveals.push(self.windows.target());
         }
         Ok(())
     }
@@ -193,4 +162,33 @@ impl Editor {
         }
         id
     }
+}
+
+/// 入れ替える。カーソルがそこに居たなら真。
+fn fill(doc: &mut Doc<'_>, place: &Place, text: &str) -> Result<bool, String> {
+    let range = place.span.range();
+    if doc.buffer.read_only {
+        return Err(READ_ONLY.into());
+    }
+    let has_grown = place.is_whole && range != (0..doc.text().len());
+    if has_grown || doc.text().slice(range.clone()) != place.before {
+        return Err("The text has changed meanwhile".into());
+    }
+    // ほかの所を書いているなら、そこに居てもらう
+    let was_here = (range.start..=range.end).contains(&doc.cursor());
+    let cursor = doc.cursor();
+    doc.break_undo();
+    let inserted = doc.replace_span(range, text, cursor);
+    doc.break_undo();
+    if doc.buffer.take_refusal() {
+        return Err(PROTECTED.into());
+    }
+    let inserted = inserted.range();
+    let at = match cursor {
+        _ if was_here => inserted.end,
+        before if before < inserted.start => before,
+        after => after + inserted.len() - place.before.len(),
+    };
+    doc.set_cursor(at);
+    Ok(was_here)
 }

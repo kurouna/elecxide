@@ -53,7 +53,9 @@ impl Default for Patience {
 
 /// 使う人の elecdex の用意で、止められるか用が無くなるまで訳す。エンジンを替えるなら、ここを替える。
 pub fn run(control: &Control, send: impl Fn(Reply, bool)) {
-    let config = platform::config_dir();
+    let Some(config) = platform::config_dir() else {
+        return send(Reply::Ended(Err("The home folder is unknown".into())), true);
+    };
     // elecdex の設定は、この編集器の設定のフォルダの隣にある
     let home = config.parent().unwrap_or(&config);
     serve(home, &OnThisPc, Patience::default(), control, send);

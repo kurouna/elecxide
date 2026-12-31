@@ -20,7 +20,7 @@ use ignore::{DirEntry, WalkBuilder};
 use text::{Pattern, normalize_newlines};
 
 use crate::process::control::Control;
-use crate::{codec, repository};
+use crate::{codec, local, repository};
 
 /// `.gitignore` に従い、名前の順にたどる。リンクはたどらない。
 fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
@@ -119,7 +119,11 @@ enum Looked {
 fn look(path: &Path, dir: &Path, pattern: &Pattern) -> Looked {
     let read = || -> std::io::Result<Result<Vec<u8>, Looked>> {
         let mut file = File::open(path)?;
-        if file.metadata()?.len() > MAX_FILE_BYTES {
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Ok(Err(Looked::Unreadable));
+        }
+        if meta.len() > MAX_FILE_BYTES {
             return Ok(Err(Looked::TooLarge));
         }
         let mut bytes = Vec::new();
@@ -127,7 +131,10 @@ fn look(path: &Path, dir: &Path, pattern: &Pattern) -> Looked {
         if bytes.contains(&0) && !codec::is_utf16(&bytes) {
             return Ok(Err(Looked::Binary));
         }
-        file.read_to_end(&mut bytes)?;
+        let Some(rest) = local::read_within(file, MAX_FILE_BYTES.saturating_sub(bytes.len() as u64))? else {
+            return Ok(Err(Looked::TooLarge));
+        };
+        bytes.extend(rest);
         Ok(Ok(bytes))
     };
     let bytes = match read() {

@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use host::local::{End, Found, end_by, end_of, followed, has_no_links, read};
+use host::local::{self, End, Found, end_by, end_of, followed, has_no_links, read};
 
 use crate::repository::link_folder;
 
@@ -150,7 +150,9 @@ fn long_forms_of_a_drive_are_followed() {
 fn deep_folders_are_looked_through() {
     let dir = tempfile::tempdir().expect("dir");
     let top = fs::canonicalize(dir.path()).expect("the long form");
-    let deep = top.join(["a"; 2000].join("\\"));
+    // パスの長さの上限は、macOS で 1024 バイト、Linux で 4096 バイト
+    let depth = if cfg!(windows) { 2000 } else { 400 };
+    let deep: PathBuf = std::iter::once(top.clone()).chain((0..depth).map(|_| "a".into())).collect();
     fs::create_dir_all(&deep).expect("folders");
     let small = std::thread::Builder::new().stack_size(256 * 1024);
     let link = dir.path().join("a").join("link");
@@ -161,4 +163,15 @@ fn deep_folders_are_looked_through() {
         !has_no_links(&top, &|| false)
     });
     assert!(looked.expect("thread").join().expect("狭いスタックで足りる"), "リンクがある");
+}
+
+/// 見た後に伸びたものも、限りの無いものも、決めた長さまでしか読まない。
+#[test]
+fn no_more_than_the_limit_is_read() {
+    let read = |bytes: &[u8], limit| local::read_within(bytes, limit).expect("read");
+    assert_eq!(read(b"abc", 3), Some(b"abc".to_vec()));
+    assert_eq!(read(b"abc", 2), None);
+    assert_eq!((read(b"", 0), read(b"a", 0)), (Some(Vec::new()), None));
+    assert_eq!(read(b"abc", u64::MAX), Some(b"abc".to_vec()));
+    assert!(local::read_within(std::io::repeat(b'x'), 5).expect("read").is_none());
 }

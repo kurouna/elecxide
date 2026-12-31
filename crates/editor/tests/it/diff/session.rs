@@ -512,3 +512,19 @@ proptest! {
         }
     }
 }
+
+/// 片方だけ書かれると、どちらが新しいのか分からなくなる。
+#[test]
+fn neither_side_is_saved_unless_both_can_be() {
+    let mut h = compared(OLD, NEW);
+    h.keys("a n b");
+    let to = root().join("c.txt").display().to_string();
+    h.hold = true;
+    while h.editor.buffer().name != "b.txt" {
+        h.keys("C-x o");
+    }
+    h.execute("rename-visited-file", &[&to]).command("diff-save");
+    assert_eq!(h.message(), "Not saved: the file is being renamed");
+    h.reply();
+    assert_eq!(h.disk("a.txt"), OLD);
+}

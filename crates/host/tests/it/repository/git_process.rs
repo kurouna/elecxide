@@ -346,3 +346,14 @@ fn taking_back_a_rename_keeps_a_new_file() {
     assert_eq!(fs::read_to_string(dir.path().join("a.txt")).expect("read"), "mine");
     assert!(dir.path().join("b.txt").exists());
 }
+
+/// 設定を調べられなかったわけを隠さない。設定が壊れているのに、git が古いとだけ言わない。
+#[test]
+fn why_the_settings_cannot_be_read_is_told() {
+    let dir = repository();
+    let config = dir.path().join(".git").join("config");
+    let broken = fs::read_to_string(&config).expect("read") + "[broken\n";
+    fs::write(config, broken).expect("write");
+    let said = git_process::run(dir.path(), false, &Operation::Status, &Control::default());
+    assert!(said.as_ref().is_err_and(|reason| reason.contains("bad config")), "{said:?}");
+}

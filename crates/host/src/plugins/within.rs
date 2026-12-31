@@ -50,11 +50,10 @@ pub fn within<T>(
 }
 
 /// 置いていかれたか。仕事ごとに別のものなので、終わった後に同じ `key` で始まったものと取り違えない。
-#[derive(Default)]
 struct Left {
     is_left: AtomicBool,
-    /// 決めた時間を過ぎたから。もう 1 度待っても、また過ぎる。
-    is_late: AtomicBool,
+    /// 終わっているはずの時。過ぎていれば、もう 1 度待っても、また過ぎる。やめるよう言われて置いていったものも同じ。
+    due: Instant,
 }
 
 /// 途中で止められない仕事をする所。同時にするのは `MAX_LEFT_BEHIND` まで。
@@ -91,10 +90,10 @@ impl Workshop {
     }
 
     /// 同じ `key` のものか、上限いっぱいの数をしている途中なら `None`。待っても空きそうになければ `Err`。
-    fn enter(&'static self, key: u64, late: &str) -> Result<Option<Place>, String> {
+    fn enter(&'static self, key: u64, limit: Duration, late: &str) -> Result<Option<Place>, String> {
         let mut working = self.working();
         if let Some(left) = working.get(&key) {
-            return if left.is_late.load(SeqCst) { Err(late.to_owned()) } else { Ok(None) };
+            return if left.due <= Instant::now() { Err(late.to_owned()) } else { Ok(None) };
         }
         if working.len() >= MAX_LEFT_BEHIND {
             // 置いていっていないものは、じきに終わるか、置いていかれる
@@ -104,7 +103,7 @@ impl Workshop {
                 Ok(None)
             };
         }
-        let left = Arc::<Left>::default();
+        let left = Arc::new(Left { is_left: AtomicBool::new(false), due: Instant::now() + limit });
         working.insert(key, left.clone());
         Ok(Some(Place { shop: self, key, left }))
     }
@@ -125,13 +124,13 @@ impl Workshop {
             if control.is_stopped() {
                 return Err("Canceled".into());
             }
-            match self.enter(key, &late)? {
+            match self.enter(key, limit, &late)? {
                 Some(place) => break place,
                 None if start.elapsed() >= limit => return Err(late),
                 None => thread::sleep(POLL),
             }
         };
-        let (left, start) = (place.left.clone(), Instant::now());
+        let left = place.left.clone();
         let (done, finished) = channel();
         thread::spawn(move || {
             let result = work();
@@ -144,10 +143,7 @@ impl Workshop {
                 Ok(result) => return result,
                 Err(RecvTimeoutError::Disconnected) => return Err("It broke the compiler".into()),
                 Err(RecvTimeoutError::Timeout) if control.is_stopped() => break "Canceled".into(),
-                Err(RecvTimeoutError::Timeout) if start.elapsed() >= limit => {
-                    left.is_late.store(true, SeqCst);
-                    break late;
-                }
+                Err(RecvTimeoutError::Timeout) if left.due <= Instant::now() => break late,
                 Err(RecvTimeoutError::Timeout) => {}
             }
         };

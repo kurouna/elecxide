@@ -29,7 +29,9 @@ impl Brake {
 
     /// 引かれるたびに呼ぶものを決める。動いているものに、ブレーキを見に来させる。前に決めたものとは入れ替わる。
     pub fn on_pull(&self, ring: impl Fn() + Send + Sync + 'static) {
-        *self.bell() = Some(Arc::new(ring));
+        // 前のものは、鍵を放してから手放す。手放されたものが、また触るかもしれない
+        let before = self.bell().replace(Arc::new(ring));
+        drop(before);
         // 決める前に引かれていたら、もう誰も引かないかもしれない
         if self.is_pulled() {
             self.ring();

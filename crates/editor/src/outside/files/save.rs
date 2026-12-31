@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use constants::files::QUESTION_PAUSE;
 
-use super::{Quitting, Saves, Saving};
+use super::{Quitting, Renaming, Saves, Saving};
 use crate::editor::Editor;
 use crate::event::{Effect, SaveError, SaveGuard, SaveRequest, SavedFile};
 use crate::model::buffer::{BufferId, Outside};
@@ -15,8 +15,8 @@ impl Editor {
     /// 今は保存できない訳。
     fn check_savable(&self, id: BufferId) -> Result<(), String> {
         let Some(buffer) = self.buffers.get(id) else { return Ok(()) };
-        let is_in = |(_, from): &(_, PathBuf)| {
-            buffer.path.as_ref().is_some_and(|p| paths::below(p, from, &self.env).is_some())
+        let is_in = |r: &Renaming| {
+            buffer.path.as_ref().is_some_and(|p| paths::below(p, &r.from, &self.env).is_some())
         };
         if self.files.renaming.iter().any(is_in) {
             // 前の名前で書くと、変えたばかりのファイルが 2 つになる
@@ -88,8 +88,11 @@ impl Editor {
                     return self.echo(format!("Auto-saved {shown}"));
                 }
                 self.note_recent(id);
-                let next = if again { self.save(id, path, Saves::Asked) } else { Ok(()) };
-                return self.echo(next.err().unwrap_or_else(|| format!("Wrote {shown}")));
+                if again && let Err(reason) = self.save(id, path, Saves::Asked) {
+                    self.files.save_failed();
+                    return self.echo(reason);
+                }
+                return self.echo(format!("Wrote {shown}"));
             }
             Err(SaveError::Conflict) if how == Saves::Unasked => {
                 return self.mark_outside(id, Outside::Changed);
@@ -179,14 +182,15 @@ impl Editor {
 
     /// すべて保存する。保存できないバッファがあれば、どれも保存しない。
     pub(crate) fn save_buffers(&mut self, modified: &[BufferId]) -> Result<usize, String> {
-        if let Some(b) = modified.iter().map(|id| &self.buffers[*id]).find(|b| b.path.is_none()) {
-            return Err(format!("{} has no file; save it with C-x C-w first", b.name));
-        }
-        modified.iter().try_for_each(|id| self.check_savable(*id))?;
-        for id in modified {
-            if let Some(path) = self.buffers[*id].path.clone() {
-                self.save(*id, path, Saves::Asked)?;
-            }
+        let place = |id: &BufferId| {
+            self.check_savable(*id)?;
+            let path = self.destination(*id);
+            let no_file = || format!("{} has no file; save it with C-x C-w first", self.buffers[*id].name);
+            Ok((*id, path.ok_or_else(no_file)?))
+        };
+        let places = modified.iter().map(place).collect::<Result<Vec<_>, String>>()?;
+        for (id, path) in places {
+            self.save(id, path, Saves::Asked)?;
         }
         Ok(modified.len())
     }

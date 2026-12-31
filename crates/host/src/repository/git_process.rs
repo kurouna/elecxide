@@ -61,7 +61,7 @@ fn check(root: &Path, control: &Control) -> Result<(), String> {
     let args = safety::LIST_CONFIG.iter().map(|&s| s.to_owned()).collect();
     let step = Step { args, input: None, tells_differences: false };
     let config =
-        one(root, false, &step, Some(READ_TIMEOUT), control).map_err(|_| safety::UNREADABLE.to_owned())?;
+        one(root, false, &step, Some(READ_TIMEOUT), control).map_err(|reason| safety::unreadable(&reason))?;
     let risky = safety::risky_keys(&text(&config), |path| is_network(path));
     if risky.is_empty() { Ok(()) } else { Err(safety::refusal(&risky)) }
 }
