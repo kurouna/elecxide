@@ -66,6 +66,11 @@ fn notes_are_gathered_at_the_end() {
     assert_eq!(text.links, [(1..4, "#footnote-b".to_owned()), (10..13, "#footnote-a".to_owned())]);
     let Content::List { items, .. } = &found.blocks[3].content else { panic!("{found:?}") };
     assert_eq!(items[0].blocks[0].ids, ["footnote-b"]);
+    // 指されていない注は、後ろの番号になる
+    assert_eq!(
+        shape("[^x]: unused\n\na[^b]\n\n[^b]: used\n"),
+        "p(a[1]) hr ol1(li(p(used))) ol2(li(p(unused)))"
+    );
     let found = read("a[^b]\n\n[^b]: # Head\n");
     let Content::List { items, .. } = &found.blocks[2].content else { panic!("{found:?}") };
     assert_eq!(items[0].blocks[0].ids, ["head", "footnote-b"], "見出しの名前も残る");
@@ -83,9 +88,35 @@ fn html_leaves_its_text_and_images() {
         ("<details>\n<summary>More</summary>\n\ntext\n\n</details>\n", "p(More) p(text)"),
         ("a<br>b <kbd>C</kbd> &lt;\n", "p(a\nb C <)"),
         ("<div =x =\"\n", "p(<div =x =\")"),
+        ("<h2 align=\"center\">T</h2>\n\nx\n", "h2(T) p(x)"),
+        ("<ul>\n<li>a</li>\n<li>b</li>\n</ul>\n", "ul(li(p(a)) li(p(b)))"),
+        (
+            "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>\n",
+            "table(a|b/1|2)",
+        ),
+        ("<pre>\na\n  b\n</pre>\n", "code:(a\n  b)"),
+        ("<hr>\n", "hr"),
+        ("- <h3>a</h3>\n", "ul(li(h3(a)))"),
     ] {
         assert_eq!(shape(source), expected, "{source:?}");
     }
+}
+
+#[test]
+fn html_can_be_pointed_at() {
+    let ids = |source: &str| -> Vec<_> { read(source).blocks.into_iter().map(|b| b.ids).collect() };
+    assert_eq!(ids("# A\n\n<h1>A</h1>\n"), [["a"], ["a-1"]], "目次の名前は、書き方によらない");
+    assert_eq!(ids("<a id=\"x\"></a>\n\n# A\n"), [["a", "x"]], "次に続くものを指す");
+    assert_eq!(ids("# <a name=\"x\"></a>A\n"), [["a", "x"]]);
+    assert_eq!(ids("a <span id=\"x\">b</span>\n\nc\n"), [vec!["x"], vec![]]);
+    assert_eq!(ids("a\n\n<a id=\"end\"></a>\n"), [["end"]], "続くものが無ければ、最後のもの");
+    assert_eq!(ids("| <a id=\"x\"></a>a |\n|---|\n"), [["x"]]);
+}
+
+#[test]
+fn html_knows_its_lines() {
+    let found = read("a\n\n<h2>b</h2>\n<p>c</p>\n\nd\n");
+    assert_eq!(found.blocks.iter().map(|b| b.line).collect::<Vec<_>>(), [0, 2, 3, 5]);
 }
 
 #[test]

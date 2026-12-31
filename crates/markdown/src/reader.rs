@@ -9,7 +9,6 @@ use pulldown_cmark::{Alignment, BlockQuoteKind, CodeBlockKind, Event, Options, P
 use style::Face;
 
 use crate::inline::Inline;
-use crate::mixed::{self, Piece};
 use crate::slug::Slugs;
 
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -28,6 +27,7 @@ pub fn read(source: &str) -> Document {
         code: None,
         slugs: Slugs::default(),
         notes: Notes::default(),
+        ids: Vec::new(),
     };
     for (event, at) in Parser::new_ext(source, OPTIONS).into_offset_iter() {
         reader.take(event, &at);
@@ -63,7 +63,8 @@ impl Level {
 #[derive(Default)]
 struct Notes {
     numbers: HashMap<String, usize>,
-    bodies: Vec<(usize, Item)>,
+    /// 本文の無い指し方もあるので、番号は終わりに付ける。
+    bodies: Vec<(String, Item)>,
 }
 
 impl Notes {
@@ -96,6 +97,8 @@ struct Reader {
     code: Option<Raw>,
     slugs: Slugs,
     notes: Notes,
+    /// まだ付ける相手の無い目印。
+    ids: Vec<String>,
 }
 
 impl Reader {
@@ -142,8 +145,9 @@ impl Reader {
 
     /// 途中の文字を、段落として置く。
     fn flush(&mut self) {
-        if let Some(inline) = self.inline.take() {
+        if let Some(mut inline) = self.inline.take() {
             let line = inline.line();
+            self.ids.extend(inline.take_ids());
             inline.contents().into_iter().for_each(|content| self.add(Block::new(line, content)));
         }
     }
@@ -153,7 +157,8 @@ impl Reader {
         self.add(Block::new(line, content));
     }
 
-    fn add(&mut self, block: Block) {
+    fn add(&mut self, mut block: Block) {
+        block.ids.append(&mut self.ids);
         if let Some(level) = self.levels.last_mut() {
             level.blocks.push(block);
         }
@@ -243,8 +248,9 @@ impl Reader {
         match tag {
             TagEnd::Paragraph => self.flush(),
             TagEnd::Heading(level) => {
-                let Some(inline) = self.inline.take() else { return };
+                let Some(mut inline) = self.inline.take() else { return };
                 let line = inline.line();
+                self.ids.extend(inline.take_ids());
                 let (name, text) = inline.heading();
                 let id = self.slugs.next(&name);
                 let content = Content::Heading { level: level as usize, text };
@@ -264,7 +270,9 @@ impl Reader {
                 }
             }
             TagEnd::TableCell => {
-                let cell = self.inline.take().map(Inline::rich).unwrap_or_default();
+                let mut inline = self.inline.take();
+                self.ids.extend(inline.iter_mut().flat_map(Inline::take_ids));
+                let cell = inline.map(Inline::rich).unwrap_or_default();
                 if let Some(Kind::Row { cells }) = self.levels.last_mut().map(|l| &mut l.kind) {
                     cells.push(cell);
                 }
@@ -309,27 +317,29 @@ impl Reader {
                 return;
             }
             Kind::Note { label } => {
-                let number = self.notes.number(&label);
                 let mut blocks = blocks;
                 if let Some(first) = blocks.first_mut() {
                     first.ids.push(note_id(&label));
                 }
-                self.notes.bodies.push((number, Item { line, check: None, blocks }));
+                self.notes.bodies.push((label, Item { line, check: None, blocks }));
                 return;
             }
         };
         self.add(Block::new(line, content));
     }
 
-    /// HTML のかたまりの、文字と画像。
+    /// HTML のかたまり。
     fn html(&mut self, line: usize, html: &str) {
-        for piece in mixed::pieces(html) {
-            match piece {
-                Piece::Block => self.flush(),
-                piece => self.inline(line).piece(piece),
+        let html::Part { blocks, ids } = html::parse_part(html, line);
+        let mut part = Document { blocks };
+        // 見出しは、Markdown のものと同じように目次から指せる
+        part.each_block(&mut |block| {
+            if let Content::Heading { text, .. } = &block.content {
+                block.ids.extend(self.slugs.next(&text.text));
             }
-        }
-        self.flush();
+        });
+        part.blocks.into_iter().for_each(|block| self.add(block));
+        self.ids.extend(ids);
     }
 
     fn finish(mut self) -> Document {
@@ -337,7 +347,12 @@ impl Reader {
             self.closed(level);
         }
         let mut blocks = self.levels.pop().map(|root| root.blocks).unwrap_or_default();
-        let mut notes = self.notes.bodies;
+        if let Some(last) = blocks.last_mut() {
+            last.ids.append(&mut self.ids);
+        }
+        let bodies = std::mem::take(&mut self.notes.bodies);
+        let mut notes: Vec<_> =
+            bodies.into_iter().map(|(label, item)| (self.notes.number(&label), item)).collect();
         if let Some((_, first)) = notes.first() {
             let line = first.line;
             blocks.push(Block::new(line, Content::Rule));

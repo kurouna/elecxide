@@ -1,8 +1,9 @@
 //! 組み立てている途中の `Document`。
 
 use constants::preview::MAX_DEPTH;
-use document::{Align, Block, Content, Document, Item};
+use document::{Align, Block, Content, Item};
 
+use crate::Part;
 use crate::table::{Cell, Row, laid_out};
 
 /// 中にほかのかたまりを持つもの。
@@ -198,13 +199,9 @@ impl Tree {
         }
     }
 
-    pub fn finish(mut self) -> Document {
+    pub fn finish(mut self) -> Part {
         debug_assert_eq!(self.levels.len(), 1, "開いた段は、開いた要素が閉じる");
-        let mut blocks = self.levels.pop().map(|root| root.blocks).unwrap_or_default();
-        // 終わりに置いた目印は、最後のかたまりを指す
-        if let Some(last) = blocks.last_mut() {
-            last.ids.append(&mut self.ids);
-        }
-        Document { blocks }
+        let blocks = self.levels.pop().map(|root| root.blocks).unwrap_or_default();
+        Part { blocks, ids: self.ids }
     }
 }

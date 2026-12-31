@@ -187,12 +187,7 @@ fn a_picture_never_reaches_outside() {
 }
 
 fn embedded(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let letters = |part: &[u8]| {
-        let bits = part.iter().fold(0, |held, byte| held << 8 | u32::from(*byte)) << (8 * (3 - part.len()));
-        (0..=part.len()).map(move |n| char::from(LETTERS[(bits >> (18 - 6 * n) & 63) as usize]))
-    };
-    format!("data:image/png;base64,{}", bytes.chunks(3).flat_map(letters).collect::<String>())
+    Picture::embed("image/png", bytes)
 }
 
 /// 描く側は、小さく見せる写真も元の大きさで開く。
@@ -212,7 +207,7 @@ fn a_photo_inside_a_drawing_has_the_same_limits() {
     assert!(!kept(&format!("{start}&#65;{end}")));
     assert!(kept(&small.replace("data:image/png;base64", "DATA:Image/PNG;Base64")));
     // 頭だけを確かめる。後ろがどれだけ長くてもよい
-    let long = format!("{small}{}", ("A".repeat(75) + "&#10;").repeat(40_000));
+    let long = format!("{}{}", small.trim_end_matches('='), ("A".repeat(75) + "&#10;").repeat(40_000));
     assert!(kept(&long));
 }
 
@@ -248,5 +243,17 @@ proptest! {
     ) {
         let _ = Picture::read(&[head, &rest].concat());
         let _ = Picture::read(&[head, text.as_bytes()].concat());
+    }
+}
+
+/// 書き込んだものは、そのまま読める。長さが 3 で割り切れなくても。
+#[test]
+fn what_is_embedded_can_be_read_back() {
+    for more in ["", " ", "  "] {
+        let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"3\" height=\"4\"></svg>{more}");
+        let url = Picture::embed("image/svg+xml", svg.as_bytes());
+        let picture = Picture::embedded(&url).expect("picture");
+        assert_eq!((picture.width, picture.height), (3., 4.));
+        assert_eq!(picture.source, PictureSource::Bytes(svg.as_bytes().into()));
     }
 }

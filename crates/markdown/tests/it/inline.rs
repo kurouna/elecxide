@@ -26,6 +26,58 @@ fn words_are_decorated() {
 }
 
 #[test]
+fn html_decorates_words_too() {
+    use Face::{Code, Emphasis, Link, Strong};
+    let one = |text: &str, face| vec![(text.to_owned(), face)];
+    assert_eq!(spans("a <b>b</b> c"), one("b", Strong));
+    assert_eq!(spans("a <EM>b</EM> c"), one("b", Emphasis));
+    assert_eq!(spans("a <kbd>b</kbd> c"), one("b", Code));
+    assert_eq!(spans("a <b>b"), one("b", Strong), "閉じ忘れは、段落の終わりまで");
+    assert_eq!(spans("a</b> c"), []);
+    // 閉じる順がずれていても、それぞれの範囲を保つ
+    assert_eq!(spans("<b>x *y</b> z*"), [("x y".to_owned(), Strong), ("y z".to_owned(), Emphasis)]);
+    let found = paragraph("see <a href=\"x.md\">it</a>, <a href=''>no</a>");
+    assert_eq!((&*found.text, &*found.links), ("see it, no", &[(4..6, "x.md".to_owned())][..]));
+    assert_eq!(found.spans, [(4..6, Link)]);
+}
+
+/// 字の高さは変えられないので、印で分ける。そうしないと、違う数に読める。
+#[test]
+fn raised_words_have_a_mark() {
+    assert_eq!(paragraph("10<sup>9</sup> H<sub>2</sub>O").text, "10^9 H_2O");
+    assert_eq!(shape("<p>10<sup>9</sup></p>"), "p(10^9)");
+}
+
+#[test]
+fn a_bare_address_is_a_link() {
+    for (source, expected) in [
+        ("see https://a.example/x?y=1#z.", vec![("https://a.example/x?y=1#z", "https://a.example/x?y=1#z")]),
+        (
+            "www.a.example, HTTP://b.example",
+            vec![("www.a.example", "http://www.a.example"), ("HTTP://b.example", "HTTP://b.example")],
+        ),
+        ("(https://a.example/b_(c))", vec![("https://a.example/b_(c)", "https://a.example/b_(c)")]),
+        ("（https://a.example）を見る", vec![("https://a.example", "https://a.example")]),
+        ("https://a.example/設定。次", vec![("https://a.example/設定", "https://a.example/設定")]),
+        ("**https://a.example**", vec![("https://a.example", "https://a.example")]),
+        ("`https://a.example` xhttps://b.example a@www.c.example https:// www.", vec![]),
+        ("[https://a.example](b)", vec![("https://a.example", "b")]),
+        (
+            "[a](b) https://c.example [d](e)",
+            vec![("a", "b"), ("https://c.example", "https://c.example"), ("d", "e")],
+        ),
+    ] {
+        let found = paragraph(source);
+        let links: Vec<_> = found.links.iter().map(|(at, to)| (&found.text[at.clone()], &**to)).collect();
+        assert_eq!(links, expected, "{source}");
+    }
+    let heading = read("# https://a.example\n\n| www.b.example |\n|---|\n");
+    let mut links = Vec::new();
+    each_rich(&heading.blocks, &mut |text| links.extend(text.links.iter().map(|(_, to)| to.clone())));
+    assert_eq!(links, ["https://a.example", "http://www.b.example"]);
+}
+
+#[test]
 fn links_keep_their_targets() {
     let found = paragraph("[a](x.md) <https://example.com> [b][r]\n\n[r]: https://b.example\n");
     let links: Vec<_> = found.links.iter().map(|(at, to)| (&found.text[at.clone()], to.as_str())).collect();
@@ -125,7 +177,7 @@ proptest! {
     #[test]
     fn links_never_overlap_in_anything(
         parts in prop::collection::vec(
-            prop::sample::select(vec!["![", "[", "](a)", "]", "[^n]", "<b>", "<br>", "**", "`", " ", "x", "漢", "|", "\n", "<img src=c>"]),
+            prop::sample::select(vec!["![", "[", "](a)", "]", "[^n]", "<b>", "<br>", "**", "`", " ", "x", "漢", "|", "\n", "<img src=c>", "<a href=d>", "</a>", "</b>", "<h2>", "https://e.example ", "www.f.example"]),
             0..24,
         )
     ) {

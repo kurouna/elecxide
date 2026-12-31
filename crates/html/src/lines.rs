@@ -10,8 +10,8 @@ pub struct Lines<'a> {
 }
 
 impl<'a> Lines<'a> {
-    pub fn new(source: &'a str) -> Self {
-        Self { source, at: 0, line: 0 }
+    pub fn new(source: &'a str, line: usize) -> Self {
+        Self { source, at: 0, line }
     }
 
     /// 後ろへだけ進む。

@@ -69,6 +69,9 @@ fn real_documents_point_at_their_lines() {
     let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
     let mut seen = 0;
     for entry in fs::read_dir(docs).expect("docs").flatten() {
+        if entry.path().extension().is_none_or(|kind| kind != "md") {
+            continue;
+        }
         let source = fs::read_to_string(entry.path()).expect("read").replace("\r\n", "\n");
         let rows: Vec<_> = source.split('\n').collect();
         let found = lines(&source);

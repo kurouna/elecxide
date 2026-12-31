@@ -1,20 +1,23 @@
 //! 1 つの段落か見出しか欄の中の、飾りとリンクのある文字。
 
 use document::{Content, Rich};
-use html::{Open, Phrase};
+use html::{Open, Phrase, Tag, Token, Tokens, face_of, mark_of};
 use style::Face;
 
-use crate::mixed::{self, Piece};
+use crate::address;
 
 /// 組み立てている途中の文字。飾りは、後に始めたものから閉じる。
 pub struct Inline {
     phrase: Phrase,
     open: Vec<Open>,
+    /// HTML で始めた飾りと、その要素。Markdown の飾りと、入れ子がずれていることがある。
+    tags: Vec<(String, Open)>,
+    ids: Vec<String>,
 }
 
 impl Inline {
     pub fn new(line: usize) -> Self {
-        Self { phrase: Phrase::new(line), open: Vec::new() }
+        Self { phrase: Phrase::new(line), open: Vec::new(), tags: Vec::new(), ids: Vec::new() }
     }
 
     /// 元の本文の行。
@@ -71,22 +74,47 @@ impl Inline {
 
     /// 文の途中の HTML。段落は分けない。
     pub fn html(&mut self, html: &str) {
-        for piece in mixed::pieces(html) {
-            match piece {
-                Piece::Text(text) => self.text(&text),
-                piece => self.piece(piece),
+        for token in Tokens::new(html) {
+            match token {
+                Token::Text(text) => self.text(&text),
+                // 閉じない `<` は、ただの文字
+                Token::Unfinished(text) => self.text(text),
+                Token::Start(tag) => self.start_tag(&tag),
+                Token::End(name) => {
+                    if let Some(at) = self.tags.iter().rposition(|(open, _)| *open == name) {
+                        self.phrase.end(self.tags.remove(at).1);
+                    }
+                }
+                Token::Raw(_) => {}
             }
         }
     }
 
-    /// HTML のかたまりの中身。
-    pub fn piece(&mut self, piece: Piece<'_>) {
-        match piece {
-            Piece::Text(text) => self.phrase.flow(&text),
-            Piece::Line => self.hard_break(),
-            Piece::Image { source, label } => self.phrase.image(source, &label),
-            Piece::Block => {}
-        }
+    fn start_tag(&mut self, tag: &Tag<'_>) {
+        let named = |key| tag.get(key).filter(|value| !value.trim().is_empty());
+        let name = named("name").filter(|_| tag.name == "a");
+        self.ids.extend(named("id").into_iter().chain(name));
+        let open = match &*tag.name {
+            "br" => return self.hard_break(),
+            "img" => {
+                let label = tag.get("alt").unwrap_or_default();
+                return match tag.source() {
+                    Some(source) => self.phrase.image(source, &label),
+                    None => self.phrase.flow(&label),
+                };
+            }
+            "a" => named("href").map(|to| self.phrase.begin_link(to.trim().to_owned())),
+            name => {
+                mark_of(name).into_iter().for_each(|mark| self.text(mark));
+                face_of(name).map(|face| self.phrase.begin(face))
+            }
+        };
+        self.tags.extend(open.map(|open| (tag.name.clone().into_owned(), open)));
+    }
+
+    /// 文書の中のリンクが指す名前。
+    pub fn take_ids(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ids)
     }
 
     /// 閉じ忘れを閉じる。
@@ -94,20 +122,29 @@ impl Inline {
         while !self.open.is_empty() {
             self.end();
         }
+        self.tags.drain(..).for_each(|(_, open)| self.phrase.end(open));
         self.phrase
     }
 
     /// 見出しの、画像を除いた文字と、見せる文字。
     pub fn heading(self) -> (String, Rich) {
         let phrase = self.closed();
-        (phrase.words(), phrase.rich())
+        (phrase.words(), linked(phrase.rich()))
     }
 
     pub fn rich(self) -> Rich {
-        self.closed().rich()
+        linked(self.closed().rich())
     }
 
     pub fn contents(self) -> Option<Content> {
-        self.closed().contents()
+        self.closed().contents().map(|content| match content {
+            Content::Paragraph(text) => Content::Paragraph(linked(text)),
+            other => other,
+        })
     }
+}
+
+fn linked(mut text: Rich) -> Rich {
+    address::link(&mut text);
+    text
 }

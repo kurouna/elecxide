@@ -90,6 +90,7 @@ fn small_parts_are_told_apart() {
         ("<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>を", "p(漢字(かんじ)を)"),
         ("<ruby>漢<rt>かん</ruby>を", "p(漢(かん)を)"),
         ("<q>a</q> b", "p(“a” b)"),
+        ("10<sup>9</sup> H<sub>2</sub>O", "p(10^9 H_2O)"),
         ("<textarea><b>a</b> &amp;</textarea>b", "p(<b>a</b> &b)"),
     ]);
 }

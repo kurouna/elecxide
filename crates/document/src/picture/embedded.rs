@@ -14,6 +14,18 @@ impl Picture {
     pub fn embedded(source: &str) -> Option<Self> {
         Self::read(&base64(parts(source)?.1)?)
     }
+
+    /// 文書に書き込む形にする。`kind` は `image/png` など。
+    pub fn embed(kind: &str, bytes: &[u8]) -> String {
+        const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut url = format!("data:{kind};base64,");
+        for three in bytes.chunks(3) {
+            let held = (0..3).fold(0, |held, i| held << 8 | usize::from(*three.get(i).unwrap_or(&0)));
+            let letter = |i: usize| char::from(LETTERS[held >> (18 - 6 * i) & 0x3f]);
+            url.extend((0..4).map(|i| if i <= three.len() { letter(i) } else { '=' }));
+        }
+        url
+    }
 }
 
 /// 種類と、base64 で書かれた中身。

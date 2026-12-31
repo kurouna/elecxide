@@ -1,7 +1,7 @@
 //! Markdown を読んで `Document` にする。読む部品の名前が出てくるのは、このクレートだけ。
 
+mod address;
 mod inline;
-mod mixed;
 mod reader;
 mod slug;
 

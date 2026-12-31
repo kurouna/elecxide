@@ -18,6 +18,8 @@ pub enum Role {
     Mark,
     /// 漢字の読み。
     Reading,
+    /// 上付きか下付き。字の高さは変えられないので、頭に印を置く。無いと `10<sup>9</sup>` が 109 になる。
+    Script(&'static str),
     /// 前後で段落を分ける。
     Block,
     Summary,
@@ -85,6 +87,8 @@ impl Role {
             "button" | "select" | "optgroup" | "option" => Self::Word,
             "q" => Self::Mark,
             "rt" => Self::Reading,
+            "sup" => Self::Script("^"),
+            "sub" => Self::Script("_"),
             "p" => Self::Paragraph,
             "h1" => Self::Heading(1),
             "h2" => Self::Heading(2),
@@ -139,6 +143,7 @@ impl Role {
                 | Self::Word
                 | Self::Mark
                 | Self::Reading
+                | Self::Script(_)
                 | Self::Hidden
                 | Self::Break
                 | Self::Image

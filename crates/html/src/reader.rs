@@ -3,9 +3,10 @@
 use std::borrow::Cow;
 use std::rc::Rc;
 
-use document::{Align, Content, Document};
+use document::{Align, Content};
 use style::Face;
 
+use crate::Part;
 use crate::element::{HEADING, Role, SECTION};
 use crate::lines::Lines;
 use crate::phrase::is_space;
@@ -16,11 +17,12 @@ use crate::token::{Tag, Token, Tokens};
 use crate::tree::Tree;
 use crate::words::Words;
 
-pub fn read(source: &str) -> Document {
+/// `line` は最初の行の番号。`is_lenient` なら、閉じない `<` を文字として残す。
+pub fn read(source: &str, line: usize, is_lenient: bool) -> Part {
     // 書き出した道具が残した印は、文字ではない
     let source = source.trim_start_matches('\u{feff}');
     let mut reader = Reader {
-        lines: Lines::new(source),
+        lines: Lines::new(source, line),
         stack: Stack::default(),
         words: Words::new(source.len()),
         tree: Tree::new(),
@@ -32,6 +34,7 @@ pub fn read(source: &str) -> Document {
             Token::Text(text) => reader.text(&text),
             Token::Start(tag) => reader.start(tag),
             Token::End(name) => reader.end(name),
+            Token::Unfinished(text) if is_lenient => reader.text(text),
             Token::Raw(_) | Token::Unfinished(_) => {}
         }
     }
@@ -177,6 +180,7 @@ impl<'a> Reader<'a> {
             Role::Word => self.words.space(),
             Role::Mark => self.words.say("“", line),
             Role::Reading => self.words.say("(", line),
+            Role::Script(mark) => self.words.say(mark, line),
             Role::Summary => self.words.hold(Face::Strong, true),
             Role::Paragraph => {
                 self.words.begin_paragraph(line);
