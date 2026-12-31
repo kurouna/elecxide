@@ -1,4 +1,6 @@
+mod inner;
 mod outline;
+mod samples;
 
 use proptest::prelude::*;
 use style::Face;
@@ -19,11 +21,7 @@ fn face(language: &str, source: &str, word: &str) -> Option<Face> {
 }
 
 #[test]
-fn every_language_is_known_to_the_editor_and_works() {
-    for name in syntax::LANGUAGES {
-        assert!(editor::Language::all().iter().any(|l| l.name == *name), "{name}");
-        assert!(Document::new(name).is_some(), "{name}");
-    }
+fn plain_text_has_no_colors() {
     assert!(Document::new("Text").is_none());
 }
 

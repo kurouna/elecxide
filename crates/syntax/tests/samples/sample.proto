@@ -1,0 +1,9 @@
+// 注釈
+syntax = "proto3";
+package app;
+message Point {
+  int32 x = 1;
+  repeated string names = 2;
+}
+enum Color { RED = 0; }
+service Finder { rpc Find (Point) returns (Point); }

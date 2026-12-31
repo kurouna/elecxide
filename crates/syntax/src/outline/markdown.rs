@@ -2,14 +2,12 @@
 
 use std::ops::Range;
 
-use style::Face;
 use text::Text;
 
-use super::{Symbol, nested, shown_name};
+use super::{HEADINGS, Symbol, headings, shown_name};
 
 /// やめるように言われていないかを、この行数ごとに確かめる。
 const LINES_BETWEEN_CHECKS: usize = 1024;
-const KINDS: [&str; 6] = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
 /// `cancelled` が真を返したら途中でやめて `None`。
 pub(crate) fn outline(text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
@@ -40,18 +38,7 @@ pub(crate) fn outline(text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<S
             above = Some(at);
         }
     }
-    let end_of = |i: usize| {
-        let next = found[i + 1..].iter().find(|(level, ..)| *level <= found[i].0);
-        next.map_or(text.len(), |(_, start, _)| *start)
-    };
-    let symbols = found.iter().enumerate().map(|(i, (level, start, name))| Symbol {
-        name: name.clone(),
-        kind: KINDS[level - 1],
-        face: Face::Heading,
-        range: *start..end_of(i),
-        depth: 0,
-    });
-    Some(nested(symbols.collect()))
+    Some(headings(&found, text.len()))
 }
 
 /// 本文の始まる行。先頭の `---` の間に YAML の項目があれば、その後。
@@ -100,7 +87,7 @@ fn atx(line: &str) -> Option<(usize, String)> {
     let line = unindented(line)?;
     let rest = line.trim_start_matches('#');
     let level = line.len() - rest.len();
-    if !(1..=KINDS.len()).contains(&level) || !rest.starts_with([' ', '\t']) {
+    if !(1..=HEADINGS.len()).contains(&level) || !rest.starts_with([' ', '\t']) {
         return None;
     }
     // 空白に続く `#` の並びだけが閉じ。`C#` の `#` は残す

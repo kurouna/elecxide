@@ -119,6 +119,32 @@ fn colours_arrive_and_follow_typing() {
     });
 }
 
+/// Markdown の見出しは行から、色は木から求める。どちらも届き、見出しを頼んだ後の編集にも色が付いてくる。
+#[test]
+fn a_document_has_both_colours_and_headings() {
+    let mut r = start(&[("a.md", "# 題\n\n*a* b\n")], &["a.md"]);
+    let faces = |s: &Session, row: usize, wanted: Face| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        let main = frame.windows.iter().find(|w| w.rows.iter().any(|row| row.text.contains("*a*")));
+        let spans = main.and_then(|w| w.rows.get(row)).map(|row| row.spans.iter());
+        spans.into_iter().flatten().filter(|(_, face)| *face == wanted).count()
+    };
+    r.until("文の中の色", |s| faces(s, 0, Face::Heading) == 1 && faces(s, 2, Face::Emphasis) == 1);
+    r.keys("C-c o");
+    r.until("見出し", |s| {
+        let frame = s.frame(&editor::Cells { tab_width: 4 });
+        frame
+            .windows
+            .iter()
+            .any(|w| w.mode_line.name != "a.md" && w.rows.iter().any(|row| row.text.contains("題")))
+    });
+    r.keys("C-x o M-> *");
+    for c in "c*".chars() {
+        let _ = r.session.handle(Input::Text(c.into()), &mut r.host);
+    }
+    r.until("足した行の色", |s| faces(s, 3, Face::Emphasis) == 1);
+}
+
 #[test]
 fn labels_come_up_after_a_pause() {
     let mut r = start(&[("a.txt", "ab\ncb\n")], &["a.txt"]);

@@ -20,12 +20,40 @@ fn shown(language: &str, source: &str) -> Vec<String> {
 }
 
 #[test]
-fn every_language_has_an_outline() {
-    for name in syntax::LANGUAGES {
-        assert!(syntax::has_outline(name));
+fn nothing_is_listed_in_an_empty_text() {
+    for name in syntax::languages().filter(|name| syntax::has_outline(name)) {
         assert_eq!(outline(name, ""), [], "{name}");
     }
-    assert!(syntax::has_outline("Markdown") && !syntax::has_outline("Text"));
+    assert!(!syntax::has_outline("Text"));
+}
+
+/// 元: elecxzy `src/utils/outline/htmlOutlineParser.test.ts`
+#[test]
+fn html_headings() {
+    let of = |source| shown("HTML", source);
+    assert_eq!(of("<h1>Title</h1>\n<h2>Sub</h2>"), ["h1 Title", "  h2 Sub"]);
+    assert_eq!(of("<h1>A <b>bold</b> C</h1><title>Doc</title>"), ["h1 A bold C", "h1 Doc"]);
+    assert_eq!(of("<h1></h1>"), ["h1 (Empty h1)"]);
+    assert_eq!(of("<H2>x</H2><h7>no</h7><p>a</p>"), ["h2 x"]);
+    assert_eq!(of("<h2><h3>deep</h3></h2>"), ["h2 deep"], "中の見出しは、外の名前になる");
+    let hidden =
+        "<!-- <h1>old</h1> --><script>\"<h2>x</h2>\"</script><style>/*<h3>y</h3>*/</style><h2>real</h2>";
+    assert_eq!(of(hidden), ["h2 real"]);
+}
+
+/// 元: elecxzy `src/utils/outline/braceOutlineParser.languages.test.ts`
+#[test]
+fn css_rules() {
+    let source = ":root {\n --main: #333;\n}\nbody, h1 {\n margin: 0;\n}\n@media (max-width: 600px) {\n .card {\n top: 0;\n }\n}\n\
+                  @keyframes spin {\n from { top: 0 }\n}";
+    let expected = [
+        "rule :root",
+        "rule body, h1",
+        "rule @media (max-width: 600px)",
+        "  rule .card",
+        "rule @keyframes spin",
+    ];
+    assert_eq!(shown("CSS", source), expected);
 }
 
 #[test]

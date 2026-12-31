@@ -213,6 +213,22 @@ fn crates_depend_in_one_direction() {
     assert_eq!(found, MAY_USE.len());
 }
 
+/// 解析器を替えるときに見る所を、1 つのフォルダに収める。
+#[test]
+fn only_one_folder_knows_the_parser() {
+    let folder = Path::new("syntax/src/tree_sitter");
+    let uses = |source: &str| {
+        let code = code(source);
+        code.contains("::tree_sitter::") || words(&code).any(|word| word.starts_with("tree_sitter_"))
+    };
+    let (inside, outside): (Vec<_>, Vec<_>) = sources("src")
+        .into_iter()
+        .filter(|(_, source)| uses(source))
+        .map(|(path, _)| path)
+        .partition(|path| path.starts_with(folder));
+    assert!(!inside.is_empty() && outside.is_empty(), "{outside:?}");
+}
+
 /// 計算の量を壁の時計で測ると、ほかの試験で混んでいるだけで落ちる。`stopwatch` で測る。
 ///
 /// 待つことを試すクレートは、壁の時計でよい。

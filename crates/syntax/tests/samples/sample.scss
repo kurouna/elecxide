@@ -1,0 +1,8 @@
+// 注釈
+$wide: 10px;
+@mixin round($r) { border-radius: $r; }
+.box {
+  color: red;
+  &:hover { width: $wide; }
+  .inner { @include round(2px); }
+}

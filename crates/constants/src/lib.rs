@@ -580,6 +580,8 @@ pub mod syntax {
     pub const MARGIN_BYTES: usize = 16 * 1024;
     /// 1 回の問い合わせで同時に追う候補の数。
     pub const MATCH_LIMIT: u32 = 256;
+    /// 本文の中の別の言語 (HTML の `<script>` など) は、色を求めるたびに解析する。1 か所がこれより大きければ色を付けない。
+    pub const INNER_BYTES: usize = 64 * 1024;
     /// これより大きい本文からは、行だけで分かる見出しも求めない。
     pub const OUTLINE_BYTES: usize = 32 * 1024 * 1024;
     /// 1 つの本文から取る見出しの数と、名前の長さ。

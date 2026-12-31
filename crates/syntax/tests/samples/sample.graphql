@@ -1,0 +1,4 @@
+# 注釈
+type Point { id: ID! name(first: Int = 10): String }
+enum Color { RED }
+query Find($id: ID) { point(id: $id) { name } }

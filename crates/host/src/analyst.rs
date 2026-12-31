@@ -88,7 +88,7 @@ impl Analyst {
         }
         for (id, buffer) in editor.buffers() {
             let (text, seq, language) = (buffer.text(), buffer.log().seq(), buffer.language.name);
-            let has_tree = text.len() <= MAX_BYTES && syntax::LANGUAGES.contains(&language);
+            let has_tree = text.len() <= MAX_BYTES && syntax::has_colors(language);
             let shown = visible.remove(&id).filter(|_| has_tree).unwrap_or_default();
             let outline = editor.outlined() == Some(id);
             if shown.is_empty() && !outline {
@@ -113,7 +113,9 @@ impl Analyst {
             };
             let ranges: Vec<_> = shown.iter().map(widen).collect();
             self.asked.insert(id, Asked { language, seq, ranges: ranges.clone(), outline });
-            let can_outline = has_tree || (syntax::reads_lines(language) && text.len() <= OUTLINE_BYTES);
+            let is_readable =
+                if syntax::reads_lines(language) { text.len() <= OUTLINE_BYTES } else { has_tree };
+            let can_outline = is_readable && syntax::has_outline(language);
             if is_new && !can_outline {
                 let _ = self.events.send(HostEvent::Outlined { buffer: id, seq, symbols: None });
                 (self.wake)();
@@ -212,27 +214,35 @@ fn analyze(
         event.into_iter().for_each(|event| _ = events.send(event));
         wake();
     };
-    if syntax::reads_lines(job.language) {
-        tell(outlined(syntax::outline_of_lines(job.language, &job.text, &is_old)));
-        return;
-    }
+    let of_lines = job.outline && syntax::reads_lines(job.language);
+    let of_tree = job.outline && !of_lines;
+    // 使わなくても手放す。変更を伝えない木は、本文とずれる
     let document = match documents.take(&id) {
+        _ if job.ranges.is_empty() && !of_tree => None,
         Some((language, document)) if language == job.language => Some(document),
         _ => Document::new(job.language),
     };
-    let Some(mut document) = document else { return };
-    let size = job.text.len();
-    if document.update(job.text, job.changes.as_deref(), &is_old) {
-        if !job.ranges.is_empty() {
-            let spans = job.ranges.into_iter().flat_map(|r| document.faces(r)).collect();
-            tell(Some(HostEvent::Highlighted { buffer: id, seq: job.seq, language: job.language, spans }));
+    // 色は先に見せる
+    if let Some(mut document) = document {
+        if document.update(job.text.clone(), job.changes.as_deref(), &is_old) {
+            if !job.ranges.is_empty() {
+                let spans = job.ranges.into_iter().flat_map(|r| document.faces(r)).collect();
+                tell(Some(HostEvent::Highlighted {
+                    buffer: id,
+                    seq: job.seq,
+                    language: job.language,
+                    spans,
+                }));
+            }
+            if of_tree {
+                tell(outlined(document.outline(&is_old)));
+            }
         }
-        // 色は先に見せる
-        if job.outline {
-            tell(outlined(document.outline(&is_old)));
-        }
+        documents.put(id, job.text.len(), (job.language, document));
     }
-    documents.put(id, size, (job.language, document));
+    if of_lines {
+        tell(outlined(syntax::outline_of_lines(job.language, &job.text, &is_old)));
+    }
 }
 
 fn symbol(s: syntax::Symbol) -> Symbol {

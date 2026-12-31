@@ -1,0 +1,8 @@
+# 注釈
+title = "日本"
+[package]
+name = "app"
+size = 10
+ready = true
+[[bin]]
+path = "x"

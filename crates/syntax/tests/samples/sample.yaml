@@ -1,0 +1,8 @@
+# 注釈
+name: app
+size: 10
+ready: true
+steps:
+  - run: "日本"
+    with: &base
+      key: null
