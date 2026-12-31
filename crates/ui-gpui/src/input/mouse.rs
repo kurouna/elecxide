@@ -128,15 +128,20 @@ impl EditorView {
         let before = (self.pointed_code(), self.is_on_button());
         let old = std::mem::replace(&mut self.pointer, (e.position.x.into(), e.position.y.into()));
         // 止まっているポインタの下に一覧が出ただけで選ぶと、打った名前と違うものが確定する
+        // 何かを引いている間は、通っても押せない
+        let hit = self.hit(self.pointer).filter(|_| self.drag.is_none());
+        let is_on_button = hit.as_ref().is_some_and(Hit::is_pressable);
         if self.pointer != old
-            && self.drag.is_none()
-            && let Some(Hit::Candidate(n)) = self.hit(self.pointer)
+            && let Some(Hit::Candidate(n)) = hit
             && !is_selected(&self.frame, n)
         {
             let _ = self.input(Input::Candidate(Pick::Point(n)), window, cx);
         }
-        if (self.pointed_code(), self.is_on_button()) != before {
+        let code = self.pointed_code();
+        if code != before.0 {
             self.show_layers(window, cx);
+        }
+        if (code, is_on_button) != before {
             cx.notify();
         }
         // 離したことが届いていなくても、押していなければ、そこで終わり

@@ -105,7 +105,7 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
     let before = e.composed();
     let gap = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
     e.compose(&format!("{before}{gap}{added}\n"));
-    let composer = e.features.agent.as_ref().and_then(|a| e.features.panels.pane_of(a.composer));
+    let composer = e.features.agent.as_ref().and_then(|a| e.panel_showing(a.composer));
     composer.into_iter().for_each(|window| e.windows.select(window));
     Ok(())
 }

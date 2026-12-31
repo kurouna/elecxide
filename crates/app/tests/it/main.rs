@@ -5,5 +5,6 @@ mod diagram;
 mod interrupt;
 #[cfg(windows)]
 mod real;
-#[cfg(windows)]
+// 絵と版の情報を入れるのは、MSVC で組み立てるときだけ (`build.rs`)
+#[cfg(all(windows, target_env = "msvc"))]
 mod resource;

@@ -44,6 +44,38 @@ fn a_press_becomes_an_input() {
     }
     assert_eq!(press(Left, 1, Hit::Candidate(7)), (None, "Candidate(Accept(7))".into()));
     assert_eq!(press(Right, 1, Hit::Candidate(7)), (None, String::new()));
+    // 切れた印、リンク、写すボタン、モードライン
+    for action in [Action::Expand(3), Action::Command("undo")] {
+        let hit = || Hit::Press { window: W, action: action.clone() };
+        assert_eq!(press(Left, 1, hit()), (None, act(Some(W), action.clone())));
+        for button in [Middle, Right] {
+            assert_eq!(press(button, 1, hit()), (None, String::new()), "{button:?} では押せない");
+        }
+    }
+}
+
+/// つまみは、つかんだ所を保って動き、端で止まる。
+#[test]
+fn the_thumb_follows_the_pointer() {
+    let mut h = Harness::new(&format!("|{}", "x\n".repeat(500)));
+    let mut frame = h.frame();
+    frame.windows[0].body.height = 100.;
+    let w = &frame.windows[0];
+    let thumb = G.thumb(w).expect("thumb");
+    let Some(Hit::Thumb { window, grab }) = G.hit(&frame, &CELLS, thumb.x, thumb.y + 1.) else {
+        panic!("thumb")
+    };
+    let drag = Drag::Thumb { window, grab };
+    let to = |y| match drag.to((0., y), false, &frame, &G, &CELLS) {
+        Some(Input::ScrollTo { window: at, progress }) if at == w.id => progress,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((to(thumb.y + 1.), to(-99.), to(9999.)), (0., 0., 1.));
+    let middle = to(thumb.y + 1. + (w.body.height - thumb.height) / 2.);
+    assert!((middle - 0.5).abs() < 0.01, "{middle}");
+    assert!(drag.to((0., 9.), true, &frame, &G, &CELLS).is_none(), "離したときには、もう済んでいる");
+    let _ = h.send(Input::ScrollTo { window, progress: 1. });
+    assert!(h.frame().windows[0].rows[0].line > 400);
 }
 
 #[test]

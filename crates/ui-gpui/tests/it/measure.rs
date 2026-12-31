@@ -61,6 +61,11 @@ fn the_bars_and_the_minibuffer_have_fonts_of_their_own() {
     let m = metrics(&[], 14);
     // 区切りの空白は、等幅の書体より狭い
     assert!(m.of(Typeface::Bars).width(" | ") < metrics(&["Consolas"], 12).width(" | "));
+    // 段を描くたびに尋ねるので、同じものを使い回す
+    for typeface in [Typeface::Bars, Typeface::Field, Typeface::List] {
+        let [a, b] = [(); 2].map(|()| m.in_typeface(typeface).expect("fixed"));
+        assert!(Rc::ptr_eq(&a, &b), "{typeface:?}");
+    }
     let field = m.of(Typeface::Field);
     assert_eq!(field.width("i"), field.width("M"), "ミニバッファは等幅");
 }

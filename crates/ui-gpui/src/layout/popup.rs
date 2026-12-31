@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use constants::ui::{FIELD_LINE_HEIGHT, MIN_POPUP_WIDTH, PADDING};
-use editor::{Bottom, Frame, Popup, Rect, TextMeasure, Typeface, fit};
+use editor::{Bottom, Frame, Measure, Popup, Rect, TextMeasure, Typeface, fit};
 
 use crate::layout::geometry::{CaretRow, Geometry, contains};
 
@@ -60,7 +60,7 @@ impl PopupPlace {
 }
 
 impl Geometry {
-    /// ミニバッファの上に並べる候補。
+    /// ミニバッファの上に並べる候補。入る数は、編集器が決めている。
     pub fn choices<'f>(&self, frame: &'f Frame) -> Option<(PopupPlace, &'f Popup)> {
         let Bottom::Prompt { popup, .. } = &frame.bottom else { return None };
         let bottom = frame.bottom_rect;
@@ -80,27 +80,33 @@ impl Geometry {
     /// 選んでいるのが何番目かを出す所。入力欄は、ここには入らない。
     pub fn count<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<(f32, &'f str)> {
         let Bottom::Prompt { count, .. } = &frame.bottom else { return None };
-        let own = measure.in_typeface(Typeface::Field);
-        let width = own.as_deref().unwrap_or(measure).width(count);
+        let width = Measure::new(measure, Typeface::Field).width(count);
         let line = frame.bottom_rect;
         (!count.is_empty()).then(|| (line.x + line.width - frame.bottom_margin - width, &**count))
     }
 
-    /// カーソルのそばに出す候補。下に入らなければ上に出す。`measure` と `line_height` は、候補の書体のもの。
-    pub fn popup(
+    /// カーソルのそばに出す候補と、その置き場所。下に入らなければ上に出し、どちらにも入らなければ、広い方に入る分だけを出す。
+    /// カーソルのある段には重ねない。`measure` と `line_height` は、候補の書体のもの。
+    pub fn popup<'p>(
         &self,
         caret: &CaretRow<'_>,
-        popup: &Popup,
+        popup: &'p Popup,
         line_height: f32,
         measure: &dyn TextMeasure,
-    ) -> PopupPlace {
+    ) -> (PopupPlace, Cow<'p, Popup>) {
+        let top = caret.y + caret.height;
+        let (above, below) = (caret.y, self.height - top);
+        let height = |popup: &Popup| (popup.items.len() + usize::from(popup.is_paged())) as f32 * line_height;
+        let is_below = height(popup) <= below || height(popup) > above && below >= above;
+        let room = ((if is_below { below } else { above }) / line_height) as usize;
+        // 切り詰めたら、何番目かを出す段も要る
+        let popup =
+            popup.within(if height(popup) > room as f32 * line_height { room.max(2) - 1 } else { room });
         let widest = popup.items.iter().map(|s| measure.width(s)).fold(MIN_POPUP_WIDTH, f32::max);
         let width = (widest + PADDING * 2.).min(self.width);
-        let rows = popup.items.len() + usize::from(popup.is_paged());
-        let height = rows as f32 * line_height;
-        let below = caret.y + caret.height;
-        let y = if below + height <= self.height { below } else { (caret.y - height).max(0.) };
+        let height = height(&popup);
+        let y = if is_below { top } else { caret.y - height };
         let x = self.cursor(caret, measure).x.min(self.width - width).max(0.);
-        PopupPlace { rect: Rect { x, y, width, height }, line_height, margin: PADDING }
+        (PopupPlace { rect: Rect { x, y, width, height }, line_height, margin: PADDING }, popup)
     }
 }

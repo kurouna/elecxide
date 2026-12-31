@@ -36,8 +36,9 @@ fn select(c: &mut Context<'_>, direction: i64) -> CommandResult {
 }
 
 fn page(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    let rows = c.editor.candidate_rows();
     if let Some(mb) = c.editor.mode.prompt_mut() {
-        mb.turn(direction);
+        mb.turn(direction, rows);
     }
     Ok(())
 }

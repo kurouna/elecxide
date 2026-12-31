@@ -89,7 +89,8 @@ impl Editor {
     }
 
     pub(super) fn note_commit(&mut self, s: &str) {
-        let is_text = self.mode.is_edit();
+        // 変換中の文字は 1 行の中に出すので、改行のあるものは戻せない
+        let is_text = self.mode.is_edit() && !s.contains('\n');
         let (view, buffer) = (self.view(), self.buffer());
         let (id, seq, cursor) = (view.buffer, buffer.log().seq(), view.cursor);
         self.keyboard.committed = is_text.then(|| Committed { buffer: id, seq, cursor, text: s.to_owned() });

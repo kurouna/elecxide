@@ -46,7 +46,7 @@ pub enum Typeface<'a> {
 
 /// 借りた実測か、バッファの書体に替えたもの。
 #[derive(Clone)]
-pub(crate) enum Measure<'a> {
+pub enum Measure<'a> {
     Given(&'a dyn TextMeasure),
     Own(Rc<dyn TextMeasure>),
 }

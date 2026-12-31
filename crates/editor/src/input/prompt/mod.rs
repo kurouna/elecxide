@@ -174,9 +174,10 @@ impl Editor {
             return;
         }
         self.keyboard.cancel();
+        let rows = self.candidate_rows();
         let Some(mb) = self.mode.prompt_mut() else { return };
         match pick {
-            Pick::Turn(direction) => mb.turn(direction),
+            Pick::Turn(direction) => mb.turn(direction, rows),
             Pick::Point(at) | Pick::Accept(at) if at < mb.candidates.len() => mb.selected = Some(at),
             // 見えている間に、候補が減った
             Pick::Point(_) | Pick::Accept(_) => return,

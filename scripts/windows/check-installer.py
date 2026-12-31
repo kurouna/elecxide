@@ -48,20 +48,22 @@ def main():
         mine.write_text("mine", "utf-8")
         assert subprocess.run(install).returncode == 0, "入れ直し"
 
-        # 動いている間は、断って何も変えない。止めたまま起こすので、ウィンドウは出ない
-        running = subprocess.Popen([program], creationflags=CREATE_SUSPENDED)
-        try:
-            assert subprocess.run(install).returncode == BUSY
-            assert subprocess.run(f'"{uninstall}" /S _?={folder}').returncode == BUSY
-            assert program.exists()
-        finally:
-            running.kill()
-            running.wait()
+        # 動いている間は、断って何も変えない。止めたまま起こすので、ウィンドウは出ず、学習にも触らない
+        helper = [folder / "mozc/mozc_emacs_helper.exe", f"--profile_dir={Path(temp) / 'profile'}"]
+        for command in ([program], helper):
+            running = subprocess.Popen(command, creationflags=CREATE_SUSPENDED)
+            try:
+                assert subprocess.run(install).returncode == BUSY, command
+                assert subprocess.run(f'"{uninstall}" /S _?={folder}').returncode == BUSY, command
+                assert files(folder) == files(staged) | {"uninstall.exe", "mine.txt"}
+            finally:
+                running.kill()
+                running.wait()
 
         subprocess.run([uninstall, "/S"], check=True)
         # 自分を消すために、写しを起こしてすぐ返ってくる
         for _ in range(100):
-            if files(folder) == {"mine.txt"} and not MENU.exists():
+            if files(folder) == {"mine.txt"} and not MENU.exists() and not any(map(exists, KEYS)):
                 break
             time.sleep(0.2)
         assert files(folder) == {"mine.txt"}, files(folder)

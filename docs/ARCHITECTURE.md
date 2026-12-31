@@ -72,7 +72,7 @@ docs/  .github/workflows/
 依存の向き。`constants` と、`style`・`text` への依存の一部は省いた。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
+app → ui-gpui → { host, effects }           host → { editor, settings, compare, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
 markdown → html → document → { style, text }    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text

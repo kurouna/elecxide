@@ -275,7 +275,7 @@ impl Editor {
         if buffer.kind == BufferKind::Panel {
             return ModeLine {
                 is_panel: true,
-                pinned: self.features.panels.pin(window),
+                pinned: self.panel_pin(window),
                 choices: self.agent_choices(view.buffer),
                 actions: self.actions_of(buffer),
                 name: self.agent_title(view.buffer).unwrap_or_else(|| buffer.name.clone()),

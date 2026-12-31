@@ -100,7 +100,16 @@ impl Storage {
         name: Option<&str>,
     ) -> Result<usize, String> {
         let name = name.unwrap_or(APP_NAME);
-        let at = self.position(name);
+        self.add_at(self.position(name), words, name)
+    }
+
+    /// `at` にある辞書に足す。`None` なら、`name` という名前で作る。
+    fn add_at(
+        &mut self,
+        at: Option<usize>,
+        words: impl IntoIterator<Item = Word>,
+        name: &str,
+    ) -> Result<usize, String> {
         let mut fields = match at.and_then(|at| self.0[at].bytes(DICTIONARY)) {
             Some(bytes) => decode(bytes).map_err(|e| e.to_string())?,
             None => {
@@ -132,22 +141,21 @@ impl Storage {
 
     /// その辞書の、同じ語だけを消す。無ければ偽。
     pub(crate) fn delete(&mut self, entry: &Entry) -> bool {
-        let mut is_found = false;
-        for field in &mut self.0 {
-            let Some(Ok(mut fields)) = field.bytes(DICTIONARY).map(decode) else { continue };
-            if text_of(&fields, NAME) != entry.dictionary {
-                continue;
-            }
-            let all = fields.len();
-            let is_it =
-                |bytes: &[u8]| decode(bytes).is_ok_and(|fields| word_of(&fields).is_same(&entry.word));
-            fields.retain(|f| !f.bytes(ENTRY).is_some_and(is_it));
-            if fields.len() < all {
-                *field = Field::message(DICTIONARY, &fields);
-                is_found = true;
+        self.take(entry).is_some()
+    }
+
+    /// 語を消し、あった辞書の場所を返す。同じ名前の辞書がいくつあっても、消すのは初めに見つけた 1 つからだけ。
+    fn take(&mut self, entry: &Entry) -> Option<usize> {
+        for (at, field) in self.0.iter_mut().enumerate() {
+            let Some(Ok(fields)) = field.bytes(DICTIONARY).map(decode) else { continue };
+            if text_of(&fields, NAME) == entry.dictionary
+                && let Some(rest) = without(&fields, &entry.word)
+            {
+                *field = Field::message(DICTIONARY, &rest);
+                return Some(at);
             }
         }
-        is_found
+        None
     }
 
     /// 同じ辞書の中で書き換える。書き換えた語が別の語と同じになれば、1 つにまとめる。変わらなければ偽。
@@ -160,12 +168,25 @@ impl Storage {
         }
         // 足してみてから入れ替える。断られても、元の語は残る
         let mut next = self.clone();
-        next.delete(old);
-        next.delete(&Entry { dictionary: old.dictionary.clone(), word: new.clone() });
-        next.add([new], Some(&old.dictionary))?;
+        let at = next.take(old);
+        // まとめるのは、語のあった辞書の中だけ。同じ名前の、ほかの辞書の語は別のもの
+        if let Some(field) = at.map(|at| &mut next.0[at])
+            && let Some(Ok(fields)) = field.bytes(DICTIONARY).map(decode)
+            && let Some(rest) = without(&fields, &new)
+        {
+            *field = Field::message(DICTIONARY, &rest);
+        }
+        next.add_at(at, [new], &old.dictionary)?;
         *self = next;
         Ok(true)
     }
+}
+
+/// 辞書の中身から、同じ語を除いたもの。無ければ `None`。
+fn without(fields: &[Field], word: &Word) -> Option<Vec<Field>> {
+    let is_it = |bytes: &[u8]| decode(bytes).is_ok_and(|fields| word_of(&fields).is_same(word));
+    let rest: Vec<_> = fields.iter().filter(|f| !f.bytes(ENTRY).is_some_and(is_it)).cloned().collect();
+    (rest.len() < fields.len()).then_some(rest)
 }
 
 fn identity(word: &Word) -> (String, String, usize) {

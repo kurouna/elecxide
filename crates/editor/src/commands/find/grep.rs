@@ -44,7 +44,7 @@ impl Grep {
         self.0.iter_mut().filter(|s| s.list == id).for_each(|s| s.found = Vec::new());
     }
 
-    pub fn query(&self) -> Option<&GrepQuery> {
+    pub(in crate::commands) fn query(&self) -> Option<&GrepQuery> {
         self.0.as_ref().map(|s| &s.query)
     }
 

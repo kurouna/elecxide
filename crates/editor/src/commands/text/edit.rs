@@ -180,10 +180,15 @@ fn delete(c: &mut Context<'_>, direction: i64) -> CommandResult {
     }
     // 上書き中は、後ろの字の桁を動かさない
     if is_over && n < 0 && from != doc.cursor_line().end {
-        let blank =
-            |line: &str| " ".repeat(display_width(line, tab_width).max(usize::from(!line.is_empty())));
-        let blanks: Vec<_> = doc.text().slice(to..from).split('\n').map(blank).collect();
-        doc.replace_to(to..from, &blanks.join(""), EditKind::Paste, to);
+        let removed = doc.text().slice(to..from).into_owned();
+        let column = |at: usize| {
+            let line = doc.text().line_start(doc.text().line_of(at));
+            display_width(&doc.text().slice(line..at), tab_width)
+        };
+        // 行をつないだときは、もう右にずれていれば、空けない。幅の無い字だけを消したときは、1 つ空ける
+        let least = usize::from(!removed.contains('\n'));
+        let blanks = column(from).saturating_sub(column(to)).max(least);
+        doc.replace_to(to..from, &" ".repeat(blanks), EditKind::Paste, to);
         return Ok(());
     }
     doc.delete(from.min(to)..from.max(to));

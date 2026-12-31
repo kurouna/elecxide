@@ -112,6 +112,16 @@ fn a_commit_can_be_taken_back_at_once() {
     assert_eq!(asked(&h), Some(("undo", "漢字")), "取り消して確定したものも、また取り消せる");
 }
 
+/// 変換中の文字は、1 行の中に出す。改行を含むものを戻すと、行の並びが狂う。
+#[test]
+fn a_commit_with_a_line_break_stays_committed() {
+    let mut h = Harness::new("a|");
+    compose(&mut h, "x");
+    commit(&mut h, "b\nc");
+    h.keys("C-Backspace");
+    assert_eq!((asked(&h), h.text().as_str()), (None, "ab\n"));
+}
+
 #[test]
 fn otherwise_the_key_kills_a_word() {
     let taken_back = |before: &str, keys: &str| {

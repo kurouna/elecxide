@@ -170,7 +170,7 @@ fn the_minibuffer_is_measured_in_its_own_font() {
     let row = G.caret_row(&f, &measure).expect("row");
     let popup = Popup { items: vec!["a".into()], ..Popup::default() };
     let wide = Geometry { width: 300., ..G };
-    let place = wide.popup(&row, &popup, 10., &measure);
+    let (place, _) = wide.popup(&row, &popup, 10., &measure);
     assert_eq!((place.rect.x, place.rect.y), (19., 194.), "下に入らなければ、上に出す");
 }
 

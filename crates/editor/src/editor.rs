@@ -260,8 +260,7 @@ impl Editor {
 
     /// 裏で待っていたことを書くときに、カーソルを動かすペイン。本文のペイン、選んでいるペイン、サイドバーの順に探す。
     pub(crate) fn window_on(&self, id: BufferId) -> Option<WindowId> {
-        let shown =
-            [Some(self.windows.target()), Some(self.windows.focus()), self.features.panels.pane_of(id)];
+        let shown = [Some(self.windows.target()), Some(self.windows.focus()), self.panel_showing(id)];
         shown.into_iter().flatten().find(|w| self.windows.view(*w).is_some_and(|v| v.buffer == id))
     }
 

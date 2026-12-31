@@ -1,7 +1,7 @@
 //! 元: elecxzy `utils/{minibufferCandidateUtils,commandFilter,minibufferEditUtils}.test.ts`、`hooks/useMinibuffer.dom.test.ts`
 
 use editor::{Bottom, Effect, Input, Pick, Popup, common_prefix, filter_candidates, resolve_candidate};
-use testkit::{Harness, root};
+use testkit::{Harness, SIZES, root};
 
 const COMMANDS: &[&str] = &["find-file", "find-file-read-only", "kill-buffer", "write-file"];
 
@@ -241,6 +241,28 @@ fn the_wheel_turns_the_page() {
     assert!(second.items != first && second.selected == Some(0), "{second:?}");
     pick(&mut h, Pick::Turn(-1));
     assert_eq!(popup(&h).items, first);
+}
+
+/// 低いウィンドウでは、入る分だけを 1 画面にする。送っても飛ばさず、指しても並びが動かない。
+#[test]
+fn a_low_window_shows_the_candidates_that_fit() {
+    let mut h = Harness::new("|");
+    let _ = h.send(Input::Resize { width: 80., height: 6.5, line_height: 1., sizes: SIZES });
+    h.keys("M-x");
+    let mut seen = Vec::new();
+    for page in 0..4 {
+        let shown = popup(&h);
+        assert_eq!((shown.items.len(), shown.first), (5, page * 5));
+        for n in (0..5).rev() {
+            pick(&mut h, Pick::Point(shown.first + n));
+            assert_eq!(popup(&h), Popup { selected: Some(n), ..shown.clone() }, "指した所は、そのまま");
+        }
+        seen.extend(shown.items);
+        pick(&mut h, Pick::Turn(1));
+    }
+    let _ = h.send(Input::Resize { width: 80., height: 25., line_height: 1., sizes: SIZES });
+    pick(&mut h, Pick::Point(0));
+    assert_eq!(popup(&h).items, seen[..12], "どれも飛ばしていない");
 }
 
 /// マクロには、番号では残せない。残せないことを、その場で言う。

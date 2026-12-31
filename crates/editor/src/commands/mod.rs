@@ -112,7 +112,7 @@ pub(crate) struct Features {
     grep: grep::Grep,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
-    pub(crate) panels: panel::Panels,
+    panels: panel::Panels,
     tree: tree::Tree,
     outline: outline::Outline,
     plugins: plugins::Plugins,

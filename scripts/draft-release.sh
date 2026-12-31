@@ -11,10 +11,12 @@ files=("target/dist/$title-setup.exe" "target/dist/$title.zip" target/dist/SHA25
 for file in "${files[@]}"; do [ -f "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
 
 # 下書きが 2 つできないように、あるかは一覧から調べる。タグの名前で引くと、下書きは見つからないことがある
-state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+all=$(gh api --paginate "repos/{owner}/{repo}/releases" --jq '.[] | [.tag_name, .draft] | @tsv')
+state=$(TAG=$tag awk -F '\t' '$1 == ENVIRON["TAG"] { print $2 }' <<< "$all")
 case $state in
   "") gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file .github/release-notes.md ;;
   true) echo "$tag: the draft is there; only its files are replaced" ;;
+  *$'\n'*) echo "$tag has several releases or drafts; leave only one" >&2; exit 1 ;;
   # 使う人が落としたものと、後から食い違わせない
   *) echo "$tag is already published" >&2; exit 1 ;;
 esac

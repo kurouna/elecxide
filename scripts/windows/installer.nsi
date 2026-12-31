@@ -5,6 +5,7 @@
 
 Unicode true
 !include "MUI2.nsh"
+!include "LogicLib.nsh"
 
 !define NAME "elecxide"
 !define PROGRAM "${NAME}.exe"
@@ -51,20 +52,32 @@ LangString DESKTOP ${LANG_ENGLISH} "Desktop shortcut"
 LangString DESKTOP ${LANG_JAPANESE} "デスクトップのショートカット"
 
 ; 動いている間は、実行ファイルを書き換えられない。編集中のものがあるかもしれないので、勝手には終わらせない
+!macro FREE FILE
+  ${If} ${FileExists} "$INSTDIR\${FILE}"
+    ClearErrors
+    FileOpen $0 "$INSTDIR\${FILE}" a
+    IfErrors busy
+    FileClose $0
+  ${EndIf}
+!macroend
+
 !macro CLOSED UN
 Function ${UN}WaitUntilClosed
+  StrCpy $1 0
   again:
-  IfFileExists "$INSTDIR\${PROGRAM}" 0 done
-  ClearErrors
-  FileOpen $0 "$INSTDIR\${PROGRAM}" a
-  IfErrors busy
-  FileClose $0
-  Goto done
+  !insertmacro FREE "${PROGRAM}"
+  !insertmacro FREE "mozc\mozc_emacs_helper.exe"
+  Return
   busy:
+  ; 閉じた直後は、変換エンジンが学習を書き終えるまで少し残る
+  IntOp $1 $1 + 1
+  ${If} $1 < 15
+    Sleep 200
+    Goto again
+  ${EndIf}
   MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(RUNNING)" /SD IDCANCEL IDRETRY again
   SetErrorLevel 2
   Quit
-  done:
 FunctionEnd
 !macroend
 !insertmacro CLOSED ""
@@ -75,6 +88,8 @@ Section "${NAME}" SecProgram
   Call WaitUntilClosed
   SetOutPath "$INSTDIR"
   File /r "${SOURCE}\*.*"
+  ; 0.1.0 だけが入れていたもの。残すと、削除してもフォルダが残る
+  Delete "$INSTDIR\mozc\README.md"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\${PROGRAM}"
   WriteRegStr HKCU "Software\${NAME}" "InstallDir" "$INSTDIR"

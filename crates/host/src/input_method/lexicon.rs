@@ -37,7 +37,7 @@ pub fn run(profile: &Path, order: Order) -> Result<Answer, String> {
     if done.is_change() {
         fs::create_dir_all(profile).map_err(failed)?;
         if let Some(old) = &old {
-            fs::write(profile.join(BACKUP), old).map_err(failed)?;
+            files::replace(&profile.join(BACKUP), old, None, platform::rename).map_err(failed)?;
         }
         let meta = old.is_some().then(|| fs::metadata(&path)).transpose().map_err(failed)?;
         files::replace(&path, &storage.write(), meta.as_ref(), platform::rename).map_err(failed)?;

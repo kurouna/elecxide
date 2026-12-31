@@ -46,9 +46,6 @@ pub use os::{
 /// 実行ファイルの名前の終わり。
 pub const PROGRAM_SUFFIX: &str = std::env::consts::EXE_SUFFIX;
 
-/// ファイルを選ぶ画面を出し、閉じるまで待つ。選ばずに閉じたら `None`。
-pub type FilePicker = Box<dyn FnOnce() -> io::Result<Option<PathBuf>> + Send>;
-
 /// ウィンドウの中の長方形。物理ピクセル。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Area {

@@ -54,8 +54,9 @@ fn the_bundled_font_is_used_at_first() {
         return;
     }
     let content = format!("{}\n", "M".repeat(60));
-    let [standard, consolas] = ["", r#", "fontFamily": "Consolas""#].map(|settings| {
-        let mut app = start("font", settings, &content);
+    let fonts = [("font-standard", ""), ("font-consolas", r#", "fontFamily": "Consolas""#)];
+    let [standard, consolas] = fonts.map(|(name, settings)| {
+        let mut app = start(name, settings, &content);
         app.until("本文", |app| app.ink() > LINE);
         right_end(&app)
     });

@@ -92,13 +92,59 @@ fn candidates_appear_at_the_cursor() {
         shape,
     };
     let popup = Popup { items: vec!["a".into(); 3], total: 3, ..Popup::default() };
-    let place = |y, width| Geometry { width, ..G }.popup(&row(y), &popup, 10., &CELLS).rect;
+    let place = |y, width| Geometry { width, ..G }.popup(&row(y), &popup, 10., &CELLS).0.rect;
     let width = MIN_POPUP_WIDTH + PADDING * 2.;
     assert_eq!(place(10., 200.), Rect { x: 27., y: 20., width, height: 30. });
     assert_eq!((place(100., 200.).y, place(10., width + 10.).x), (70., 10.), "はみ出さない");
     assert_eq!(place(10., 50.), Rect { x: 0., y: 20., width: 50., height: 30. });
     // ほかにも候補があれば、何番目かを出す段を足す
     let paged = Popup { first: 9, selected: Some(1), total: 128, ..popup.clone() };
-    assert_eq!(Geometry { width: 200., ..G }.popup(&row(10.), &paged, 10., &CELLS).rect.height, 40.);
+    assert_eq!(Geometry { width: 200., ..G }.popup(&row(10.), &paged, 10., &CELLS).0.rect.height, 40.);
     assert_eq!(paged.count(), "11/128");
+}
+
+fn numbered(count: usize, selected: Option<usize>) -> Popup {
+    let items = (0..count).map(|n| n.to_string()).collect();
+    let notes = (0..count).map(|n| [format!("about {n}"), String::new()]).collect();
+    Popup { items, notes, selected, first: 12, total: 40, is_choice: true }
+}
+
+/// 切り詰めても、選んでいるものが見え、同じ画面の中で選び直しても並びは動かない。
+#[test]
+fn a_popup_is_cut_in_pages() {
+    for (selected, items) in [(None, 0..5), (Some(4), 0..5), (Some(5), 5..10), (Some(11), 10..12)] {
+        let popup = numbered(12, selected);
+        let shown = popup.within(5);
+        assert_eq!(shown.items, items.clone().map(|n| n.to_string()).collect::<Vec<_>>(), "{selected:?}");
+        assert_eq!((shown.first, shown.notes.len()), (12 + items.start, items.len()));
+        assert_eq!(shown.selected.map(|n| n + items.start), selected);
+    }
+    assert_eq!(numbered(3, None).within(0).items.len(), 1);
+}
+
+/// カーソルのある段は、どこにあっても隠れない。
+#[test]
+fn candidates_never_cover_the_cursor() {
+    let arrangement = Arrangement::default();
+    for y in (0..=110).map(|y| y as f32) {
+        for (count, total) in [(3, 3), (9, 9), (12, 40)] {
+            let row = CaretRow {
+                text: "abc",
+                arrangement: &arrangement,
+                byte: 0,
+                x: 0.,
+                y,
+                height: 10.,
+                typeface: Typeface::Text(&[]),
+                shape: CursorShape::Bar,
+            };
+            let popup = Popup { total, ..numbered(count, Some(count - 1)) };
+            let (place, shown) = G.popup(&row, &popup, 10., &CELLS);
+            let Rect { y: top, height, .. } = place.rect;
+            assert!(top >= 0. && top + height <= G.height, "{y} {count}: {place:?}");
+            assert!(top + height <= y || top >= y + 10., "{y} {count}: {place:?}");
+            assert_eq!(shown.selected.map(|n| shown.items[n].clone()), Some((count - 1).to_string()));
+            assert_eq!(height, 10. * (shown.items.len() + usize::from(shown.is_paged())) as f32);
+        }
+    }
 }

@@ -65,7 +65,7 @@ fn what_only_one_os_has_is_named_in_platform() {
     only_in(&["platform", "testkit"], "1 つの OS にしか無いもの", is_found);
 }
 
-/// `editor` の中の、フォルダごとの使ってよいもの。上の 4 つは土台なので、画面や入力や機能を知らない。
+/// `editor` の中の、フォルダごとの使ってよいもの。どれも、画面と機能 (`commands`) を知らない。
 ///
 /// ここに無いもの (`commands` とフォルダに属さないファイル) は、束ねる側なので何を使ってもよい。
 const FOLDERS: &[(&str, &[&str])] = &[
@@ -73,6 +73,8 @@ const FOLDERS: &[(&str, &[&str])] = &[
     // `command` は、一覧の行を選んだときにすることの型 (`Thing`) のため
     ("model", &["command", "environment"]),
     ("window", &["model"]),
+    // `input` は、打鍵の型 (`Chord`) のため
+    ("event", &["extension", "input", "model", "window"]),
     ("search", &["event", "model", "window"]),
     ("display", &["command", "editor", "environment", "event", "input", "model", "outside", "window"]),
     ("outside", &["editor", "environment", "event", "input", "model", "window"]),
@@ -115,7 +117,7 @@ const ASKED: &[(&str, &[&str])] = &[
             "is_copied",
             "item_here",
             "no_candidates",
-            "pin",
+            "panel_pin",
             "preview_label",
             "suggestion",
         ],
@@ -130,12 +132,14 @@ const ASKED: &[(&str, &[&str])] = &[
             "keep_origin",
             "outline_found",
             "quit_plugin",
+            "release",
             "restore_folders",
             "restore_panels",
             "select_in_tree",
             "stop_sweep",
             "sweep_opened",
             "tree_dirs",
+            "tree_moved",
             "visit_dir",
         ],
     ),
@@ -159,8 +163,8 @@ fn features_are_asked_only_what_is_listed() {
         after.map(|s| s.split(|c| !is_name(c)).next().unwrap_or_default().to_owned()).collect()
     };
     let is_feature = |path: &str| path.starts_with("commands/");
-    let theirs =
-        inside.iter().filter(|(path, _)| is_feature(path)).flat_map(|(_, s)| named(s, "pub(crate) fn "));
+    let shared = |source: &str| ["pub(crate) fn ", "pub fn "].map(|head| named(source, head));
+    let theirs = inside.iter().filter(|(p, _)| is_feature(p)).flat_map(|(_, s)| shared(s)).flatten();
     let others: Vec<_> =
         inside.iter().filter(|(p, _)| !is_feature(p)).flat_map(|(_, s)| named(s, "fn ")).collect();
     let only_theirs: std::collections::BTreeSet<_> = theirs.filter(|name| !others.contains(name)).collect();

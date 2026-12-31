@@ -300,7 +300,8 @@ pub mod ui {
     };
     pub const LINUX_FONTS: Fonts = Fonts {
         bars: &[".SystemUIFont", "Noto Sans", "DejaVu Sans", "Noto Sans CJK JP"],
-        mono: &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"],
+        // 等幅の書体を 1 つも入れていない PC では、同梱のもので出す
+        mono: &["DejaVu Sans Mono", "Noto Sans Mono CJK JP", "JetBrains Mono"],
     };
     /// 帯 (モードラインとタブ) の文字の大きさと行の高さ、帯の高さ。elecxzy と同じく、本文の書体と大きさを替えても変えない。
     pub const BAR_FONT_SIZE: f32 = 12.;

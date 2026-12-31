@@ -33,10 +33,9 @@ fn ask(dialog: FileDialog, window: &Window, cx: &mut Context<'_, EditorView>) ->
     match dialog {
         FileDialog::Open { dir } => {
             // gpui の画面には、始めるフォルダを渡せない
-            if let Some(ask) = platform::file_picker(window, &dir) {
-                let (sender, chosen) = oneshot::channel();
-                // 閉じるまで戻らない。その間も、親のウィンドウは OS の知らせに応え続けなければならない
-                std::thread::spawn(move || sender.send(ask()));
+            let (sender, chosen) = oneshot::channel();
+            // 待つのをやめた後なら、受け取る人がいない
+            if platform::file_picker(window, &dir, move |answer| _ = sender.send(answer)) {
                 return cx.background_spawn(async move { said(chosen.await) });
             }
             let options =

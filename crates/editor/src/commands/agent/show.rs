@@ -18,7 +18,7 @@ impl Editor {
         let dir = Some(&*agent.talk.root);
         let is_now =
             agent.drawn.as_ref().is_some_and(|(v, looks)| *v == agent.version && looks.is(settings, dir));
-        if is_now || agent.drawing.is_some() || self.features.panels.pane_of(shown).is_none() {
+        if is_now || agent.drawing.is_some() || self.panel_showing(shown).is_none() {
             return;
         }
         let (version, looks) = (agent.version, Looks::of(settings, dir));
@@ -45,7 +45,7 @@ impl Editor {
             agent.drawn = agent.drawing.take().map(|done| (done.version, done.looks));
         }
         let shown = agent.shown;
-        let window = self.features.panels.pane_of(shown);
+        let window = self.panel_showing(shown);
         let follows = window.filter(|window| {
             let end = self.buffers[shown].text().len();
             let is_at_end = self.windows.view(*window).is_some_and(|v| v.cursor == end);

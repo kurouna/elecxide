@@ -108,8 +108,8 @@ impl Painter {
         {
             // 変換の候補は、打っている所の書体で出す
             let painter = self.of(caret.typeface);
-            let place = self.geometry.popup(&caret, popup, painter.line_height(), &painter.metrics);
-            painter.popup(popup, place, window, cx);
+            let (place, popup) = self.geometry.popup(&caret, popup, painter.line_height(), &painter.metrics);
+            painter.popup(&popup, place, window, cx);
             if popup.is_paged() {
                 let count = popup.count();
                 let right = place.rect.x + place.rect.width - place.margin;

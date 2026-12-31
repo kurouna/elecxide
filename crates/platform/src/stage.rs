@@ -33,8 +33,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VK_TO_VSC, MapVirtualKeyW, SetKeyboardState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE,
-    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB,
-    VK_UP, VkKeyScanW,
+    VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_MENU, VK_RETURN, VK_RIGHT, VK_RMENU, VK_SHIFT, VK_SPACE,
+    VK_TAB, VK_UP, VkKeyScanW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetClientRect, GetWindowTextLengthW, GetWindowTextW,
@@ -226,6 +226,11 @@ impl Actor {
                 }
                 if found & 0x100 != 0 {
                     hold([VK_SHIFT, VK_LSHIFT]);
+                }
+                // `\` に AltGr (Ctrl と Alt) が要る配列がある
+                if found & 0x600 == 0x600 {
+                    hold([VK_CONTROL, VK_LCONTROL]);
+                    hold([VK_MENU, VK_RMENU]);
                 }
                 (found & 0xff).cast_unsigned()
             }

@@ -157,15 +157,26 @@ pub(in crate::commands) fn toggle(c: &mut Context<'_>, spec: &'static PanelSpec)
     Ok(())
 }
 
+impl Editor {
+    /// サイドバーを出したままにするか。サイドバーのいちばん上のペインでなければ `None`。
+    pub(crate) fn panel_pin(&self, window: WindowId) -> Option<bool> {
+        self.features.panels.pin(window)
+    }
+
+    /// バッファを見せているサイドバーのペイン。
+    pub(crate) fn panel_showing(&self, buffer: BufferId) -> Option<WindowId> {
+        self.features.panels.pane_of(buffer)
+    }
+}
+
 impl Panels {
     /// 出したままにするか。サイドバーのいちばん上のペインでなければ `None`。
-    pub(crate) fn pin(&self, window: WindowId) -> Option<bool> {
+    fn pin(&self, window: WindowId) -> Option<bool> {
         let panel = self.at(window)?;
         panel.panes.first().is_some_and(|(w, _)| *w == window).then_some(panel.is_pinned)
     }
 
-    /// バッファを見せているサイドバーのペイン。
-    pub(crate) fn pane_of(&self, buffer: BufferId) -> Option<WindowId> {
+    fn pane_of(&self, buffer: BufferId) -> Option<WindowId> {
         self.all.values().flat_map(|p| &p.panes).find(|(_, b)| *b == buffer).map(|(window, _)| *window)
     }
 

@@ -266,7 +266,14 @@ impl TextMeasure for Metrics {
     }
 
     fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
-        (typeface != Typeface::Text(&[])).then(|| Rc::new(self.of(typeface)) as Rc<dyn TextMeasure>)
+        // 段を描くたびに呼ばれるので、決まった書体は作り直さない
+        Some(match (typeface, &self.fixed) {
+            (Typeface::Text(&[]), _) => return None,
+            (Typeface::Bars, Some([bars, ..])) => bars.clone(),
+            (Typeface::Field, Some([_, field, _])) => field.clone(),
+            (Typeface::List, Some([.., list])) => list.clone(),
+            _ => Rc::new(self.of(typeface)),
+        })
     }
 }
 

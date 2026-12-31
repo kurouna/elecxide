@@ -254,7 +254,7 @@ impl Editor {
 
     /// 出ているが、折り返せないほど狭い。右が切れて、読めない。
     fn is_agent_cramped(&mut self, host: &dyn Host) -> bool {
-        let window = self.features.agent.as_ref().and_then(|a| self.features.panels.pane_of(a.shown));
+        let window = self.features.agent.as_ref().and_then(|a| self.panel_showing(a.shown));
         window.is_some_and(|window| self.with_rows(window, host, |rows, _| rows.is_wrapping()) == Some(false))
     }
 
@@ -264,7 +264,7 @@ impl Editor {
         let is_read = agent
             .and_then(|a| a.read.as_ref().map(|(read, talk)| *read == id && a.talk.asks_as_in(talk, id)))
             .unwrap_or(false);
-        let window = agent.and_then(|a| self.features.panels.pane_of(a.shown));
+        let window = agent.and_then(|a| self.panel_showing(a.shown));
         let Some((window, at)) = window.zip(self.place_of_question(id)) else { return false };
         let shows = |rows: &Rows<'_>, view: &mut View| {
             let shows = |at| display::is_visible(rows, view, at);

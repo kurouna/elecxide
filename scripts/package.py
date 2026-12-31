@@ -66,7 +66,11 @@ def staged(folder):
     folder.mkdir(parents=True)
     for source, target in FILES.items():
         source = ROOT / source
-        (shutil.copytree if source.is_dir() else shutil.copy2)(source, folder / target)
+        if source.is_dir():
+            # 更新の手順のメモは、使う人には要らない
+            shutil.copytree(source, folder / target, ignore=shutil.ignore_patterns("README.md"))
+        else:
+            shutil.copy2(source, folder / target)
     return sorted(path for path in folder.rglob("*") if path.is_file())
 
 

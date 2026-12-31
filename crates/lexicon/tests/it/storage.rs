@@ -201,3 +201,34 @@ proptest! {
         prop_assert_eq!(left, own);
     }
 }
+
+/// 同じ名前の辞書が 2 つあっても、変えるのは語のある方だけ。
+#[test]
+fn dictionaries_of_the_same_name_keep_their_own_words() {
+    let named = |id, reading: &str, written: &str| {
+        let word = [bytes(1, reading.as_bytes()), bytes(2, written.as_bytes())].concat();
+        bytes(2, &[number(1, id), bytes(3, b"same"), bytes(4, &word)].concat())
+    };
+    let mut storage = read(&[named(1, "あ", "亜"), named(2, "い", "伊")].concat());
+    let new = word("い", "位", NOUN);
+    let order = Order::Replace(entry("same", word("い", "伊", NOUN)), new.clone());
+    assert!(carry(&mut storage, order).expect("replace").is_change());
+    let wanted = [named(1, "あ", "亜"), named(2, "い", "位")].concat();
+    assert_eq!(storage.entries(), read(&wanted).entries(), "2 つ目の辞書に残る");
+    assert_eq!(storage.write().len(), wanted.len() + number(5, 1).len());
+
+    let mut twins = read(&[named(1, "い", "位"), named(2, "い", "位")].concat());
+    assert!(carry(&mut twins, Order::Delete(entry("same", new))).expect("delete").is_change());
+    assert_eq!(listed(&twins).len(), 1, "選んだ 1 行だけが消える");
+
+    let mut others = read(&[named(1, "い", "位"), named(2, "い", "伊")].concat());
+    let order = Order::Replace(entry("same", word("い", "伊", NOUN)), word("い", "位", NOUN));
+    assert!(carry(&mut others, order).expect("replace").is_change());
+    assert_eq!(others.entries(), read(&[named(1, "い", "位"), named(2, "い", "位")].concat()).entries());
+
+    let mut twins = read(&[named(1, "い", "位"), named(2, "い", "位")].concat());
+    let noted = Word { comment: "メモ".into(), ..word("い", "位", NOUN) };
+    let order = Order::Replace(entry("same", word("い", "位", NOUN)), noted);
+    assert!(carry(&mut twins, order).expect("replace").is_change());
+    assert_eq!(listed(&twins).len(), 2, "注釈を変えても、もう片方は消えない");
+}

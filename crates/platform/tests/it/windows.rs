@@ -113,12 +113,13 @@ fn the_keys_of_a_japanese_keyboard_come_back_in_the_queue() {
     platform::on_ime_change(&window, || ());
     window.send(WM_KEYDOWN, VK_CONVERT.into());
     window.send(WM_KEYDOWN, VK_OEM_AUTO.into());
-    assert_eq!(window.queued_keys(), [VK_F24], "IME をつないでいる間、半角/全角は IME のもの");
+    assert_eq!(window.queued_keys(), [], "IME をつないでいる間は、どちらも IME のもの");
     window.leave_ime();
+    window.send(WM_KEYDOWN, VK_CONVERT.into());
     window.send(WM_KEYDOWN, VK_OEM_AUTO.into());
     window.send(WM_KEYDOWN, VK_OEM_ENLW.into());
     window.send(WM_KEYDOWN, VK_F24.into());
-    assert_eq!(window.queued_keys(), [VK_F23, VK_F23], "入れ直したものは、もう替えない");
+    assert_eq!(window.queued_keys(), [VK_F24, VK_F23, VK_F23], "入れ直したものは、もう替えない");
 }
 
 /// 知らせた相手が、その場でウィンドウを閉じる。

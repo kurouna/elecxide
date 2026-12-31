@@ -4,7 +4,7 @@ use std::ffi::{c_int, c_long};
 use std::fs::{self, FileType};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, chown};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use raw_window_handle::HasWindowHandle;
@@ -51,8 +51,12 @@ pub fn request_redraw(_window: &impl HasWindowHandle) {}
 pub fn set_composition_area(_window: &impl HasWindowHandle, _area: Area) {}
 
 /// 始めるフォルダを渡せる画面は無い。
-pub fn file_picker(_window: &impl HasWindowHandle, _dir: &Path) -> Option<crate::FilePicker> {
-    None
+pub fn file_picker(
+    _window: &impl HasWindowHandle,
+    _dir: &Path,
+    _answer: impl FnOnce(io::Result<Option<PathBuf>>) + Send + 'static,
+) -> bool {
+    false
 }
 
 pub fn toggle_ime(_window: &impl HasWindowHandle) {}

@@ -219,10 +219,10 @@ pub fn tail_room(body: Rect, right: f32) -> f32 {
 
 impl Popup {
     /// 選んだものが見えるように、一度に見せる分を切り出す。
-    fn new<'a>(all: impl ExactSizeIterator<Item = &'a str>, selected: Option<usize>) -> Self {
+    fn new<'a>(all: impl ExactSizeIterator<Item = &'a str>, selected: Option<usize>, rows: usize) -> Self {
         let total = all.len();
-        let page = selected.unwrap_or(0) / CANDIDATE_ROWS * CANDIDATE_ROWS;
-        let items = all.skip(page).take(CANDIDATE_ROWS).map(str::to_owned).collect();
+        let page = selected.unwrap_or(0) / rows * rows;
+        let items = all.skip(page).take(rows).map(str::to_owned).collect();
         Self {
             items,
             notes: Vec::new(),
@@ -231,6 +231,22 @@ impl Popup {
             total,
             is_choice: false,
         }
+    }
+
+    /// `rows` 段までに切り詰めたもの。選んでいるものは残る。同じ画面の中で選び直しても、並びは動かない。
+    pub fn within(&self, rows: usize) -> Cow<'_, Self> {
+        let rows = rows.max(1);
+        if self.items.len() <= rows {
+            return Cow::Borrowed(self);
+        }
+        let start = self.selected.unwrap_or(0) / rows * rows;
+        Cow::Owned(Self {
+            items: self.items.iter().skip(start).take(rows).cloned().collect(),
+            notes: self.notes.iter().skip(start).take(rows).cloned().collect(),
+            selected: self.selected.map(|at| at - start),
+            first: self.first + start,
+            ..*self
+        })
     }
 
     /// 見せていない候補がある。
@@ -295,7 +311,7 @@ impl Editor {
     /// カーソルのそばに出すもの。変換エンジンの候補か、切れて見えない行の全体。
     pub fn popup(&self) -> Option<Popup> {
         let p = &self.keyboard.preedit;
-        let candidates = || Popup::new(p.candidates.iter().map(String::as_str), p.selected);
+        let candidates = || Popup::new(p.candidates.iter().map(String::as_str), p.selected, CANDIDATE_ROWS);
         (!p.candidates.is_empty()).then(candidates).or_else(|| self.expansion())
     }
 
@@ -330,10 +346,26 @@ impl Editor {
         if view.line_marks.is_some() { measure.advance("0") * SIGN_COLUMNS } else { 0. }
     }
 
+    /// 入力欄の上に入る段の数。段の高さは、入力欄と同じか少し高い一覧のもので数える。
+    fn rows_above_field(&self) -> usize {
+        ((self.bottom_rect().y / self.display.viewport.sizes.list_line) as usize).max(1)
+    }
+
+    /// ミニバッファの候補を、1 画面に並べる数。見せるのも、送るのも、この数ずつ。
+    pub(crate) fn candidate_rows(&self) -> usize {
+        self.rows_above_field().min(CANDIDATE_ROWS)
+    }
+
     /// 問いの文。入力欄を押し出すほど長ければ、切る。
     fn prompt_label<'l>(&self, label: &'l str, measure: &Measure<'_>) -> Cow<'l, str> {
         let around = self.display.viewport.sizes.bottom_margin * 2. + measure.advance("0") * LEAST_FIELD;
-        fit(label, self.bottom_rect().width - around, &**measure)
+        fit(label, self.bottom_rect().width - around - self.count_width(measure), &**measure)
+    }
+
+    /// 右の端に出す、何番目かの文字と、その前の空き。
+    fn count_width(&self, measure: &Measure<'_>) -> f32 {
+        let count = self.mode.prompt().map(|mb| mb.count()).unwrap_or_default();
+        if count.is_empty() { 0. } else { measure.width(&count) + measure.width("  ") }
     }
 
     /// 問いの後の、入力欄の左端と幅。
@@ -342,9 +374,7 @@ impl Editor {
         let measure = Measure::new(measure, Typeface::Field);
         let Some(mb) = self.mode.prompt() else { return (all.x + margin, (all.width - margin * 2.).max(1.)) };
         let x = all.x + margin + measure.width(&self.prompt_label(&mb.label, &measure));
-        let count = mb.count();
-        let count = if count.is_empty() { 0. } else { measure.width(&count) + measure.width("  ") };
-        (x, (all.x + all.width - margin - count - x).max(1.))
+        (x, (all.x + all.width - margin - self.count_width(&measure) - x).max(1.))
     }
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
@@ -481,16 +511,17 @@ impl Editor {
             let (_, width) = self.field(measure);
             let past = visual.measure.x_at(&input.text, cursor) - width;
             input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
-            let mut popup = Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected);
+            let mut popup =
+                Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected, self.candidate_rows());
             popup.is_choice = true;
             if let Some(about) = mb.spec().about {
                 let shown = mb.candidates.iter().skip(popup.first).take(popup.items.len());
                 popup.notes = shown.map(|c| about(&self.asking(mb), &c.value)).collect();
             }
             if let Some(details) = mb.spec().details {
-                // 答える前に読むものなので、切らずに折り返す。段の高さは、入力欄と同じか少し高い一覧のもので数える
+                // 答える前に読むものなので、切らずに折り返す
                 let (line, sizes) = (self.bottom_rect(), self.display.viewport.sizes);
-                let limit = ((line.y / sizes.list_line) as usize).max(1);
+                let limit = self.rows_above_field();
                 let lines = details(&self.asking(mb)).into_iter().map(Cow::from);
                 let items = folded(lines, line.width - sizes.bottom_margin * 2., limit, &*visual.measure);
                 popup = Popup { total: items.len(), items, ..Popup::default() };

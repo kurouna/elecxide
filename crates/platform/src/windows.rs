@@ -106,42 +106,51 @@ pub fn is_minimized(window: &impl HasWindowHandle) -> bool {
     hwnd(window).is_some_and(|hwnd| unsafe { IsIconic(hwnd) } != 0)
 }
 
-/// `dir` を見せるところから始める、開くファイルを選ぶ画面。
-///
-/// ウィンドウのスレッドで動かしてはいけない。画面が出ている間も、親は OS の知らせに応え続ける。
-pub fn file_picker(window: &impl HasWindowHandle, dir: &Path) -> Option<crate::FilePicker> {
-    let owner = hwnd(window)?.expose_provenance();
+/// `dir` を見せるところから始める、開くファイルを選ぶ画面を出す。閉じたら、裏のスレッドから `answer` を呼ぶ。
+pub fn file_picker(
+    window: &impl HasWindowHandle,
+    dir: &Path,
+    answer: impl FnOnce(io::Result<Option<PathBuf>>) + Send + 'static,
+) -> bool {
+    let Some(owner) = hwnd(window).map(HWND::expose_provenance) else { return false };
     let dir: Vec<u16> = crate::plain_path(dir).as_os_str().encode_wide().chain([0]).collect();
-    Some(Box::new(move || {
-        let mut file = vec![0; LONGEST_PATH];
-        let mut options = OPENFILENAMEW {
-            lStructSize: size_of::<OPENFILENAMEW>() as u32,
-            hwndOwner: std::ptr::with_exposed_provenance_mut(owner),
-            lpstrFile: file.as_mut_ptr(),
-            nMaxFile: file.len() as u32,
-            lpstrInitialDir: dir.as_ptr(),
-            Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
-            ..Default::default()
-        };
-        // SAFETY: 引数は NULL と決まっている。うまくいったときだけ、同じスレッドで閉じる。
-        let is_ready = unsafe { OleInitialize(std::ptr::null()) } >= 0;
-        // SAFETY: 指しているものは、どれも呼び出しの間生きている。親が先に消えていれば、失敗して戻る。
-        let is_chosen = unsafe { GetOpenFileNameW(&raw mut options) } != 0;
-        // SAFETY: 引数は無い。0 なら、選ばずに閉じただけ。
-        let error = if is_chosen { 0 } else { unsafe { CommDlgExtendedError() } };
-        if is_ready {
-            // SAFETY: 上の `OleInitialize` と対になる。
-            unsafe { OleUninitialize() };
+    // 閉じるまで戻らないので、専用のスレッドで出す。その間も、親は OS の知らせに応え続けなければならない。
+    // 作ったばかりのスレッドなら、COM をほかの使い方で始めてあることも無い
+    std::thread::spawn(move || answer(pick(owner, &dir)));
+    true
+}
+
+/// `owner` は親のウィンドウ、`dir` は 0 で終わる名前。
+fn pick(owner: usize, dir: &[u16]) -> io::Result<Option<PathBuf>> {
+    let mut file = vec![0; LONGEST_PATH];
+    let mut options = OPENFILENAMEW {
+        lStructSize: size_of::<OPENFILENAMEW>() as u32,
+        hwndOwner: std::ptr::with_exposed_provenance_mut(owner),
+        lpstrFile: file.as_mut_ptr(),
+        nMaxFile: file.len() as u32,
+        lpstrInitialDir: dir.as_ptr(),
+        Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+        ..Default::default()
+    };
+    // SAFETY: 引数は NULL と決まっている。うまくいったときだけ、同じスレッドで閉じる。
+    let started = unsafe { OleInitialize(std::ptr::null()) };
+    if started < 0 {
+        return Err(io::Error::other(format!("cannot start COM {started:#x}")));
+    }
+    // SAFETY: 指しているものは、どれも呼び出しの間生きている。親が先に消えていれば、失敗して戻る。
+    let is_chosen = unsafe { GetOpenFileNameW(&raw mut options) } != 0;
+    // SAFETY: 引数は無い。0 なら、選ばずに閉じただけ。
+    let error = if is_chosen { 0 } else { unsafe { CommDlgExtendedError() } };
+    // SAFETY: 上の `OleInitialize` と対になる。
+    unsafe { OleUninitialize() };
+    match (is_chosen, error) {
+        (true, _) => {
+            let end = file.iter().position(|c| *c == 0).unwrap_or(file.len());
+            Ok(Some(OsString::from_wide(&file[..end]).into()))
         }
-        match (is_chosen, error) {
-            (true, _) => {
-                let end = file.iter().position(|c| *c == 0).unwrap_or(file.len());
-                Ok(Some(OsString::from_wide(&file[..end]).into()))
-            }
-            (false, 0) => Ok(None),
-            (false, error) => Err(io::Error::other(format!("common dialog error {error:#x}"))),
-        }
-    }))
+        (false, 0) => Ok(None),
+        (false, error) => Err(io::Error::other(format!("common dialog error {error:#x}"))),
+    }
 }
 
 /// 次の画面更新を待たずに描かせる。
@@ -249,12 +258,13 @@ fn listen(hwnd: HWND, notify: Option<Notify>) {
 
 /// gpui が捨てるキーを、代わりに渡す番号。
 fn passed_key(hwnd: HWND, key: WPARAM) -> Option<u16> {
-    match u16::try_from(key) {
-        Ok(VK_CONVERT) => Some(VK_F24),
-        // IME を外していなければ、切り替えるのは IME の仕事。両方が切り替えると元に戻る
-        Ok(VK_KANJI | VK_OEM_AUTO | VK_OEM_ENLW) if !has_ime(hwnd) => Some(VK_F23),
-        _ => None,
-    }
+    let passed = match u16::try_from(key) {
+        Ok(VK_CONVERT) => VK_F24,
+        Ok(VK_KANJI | VK_OEM_AUTO | VK_OEM_ENLW) => VK_F23,
+        _ => return None,
+    };
+    // IME を外していなければ、切り替えるのも変換し直すのも IME の仕事。両方が切り替えると元に戻る
+    (!has_ime(hwnd)).then_some(passed)
 }
 
 /// OS の IME をつないでいるか。
