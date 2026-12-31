@@ -3,3 +3,5 @@
 mod diagram;
 #[cfg(windows)]
 mod interrupt;
+#[cfg(windows)]
+mod real;

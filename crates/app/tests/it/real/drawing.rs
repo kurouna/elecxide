@@ -1,0 +1,57 @@
+use std::time::Duration;
+
+use super::{App, GROUND, LINE, MODE_LINE, is_skipped, start};
+
+/// 左端の列の色を、上から見て、続く数とともに並べる。文字は左端に掛からない。
+fn bands(app: &App) -> Vec<(u32, usize)> {
+    let picture = app.actor.picture().expect("picture");
+    let mut bands: Vec<(u32, usize)> = Vec::new();
+    for row in picture.pixels.chunks(picture.width.max(1)) {
+        match bands.last_mut() {
+            Some((color, n)) if *color == row[0] => *n += 1,
+            _ => bands.push((row[0], 1)),
+        }
+    }
+    bands
+}
+
+fn is_laid_out(app: &App) -> bool {
+    matches!(bands(app)[..], [(GROUND, body), (MODE_LINE, line), (GROUND, echo)] if body > line && echo >= line / 2)
+}
+
+#[test]
+fn the_window_is_drawn_and_follows_its_size() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("drawing", "", "");
+    app.until("本文、モードライン、エコー行", |app| is_laid_out(app));
+    let before = app.ink();
+    app.type_text(&"M".repeat(20));
+    app.until("打った文字", |app| app.ink() > before + LINE);
+
+    for (width, height) in [(640, 400), (1200, 700)] {
+        app.actor.resize(width, height).expect("resize");
+        app.until("新しい大きさ", |app| {
+            let picture = app.actor.picture().expect("picture");
+            // 枠の分だけ小さい
+            picture.width.abs_diff(width as usize) < 40 && is_laid_out(app)
+        });
+    }
+}
+
+/// 打っていない間は、カーソルのまたたきのほかに CPU を使わない。
+#[test]
+fn doing_nothing_costs_nothing() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("idle", "", "text\n");
+    app.type_text("x");
+    std::thread::sleep(Duration::from_secs(2));
+    let used = |app: &App| app.actor.usage().expect("usage").1;
+    let before = used(&app);
+    std::thread::sleep(Duration::from_secs(3));
+    let spent = used(&app) - before;
+    assert!(spent < Duration::from_millis(150), "3 秒の間に {spent:?}");
+}

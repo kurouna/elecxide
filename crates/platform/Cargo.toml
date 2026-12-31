@@ -9,6 +9,13 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[features]
+# 試験だけが使う、見えない画面 (`src/stage.rs`)
+stage = [
+    "windows-sys/Win32_Storage_Xps",
+    "windows-sys/Win32_System_StationsAndDesktops",
+]
+
 [dependencies]
 constants.workspace = true
 raw-window-handle.workspace = true

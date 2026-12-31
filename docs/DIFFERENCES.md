@@ -165,4 +165,4 @@ elecxzy のテストケースを採ったファイルは、冒頭に `//! 元: �
 
 - macOS と Linux (CI の設定だけがある)
 - macOS と Linux では、`shell-command` を待つ間に編集器が落ちると、動いているプログラムが残る
-- elecxzy の E2E に当たる自動の実機テスト
+- 実機の試験は Windows だけにあり、CI では飛ばす

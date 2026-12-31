@@ -28,6 +28,8 @@ mod os;
 mod clipboard;
 pub mod listeners;
 mod process;
+#[cfg(all(windows, feature = "stage"))]
+pub mod stage;
 
 pub use clipboard::{clipboard_version, read_clipboard, write_clipboard};
 pub use process::{
