@@ -4,6 +4,7 @@
 //! (4b 節) を、論文から書いた。ほかの実装は写していない。論文に無い工夫は、それぞれのファイルの頭に書く。
 
 mod anchors;
+mod effort;
 mod lines;
 mod myers;
 mod numbers;
@@ -12,6 +13,7 @@ mod slide;
 
 use std::ops::Range;
 
+pub use effort::Effort;
 pub use lines::{lines, lines_shown_as};
 pub use pattern::Pattern;
 
@@ -24,10 +26,8 @@ pub struct Change {
 
 /// 文字のような、そのまま比べられる小さなものの並びの違いを、前から順に。同じなら空。
 pub fn symbols<T: Copy + Eq>(old: &[T], new: &[T]) -> Vec<Change> {
-    let mut runs = Vec::new();
-    let steps = myers::fair_steps(old.len() + new.len());
-    myers::matches(old, new, steps, &mut |run| runs.push(run));
-    slide::settle(changes(runs, old.len(), new.len()), old, new, |_, _| 0)
+    // やめるように言うものが無いので、必ず答えがある
+    Effort::default().symbols(old, new).unwrap_or_default()
 }
 
 /// 同じものが続く所。

@@ -1,10 +1,12 @@
 //! 比べるのに時間の掛かるものを、小さな番号に置き換える。
 //!
-//! 番号と位置は 32 ビットで持つ (並びの長さは 2^32 まで)。相手に無いものは、必ず違う所になる。先に除けば、残りの書き換えが減って速くなり、答えは変わらない。
+//! 番号と位置は 32 ビットで持つ (並びの長さは、探す側の都合で 2^31 より短い)。相手に無いものは、必ず違う所になる。
+//! 先に除けば、残りの書き換えが減って速くなり、答えは変わらない。
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher, RandomState};
 
+use crate::effort::{Effort, Stopped};
 use crate::myers::{self, same_head, same_tail};
 use crate::{Run, anchors};
 
@@ -23,7 +25,11 @@ impl Kept {
 }
 
 /// 同じ所を、順不同で。
-pub(crate) fn matches<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> Vec<Run> {
+pub(crate) fn matches<T: Copy + Hash + Eq>(
+    old: &[T],
+    new: &[T],
+    effort: Effort<'_>,
+) -> Result<Vec<Run>, Stopped> {
     // 前と後ろの同じ所には、番号を付けない
     let head = same_head(old, new);
     let (a, b) = (&old[head..], &new[head..]);
@@ -32,9 +38,12 @@ pub(crate) fn matches<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> Vec<Run> {
     let mut runs =
         vec![Run { old: 0, new: 0, len: head }, Run { old: head + a.len(), new: head + b.len(), len: tail }];
     let [a, b] = numbered(a, b);
-    let steps = myers::hopeful_steps(a.numbers.len() + b.numbers.len());
-    let same = myers::matches_within(&a.numbers, &b.numbers, steps)
-        .unwrap_or_else(|| anchors::matches(&a.numbers, &b.numbers));
+    effort.go_on()?;
+    let steps = effort.hopeful_steps(a.numbers.len() + b.numbers.len());
+    let same = match myers::matches_within(&a.numbers, &b.numbers, effort, steps)? {
+        Some(same) => same,
+        None => anchors::matches(&a.numbers, &b.numbers, effort)?,
+    };
     for run in same {
         let places = a.places[run.old..][..run.len].iter().zip(&b.places[run.new..][..run.len]);
         for (i, (&old, &new)) in places.enumerate() {
@@ -49,7 +58,7 @@ pub(crate) fn matches<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> Vec<Run> {
             }
         }
     }
-    runs
+    Ok(runs)
 }
 
 fn numbered<T: Copy + Hash + Eq>(old: &[T], new: &[T]) -> [Kept; 2] {
@@ -119,8 +128,9 @@ impl Hasher for Folding {
         self.fold(bytes.len() as u64);
     }
 
+    /// 文字列の終わりごとに呼ばれるので、混ぜるだけにする。
     fn write_u8(&mut self, byte: u8) {
-        self.fold(byte.into());
+        self.0 = self.0.rotate_left(8) ^ u64::from(byte);
     }
 
     fn finish(&self) -> u64 {

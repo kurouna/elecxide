@@ -28,6 +28,7 @@ pub(crate) struct Plugins {
     /// 足したコマンドと、それを動かすもの。手放せば、使っていたメモリはすべて返る。
     added: BTreeMap<&'static str, Arc<dyn Program>>,
     /// 動いているもの。1 度に 1 つ。使えるメモリの上限は 1 回ごとなので、重ねると PC のメモリを使い切れる。
+    /// 読み直しと、やめたばかりの前のものだけは、短い間重なることがある。
     run: Option<Run>,
 }
 

@@ -83,13 +83,14 @@ impl Scanner {
         let mut closed_brace = false;
         let mut i = 0;
         self.last = None;
+        let mut ahead = Ahead::default();
         while let Some(&c) = bytes.get(i) {
             if self.continues() {
                 i = self.skip(line, i);
                 continue;
             }
             if self.dialect.bare_urls
-                && let Some(end) = bare_url(line, i)
+                && let Some(end) = ahead.bare_url(line, i)
             {
                 i = end;
                 continue;
@@ -122,7 +123,9 @@ impl Scanner {
                 self.last = Some(c);
             }
             i += match c {
-                b'/' if self.dialect.regex => regex_len(line, i).unwrap_or(1),
+                b'/' if self.dialect.regex => ahead.regex_len(line, i).unwrap_or(1),
+                // 生の文字列の始まりでなければ、並びのどこから見ても同じ
+                b'#' => run_len(&line[i..], '#'),
                 b'\'' if self.dialect.lifetimes => char_literal_len(&line[i..]).unwrap_or(1),
                 b'\'' if self.dialect.digit_separators && separates_digits(bytes, i) => 1,
                 b'"' | b'\'' => {
@@ -136,7 +139,8 @@ impl Scanner {
                 b'{' | b'[' | b'(' => {
                     if c == b'{' {
                         // 同じ行の `{` より前のものは、もう譲っている。毎回たどると、括弧ばかりの長い行で固まる
-                        let is_first = |o: &&mut Open| o.line == self.line && o.bracket != b'{';
+                        let is_first =
+                            |o: &&mut Open| o.line == self.line && o.bracket != b'{' && o.levels != 0;
                         for open in self.open.iter_mut().rev().take_while(is_first) {
                             levels.net -= std::mem::take(&mut open.levels);
                         }
@@ -282,8 +286,9 @@ fn raw_string(kind: RawStrings, line: &str, i: usize) -> Option<(RawEnd, usize)>
         }
         RawStrings::Cpp => {
             let body = rest.strip_prefix("R\"")?;
-            let (delimiter, _) = body.split_once('(')?;
-            let is_delimiter = delimiter.len() <= 16 && !delimiter.contains([' ', '\t', ')', '\\', '"']);
+            // 区切りは 16 文字まで。行末までは探さない
+            let delimiter = &body[..body.bytes().take(16 + 1).position(|c| c == b'(')?];
+            let is_delimiter = !delimiter.contains([' ', '\t', ')', '\\', '"']);
             let opens = is_delimiter && !ends_word(before.trim_end_matches(['L', 'u', 'U', '8']));
             opens.then(|| (end(format!("){delimiter}\"")), 3 + delimiter.len()))
         }
@@ -293,8 +298,9 @@ fn raw_string(kind: RawStrings, line: &str, i: usize) -> Option<(RawEnd, usize)>
 /// `'x'` `'\n'` `'\u{1F600}'`。ライフタイムなら `None`。
 fn char_literal_len(s: &str) -> Option<usize> {
     let body = &s[1..];
-    let inner = if body.starts_with("\\u{") {
-        body.find('}')? + 1
+    let inner = if let Some(code) = body.strip_prefix("\\u{") {
+        let digits = code.bytes().take_while(|c| c.is_ascii_hexdigit() || *c == b'_').count();
+        code[digits..].starts_with('}').then_some(3 + digits + 1)?
     } else if let Some(escaped) = body.strip_prefix('\\') {
         1 + escaped.chars().next()?.len_utf8()
     } else {
@@ -324,52 +330,87 @@ const WORDS_BEFORE_REGEX: &[&str] = &[
     "else",
 ];
 
-/// `i` の `/` から始まり、同じ行で閉じる正規表現の長さ。
-fn regex_len(line: &str, i: usize) -> Option<usize> {
+/// `i` の `/` が、割り算ではなく正規表現の始まりになる所にあるか。
+fn expects_regex(line: &str, i: usize) -> bool {
     let before = line[..i].trim_end_matches(SPACES);
     let head = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
     let word = &before[head.len()..];
-    let expected = if word.is_empty() {
+    if word.is_empty() {
         before.is_empty() || before.ends_with(|c| BEFORE_REGEX.contains(c)) || before.ends_with("=>")
     } else {
         WORDS_BEFORE_REGEX.contains(&word) && !head.ends_with('.')
-    };
-    if !expected {
-        return None;
     }
-    let (mut in_class, mut escaped) = (false, false);
-    for (n, c) in line.bytes().enumerate().skip(i + 1) {
-        match c {
-            _ if escaped => escaped = false,
-            b'\\' => escaped = true,
-            b'[' => in_class = true,
-            b']' => in_class = false,
-            b'/' if !in_class => return Some(n + 1 - i),
-            _ => {}
-        }
-    }
-    None
 }
 
-/// 引用符の無い `url(…//…)` の次の位置。`//` を行コメントと読まないため。
-fn bare_url(line: &str, i: usize) -> Option<usize> {
-    let bytes = line.as_bytes();
-    if !bytes.get(i..i + 4)?.eq_ignore_ascii_case(b"url(") {
-        return None;
+/// 1 行の中で、先に見て分かったこと。閉じないものの始まりが並ぶ長い行で、始まりごとに行末まで読むと固まる。
+#[derive(Default)]
+struct Ahead {
+    /// 正規表現として読んだ所。角括弧の外と中。閉じないと分かった読み方で、また来たら、その先も同じ。
+    seen: Vec<[bool; 2]>,
+    /// 初めの `url(` から後ろの、飛ばせる `url(…//…)` の始まりと終わり。
+    urls: Option<Vec<(usize, usize)>>,
+}
+
+impl Ahead {
+    /// `i` の `/` から始まり、同じ行で閉じる正規表現の長さ。
+    fn regex_len(&mut self, line: &str, i: usize) -> Option<usize> {
+        if !expects_regex(line, i) {
+            return None;
+        }
+        self.seen.resize(line.len(), [false; 2]);
+        let (mut in_class, mut escaped) = (false, false);
+        for (n, c) in line.bytes().enumerate().skip(i + 1) {
+            // 逆斜線が効くかは、どこから読み始めても同じなので、覚えなくてよい
+            if std::mem::replace(&mut self.seen[n][usize::from(in_class)], true) {
+                return None;
+            }
+            match c {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'[' => in_class = true,
+                b']' => in_class = false,
+                b'/' if !in_class => return Some(n + 1 - i),
+                _ => {}
+            }
+        }
+        None
     }
-    let mut depth = 0;
-    for (n, c) in line.bytes().enumerate().skip(i + 3) {
+
+    /// 引用符の無い `url(…//…)` の次の位置。`//` を行コメントと読まないため。
+    fn bare_url(&mut self, line: &str, i: usize) -> Option<usize> {
+        if !starts_url(line.as_bytes(), i) {
+            return None;
+        }
+        let urls = self.urls.get_or_insert_with(|| bare_urls(line, i));
+        let found = urls.binary_search_by_key(&i, |(start, _)| *start).ok()?;
+        Some(urls[found].1)
+    }
+}
+
+fn starts_url(bytes: &[u8], i: usize) -> bool {
+    bytes.get(i..i + 4).is_some_and(|start| start.eq_ignore_ascii_case(b"url("))
+}
+
+/// `from` から後ろで、中に `//` があって引用符の無い `url(…)` を、前から順に。
+fn bare_urls(line: &str, from: usize) -> Vec<(usize, usize)> {
+    let bytes = line.as_bytes();
+    let mut found = Vec::new();
+    // 開いている `(` の位置と、最後に見た `//` の位置
+    let (mut open, mut slashes) = (Vec::new(), None);
+    for (n, c) in line.bytes().enumerate().skip(from) {
         match c {
-            b'"' | b'\'' | b'`' => return None,
-            b'(' => depth += 1,
+            b'"' | b'\'' | b'`' => open.clear(),
+            b'(' => open.push(n),
             b')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return line[i..n].contains("//").then_some(n + 1);
+                let start = open.pop().and_then(|at: usize| at.checked_sub(3));
+                if let Some(start) = start.filter(|at| slashes > Some(*at) && starts_url(bytes, *at)) {
+                    found.push((start, n + 1));
                 }
             }
+            b'/' if bytes.get(n + 1) == Some(&b'/') => slashes = Some(n),
             _ => {}
         }
     }
-    None
+    found.sort_unstable();
+    found
 }

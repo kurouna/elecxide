@@ -3,7 +3,7 @@
 //! ネットワークの上には触らず、リンクはたどらない。Windows は触るだけで、相手に認証情報を送る。
 
 use std::fs::{self, File, Metadata};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
 use constants::files::MAX_LINKS;
@@ -26,7 +26,11 @@ pub fn is_absent(path: &Path) -> bool {
 /// `limit` より大きければ読まない。
 pub fn read(path: &Path, limit: u64) -> Option<String> {
     metadata(path).filter(|m| m.is_file() && m.len() <= limit)?;
-    fs::read_to_string(path).ok()
+    let file = File::open(path).ok().filter(|file| file.metadata().is_ok_and(|m| m.is_file()))?;
+    // 見た後に伸びていることがある
+    let mut content = String::new();
+    file.take(limit + 1).read_to_string(&mut content).ok()?;
+    (content.len() as u64 <= limit).then_some(content)
 }
 
 /// ファイルに書いてあったパス `written` が指すフォルダ。相対なら `base` から数える。
@@ -62,27 +66,45 @@ pub fn open_at(base: &Path, path: &Path) -> Option<(File, Metadata)> {
     }
     metadata(path).filter(Metadata::is_file)?;
     let file = File::open(path).ok()?;
-    let meta = file.metadata().ok()?;
+    let meta = file.metadata().ok().filter(Metadata::is_file)?;
     Some((file, meta))
 }
 
-/// 中のどこにもリンクが無いフォルダか。見ている間に消えたものは数えない。
-pub fn has_no_links(dir: &Path) -> bool {
+/// 中のどこにもリンクが無いフォルダか。見ている間に消えたものは数えない。`stop` が真を返したら、確かめられなかったことにする。
+///
+/// 深さに限りが無いので、再帰にしない。深いフォルダを作られると、編集器ごと落ちる。
+pub fn has_no_links(dir: &Path, stop: &dyn Fn() -> bool) -> bool {
     if !is_dir(dir) {
         return false;
     }
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) => return e.kind() == ErrorKind::NotFound,
-    };
-    entries.into_iter().all(|entry| {
-        let kind = entry.and_then(|entry| Ok((entry.file_type()?, entry.path())));
-        match kind {
-            Ok((kind, path)) if kind.is_dir() => has_no_links(&path) || is_absent(&path),
-            Ok((kind, _)) => kind.is_file(),
-            Err(e) => e.kind() == ErrorKind::NotFound,
+    let is_gone = |e: &io::Error| e.kind() == ErrorKind::NotFound;
+    let mut folders = vec![dir.to_owned()];
+    while let Some(dir) = folders.pop() {
+        if stop() {
+            return false;
         }
-    })
+        // 見つけた後に、リンクに替わっていることがある
+        if !is_dir(&dir) {
+            if is_absent(&dir) {
+                continue;
+            }
+            return false;
+        }
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if is_gone(&e) => continue,
+            Err(_) => return false,
+        };
+        for entry in entries {
+            match entry.and_then(|entry| Ok((entry.file_type()?, entry))) {
+                Ok((kind, entry)) if kind.is_dir() => folders.push(entry.path()),
+                Ok((kind, _)) if kind.is_file() => {}
+                Err(e) if is_gone(&e) => {}
+                _ => return false,
+            }
+        }
+    }
+    true
 }
 
 /// 途中と終わりのリンクをすべてたどった先。使う人が場所を決めたフォルダのためのもの。別のドライブに置く人や、リンクを置く
@@ -128,9 +150,14 @@ pub fn end_by(path: &Path, mut look: impl FnMut(&Path) -> io::Result<Found>) -> 
     if is_network(path) || !path.is_absolute() {
         return End::Elsewhere;
     }
+    // OS が開くときと同じ形に直す。Windows は、リンクをたどる前に `..` を畳む。ディスクには触らない
+    let Ok(path) = std::path::absolute(path) else { return End::Elsewhere };
+    if is_network(&path) {
+        return End::Elsewhere;
+    }
     let steps =
         |path: &Path| path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect::<Vec<_>>();
-    let (mut at, mut rest, mut links) = (PathBuf::new(), steps(path), 0);
+    let (mut at, mut rest, mut links) = (PathBuf::new(), steps(&path), 0);
     // リンクの後に残っていた段の数。これより多く残っていれば、リンクの先の途中にいる
     let mut after_link = usize::MAX;
     while let Some(step) = rest.pop() {
@@ -161,7 +188,12 @@ pub fn end_by(path: &Path, mut look: impl FnMut(&Path) -> io::Result<Found>) -> 
                 after_link = after_link.min(rest.len());
                 rest.extend(steps(&to));
             }
-            Err(e) if e.kind() == ErrorKind::NotFound && rest.len() < after_link => {
+            Err(e)
+                if e.kind() == ErrorKind::NotFound
+                    && rest.len() < after_link
+                    // 無いものの上へ戻ると、まだ見ていない所へ出る
+                    && !rest.iter().any(|step| step.as_os_str() == "..") =>
+            {
                 rest.push(next);
                 return End::Missing(at.join(rest.into_iter().rev().collect::<PathBuf>()));
             }

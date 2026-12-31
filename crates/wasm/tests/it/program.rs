@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use constants::plugin::{MAX_MANIFEST_BYTES, MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES};
+use constants::plugin::{MAX_MANIFEST_BYTES, MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES, MAX_TABLES};
 use plugin::{Brake, Edit, Output};
 
 use crate::{describe, input, load, packed, plugin, run, saying};
@@ -108,9 +108,15 @@ fn a_hungry_plugin_is_stopped() {
     let said = run(plugin("", eat), "").expect_err("memory");
     assert!(said.contains(&format!("{} MB", MAX_MEMORY_BYTES >> 20)), "{said}");
     let start = saying("{}").replace(r#"(export "memory") 2"#, r#"(export "memory") 60000"#);
-    assert!(run(start, "").expect_err("at the start").contains("memory"));
+    let said = run(start, "").expect_err("at the start");
+    assert!(said.contains(&format!("{} MB", MAX_MEMORY_BYTES >> 20)), "OS が断ったのではない: {said}");
     let table = saying("{}").replace("(memory (export", "(table 1000000 funcref) (memory (export");
     assert!(run(table, "").expect_err("table").contains("table"));
+    let tables = |n: usize| {
+        saying("{}").replace("(memory (export", &("(table 1 funcref) ".repeat(n) + "(memory (export"))
+    };
+    assert!(run(tables(MAX_TABLES), "").is_ok());
+    assert!(run(tables(MAX_TABLES + 1), "").is_err());
 }
 
 /// ブレーキを引けば止まる。同じエンジンの、ほかの呼び出しは止めない。

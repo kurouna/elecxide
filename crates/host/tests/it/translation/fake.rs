@@ -24,6 +24,8 @@ pub const MODEL: &str = "plamo3-2b-q4km";
 #[derive(Clone, Copy, PartialEq)]
 pub enum Start {
     Works,
+    /// ポートを、ほかのプロセスに先に取られた。答えるのは、そのプロセス。
+    Robbed,
     /// 起こせない。
     Missing,
     /// 読み込みの途中で終わる。
@@ -89,15 +91,23 @@ pub struct Stage {
 
 struct Fake(Arc<Stage>);
 
-struct Alive(Arc<AtomicBool>, Ending);
+struct Alive {
+    is_stopped: Arc<AtomicBool>,
+    ending: Ending,
+    start: Start,
+}
 
-impl Process for Alive {}
+impl Process for Alive {
+    fn hears(&self, _port: u16) -> bool {
+        self.start != Start::Robbed
+    }
+}
 
 impl Drop for Alive {
     fn drop(&mut self) {
-        self.0.store(true, SeqCst);
+        self.is_stopped.store(true, SeqCst);
         // 止めたものも、本物と同じに、終わったと知らせてくる
-        self.1.tell(None);
+        self.ending.tell(None);
     }
 }
 
@@ -124,7 +134,7 @@ impl Launcher for Fake {
         if start == Start::Missing {
             return Err(io::Error::other("no such file"));
         }
-        Ok(Box::new(Alive(is_stopped, ending)))
+        Ok(Box::new(Alive { is_stopped, ending, start }))
     }
 }
 

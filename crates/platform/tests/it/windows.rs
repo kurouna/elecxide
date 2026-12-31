@@ -162,3 +162,15 @@ fn names_that_windows_reads_as_another_are_not_exact() {
     }
     assert!(platform::is_exact(r"C:\a\.foo".as_ref()));
 }
+
+/// ポートを聞いているのが誰かは、OS が知っている。
+#[test]
+fn the_owner_of_a_port_is_known() {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let me = std::process::id();
+    assert!(platform::is_heard_only_by(port, me));
+    assert!(!platform::is_heard_only_by(port, me + 1), "ほかのプロセスのもの");
+    drop(listener);
+    assert!(!platform::is_heard_only_by(port, me), "もう誰も聞いていない");
+}

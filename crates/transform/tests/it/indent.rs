@@ -242,3 +242,28 @@ proptest! {
         prop_assert_eq!(&run(&again, 0..again.len(), all[which], TAB), &once);
     }
 }
+
+/// 閉じないものの始まりが並ぶ長い行でも、始まりごとに行末までは読まない。
+#[test]
+fn a_long_line_of_openings_takes_time_in_proportion() {
+    let cases: [(&'static Dialect, &[&str]); 5] = [
+        (&Dialect::JAVASCRIPT, &[",/[", ",/[/", "(", "(){}", ",/a"]),
+        (&Dialect::CSS, &["url(", "url(//"]),
+        (&Dialect::SWIFT, &["#", "#a", "(#\""]),
+        (&Dialect::CPP, &["R\"\" ", "R\"", "1'"]),
+        (&Dialect::RUST, &["'\\u{", "r#", "'a", "((("]),
+    ];
+    for (dialect, starts) in cases {
+        for start in starts {
+            // 閉じるものが終わりに 1 つだけあっても同じ
+            for end in ["", "]", ")", "{}{}"] {
+                let line =
+                    start.repeat(200_000 / start.len()) + &end.repeat(if end.len() > 1 { 25_000 } else { 1 });
+                let begun = std::time::Instant::now();
+                reindent(&Text::from(line), 0..1, dialect, TAB);
+                let took = begun.elapsed();
+                assert!(took < std::time::Duration::from_secs(5), "{start} {end}: {took:?}");
+            }
+        }
+    }
+}

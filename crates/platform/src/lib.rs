@@ -32,8 +32,8 @@ pub use process::{
 
 pub use os::{
     FONTS, HOME_VARIABLE, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar,
-    ime_writes_japanese, is_dir_link, is_minimized, on_ime_change, request_redraw, set_composition_area,
-    toggle_ime,
+    ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized, on_ime_change, request_redraw,
+    set_composition_area, toggle_ime,
 };
 
 /// 設定を置くフォルダなど、OS の中で自分のものを見分ける名前。

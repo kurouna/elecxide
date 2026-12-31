@@ -1,4 +1,4 @@
-use compare::{Options, characters, hunks, key, lines};
+use compare::{Options, characters, hunks, hunks_until, key, lines};
 use constants::compare::MAX_LINE_CHARS;
 use proptest::prelude::*;
 
@@ -14,6 +14,15 @@ fn an_empty_text_has_no_lines() {
     assert_eq!(lines("a"), ["a"]);
     assert_eq!(lines("a\n"), ["a", ""]);
     assert_eq!(lines("\n"), ["", ""]);
+}
+
+/// 違う所を探している間も、やめられる。
+#[test]
+fn the_search_can_be_stopped() {
+    for options in [EXACT, NO_SPACE] {
+        assert_eq!(hunks_until(&["a", "b"], &["c", "d"], options, &|| true), None);
+        assert!(hunks_until(&["a", "b"], &["c", "d"], options, &|| false).is_some());
+    }
 }
 
 #[test]

@@ -5,6 +5,7 @@
 
 use std::ops::Range;
 
+use crate::effort::{Effort, Stopped};
 use crate::{Change, changes, myers, numbers, slide};
 
 /// 空の行の続く所で、字下げを調べる行の数の上限。
@@ -22,15 +23,26 @@ pub fn lines(old: &[&str], new: &[&str]) -> Vec<Change> {
 /// 空白を除くなど、比べるために直した行 `keys` の違い。読みやすい所は、直す前の行 `shown` で選ぶ。
 /// どちらも、元と新しいものの順。直す前と後で、行の数は同じであること。
 pub fn lines_shown_as(keys: [&[&str]; 2], shown: [&[&str]; 2]) -> Vec<Change> {
+    // やめるように言うものが無いので、必ず答えがある
+    Effort::default().lines_shown_as(keys, shown).unwrap_or_default()
+}
+
+pub(crate) fn shown_as(
+    keys: [&[&str]; 2],
+    shown: [&[&str]; 2],
+    effort: Effort<'_>,
+) -> Result<Vec<Change>, Stopped> {
     let [old, new] = keys;
     assert_eq!([old.len(), new.len()], shown.map(<[_]>::len), "直す前と後で、行の数が違う");
     // たいていの書き換えは、行に番号を付けるまでもなく求まる
-    let runs =
-        myers::matches_within(old, new, myers::NEAR_STEPS).unwrap_or_else(|| numbers::matches(old, new));
-    slide::settle(changes(runs, old.len(), new.len()), old, new, |is_added, r: Range<usize>| {
+    let runs = match myers::matches_within(old, new, effort, myers::NEAR_STEPS)? {
+        Some(runs) => runs,
+        None => numbers::matches(old, new, effort)?,
+    };
+    Ok(slide::settle(changes(runs, old.len(), new.len()), old, new, |is_added, r: Range<usize>| {
         let lines = shown[usize::from(is_added)];
         edge(lines, r.start) + edge(lines, r.end)
-    })
+    }))
 }
 
 /// `at` 行目の前で切ることの、読みにくさ。

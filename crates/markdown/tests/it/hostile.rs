@@ -56,3 +56,24 @@ fn marks_without_end_take_time_in_proportion() {
         is_read_quickly(mark, mark.repeat(many));
     }
 }
+
+/// 番号で書いた CR も、見せる本文には入らない。バッファの改行は、いつも LF。
+#[test]
+fn a_carriage_return_by_number_is_a_line_feed() {
+    for source in [
+        "a&#13;b",
+        "a&#x0D;&#x0A;b",
+        "# a&#13;",
+        "- a&#13;b",
+        "a|b\n-|-\nx&#13;y|1",
+        "[a&#13;b](c \"d&#13;\")",
+        "![a&#13;b](c)",
+        "<b>a&#13;b</b>",
+        "```x&#13;y\nz\n```",
+        "a[^1]\n\n[^1]: x&#13;y",
+    ] {
+        let sheet = document::typeset(&crate::read(source));
+        assert!(!sheet.text.contains('\r'), "{source:?}: {:?}", sheet.text);
+        assert_eq!(sheet.text.split('\n').count(), sheet.form.looks.len(), "{source:?}");
+    }
+}

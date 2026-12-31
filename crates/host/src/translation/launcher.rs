@@ -15,7 +15,10 @@ use crate::process;
 pub type Ended = Box<dyn FnOnce(Option<i32>) + Send>;
 
 /// 動いているエンジン。手放すと止まる。
-pub trait Process {}
+pub trait Process {
+    /// この PC の `port` を聞いているのが、このプロセスだけか。
+    fn hears(&self, port: u16) -> bool;
+}
 
 pub trait Launcher {
     fn launch(&self, launch: &Launch, ended: Ended) -> io::Result<Box<dyn Process>>;
@@ -24,13 +27,20 @@ pub trait Launcher {
 /// この PC のプロセスとして起こす。編集器が落ちても、残らない。
 pub struct OnThisPc;
 
-struct Tied(Tree);
+struct Tied {
+    tree: Tree,
+    id: u32,
+}
 
-impl Process for Tied {}
+impl Process for Tied {
+    fn hears(&self, port: u16) -> bool {
+        platform::is_heard_only_by(port, self.id)
+    }
+}
 
 impl Drop for Tied {
     fn drop(&mut self) {
-        self.0.kill();
+        self.tree.kill();
     }
 }
 
@@ -38,8 +48,9 @@ impl Launcher for OnThisPc {
     fn launch(&self, launch: &Launch, ended: Ended) -> io::Result<Box<dyn Process>> {
         let mut command = command(launch, std::env::vars_os().map(|(name, _)| name));
         let (mut child, tree) = process::spawn(&mut command, true)?;
+        let id = child.id();
         thread::spawn(move || ended(child.wait().ok().and_then(|status| status.code())));
-        Ok(Box::new(Tied(tree)))
+        Ok(Box::new(Tied { tree, id }))
     }
 }
 

@@ -18,6 +18,10 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
+use windows_sys::Win32::NetworkManagement::IpHelper::{
+    GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+};
+use windows_sys::Win32::Networking::WinSock::AF_INET;
 use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom};
 use windows_sys::Win32::Storage::FileSystem::{
     REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
@@ -286,6 +290,43 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
     let mut command = Command::new(program);
     command.arg(path);
     Ok(command)
+}
+
+/// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
+pub fn is_heard_only_by(port: u16, id: u32) -> bool {
+    /// 表の大きさは、読む間にも変わる。何度か読み直す。
+    const TRIES: usize = 4;
+    const ROW: usize = size_of::<MIB_TCPROW_OWNER_PID>() / size_of::<u32>();
+    let mut table: Vec<u32> = Vec::new();
+    for _ in 0..TRIES {
+        let mut bytes = u32::try_from(size_of_val(&*table)).unwrap_or(u32::MAX);
+        // SAFETY: `table` は `bytes` バイトの書ける場所で、4 バイトの境目にそろう。足りなければ、要る大きさだけが返る
+        let status = unsafe {
+            GetExtendedTcpTable(
+                table.as_mut_ptr().cast(),
+                &raw mut bytes,
+                0,
+                u32::from(AF_INET),
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if status == 0 && !table.is_empty() {
+            // 行の数の後に、行が並ぶ。どの欄も 4 バイトで、状態、番地、ポート、相手の番地、相手のポート、プロセスの順
+            let count = table[0] as usize;
+            let (rows, _) = table[1..].as_chunks::<ROW>();
+            let mut owners = rows
+                .iter()
+                .take(count)
+                .filter(|row| u16::from_be(row[2] as u16) == port)
+                .map(|row| row[5])
+                .peekable();
+            return owners.peek().is_some() && owners.all(|owner| owner == id);
+        }
+        // 間に増えても足りるように、少し多めに取る
+        table.resize(bytes as usize / size_of::<u32>() + 16 * ROW, 0);
+    }
+    false
 }
 
 pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {

@@ -104,3 +104,11 @@ proptest! {
         }
     }
 }
+
+/// やめるように言われたら、半端な答えを返さない。調べるまでもないものは、聞かずに答える。
+#[test]
+fn the_search_can_be_stopped() {
+    let text = Text::from("a\nb\nc\n");
+    assert_eq!(text.difference_until("d\ne\nf\n", &|| true), None);
+    assert_eq!(text.difference_until("a\nb\nc\n", &|| true), Some(vec![]));
+}

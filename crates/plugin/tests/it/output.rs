@@ -91,7 +91,7 @@ proptest! {
 #[test]
 fn errors_are_made_readable() {
     assert_eq!(readable("bad\n  2 | (\u{202e}\u{1b}x\tあ)\r\n    |  ^"), "bad\n  2 | (  x あ)\n    |  ^");
-    assert_eq!(readable("a\u{2028}b\u{2066}c\0"), "a b c ");
+    assert_eq!(readable("a\u{2028}b\u{2066}c\u{61c}d\u{200b}e\0"), "a b c d e ");
     assert_eq!(readable(""), "");
     let long = readable(&format!("{}\n", "あ".repeat(MAX_MESSAGE + 1)).repeat(MAX_ERROR_LINES + 1));
     assert_eq!(long.lines().count(), MAX_ERROR_LINES);

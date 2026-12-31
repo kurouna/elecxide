@@ -54,10 +54,7 @@ impl Output {
         });
         let mut small = Vec::new();
         for (edit, _) in edits {
-            if brake.is_pulled() {
-                return Err("It was stopped".into());
-            }
-            small.extend(needed(text, edit));
+            small.extend(needed(text, edit, brake).ok_or("It was stopped")?);
         }
         let edits = small;
         let followed = (!edits.is_empty()).then(|| follow(text, &edits, input.cursor));
@@ -67,16 +64,19 @@ impl Output {
 }
 
 /// 中身の変わる所だけにする。全文を書き直して返しても、ほかのペインとマークは、変わらない行に付いて動く。
-fn needed(text: &Text, (range, with): Edit) -> Vec<Edit> {
+/// `brake` が引かれたら、途中でも `None`。
+fn needed(text: &Text, (range, with): Edit, brake: &Brake) -> Option<Vec<Edit>> {
+    if brake.is_pulled() {
+        return None;
+    }
     let old = text.slice(range.clone());
     if !(old.contains('\n') && with.contains('\n')) {
-        return trimmed(range.start, &old, &with).into_iter().collect();
+        return Some(trimmed(range.start, &old, &with).into_iter().collect());
     }
-    let changes = Text::from(&*old).difference(&with);
-    changes
-        .into_iter()
-        .filter_map(|d| trimmed(range.start + d.old.start, &old[d.old], &with[d.new]))
-        .collect()
+    let changes = Text::from(&*old).difference_until(&with, &|| brake.is_pulled())?;
+    let needed =
+        changes.into_iter().filter_map(|d| trimmed(range.start + d.old.start, &old[d.old], &with[d.new]));
+    Some(needed.collect())
 }
 
 /// 前と後ろの同じ文字を除く。残らなければ `None`。

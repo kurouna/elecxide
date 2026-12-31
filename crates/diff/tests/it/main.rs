@@ -1,3 +1,4 @@
+mod effort;
 mod lines;
 mod pattern;
 mod symbols;

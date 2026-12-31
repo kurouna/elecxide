@@ -57,7 +57,9 @@ impl Revision {
         let last = self.text.line_of(change.new.end.max(change.new.start + 1) - 1);
         let line: Range<usize> =
             self.text.line_range((self.text.line_of(change.new.start) + line - from).min(last));
-        let column = at - before.line_start(before.line_of(at));
-        Some(self.text.floor((line.start + column).min(line.end)))
+        // 桁は文字で数える。バイトで数えると、日本語から英字に変わった行で、先へずれる
+        let column = before.slice(before.line_start(before.line_of(at))..at).chars().count();
+        let found = self.text.slice(line.clone());
+        Some(line.start + found.char_indices().nth(column).map_or(found.len(), |(at, _)| at))
     }
 }

@@ -30,7 +30,10 @@ pub fn run(
     if !is_trusted && !operation.is_read() {
         return Err(safety::NOT_TRUSTED.into());
     }
-    if !is_trusted && !is_self_contained(root) {
+    if !is_trusted && !is_self_contained(root, &|| control.is_stopped()) {
+        if control.is_stopped() {
+            return Err("Canceled".into());
+        }
         return Err(safety::ELSEWHERE.into());
     }
     // 書き込みを途中で止めると、保管庫が中途半端に残る。長すぎるかは、使う人が決める

@@ -156,6 +156,22 @@ fn the_last_reason_is_told_when_nothing_starts() {
     }
 }
 
+/// ポートを先に取ったものが、起きたふりをしても、合い言葉も本文も渡さない。
+#[test]
+fn a_thief_of_the_port_learns_nothing() {
+    let mut run = Run::new(&[Start::Robbed, Start::Robbed]);
+    let failed = run.translate("One.");
+    let why = "elecdex TRANSLATE engine failed to start: another program took its port";
+    assert_eq!(failed, Err(why.into()));
+    assert_eq!(run.stopped(), [true, true]);
+    let asked = run.stage.asked.lock().expect("asked");
+    assert!(!asked.is_empty());
+    for asked in asked.iter() {
+        assert_eq!((asked.path.as_str(), asked.body.as_str()), ("/health", ""));
+        assert!(!asked.head.contains("Authorization"), "{}", asked.head);
+    }
+}
+
 #[test]
 fn loading_does_not_go_on_forever() {
     for start in [Start::Loads, Start::Mute, Start::Drips] {

@@ -55,12 +55,12 @@ pub fn excludes(dir: &Path) -> Option<(PathBuf, PathBuf)> {
 
 /// git に読ませても、この保管庫の中か、この計算機の中のフォルダだけで済むか。
 ///
-/// 作業ツリーのファイルは、git もリンクをたどらずに見る。
-pub fn is_self_contained(root: &Path) -> bool {
+/// 作業ツリーのファイルは、git もリンクをたどらずに見る。大きな保管庫では時間が掛かる。`stop` が真を返したら、やめて偽。
+pub fn is_self_contained(root: &Path, stop: &dyn Fn() -> bool) -> bool {
     let Some(git_dir) = git_dir(root) else { return false };
     let Some(common) = common_dir(&git_dir) else { return false };
-    [&git_dir, &common].into_iter().all(|dir| local::has_no_links(dir) && has_plain_config(dir))
-        && borrows_nearby(&common.join("objects"), BORROW_DEPTH)
+    [&git_dir, &common].into_iter().all(|dir| local::has_no_links(dir, stop) && has_plain_config(dir))
+        && borrows_nearby(&common.join("objects"), BORROW_DEPTH, stop)
 }
 
 /// ファイルに 1 行ずつ書いてあるパス。
@@ -91,7 +91,7 @@ fn has_plain_config(dir: &Path) -> bool {
 }
 
 /// ほかの保管庫から中身を借りているなら、その先も確かめる。
-fn borrows_nearby(objects: &Path, depth: usize) -> bool {
+fn borrows_nearby(objects: &Path, depth: usize, stop: &dyn Fn() -> bool) -> bool {
     match named(&objects.join("info").join("alternates"), CONFIG_MAX_BYTES) {
         Named::Absent => true,
         Named::Elsewhere => false,
@@ -99,7 +99,7 @@ fn borrows_nearby(objects: &Path, depth: usize) -> bool {
             depth > 0
                 && paths.iter().all(|path| {
                     local::dir_at(objects, path)
-                        .is_some_and(|o| local::has_no_links(&o) && borrows_nearby(&o, depth - 1))
+                        .is_some_and(|o| local::has_no_links(&o, stop) && borrows_nearby(&o, depth - 1, stop))
                 })
         }
     }

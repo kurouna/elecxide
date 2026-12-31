@@ -23,6 +23,19 @@ fn a_module_that_wants_anything_from_outside_is_refused() {
     assert!(said.contains("wasi_snapshot_preview1.fd_write, env.memory"), "{said}");
 }
 
+/// 分け合うメモリと 2 つ目のメモリは、上限の外で増えうる。
+#[test]
+fn memories_that_escape_the_limit_are_refused() {
+    let plain = crate::saying("{}");
+    assert!(load(&plain).is_ok());
+    let shared = plain.replace(r#"(export "memory") 2"#, r#"(export "memory") 2 2 shared"#);
+    let second = plain.replace("(memory (export", "(memory 1) (memory (export");
+    for wat in [shared, second] {
+        assert_ne!(wat, plain);
+        assert!(load(&wat).is_err(), "{wat}");
+    }
+}
+
 #[test]
 fn what_is_not_a_module_is_refused_with_a_reason() {
     for file in [

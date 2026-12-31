@@ -62,9 +62,13 @@ fn nothing_is_read_on_a_share() {
     assert!(share.join(".git").exists(), "触れば読める");
     let found = project(&share);
     assert_eq!((&found.root, &found.git_dir, &found.head), (&share, &None, &None));
-    assert!(!is_self_contained(&share));
+    assert!(!is_self_contained(&share, &|| false));
     // 触っても結果に出ないことがあるので、入口も確かめる
-    assert!(local::metadata(&share).is_none() && !local::is_dir(&share) && !local::has_no_links(&share));
+    assert!(
+        local::metadata(&share).is_none()
+            && !local::is_dir(&share)
+            && !local::has_no_links(&share, &|| false)
+    );
     assert_eq!(local::read(&share.join(".git"), 100), None);
     assert!(!local::is_absent(&share.join("none")), "触れないなら、無いとは言えない");
     assert!(local::is_absent(&dir.path().join("none")));
@@ -109,11 +113,11 @@ fn links_inside_the_store_are_not_trusted() {
         let store = dir.path().join(".git");
         write(&store.join("HEAD"), "ref: refs/heads/main\n");
         write(&store.join("refs/heads/main"), "0\n");
-        assert!(is_self_contained(dir.path()));
+        assert!(is_self_contained(dir.path(), &|| false));
         if name == "common" {
             write(&store.join("commondir"), "common\n");
         }
         link_folder(&store.join(name), away.path());
-        assert!(!is_self_contained(dir.path()), "{name}");
+        assert!(!is_self_contained(dir.path(), &|| false), "{name}");
     }
 }

@@ -50,14 +50,19 @@ pub fn within<T>(
 }
 
 /// 置いていかれたか。仕事ごとに別のものなので、終わった後に同じ `key` で始まったものと取り違えない。
-type IsLeft = Arc<AtomicBool>;
+#[derive(Default)]
+struct Left {
+    is_left: AtomicBool,
+    /// 決めた時間を過ぎたから。もう 1 度待っても、また過ぎる。
+    is_late: AtomicBool,
+}
 
 /// 途中で止められない仕事をする所。同時にするのは `MAX_LEFT_BEHIND` まで。
 ///
 /// 時間が過ぎたものは、終わるまで裏で動き続ける。ほかのプラグインと、編集は待たせない。
 #[derive(Default)]
 pub struct Workshop {
-    working: Mutex<BTreeMap<u64, IsLeft>>,
+    working: Mutex<BTreeMap<u64, Arc<Left>>>,
 }
 
 /// プラグインを機械語に直す所。
@@ -67,7 +72,7 @@ pub static WORKSHOP: Workshop = Workshop::new();
 struct Place {
     shop: &'static Workshop,
     key: u64,
-    is_left: IsLeft,
+    left: Arc<Left>,
 }
 
 impl Drop for Place {
@@ -81,32 +86,32 @@ impl Workshop {
         Self { working: Mutex::new(BTreeMap::new()) }
     }
 
-    fn working(&self) -> MutexGuard<'_, BTreeMap<u64, IsLeft>> {
+    fn working(&self) -> MutexGuard<'_, BTreeMap<u64, Arc<Left>>> {
         self.working.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// 同じ `key` のものか、上限いっぱいの数をしている途中なら `None`。そのすべてを置いていっていれば `Err`。
-    fn enter(&'static self, key: u64) -> Result<Option<Place>, String> {
+    /// 同じ `key` のものか、上限いっぱいの数をしている途中なら `None`。待っても空きそうになければ `Err`。
+    fn enter(&'static self, key: u64, late: &str) -> Result<Option<Place>, String> {
         let mut working = self.working();
-        if working.contains_key(&key) {
-            return Ok(None);
+        if let Some(left) = working.get(&key) {
+            return if left.is_late.load(SeqCst) { Err(late.to_owned()) } else { Ok(None) };
         }
         if working.len() >= MAX_LEFT_BEHIND {
             // 置いていっていないものは、じきに終わるか、置いていかれる
-            return if working.values().all(|is_left| is_left.load(SeqCst)) {
+            return if working.values().all(|left| left.is_left.load(SeqCst)) {
                 Err("Too many plugins that took too long are still being compiled".into())
             } else {
                 Ok(None)
             };
         }
-        let is_left = IsLeft::default();
-        working.insert(key, is_left.clone());
-        Ok(Some(Place { shop: self, key, is_left }))
+        let left = Arc::<Left>::default();
+        working.insert(key, left.clone());
+        Ok(Some(Place { shop: self, key, left }))
     }
 
     /// `work` を、別のスレッドで動かす。時間が過ぎるか、やめるよう言われたら、置いて先へ進む。
     ///
-    /// 同じ `key` のものは重ねて始めず、前のものが終わるのを待つので、何度読み直しても増えない。
+    /// 同じ `key` のものは重ねて始めず、前のものが終わるのを待つので、何度読み直しても増えない。待った時間は、`work` の時間に数えない。
     pub fn or_leave<T: Send + 'static>(
         &'static self,
         limit: Duration,
@@ -114,19 +119,19 @@ impl Workshop {
         key: u64,
         work: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
+        let late = format!("It took over {} s to compile", limit.as_secs());
         let start = Instant::now();
-        let late = || format!("It took over {} s to compile", limit.as_secs());
         let place = loop {
             if control.is_stopped() {
                 return Err("Canceled".into());
             }
-            match self.enter(key)? {
+            match self.enter(key, &late)? {
                 Some(place) => break place,
-                None if start.elapsed() >= limit => return Err(late()),
+                None if start.elapsed() >= limit => return Err(late),
                 None => thread::sleep(POLL),
             }
         };
-        let is_left = place.is_left.clone();
+        let (left, start) = (place.left.clone(), Instant::now());
         let (done, finished) = channel();
         thread::spawn(move || {
             let result = work();
@@ -139,11 +144,14 @@ impl Workshop {
                 Ok(result) => return result,
                 Err(RecvTimeoutError::Disconnected) => return Err("It broke the compiler".into()),
                 Err(RecvTimeoutError::Timeout) if control.is_stopped() => break "Canceled".into(),
-                Err(RecvTimeoutError::Timeout) if start.elapsed() >= limit => break late(),
+                Err(RecvTimeoutError::Timeout) if start.elapsed() >= limit => {
+                    left.is_late.store(true, SeqCst);
+                    break late;
+                }
                 Err(RecvTimeoutError::Timeout) => {}
             }
         };
-        is_left.store(true, SeqCst);
+        left.is_left.store(true, SeqCst);
         Err(why)
     }
 }

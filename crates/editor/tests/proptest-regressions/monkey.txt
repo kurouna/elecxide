@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a521ed4d31ccb6fe57177c94eb659c5063dc061dd9af773edf8eabce9031e6db # shrinks to acts = [Key(15), Key(137), Key(25), Click { window: 2, at: (0.0, 1.0782048), extend: false, clicks: 1 }, Key(48), FillDisk(false), Click { window: 1, at: (0.0, 0.0), extend: false, clicks: 1 }, Activate(false)], line_wrapping = false

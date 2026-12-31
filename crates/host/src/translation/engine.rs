@@ -61,7 +61,7 @@ struct Server {
 struct Own<'a> {
     engine: elecdex::Engine,
     // 止めてから、札を返す
-    _process: Box<dyn Process>,
+    process: Box<dyn Process>,
     _permit: Permit<'a>,
 }
 
@@ -280,15 +280,18 @@ impl<'a> Desk<'a> {
             Err(e) => return Ok(Err(e.to_string())),
         };
         // ここから先で戻ると、起こしたものは止まる
-        let own = Own { engine: engine.clone(), _process: process, _permit: permit };
+        let own = Own { engine: engine.clone(), process, _permit: permit };
         let extra = self.patience.per_gigabyte * u32::try_from(engine.bytes.div_ceil(1 << 30)).unwrap_or(1);
         let (origin, stall) = (Origin::own(port), self.patience.stall.max(extra));
-        // 起きたかを尋ねるのに、合い言葉は要らない。まだ、相手が自分の起こしたものとは限らない
+        // 起きたかを尋ねるのに、合い言葉は要らない。ポートを先に取った別のものが、答えているかもしれない
         let mut server = Server { origin, key: None, context: engine.context, stall };
         let due = Instant::now() + self.patience.start + extra;
         loop {
             let left = due.saturating_duration_since(Instant::now()).min(self.patience.call);
             match self.ask(&server, &server::health(), (left, false), &mut |_, _| false) {
+                Ok(200) if !own.process.hears(port) => {
+                    return Ok(Err("another program took its port".into()));
+                }
                 Ok(200) => {
                     server.key = Some(key);
                     (self.server, self.own) = (Some(server), Some(own));
@@ -424,7 +427,7 @@ impl Engine for Desk<'_> {
     }
 }
 
-/// 空いているポート。使うまでに取られたら、エンジンが起きずに終わるので、そこで分かる。
+/// 空いているポート。使うまでに取られることがあるので、起きた後に、聞いているのが誰かを確かめる。
 fn free_port() -> io::Result<u16> {
     Ok(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port())
 }

@@ -162,11 +162,14 @@ fn changes_that_meet_halfway_are_joined() {
 fn a_moved_block_is_found_without_landmarks() {
     let numbered: Vec<String> = (0..50_000).map(|i| format!("line {i}")).collect();
     let old: Vec<_> = numbered.iter().chain(&numbered).map(String::as_str).collect();
-    let new: Vec<_> = old[1000..].iter().chain(&old[..1000]).copied().collect();
-    for (a, b) in [(&old, &new), (&new, &old)] {
-        let found = lines(a, b);
-        assert!(check(a, b, &found));
-        assert!(size(&found) <= 2000, "{}", size(&found));
+    // 1500 は、最少の答えを求めてみる長さのちょうど端
+    for moved in [1000, 1500] {
+        let new: Vec<_> = old[moved..].iter().chain(&old[..moved]).copied().collect();
+        for (a, b) in [(&old, &new), (&new, &old)] {
+            let found = lines(a, b);
+            assert!(check(a, b, &found));
+            assert!(size(&found) <= 2 * moved, "{}", size(&found));
+        }
     }
 }
 

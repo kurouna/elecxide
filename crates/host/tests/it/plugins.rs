@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use constants::plugin::{MAX_FILE_BYTES, MAX_FILES, MAX_LEFT_BEHIND, POLL};
 use editor::{Reply, Task};
 use host::local;
-use host::plugins::within::Workshop;
+use host::plugins::within::{Workshop, within};
 use host::process::control::Control;
 use host::worker::tasks;
-use plugin::{Answer, Found, Input, Order};
+use plugin::{Answer, Brake, Found, Input, Manifest, Order, Output, Program};
 use tempfile::TempDir;
 
 use crate::repository::link_folder;
@@ -331,13 +331,23 @@ fn the_folder_is_made_where_the_links_lead() {
     assert_eq!(load(&dir).len(), 1);
     assert!(real.path().join("plugins/hello-world.wat").is_file());
 
+    // 途中のリンクの先が無くなっていたら、作りもせず、まだ無いだけとも言わない
+    let gone = folder(&[]);
+    link_folder(&home.path().join("gone"), gone.path());
+    drop(gone);
+    let dir = home.path().join("gone").join("plugins");
+    for order in [Order::Load { dir: dir.clone() }, Order::Locate { dir }] {
+        let said = format!("{:?}", ask(order, &Control::default()));
+        assert!(said.contains("not a folder on this PC"), "{said}");
+    }
+
     let far = home.path().join("far");
     #[cfg(windows)]
     let made = std::os::windows::fs::symlink_dir(r"\\gpuixzy-no-such-host\share", &far);
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink("//gpuixzy-no-such-host/share", &far);
-    if made.is_err() {
-        return eprintln!("skipped: links cannot be made here");
+    if !crate::can_link(&made) {
+        return;
     }
     let dir = far.join("plugins");
     for order in [Order::Load { dir: dir.clone() }, Order::Locate { dir }] {
@@ -379,6 +389,25 @@ fn stopping_does_not_wait_for_the_limit() {
     assert!(start.elapsed() < crate::LIMIT);
 }
 
+/// 決めた時間を過ぎてからできたものは、使わない。やめたときは、時間のせいにしない。
+#[test]
+fn what_comes_too_late_is_not_used() {
+    let after_the_pull = |brake: &Brake| {
+        while !brake.is_pulled() {
+            std::thread::sleep(POLL);
+        }
+        Ok(1)
+    };
+    let said = within(POLL, &Control::default(), after_the_pull).expect_err("late");
+    assert!(said.contains("did not finish"), "{said}");
+    let control = Control::default();
+    let stopped = within(crate::LIMIT, &control, |brake| {
+        control.stop();
+        after_the_pull(brake)
+    });
+    assert_eq!(stopped, Err("Canceled".into()));
+}
+
 /// 置いていったものが多ければ、もう始めない。終わらないファイルを並べても、スレッドは増え続けない。
 #[test]
 fn only_so_many_are_left_behind() {
@@ -401,6 +430,42 @@ fn only_so_many_are_left_behind() {
         assert!(start.elapsed() < crate::LIMIT, "終わっても、場所が空かない");
         std::thread::sleep(POLL);
     }
+}
+
+/// 前のものが終わるのを待った時間は、自分の仕事の時間に数えない。読み直すたびに、時間切れになってしまう。
+#[test]
+fn waiting_for_a_turn_is_not_working() {
+    static SHOP: Workshop = Workshop::new();
+    let (limit, long) = (Duration::from_millis(1500), Duration::from_millis(1000));
+    let work = move || {
+        std::thread::sleep(long);
+        Ok(1)
+    };
+    // 読んでいる途中でやめて、すぐ読み直す
+    let control = Control::default();
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| SHOP.or_leave(limit, &control, 1, work));
+        std::thread::sleep(POLL * 2);
+        control.stop();
+        assert_eq!(first.join().expect("no panic"), Err("Canceled".into()));
+    });
+    assert_eq!(SHOP.or_leave(limit, &Control::default(), 1, work), Ok(1));
+}
+
+/// 時間を過ぎてまだ動いているものと同じものは、待っても過ぎるので、すぐ断る。後ろのプラグインを待たせない。
+#[test]
+fn what_was_too_late_is_refused_at_once() {
+    static SHOP: Workshop = Workshop::new();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let late = SHOP.or_leave(POLL, &Control::default(), 1, move || {
+        _ = wait.recv();
+        Ok(())
+    });
+    assert!(late.is_err());
+    let start = Instant::now();
+    assert!(SHOP.or_leave(crate::LIMIT, &Control::default(), 1, || Ok(())).is_err());
+    assert!(start.elapsed() < crate::LIMIT / 2, "{:?}", start.elapsed());
+    drop(release);
 }
 
 /// 置いていくと決まる前でも、同時に動くものの数は上限を超えない。
@@ -438,14 +503,26 @@ fn what_went_wrong_is_readable() {
     assert!(!said.contains(['\u{202e}', '\u{1b}']) && said.len() < 5000, "{} {said:?}", said.len());
 }
 
+/// 動かす仕組みが、プラグインの書いた文字を入れた誤りを返す。
+#[derive(Debug)]
+struct Complaining;
+
+impl Program for Complaining {
+    fn describe(&self, _: &Brake) -> Result<Manifest, String> {
+        unreachable!("もう名乗っている")
+    }
+
+    fn run(&self, _: &Input, _: &Brake) -> Result<Output, String> {
+        Err("bad \u{202e}\u{1b}name".into())
+    }
+}
+
 /// 動かしたときの誤りも、見せられるものにして返る。
 #[test]
 fn a_failed_run_is_readable() {
-    let dir = folder(&[("a.wat", &wat("a", r#"{"\u202e\u001bx":1}"#, "ANSWER"))]);
-    let (_, program) = load(dir.path()).remove(0).plugin.expect("loaded");
-    let order = Order::Run { program, input: input(""), limit: crate::LIMIT };
+    let order = Order::Run { program: Arc::new(Complaining), input: input(""), limit: crate::LIMIT };
     let Answer::Ran(Err(said)) = ask(order, &Control::default()) else { panic!("no error") };
-    assert!(said.contains("unknown field") && !said.contains(['\u{202e}', '\u{1b}']), "{said:?}");
+    assert_eq!(said, "bad   name");
 }
 
 /// フォルダの中のリンクは、ファイルを指していても読まない。
@@ -478,7 +555,12 @@ fn what_cannot_be_stopped_is_left_behind() {
     assert_eq!(SHOP.or_leave(POLL, &Control::default(), 1, again.clone()), Err(said));
     assert!(started.load(SeqCst) <= 1);
     drop(release);
-    assert_eq!(SHOP.or_leave(crate::LIMIT, &Control::default(), 1, again), Ok(1), "終われば、また始められる");
+    let start = Instant::now();
+    while SHOP.or_leave(crate::LIMIT, &Control::default(), 1, again.clone()).is_err() {
+        assert!(start.elapsed() < crate::LIMIT, "終われば、また始められる");
+        std::thread::sleep(POLL);
+    }
+    assert_eq!(started.load(SeqCst), 2);
 
     let broken: Result<(), _> = SHOP.or_leave(crate::LIMIT, &Control::default(), 3, || panic!("on purpose"));
     assert!(broken.is_err(), "落ちても、編集器は続く");

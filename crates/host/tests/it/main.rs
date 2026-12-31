@@ -30,14 +30,20 @@ fn stopped() -> Control {
     control
 }
 
+/// リンクを作れたか。作れない PC では試験を飛ばすが、CI では、飛ばしたことに気付けないので落とす。
+fn can_link(made: &std::io::Result<()>) -> bool {
+    assert!(made.is_ok() || std::env::var_os("CI").is_none(), "{made:?}");
+    if made.is_err() {
+        eprintln!("skipped: links cannot be made here");
+    }
+    made.is_ok()
+}
+
 /// `at` を、ファイル `to` へのリンクにする。Windows は、開発者モードでなければ作らせないので、そのときは `false`。
 fn link_file(at: &std::path::Path, to: &std::path::Path) -> bool {
     #[cfg(windows)]
     let made = std::os::windows::fs::symlink_file(to, at);
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(to, at);
-    if made.is_err() {
-        eprintln!("skipped: links cannot be made here");
-    }
-    made.is_ok()
+    can_link(&made)
 }

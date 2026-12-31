@@ -16,10 +16,16 @@ pub struct Difference {
 impl Text {
     /// `new` にするために書き換える所を、前から順に。同じなら空。
     pub fn difference(&self, new: &str) -> Vec<Difference> {
+        // やめるように言うものが無いので、必ず答えがある
+        self.difference_until(new, &|| false).unwrap_or_default()
+    }
+
+    /// 同じものを求めるが、`stop` が真を返したら、途中でやめて `None` を返す。大きくて似ていないものは、何秒も掛かる。
+    pub fn difference_until(&self, new: &str, stop: &dyn Fn() -> bool) -> Option<Vec<Difference>> {
         // 前と後ろの同じ所は、写さずに除く。大きなファイルも、たいていはこれでほとんど済む
         let head = self.same_head(new);
         if head == self.len() && head == new.len() {
-            return Vec::new();
+            return Some(Vec::new());
         }
         let head = self.line_start(self.line_of(head));
         let tail = self.same_tail(new, self.len().min(new.len()) - head);
@@ -27,14 +33,14 @@ impl Text {
         let whole = Difference { old: head..self.len() - tail, new: head..new.len() - tail };
         let added = memchr::memchr_iter(b'\n', &new.as_bytes()[whole.new.clone()]).count();
         if self.line_of(whole.old.end) - self.line_of(head) + added > MAX_DIFFERENCE_LINES {
-            return vec![whole];
+            return Some(vec![whole]);
         }
         let old = self.slice(whole.old);
         let [old, new] = [&*old, &new[whole.new]].map(|s| s.split_inclusive('\n').collect::<Vec<_>>());
         let [a, b] = [starts(&old, head), starts(&new, head)];
         let range = |starts: &[usize], r: Range<usize>| starts[r.start]..starts[r.end];
-        let changes = diff::lines(&old, &new).into_iter();
-        changes.map(|c| Difference { old: range(&a, c.old), new: range(&b, c.new) }).collect()
+        let changes = diff::Effort::until(stop).lines_shown_as([&old, &new], [&old, &new])?.into_iter();
+        Some(changes.map(|c| Difference { old: range(&a, c.old), new: range(&b, c.new) }).collect())
     }
 
     fn same_head(&self, new: &str) -> usize {

@@ -3,22 +3,23 @@
 //! 目印は、どちらの側にも 1 度だけ出てくるもの。順番を変えずに、いちばん多く対応させる。
 //! 大きなかたまりが動いただけなら、動いていない所に目印が残るので、全部が違うことにはならない。
 
+use crate::effort::{Effort, Stopped};
 use crate::{Run, myers};
 
 /// 同じ所を、順不同で。番号は 0 から詰めて付けてあること。
-pub(crate) fn matches(old: &[u32], new: &[u32]) -> Vec<Run> {
-    let steps = myers::fair_steps(old.len() + new.len());
+pub(crate) fn matches(old: &[u32], new: &[u32], effort: Effort<'_>) -> Result<Vec<Run>, Stopped> {
+    let steps = effort.fair_steps(old.len() + new.len());
     let mut runs = Vec::new();
     let (mut i, mut j) = (0, 0);
     for (x, y) in anchors(old, new) {
         let mut found = |run: Run| runs.push(Run { old: run.old + i, new: run.new + j, ..run });
-        myers::matches(&old[i..x], &new[j..y], steps, &mut found);
+        myers::matches(&old[i..x], &new[j..y], effort, steps, &mut found)?;
         runs.push(Run { old: x, new: y, len: 1 });
         (i, j) = (x + 1, y + 1);
     }
     let mut found = |run: Run| runs.push(Run { old: run.old + i, new: run.new + j, ..run });
-    myers::matches(&old[i..], &new[j..], steps, &mut found);
-    runs
+    myers::matches(&old[i..], &new[j..], effort, steps, &mut found)?;
+    Ok(runs)
 }
 
 /// 1 度だけ出てくるものの位置。ほかは `None`。

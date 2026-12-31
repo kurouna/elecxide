@@ -185,6 +185,21 @@ fn a_file_that_cannot_be_read_is_tried_once() {
     assert_eq!((h.text().as_str(), outside(&h)), ("c", Outside::Same));
 }
 
+/// 書き換わった行の中にいたカーソルは、同じ行の同じ文字数の所に残る。バイト数ではない。
+#[test]
+fn the_cursor_stays_at_the_same_character() {
+    for (before, now, after) in [
+        ("a\n日本語|x\nb", "a\nabcdefghijkl\nb", "a\nabc|defghijkl\nb"),
+        ("a\nabc|defghijkl\nb", "a\n日本語x\nb", "a\n日本語|x\nb"),
+        ("a\nabcdef|\nb", "a\n日本\nb", "a\n日本|\nb"),
+    ] {
+        let mut h = Harness::new(before);
+        h.write("test.txt", now);
+        touch(&mut h);
+        assert_eq!(h.state(), after);
+    }
+}
+
 #[test]
 fn a_change_while_reading_is_seen_a_little_later() {
     let mut h = Harness::new("|a");

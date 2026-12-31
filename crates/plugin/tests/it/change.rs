@@ -77,6 +77,25 @@ fn checking_can_be_stopped() {
     assert_eq!(here("X").check(&input("|a"), &brake), Err("It was stopped".into()));
 }
 
+/// 全文を 1 つの編集で返されても、違う所を探している間にやめられる。
+#[test]
+fn one_large_edit_can_be_stopped() {
+    let unlike = |seed: u64| -> String {
+        let next = |x: &u64| Some(x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1));
+        let numbers = std::iter::successors(Some(seed), next).take(300_000);
+        numbers.map(|x| format!("{}\n", (x >> 40) % 1000)).collect()
+    };
+    let (old, new) = (unlike(1), unlike(2));
+    let input = Input { text: old.as_str().into(), ..input("|") };
+    let brake = Brake::default();
+    let puller = brake.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        puller.pull();
+    });
+    assert_eq!(edits(&[(0..old.len(), &new)]).check(&input, &brake), Err("It was stopped".into()));
+}
+
 #[test]
 fn an_error_changes_nothing() {
     let output = Output { error: Some("No table here".into()), ..here("X") };

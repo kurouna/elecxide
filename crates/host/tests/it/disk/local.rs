@@ -4,7 +4,7 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use host::local::{End, Found, end_by, end_of, followed, read};
+use host::local::{End, Found, end_by, end_of, followed, has_no_links, read};
 
 use crate::repository::link_folder;
 
@@ -51,6 +51,24 @@ fn what_is_missing_is_made_where_the_links_lead() {
     assert_eq!((missing("one"), missing("one/new")), (End::Elsewhere, End::Elsewhere));
 }
 
+/// 確かめた先と、OS がそのままの書き方で開くものは、同じもの。
+#[test]
+fn what_is_checked_is_what_the_system_opens() {
+    let dir = tempfile::tempdir().expect("dir");
+    let dir = &followed(dir.path()).expect("the folder itself");
+    for place in ["a/target/in", "b"] {
+        fs::create_dir_all(dir.join(place)).expect("folder");
+        fs::write(dir.join(place).join("../x.txt"), place).expect("write");
+    }
+    link_folder(&dir.join("b").join("link"), &dir.join("a").join("target").join("in"));
+    fs::write(dir.join("b/x.txt"), "beside the link").expect("write");
+    for way in ["b/link/../x.txt", "b/link/in/../../x.txt", "b/./x.txt"] {
+        let way = dir.join(way);
+        let found = followed(&way).and_then(|at| fs::read(at).ok());
+        assert_eq!(found, fs::read(&way).ok(), "{}", way.display());
+    }
+}
+
 fn top() -> PathBuf {
     std::env::temp_dir().ancestors().last().expect("root").to_owned()
 }
@@ -60,7 +78,7 @@ fn top() -> PathBuf {
 fn a_link_to_a_network_is_never_touched() {
     let root = top();
     for to in [r"\\host\share", "//host/share", r"\\?\UNC\host\share", r"\\.\UNC\host\share"] {
-        for way in ["far", "far/a", "far/a/b.txt", "near/a", "near/../near/a", "far/none"] {
+        for way in ["far", "far/a", "far/a/b.txt", "near/a", "near/../near/a", "none/../far/a", "far/none"] {
             let mut touched = Vec::new();
             let end = end_by(&root.join(way), |at| {
                 touched.push(at.to_owned());
@@ -92,7 +110,9 @@ fn follow(links: &[(&str, &Path)], way: &str) -> End {
 fn targets_are_counted_from_the_link() {
     let root = top();
     let links = [("a/link", &*root.join("b/c")), ("a/up", "../d".as_ref()), ("a/here", "x".as_ref())];
-    for (way, end) in [("a/link/e", "b/c/e"), ("a/link/../e", "b/e"), ("a/up/e", "d/e"), ("a/here", "a/x")] {
+    // Windows は `..` を、リンクをたどる前に畳む
+    let over = if cfg!(windows) { "a/e" } else { "b/e" };
+    for (way, end) in [("a/link/e", "b/c/e"), ("a/link/../e", over), ("a/up/e", "d/e"), ("a/here", "a/x")] {
         assert_eq!(follow(&links, way), End::There(root.join(end)), "{way}");
     }
 }
@@ -112,6 +132,10 @@ fn long_forms_of_a_drive_are_followed() {
     let links = [("a", Path::new(r"\\?\C:\b\c")), ("d", Path::new("C:b")), ("e", Path::new(r"\f"))];
     let root = top();
     assert_eq!(follow(&links, "a/x"), End::There(r"\\?\C:\b\c\x".into()));
+    // フォルダに割り当てたドライブ
+    let volume = r"\\?\Volume{12345678-0000-0000-0000-100000000000}\";
+    let end = Path::new(volume).join("x").join("y");
+    assert_eq!(follow(&[("v", Path::new(volume))], "v/x/y"), End::There(end));
     assert_eq!(follow(&links, "d/x"), End::Elsewhere, "今いるフォルダで行き先が変わる");
     assert_eq!(follow(&links, "e/x"), End::There(root.join("f").join("x")));
     let dir = tempfile::tempdir().expect("dir");
@@ -119,4 +143,22 @@ fn long_forms_of_a_drive_are_followed() {
     let long = fs::canonicalize(dir.path().join("a.txt")).expect("the long form");
     assert!(long.to_string_lossy().starts_with(r"\\?\"));
     assert_eq!(read(&followed(&long).expect("found"), 9).as_deref(), Some("a"));
+}
+
+/// どれほど深くても落ちない。やめるように言われたら、確かめられなかったことになる。
+#[test]
+fn deep_folders_are_looked_through() {
+    let dir = tempfile::tempdir().expect("dir");
+    let top = fs::canonicalize(dir.path()).expect("the long form");
+    let deep = top.join(["a"; 2000].join("\\"));
+    fs::create_dir_all(&deep).expect("folders");
+    let small = std::thread::Builder::new().stack_size(256 * 1024);
+    let link = dir.path().join("a").join("link");
+    let looked = small.spawn(move || {
+        assert!(has_no_links(&top, &|| false));
+        assert!(!has_no_links(&top, &|| true), "やめた");
+        link_folder(&link, link.parent().expect("a folder"));
+        !has_no_links(&top, &|| false)
+    });
+    assert!(looked.expect("thread").join().expect("狭いスタックで足りる"), "リンクがある");
 }

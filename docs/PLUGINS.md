@@ -147,7 +147,8 @@ cargo build --release --target wasm32-unknown-unknown
 |:---|:---|
 | 1 回の実行 | `pluginTimeout` 秒 (既定 5 秒) |
 | 機械語に直す時間 | 30 秒 |
-| 名乗り | 3 秒 |
+| 同時に機械語に直す数 | 4 つ。30 秒を過ぎて裏で続いているものも数える |
+| 名乗り | 3 秒、JSON は 256 KB |
 | 使えるメモリ | 256 MB |
 | 渡せる本文 | 16 MB |
 | 返せる JSON | 64 MB、その中の値は約 20 万個 |
@@ -169,5 +170,6 @@ cargo build --release --target wasm32-unknown-unknown
 | `It is written for plugin ABI …` | 約束の版が違う |
 | `It crashed (unreachable)` | プログラムが落ちた。Rust の `panic!` もこうなる |
 | `It took over … s to compile` | 組み立てが複雑すぎる。直す仕事は途中で止められないので、終わるまで裏で動き続ける。編集には響かない |
+| `Too many plugins that took too long are still being compiled` | 上のものが 4 つ続いている。終わるのを待つか、そのファイルを外して編集器を起こし直す |
 | `It did not finish within … s` | 時間切れ。長く掛かる仕事なら `M-x set-plugin-timeout` で延ばす |
 | `An edit of … is outside the text or splits a character` | 位置が本文の外か、文字の途中を指している。文字数ではなくバイト数で数える |

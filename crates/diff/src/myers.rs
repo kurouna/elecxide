@@ -10,44 +10,40 @@
 //! - 升目の端に着いた線の外側は、もう先へ進めないので調べない。
 
 use crate::Run;
+use crate::effort::{Effort, Stopped};
 
-/// 1 度の探索で、書き換えてみる回数と、同じものをたどる回数の、それぞれの上限。
-/// 長さの和が 8,000 までなら、どれほど違っても届かないので、答えは最少になる。
-const WORK: usize = 1 << 25;
-/// 最少の答えを求めてみるときに、長くても片側からこれだけは書き換えてみる。目印になる行が無くても、これより短いかたまりが
-/// 動いただけなら、最少の答えになる。あきらめるまで 10 ms ほど。
-const HOPEFUL_STEPS: usize = 1500;
 /// 違いが少ないと見て試すときの、片側から書き換える回数の上限。
 pub(crate) const NEAR_STEPS: usize = 32;
-/// 分けながら比べるときに、長くても片側からこれだけは書き換えてみる。
-const FEWEST_STEPS: usize = 256;
-
-/// 分けながら最後まで比べても、全体の手間が長さの 2 乗では増えない、片側から書き換える回数。
-pub(crate) fn fair_steps(len: usize) -> usize {
-    FEWEST_STEPS.max(WORK / len.max(1))
-}
-
-/// 最少の答えを求めてみるときの、片側から書き換える回数。`d` 回までに、`d` の 2 乗ほどの升目を調べる。
-pub(crate) fn hopeful_steps(len: usize) -> usize {
-    HOPEFUL_STEPS.max(fair_steps(len))
-}
+/// これだけ書き換えるたびに、やめるように言われていないかを見る。
+const STEPS_BETWEEN_LOOKS: isize = 64;
 
 /// 同じ所を、順不同で `found` に渡す。片側から `steps` 回書き換えても出会わなければ、進んだ所で分けて続ける。
-pub(crate) fn matches<T: Copy + Eq>(old: &[T], new: &[T], steps: usize, found: &mut impl FnMut(Run)) {
-    Search { steps, ..Search::default() }.solve(old, new, (0, 0), found);
+pub(crate) fn matches<T: Copy + Eq>(
+    old: &[T],
+    new: &[T],
+    effort: Effort<'_>,
+    steps: usize,
+    found: &mut impl FnMut(Run),
+) -> Result<(), Stopped> {
+    Search::new(effort, steps).solve(old, new, (0, 0), found)
 }
 
 /// 違いが最少になる、同じ所を、順不同で。片側から `steps` 回までの書き換えで求まらなければ `None`。
-pub(crate) fn matches_within<T: Copy + Eq>(old: &[T], new: &[T], steps: usize) -> Option<Vec<Run>> {
+pub(crate) fn matches_within<T: Copy + Eq>(
+    old: &[T],
+    new: &[T],
+    effort: Effort<'_>,
+    steps: usize,
+) -> Result<Option<Vec<Run>>, Stopped> {
     let mut runs = Vec::new();
-    let mut search = Search { steps, ..Search::default() };
+    let mut search = Search::new(effort, steps);
     let found = &mut |run| runs.push(run);
-    let Some((a, b, at)) = trimmed(old, new, (0, 0), found) else { return Some(runs) };
+    let Some((a, b, at)) = trimmed(old, new, (0, 0), found) else { return Ok(Some(runs)) };
     // 初めに出会えれば、分けた両側の書き換えはその半分なので、もう打ち切られることはない
-    let (x, y) = search.split(a, b).ok()?;
-    search.solve(&a[..x], &b[..y], at, found);
-    search.solve(&a[x..], &b[y..], (at.0 + x, at.1 + y), found);
-    Some(runs)
+    let Ok((x, y)) = search.split(a, b)? else { return Ok(None) };
+    search.solve(&a[..x], &b[..y], at, found)?;
+    search.solve(&a[x..], &b[y..], (at.0 + x, at.1 + y), found)?;
+    Ok(Some(runs))
 }
 
 /// 頭から続く、同じものの数。
@@ -92,15 +88,19 @@ fn trimmed<'a, T: Copy + Eq>(
     }
 }
 
-#[derive(Default)]
-struct Search {
+struct Search<'a> {
+    effort: Effort<'a>,
     /// 1 度の探索で、片側から書き換える回数の上限。
     steps: usize,
     forward: Front,
     backward: Front,
 }
 
-impl Search {
+impl<'e> Search<'e> {
+    fn new(effort: Effort<'e>, steps: usize) -> Self {
+        Self { effort, steps, forward: Front::default(), backward: Front::default() }
+    }
+
     /// `at` は、`a` と `b` の頭の、全体での位置。
     fn solve<'a, T: Copy + Eq>(
         &mut self,
@@ -108,11 +108,11 @@ impl Search {
         mut b: &'a [T],
         mut at: (usize, usize),
         found: &mut impl FnMut(Run),
-    ) {
+    ) -> Result<(), Stopped> {
         while let Some(rest) = trimmed(a, b, at, found) {
             (a, b, at) = rest;
             // 両端が違い、どちらも空でないので、書き換えは 2 回以上。だから、どちらの側も元より小さくなる
-            let Cut { from_head: (x, y), from_tail: (u, v) } = match self.split(a, b) {
+            let Cut { from_head: (x, y), from_tail: (u, v) } = match self.split(a, b)? {
                 Ok(met) => Cut { from_head: met, from_tail: met },
                 // 両側とも、進んだ分はもう探してある。間だけを、もう一度探す
                 Err(cut) => cut,
@@ -125,50 +125,54 @@ impl Search {
             // いちばん大きいものだけは再帰にしない。ほかは元の半分より小さいので、深さは長さの対数で済む
             parts.sort_unstable_by_key(|(a, b, _)| a.len() + b.len());
             let [small @ .., big] = parts;
-            small.into_iter().for_each(|(a, b, at)| self.solve(a, b, at, found));
+            small.into_iter().try_for_each(|(a, b, at)| self.solve(a, b, at, found))?;
             (a, b, at) = big;
         }
+        Ok(())
     }
 
     /// 書き換えのいちばん少ない道が通る所。上限までに見つからなければ、`Err` で、両側のいちばん進んだ所。
-    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Result<(usize, usize), Cut> {
+    fn split<T: Copy + Eq>(&mut self, a: &[T], b: &[T]) -> Result<Result<(usize, usize), Cut>, Stopped> {
         assert!(a.len().max(b.len()) < i32::MAX as usize, "長すぎる");
         let size = (a.len(), b.len());
         let (n, delta) = (a.len() as isize, a.len() as isize - b.len() as isize);
         debug_assert!(self.steps > 0, "1 回も書き換えないと、先へ進まない");
         let steps = self.steps.min(size.0.midpoint(size.1) + 1);
-        let Self { forward, backward, .. } = self;
+        let Self { effort, forward, backward, .. } = self;
         forward.clear(steps);
         backward.clear(steps);
         // 書き換えの回数の偶奇は `delta` と同じなので、出会うのは片方の番だけ
         let is_odd = delta % 2 != 0;
         let mut reached = 0;
         for d in 0..=steps as isize {
-            if forward.followed + backward.followed > WORK {
+            if d % STEPS_BETWEEN_LOOKS == 0 {
+                effort.go_on()?;
+            }
+            if forward.followed + backward.followed > effort.work {
                 break;
             }
             reached = d;
             let same = |x, y| same_head(&a[x..], &b[y..]);
             let meets = |k, x| is_odd && x + backward.reach(delta - k, d - 1) >= n;
             if let Some(met) = forward.advance(d, size, same, meets) {
-                return Ok(met);
+                return Ok(Ok(met));
             }
             let same = |x, y| same_tail(&a[..size.0 - x], &b[..size.1 - y]);
             let meets = |k, x| !is_odd && x + forward.reach(delta - k, d) >= n;
             if let Some((x, y)) = backward.advance(d, size, same, meets) {
-                return Ok((size.0 - x, size.1 - y));
+                return Ok(Ok((size.0 - x, size.1 - y)));
             }
         }
         let [(x, y), (u, v)] = [forward, backward].map(|front| front.farthest(reached));
         let (from_head, from_tail) = ((x, y), (size.0 - u, size.1 - v));
         // 行き違ったら、よく進んだ方だけを使う
-        Err(if x <= from_tail.0 && y <= from_tail.1 {
+        Ok(Err(if x <= from_tail.0 && y <= from_tail.1 {
             Cut { from_head, from_tail }
         } else if x + y >= u + v {
             Cut { from_head, from_tail: from_head }
         } else {
             Cut { from_head: from_tail, from_tail }
-        })
+        }))
     }
 }
 

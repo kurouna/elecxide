@@ -13,7 +13,7 @@ use text::Text;
 
 pub use characters::characters;
 pub use copy::replacement;
-pub use hunks::{Hunk, Options, hunks, key, lines};
+pub use hunks::{Hunk, Options, hunks, hunks_until, key, lines};
 pub use pairs::{Pair, pairs};
 
 /// 行の変わり方。
@@ -73,7 +73,7 @@ impl Comparison {
             return None;
         }
         let starts = [starts(&a), starts(&b)];
-        let mut found = Self { hunks: hunks(&a, &b, options), ..Self::default() };
+        let mut found = Self { hunks: hunks_until(&a, &b, options, stop)?, ..Self::default() };
         for hunk in &found.hunks {
             let [left, right] = &mut found.sides;
             // 次に見せる行。相手だけの行があれば、その前を空ける

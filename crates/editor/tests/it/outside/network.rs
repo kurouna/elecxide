@@ -79,12 +79,14 @@ fn shares_are_told_from_drives() {
         r"\\?\GLOBALROOT\Device\Mup\host\share",
         r"\\?\C:",
         r"\\?\1:\a",
+        r"\\?\Volumes\a",
+        r"\\.\Volume{0-0}\a",
         r"\\?\",
         "//?/UNC/host/share",
     ] {
         assert!(is_network(far), "{far}");
     }
-    for near in [r"\\?\C:\", r"\\?\c:\a\b.txt", r"C:\a", "C:/a", "/a", r"\a", "a", ""] {
+    for near in [r"\\?\Volume{0-0}\a", r"\\?\C:\", r"\\?\c:\a\b.txt", r"C:\a", "C:/a", "/a", r"\a", "a", ""] {
         assert!(!is_network(near), "{near}");
     }
 }
