@@ -3,8 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use editor::{DirEntry, FileState, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
-use host::files::{create, list, load, rename, save, state};
+use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
+use host::files::{create, list, load, rename, save};
 use text::LineEnding;
 
 fn request(path: &Path, text: &str, guard: SaveGuard) -> SaveRequest {
@@ -178,6 +178,9 @@ fn renaming_a_link_does_not_replace_its_target() {
 #[test]
 fn saving_keeps_what_belongs_to_the_file() {
     use std::os::windows::fs::MetadataExt;
+
+    use editor::FileState;
+    use host::files::state;
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("a.txt");
     fs::write(&file, "old").expect("write");

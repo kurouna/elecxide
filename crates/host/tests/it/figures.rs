@@ -10,6 +10,8 @@ use document::{Fetch, Figure, Picture, PictureFormat, PictureSource, Unseen};
 use host::local;
 use host::worker::preview::figures::{Folder, load};
 
+use crate::repository::link_folder;
+
 fn png(width: u32) -> Vec<u8> {
     [&b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR"[..], &width.to_be_bytes(), &5u32.to_be_bytes(), &[8, 6, 0, 0, 0]]
         .concat()
@@ -131,12 +133,10 @@ fn what_cannot_be_shown_is_told() {
 
 /// リンクの先は、触らないと分からない。
 #[test]
-#[cfg(windows)]
 fn links_are_not_followed() {
     let (root, docs) = shelf();
     let (from, to) = (docs.join("away"), root.path().join("docs").join("img"));
-    let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&from).arg(&to).output();
-    assert!(made.expect("mklink").status.success());
+    link_folder(&from, &to);
     assert!(fs::exists(from.join("b c.png")).expect("exists"));
     assert!(matches!(fetch(&docs, "away/b c.png"), Err(Unseen::Broken(_))));
     // 文書を開いた道の途中のリンクは、使う人が選んだもの
@@ -146,19 +146,13 @@ fn links_are_not_followed() {
 
 /// 見つけてから見せるまでに、途中のフォルダがリンクに替わる。
 #[test]
-#[cfg(windows)]
 fn a_folder_that_became_a_link_is_not_followed() {
     let (root, docs) = shelf();
     let picture = fetch(&docs, "img/b c.png").expect("a picture");
     assert!(load(&picture).is_some());
     let away = root.path().join("away");
     fs::rename(docs.join("img"), &away).expect("rename");
-    let made = std::process::Command::new("cmd")
-        .args(["/c", "mklink", "/J"])
-        .arg(docs.join("img"))
-        .arg(&away)
-        .output();
-    assert!(made.expect("mklink").status.success());
+    link_folder(&docs.join("img"), &away);
     assert!(fs::exists(docs.join("img/b c.png")).expect("exists"));
     assert_eq!(load(&picture), None);
 }

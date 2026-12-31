@@ -6,7 +6,7 @@ Emacs の UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) �
 cargo run --release -p app -- <ファイル>
 ```
 
-確かめているのは Windows だけで、macOS と Linux は CI で組み立てとテストだけを通す設定にしている。
+動かして確かめているのは Windows だけ。macOS と Linux は、型と警告だけを `bash scripts/check-other-systems.sh` で確かめている。CI で組み立てとテストを通す設定もある。
 
 キーは Emacs と同じ。`M-x` を押すと、すべてのコマンドが説明と割り当てたキーつきで並ぶ。標準のキーの一覧は [assets/keymaps/default.json](assets/keymaps/default.json)。
 
@@ -63,6 +63,12 @@ Rust は `rust-toolchain.toml` の版が自動で入る。コミットの前に�
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+```
+
+OS で違う所 (`crates/platform`) を変えたら、Linux と macOS 向けの型も確かめる。初めに一度だけ、`rustup target add` で 2 つのターゲットを入れる。
+
+```powershell
+bash scripts/check-other-systems.sh
 ```
 
 Mozc を使うテストは、環境変数 `GPUIXZY_MOZC_HELPER` に `mozc_emacs_helper.exe` の場所を入れたときだけ動く。

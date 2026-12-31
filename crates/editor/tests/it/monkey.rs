@@ -440,6 +440,8 @@ proptest! {
         // どんな途中からでも抜けられ、選択は、離せば止まる
         h.keys("C-g C-g C-g");
         prop_assert!(h.editor.prompt().is_none() && !h.editor.is_searching());
+        // 履歴のような一覧は、少し後の更新で、今いる所へカーソルを移す。それを、離した後の動きと取り違えない
+        h.elapse();
         perform(&mut h, &Act::Click { window: 0, at: (0.1, 0.1), extend: false, clicks: 1 });
         perform(&mut h, &Act::Drag { window: 0, at: (0.1, 1.5) });
         let _ = h.send(Input::Release);
