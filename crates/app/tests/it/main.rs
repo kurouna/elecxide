@@ -5,3 +5,5 @@ mod diagram;
 mod interrupt;
 #[cfg(windows)]
 mod real;
+#[cfg(windows)]
+mod resource;

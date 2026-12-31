@@ -136,6 +136,15 @@ bash scripts/check-other-systems.sh
 
 - `ELECXIDE_ELECDEX`: セットアップ済みの elecdex ディレクトリパス
 
+Windows の配布物（zip とインストーラー）は `target/dist` に作ります。インストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
+
+```powershell
+python scripts/package.py
+python scripts/windows/check-installer.py
+```
+
+紹介デモの撮り方は [docs/DEMO.md](docs/DEMO.md) を参照してください。
+
 ## ライセンス
 
 [MIT License](LICENSE) — Copyright (c) 2026 elecxzy project

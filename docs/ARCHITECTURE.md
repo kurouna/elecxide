@@ -61,7 +61,7 @@ crates/
   platform/             OS 依存のすべて。cfg(target_os) と unsafe はここだけ
   host/                 editor の外側: ファイル、文字コード、設定の読み書き、変換エンジン、裏の仕事、全体の進行 (Session)
   ui-gpui/              gpui での描画と入力
-  app/                  実行ファイル。部品の組み立てだけ
+  app/                  実行ファイル。部品の組み立てだけ。build.rs がアイコンと版の情報を入れる。examples/demo は紹介デモ (docs/DEMO.md)
   testkit/              テスト専用の共通部品と、構成の検査
   stopwatch/            テスト専用。計算の量を、スレッドが CPU を使った時間で測る
 examples/plugins/       プラグインの見本。hello-world.wat はバイナリに埋め込み、shout と docs/PLUGINS.md の例は試験が動かす
@@ -558,6 +558,16 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 描く先の無い CI では飛ばす (`CI` という環境変数で見分ける)。見えない画面を作る所は `stage` を付けたときだけ組み込み、配るものには入れない。
 
 elecxzy と意図して変えた挙動と、まだ採っていないテストは `docs/DIFFERENCES.md` に書く。
+
+### 配布物
+
+`scripts/package.py` が `target/dist` に zip と、NSIS のインストーラーを作る。署名はしていない (elecxzy も同じ)。
+
+- **管理者の権限を求めない。** 使う人のフォルダに入れ、消すときは入れたものだけを消す。設定と学習は残す。動いている間は断る。
+  `scripts/windows/check-installer.py` が、入れてから消すまでを確かめる。
+- **作った人の名前を残さない。** Rust も C も、落ちたときに見せるソースの場所を実行ファイルに書く。組み立てるときに置き換え、
+  ホームの場所が 1 つでも残っていれば、配布物を作らずに止まる。
+- アイコンと版の情報は、`app/build.rs` が資源の形で直に書く。道具も依存も増えない。
 
 ## 10. 作る順序
 

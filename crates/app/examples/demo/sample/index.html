@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>Tiny Synth</title>
+  <style>
+    /* One key of the keyboard.
+       It lights up while it is held. */
+    .key {
+      width: 3rem;
+      border-radius: 0.5rem;
+      background: #1e293b;
+    }
+    .key.held { background: #f97316; }
+  </style>
+</head>
+<body>
+  <main id="keyboard"></main>
+  <script>
+    const context = new AudioContext();
+
+    /* Starts a note, and returns
+       a function that ends it. */
+    function play(frequency) {
+      const voice = context.createOscillator();
+      voice.frequency.value = frequency;
+      voice.connect(context.destination);
+      voice.start();
+      return () => voice.stop();
+    }
+
+    class Keyboard {
+      constructor(root) {
+        this.held = new Map();
+        this.root = root;
+      }
+
+      press(key) {
+        this.held.set(key, play(440 * 2 ** (key / 12)));
+      }
+
+      release(key) {
+        this.held.get(key)?.();
+        this.held.delete(key);
+      }
+    }
+  </script>
+</body>
+</html>

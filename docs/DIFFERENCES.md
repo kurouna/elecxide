@@ -169,7 +169,7 @@ elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
 
 | 言語 | 無い理由 |
 |:---|:---|
-| Swift、Verilog、F#、OCaml | 解析の表が 1 つで 13〜18 MB ある。要る人だけが足せる形を、配布のときに考える |
+| Swift、Verilog、F#、OCaml | 解析の表が 1 つで 13〜18 MB ある。色分けの表は、今でも実行ファイル 118 MB のうち 80 MB を占める。要る人だけが足せる形は、まだ決めていない |
 | Crystal、Nim | 文法はあるが、`[1, 2].each` や `0..<10` のような普通の書き方が読めない |
 | Apache、CoffeeScript、字下げで書く Sass | crates.io に文法が無い |
 

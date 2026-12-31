@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>elecxide demo encoder</title>
+<style>
+  @font-face { font-family: Mono; src: url("../../assets/fonts/jetbrains-mono/JetBrainsMono-Bold.ttf"); font-weight: 700; }
+</style>
+</head>
+<body>
+<canvas id="film"></canvas>
+<script>
+const fs = require('node:fs');
+const path = require('node:path');
+const { ipcRenderer } = require('electron');
+
+const FPS = 30;
+const BITS = 12_000_000;
+/** 本文の下に付ける、字幕の帯の高さ。 */
+const BAND = 100;
+const EDGE = 36;
+/** 打ったキーを見せておく間と、消えていく間。 */
+const KEYS_MS = 1300;
+const FADE_MS = 250;
+const TEXT = '"Segoe UI", "Yu Gothic UI", "Meiryo UI", sans-serif';
+const COLOR = { band: '#0b1220', line: '#f97316', main: '#f8fafc', sub: '#94a3b8', key: '#1e293b', rim: '#475569' };
+const TYPES = ['video/mp4;codecs=avc1.640033', 'video/mp4;codecs=avc1', 'video/mp4'];
+
+const canvas = document.getElementById('film');
+const film = canvas.getContext('2d', { alpha: false });
+const say = (line) => ipcRenderer.send('said', line);
+
+/** `frames.bin` を、時刻の順に読む。すべてをメモリに載せない。 */
+class Frames {
+    constructor(file) {
+        this.file = fs.openSync(file);
+        this.at = 0;
+        [this.width, this.height] = this.numbers(2);
+        this.screen = new OffscreenCanvas(this.width, this.height);
+        this.pen = this.screen.getContext('2d', { alpha: false });
+        this.next = this.numbers(5);
+    }
+
+    read(length) {
+        const bytes = Buffer.alloc(length);
+        const got = fs.readSync(this.file, bytes, 0, length, this.at);
+        this.at += got;
+        return got === length ? bytes : null;
+    }
+
+    numbers(count) {
+        const bytes = this.read(count * 4);
+        return bytes && Array.from({ length: count }, (_, i) => bytes.readUInt32LE(i * 4));
+    }
+
+    /** `ms` までに変わった所を描く。 */
+    until(ms) {
+        while (this.next && this.next[0] <= ms) {
+            const [, left, top, width, height] = this.next;
+            const bytes = this.read(width * height * 4);
+            if (!bytes) return;
+            // 0x00RRGGBB の並びを、赤・緑・青・不透明に直す
+            const pixels = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height);
+            const out = new ImageData(width, height);
+            const into = new Uint32Array(out.data.buffer);
+            for (let i = 0; i < pixels.length; i++) {
+                const p = pixels[i];
+                into[i] = 0xff000000 | (p & 0xff) << 16 | (p & 0xff00) | (p >> 16 & 0xff);
+            }
+            this.pen.putImageData(out, left, top);
+            this.next = this.numbers(5);
+        }
+    }
+}
+
+const last = (events, kind, ms) => events.findLast((e) => e.kind === kind && e.at <= ms);
+
+function write(text, x, y, font, color, align = 'left') {
+    film.font = font;
+    film.fillStyle = color;
+    film.textAlign = align;
+    film.fillText(text, x, y);
+}
+
+function band(events, ms, top) {
+    film.fillStyle = COLOR.band;
+    film.fillRect(0, top, canvas.width, BAND);
+    film.fillStyle = COLOR.line;
+    film.fillRect(0, top, canvas.width, 3);
+    const caption = last(events, 'caption', ms);
+    if (caption) {
+        write(caption.texts[1], EDGE, top + 46, `600 27px ${TEXT}`, COLOR.main);
+        write(caption.texts[0], EDGE, top + 78, `400 19px ${TEXT}`, COLOR.sub);
+    }
+    const pressed = last(events, 'keys', ms);
+    const age = pressed ? ms - pressed.at : Infinity;
+    if (age < KEYS_MS + FADE_MS) {
+        film.globalAlpha = Math.min(1, (KEYS_MS + FADE_MS - age) / FADE_MS);
+        film.font = '700 26px Mono';
+        // 間を空けると、`<-` などが 1 つの矢印につながらない
+        film.letterSpacing = '1px';
+        const width = film.measureText(pressed.texts[0]).width + 36;
+        film.beginPath();
+        film.roundRect(canvas.width - EDGE - width, top + 28, width, 48, 10);
+        film.fillStyle = COLOR.key;
+        film.fill();
+        film.lineWidth = 2;
+        film.strokeStyle = COLOR.rim;
+        film.stroke();
+        write(pressed.texts[0], canvas.width - EDGE - width / 2, top + 61, '700 26px Mono', COLOR.main, 'center');
+        film.letterSpacing = '0px';
+        film.globalAlpha = 1;
+    }
+}
+
+function card(events, ms) {
+    const now = last(events, 'card', ms);
+    if (!now) return;
+    // しまうときは、下の画面が見えてくる
+    const shown = now.texts.length ? now : events.findLast((e) => e.kind === 'card' && e.at < now.at);
+    const alpha = now.texts.length ? 1 : 1 - (ms - now.at) / FADE_MS;
+    if (alpha <= 0 || !shown) return;
+    film.globalAlpha = alpha;
+    film.fillStyle = COLOR.band;
+    film.fillRect(0, 0, canvas.width, canvas.height);
+    const [x, y] = [canvas.width / 2, canvas.height / 2];
+    write(shown.texts[0], x, y - 40, '700 110px Mono', COLOR.main, 'center');
+    film.fillStyle = COLOR.line;
+    film.fillRect(x - 60, y - 2, 120, 5);
+    write(shown.texts[1], x, y + 62, `400 34px ${TEXT}`, COLOR.main, 'center');
+    write(shown.texts[2], x, y + 112, `400 30px ${TEXT}`, COLOR.sub, 'center');
+    film.globalAlpha = 1;
+}
+
+ipcRenderer.once('start', async (_e, { folder, out, stills }) => {
+    try {
+        const events = JSON.parse(fs.readFileSync(path.join(folder, 'timeline.json'), 'utf8'));
+        const frames = new Frames(path.join(folder, 'frames.bin'));
+        const end = events.find((e) => e.kind === 'end').at;
+        [canvas.width, canvas.height] = [frames.width, frames.height + BAND];
+        await document.fonts.load('700 26px Mono');
+        const draw = (ms) => {
+            frames.until(ms);
+            film.drawImage(frames.screen, 0, 0);
+            band(events, ms, frames.height);
+            card(events, ms);
+        };
+        if (stills) {
+            const [width, height] = [canvas.width / 2, canvas.height / 2];
+            const sheet = document.createElement('canvas');
+            [sheet.width, sheet.height] = [width * 2, height * Math.ceil(stills.length / 2)];
+            const pen = sheet.getContext('2d');
+            stills.forEach((second, n) => {
+                draw(second * 1000);
+                pen.drawImage(canvas, n % 2 * width, Math.floor(n / 2) * height, width, height);
+            });
+            const file = out.replace(/\.mp4$/i, '.png');
+            fs.writeFileSync(file, Buffer.from(sheet.toDataURL('image/png').split(',')[1], 'base64'));
+            say(file);
+            return ipcRenderer.send('done', 0);
+        }
+        const mimeType = TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+        if (!mimeType) throw new Error('この Electron は mp4 を書けない');
+        const stream = canvas.captureStream(0);
+        const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: BITS });
+        const chunks = [];
+        recorder.ondataavailable = (e) => chunks.push(e.data);
+        const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
+        draw(0);
+        recorder.start(1000);
+        const begun = performance.now();
+        let late = 0;
+        for (let n = 0; n * 1000 / FPS <= end; n++) {
+            const wait = begun + n * 1000 / FPS - performance.now();
+            if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+            late = Math.max(late, -wait);
+            draw(performance.now() - begun);
+            stream.getVideoTracks()[0].requestFrame();
+        }
+        recorder.stop();
+        await stopped;
+        fs.writeFileSync(out, Buffer.from(await new Blob(chunks, { type: mimeType }).arrayBuffer()));
+        say(`${out}  ${(end / 1000).toFixed(1)} 秒、${(fs.statSync(out).size / 1e6).toFixed(1)} MB、遅れは最大 ${late.toFixed(0)} ms`);
+        ipcRenderer.send('done', 0);
+    } catch (error) {
+        say(`ERROR ${error.stack}`);
+        ipcRenderer.send('done', 1);
+    }
+});
+</script>
+</body>
+</html>
