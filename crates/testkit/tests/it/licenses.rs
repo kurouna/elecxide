@@ -243,6 +243,7 @@ fn listing(packages: &[Package]) -> String {
         .collect();
     parts.sort();
     parts.push(root().join("assets/themes/LICENSES.txt"));
+    parts.extend(font_licenses());
     for part in parts {
         out += &format!("\n{rule}\n{}\n", read(&part));
     }
@@ -265,6 +266,14 @@ fn every_shipped_crate_may_be_used_and_is_listed() {
         kept == expected,
         "{LISTING} が依存とずれている。UPDATE_LICENSES=1 を付けて `cargo test -p testkit licenses` で作り直す"
     );
+}
+
+/// `assets/fonts` の書体ごとの文面。書体を足したら、ここに無いだけで落ちる。
+fn font_licenses() -> Vec<PathBuf> {
+    let folders = fs::read_dir(root().join("assets/fonts")).expect("fonts").flatten();
+    let mut found: Vec<_> = folders.map(|folder| folder.path().join("OFL.txt")).collect();
+    found.sort();
+    found
 }
 
 #[test]

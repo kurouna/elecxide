@@ -136,7 +136,7 @@ bash scripts/check-other-systems.sh
 
 [MIT License](LICENSE) — Copyright (c) 2026 elecxzy project
 
-組み込みライブラリおよびテーマ配色の権利表記は [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt) にまとめています。  
+組み込みライブラリ、同梱フォント（JetBrains Mono）、テーマ配色の権利表記は [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt) にまとめています。  
 **バイナリを配布する際は、`LICENSE` と `LICENSES-THIRD-PARTY.txt` を必ず同梱してください**（GPUI などの Apache-2.0 / BSD / MPL / Unicode ライセンス要件による）。  
 Windows 版では、権利表記を含む `vendor/mozc` フォルダも `mozc` という名前で実行ファイルの隣に置いてください。
 

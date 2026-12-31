@@ -40,6 +40,28 @@ fn the_window_is_drawn_and_follows_its_size() {
     }
 }
 
+/// 1 行目の右端。
+fn right_end(app: &App) -> usize {
+    let picture = app.actor.picture().expect("picture");
+    let rows = picture.pixels.chunks(picture.width.max(1)).take(picture.height / 2);
+    rows.filter_map(|row| row.iter().rposition(|color| *color != GROUND)).max().unwrap_or(0)
+}
+
+/// 書体を選ばなければ、入れていない PC でも同梱の JetBrains Mono で描く。半角は Consolas より 1 割ほど広い。
+#[test]
+fn the_bundled_font_is_used_at_first() {
+    if is_skipped() {
+        return;
+    }
+    let content = format!("{}\n", "M".repeat(60));
+    let [standard, consolas] = ["", r#", "fontFamily": "Consolas""#].map(|settings| {
+        let mut app = start("font", settings, &content);
+        app.until("本文", |app| app.ink() > LINE);
+        right_end(&app)
+    });
+    assert!(standard > consolas + consolas / 20, "{standard} {consolas}");
+}
+
 /// 打っていない間は、カーソルのまたたきのほかに CPU を使わない。
 #[test]
 fn doing_nothing_costs_nothing() {

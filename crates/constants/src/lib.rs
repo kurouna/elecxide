@@ -65,7 +65,7 @@ pub mod editing {
     /// 段落を折る桁の上限。
     pub const WRAP_COLUMN_MAX: usize = 200;
     pub const TAB_WIDTH_MAX: usize = 16;
-    pub const FONT_SIZE_MIN: usize = 6;
+    pub const FONT_SIZE_MIN: usize = 8;
     pub const FONT_SIZE_MAX: usize = 72;
     /// undo とキルリングの件数に選べる上限。
     pub const UNDO_LIMIT: usize = 100_000;

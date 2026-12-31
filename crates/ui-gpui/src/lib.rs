@@ -30,6 +30,7 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
     // ウィンドウを作っている間に、裏でファイルを読ませる
     let session = Session::start(&paths, files, Arc::new(move || _ = wake.unbounded_send(())));
     gpui_platform::application().run(move |cx: &mut App| {
+        draw::fonts::add_bundled(cx.text_system());
         cx.set_global(Board::of_os());
         // 手放すと、頼んだ分を書き終えるのを待つ
         cx.on_app_quit(|cx| {

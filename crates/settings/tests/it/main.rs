@@ -154,7 +154,7 @@ fn wrong_input_is_explained() {
     assert_eq!(error("tabWidth", "x"), "Invalid number: x");
     assert_eq!(error("tabWidth", "0"), "Value must be at least 1");
     assert_eq!(error("tabWidth", "17"), "Value must be at most 16");
-    assert_eq!(error("fontSize", "5"), "Value must be at least 6");
+    assert_eq!(error("fontSize", "7"), "Value must be at least 8");
     assert_eq!(error("autoFillMode", "maybe"), "Invalid value: maybe. Use on/off.");
     assert_eq!(error("displayDateTimeFormat", " "), "Type a value");
     assert_eq!(error("japaneseInputMethod", "x"), "Use one of os, mozc");

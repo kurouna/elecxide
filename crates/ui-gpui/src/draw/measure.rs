@@ -14,6 +14,7 @@ use host::clipboard::Clipboard;
 use settings::Settings;
 use style::Style;
 
+use crate::draw::fonts::features;
 use crate::layout::glyphs::Glyphs;
 use crate::layout::places::Places;
 
@@ -49,6 +50,7 @@ fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
     let all = chosen.iter().chain(rest).cloned().chain(standard);
     let mut families = all.filter(|f| installed.binary_search(f).is_ok());
     let mut font = font(families.next().unwrap_or_default());
+    font.features = features();
     font.fallbacks = Some(FontFallbacks::from_fonts(families.collect()));
     font
 }

@@ -4,20 +4,55 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use editor::TextMeasure;
-use gpui::{TextSystem, WindowTextSystem, black, px};
+use gpui::{ShapedLine, TextSystem, WindowTextSystem, black, px};
 use settings::Settings;
 use style::Style;
+use ui_gpui::draw::fonts;
 use ui_gpui::draw::measure::{Metrics, Ours};
 
 fn metrics(fonts: &[&str], font_size: usize) -> Metrics {
     // 画面なしの方は、どの文字も同じ高さの偽物を返す
     let system = TextSystem::new(gpui_platform::current_platform(false).text_system());
+    fonts::add_bundled(&system);
     let mut installed = system.all_font_names();
     assert!(!installed.is_empty(), "本物の書体で試す");
     installed.sort();
     let fonts = fonts.iter().map(|f| (*f).to_owned()).collect();
     let settings = Settings { fonts, font_size: font_size as _, ..Settings::default() };
     Metrics::new(Rc::new(WindowTextSystem::new(Arc::new(system))), installed.into(), &settings)
+}
+
+/// 何も選ばなければ、書体を入れていない PC でも JetBrains Mono で描く。
+#[test]
+fn the_bundled_font_is_the_standard_one() {
+    let (m, chosen) = (metrics(&[], 20), metrics(&["JetBrains Mono"], 20));
+    // JetBrains Mono の半角は、大きさの 0.6 倍
+    for text in ["i", "M", "0"] {
+        assert!((m.width(text) - 12.).abs() < 0.01, "{text}: {}", m.width(text));
+        assert!((chosen.width(text) - 12.).abs() < 0.01, "{text}");
+    }
+    let font_of = |bold, italic| {
+        let style = Style { bold, italic, ..Style::default() };
+        m.shape("a", &[(1, style)], black()).runs[0].font_id
+    };
+    let fonts = [font_of(false, false), font_of(true, false), font_of(false, true), font_of(true, true)];
+    for (at, font) in fonts.iter().enumerate() {
+        assert!(!fonts[..at].contains(font), "太字と斜体は、別の書体で描く: {fonts:?}");
+    }
+}
+
+/// `->` や `!=` を 1 つの絵につなげない。打った文字がそのまま見える。
+#[test]
+fn letters_are_not_joined() {
+    let m = metrics(&[], 20);
+    let glyphs = |shaped: &ShapedLine| -> Vec<_> {
+        shaped.runs.iter().flat_map(|run| run.glyphs.iter().map(|g| g.id)).collect()
+    };
+    let shape = |text: &str| glyphs(&m.shape(text, &[(text.len(), Style::default())], black()));
+    for text in ["->", "!=", "===", "www", "//"] {
+        let apart: Vec<_> = text.chars().flat_map(|c| shape(&c.to_string())).collect();
+        assert_eq!(shape(text), apart, "{text}");
+    }
 }
 
 /// 日本語や絵文字を打っても、同じ段の文字は上下に動かない。
