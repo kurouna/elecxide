@@ -7,7 +7,8 @@ use testkit::Harness;
 use ui_gpui::layout::follow::{Place, Shown, seen};
 use ui_gpui::layout::geometry::Geometry;
 
-const G: Geometry = Geometry { width: 100., height: 225., line_height: 10., tab_scroll: 0. };
+const G: Geometry = Geometry { width: 100., height: 225., tab_scroll: 0. };
+const LINE: f32 = 10.;
 const CELLS: Cells = Cells { tab_width: 4 };
 
 fn harness(lines: usize) -> Harness {
@@ -16,7 +17,7 @@ fn harness(lines: usize) -> Harness {
     let _ = h.send(Input::Resize {
         width: G.width,
         height: G.height,
-        line_height: G.line_height,
+        line_height: LINE,
         sizes: Sizes {
             tabs: 14.,
             mode_line: 12.,
@@ -24,6 +25,8 @@ fn harness(lines: usize) -> Harness {
             bottom_margin: 1.,
             text_margin: 1.,
             text_edge: 0.,
+            list_line: 1.,
+            list_margin: 1.,
         },
     });
     h
@@ -78,7 +81,7 @@ fn a_new_line_at_the_bottom_scrolls() {
     let mut h = harness(100);
     h.keys("M->");
     let seen = after(&mut h, &["Enter"; 20].join(" "));
-    let rows = -seen.shift.y / G.line_height;
+    let rows = -seen.shift.y / LINE;
     assert!(rows > 0. && rows <= 20. && rows.fract() == 0., "{rows}");
 }
 
@@ -130,6 +133,6 @@ fn scrolling_inside_a_tall_picture_carries_it() {
         let top = |f: &Frame| f.windows.iter().find(|w| w.id == window).expect("pane").pictures[0].row;
         assert!(top(&old) > -20 && top(&new) > -20, "絵が見えている");
         let shift = follow(&old, &new).shift;
-        assert!((shift.y + rows as f32 * G.line_height).abs() < 0.01, "{rows}: {shift:?}");
+        assert!((shift.y + rows as f32 * LINE).abs() < 0.01, "{rows}: {shift:?}");
     }
 }

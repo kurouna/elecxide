@@ -54,6 +54,10 @@ pub struct WindowFrame {
     pub body: Rect,
     /// 本文だけの書体。空なら設定に従う。
     pub fonts: Vec<String>,
+    /// サイドバーの一覧。本文とは別の、決まった書体で出す。
+    pub is_list: bool,
+    /// 段の高さ。
+    pub line_height: f32,
     /// 本文の上と下の余白。上の余白は `body` の中にあり、段はその下から始まる。
     pub edge: f32,
     /// 本文の右の余白。スクロールバーの幅でもある。
@@ -77,6 +81,13 @@ pub struct WindowFrame {
     pub mode_line: ModeLine,
     /// 画面に収まる量と、進み具合 (0〜1)。1 画面に収まるなら `None`。
     pub scroll: Option<(f64, f64)>,
+}
+
+impl WindowFrame {
+    /// 段を組む書体。
+    pub fn typeface(&self) -> Typeface<'_> {
+        if self.is_list { Typeface::List } else { Typeface::Text(&self.fonts) }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -270,7 +281,8 @@ impl Editor {
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
     pub(crate) fn gutter(&self, buffer: &Buffer, view: &View, measure: &dyn TextMeasure) -> f32 {
-        let margin = self.display.viewport.sizes.text_margin;
+        let sizes = self.display.viewport.sizes;
+        let margin = if buffer.is_panel_list() { sizes.list_margin } else { sizes.text_margin };
         let signs = self.signs(view, measure);
         if !self.has_numbers(buffer) {
             return margin + signs;
@@ -315,11 +327,13 @@ impl Editor {
             rect,
             body: self.body(id),
             fonts: buffer.fonts.clone(),
+            is_list: buffer.is_panel_list(),
+            line_height: self.line_height(buffer),
             line_count: buffer.text().line_count(),
             edge: self.edge(),
-            right: self.right_margin(measure),
+            right: self.right_margin(&*visual.measure),
             gutter: visual.screen.gutter,
-            signs: self.signs(view, measure),
+            signs: self.signs(view, &*visual.measure),
             rows,
             hidden: view.top.hidden as f32,
             is_wrapped: visual.is_wrapping(),

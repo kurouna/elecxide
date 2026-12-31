@@ -11,7 +11,7 @@ use settings::Settings;
 use testkit::{Harness, WIDE_FONT, WideBands};
 use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
 
-const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
+const G: Geometry = Geometry { width: 100., height: 120., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
 
 fn frame(scroll: Option<(f64, f64)>) -> Frame {
@@ -25,6 +25,8 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         rect: Rect { x: 0., y: 0., width: 100., height: 110. },
         body: Rect { x: 0., y: 0., width: 100., height: 100. },
         fonts: Vec::new(),
+        is_list: false,
+        line_height: 10.,
         edge: 0.,
         right: 12.,
         gutter: 5.,
@@ -155,14 +157,31 @@ fn the_minibuffer_is_measured_in_its_own_font() {
         notice: None,
         popup: Default::default(),
     };
-    let f = Frame { bottom, bottom_rect: Rect { x: 0., y: 200., width: 100., height: 28. }, ..frame(None) };
-    let (g, measure) = (Geometry { line_height: 60., ..G }, WideBands(CELLS));
-    let caret = g.caret(&f, &measure).expect("caret");
+    let mut f =
+        Frame { bottom, bottom_rect: Rect { x: 0., y: 200., width: 100., height: 28. }, ..frame(None) };
+    let measure = WideBands(CELLS);
+    f.windows[0].line_height = 60.;
+    let caret = G.caret(&f, &measure).expect("caret");
     // 余白の 3、倍の幅の問いが 12、手前の 2 文字が 4
     assert_eq!(caret.rect, Rect { x: 19., y: 204., width: 2., height: FIELD_LINE_HEIGHT });
-    let row = g.caret_row(&f, &measure).expect("row");
-    let popup = g.popup(&row, 30., 10., &measure);
+    let row = G.caret_row(&f, &measure).expect("row");
+    let popup = G.popup(&row, 30., 10., &measure);
     assert_eq!((popup.x, popup.y), (19., 194.), "下に入らなければ、上に出す");
+}
+
+/// サイドバーの一覧は、その書体と行の高さで場所を決める。隣の本文には引かれない。
+#[test]
+fn a_list_is_placed_by_its_own_font_and_line() {
+    let measure = WideBands(CELLS);
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    (w.is_list, w.line_height, w.hidden) = (true, 20., 0.);
+    w.rows[1].spots = vec![(3..6, Action::Follow(7))];
+    // 左の余白が 5、全角 1 つが倍の 4
+    assert_eq!(G.caret(&f, &measure).expect("caret").rect, Rect { x: 9., y: 20., width: 2., height: 20. });
+    let press = Some(Hit::Press { window: WindowId(7), action: Action::Follow(7) });
+    let hits = [(8.5, 30.), (9., 30.), (12.5, 39.), (13.5, 30.), (9., 19.)];
+    assert_eq!(hits.map(|(x, y)| G.hit(&f, &measure, x, y) == press), [false, true, true, false, false]);
 }
 
 /// 本文の字が大きくなると、本文の余白は広がる。モードラインとミニバッファの余白は、そのまま。

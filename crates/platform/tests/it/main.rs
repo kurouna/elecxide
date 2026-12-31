@@ -47,7 +47,7 @@ fn plain_files_and_folders_are_not_links() {
 
 #[test]
 fn there_is_a_font() {
-    assert!(!platform::FONTS.field.is_empty() && !platform::FONTS.bars.is_empty());
+    assert!(!platform::FONTS.mono.is_empty() && !platform::FONTS.bars.is_empty());
 }
 
 #[test]

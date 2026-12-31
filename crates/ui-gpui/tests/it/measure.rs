@@ -44,11 +44,11 @@ fn the_bundled_font_is_the_standard_one() {
     }
 }
 
-/// モードライン、タブ、ミニバッファは、本文の書体と大きさを替えても同じに見える。
+/// モードライン、タブ、ミニバッファ、サイドバーの一覧は、本文の書体と大きさを替えても同じに見える。
 #[test]
 fn the_bars_and_the_minibuffer_have_fonts_of_their_own() {
     let text = "UTF-8:LF | JSON | あ | L:3 C:122";
-    for typeface in [Typeface::Bars, Typeface::Field] {
+    for typeface in [Typeface::Bars, Typeface::Field, Typeface::List] {
         let look = |m: &Metrics| (m.of(typeface).width(text), m.of(typeface).line_height);
         let standard = look(&metrics(&[], 14));
         for (fonts, size) in [(&["Consolas"][..], 14), (&["BIZ UDPゴシック"], 14), (&[], 40)] {

@@ -55,6 +55,8 @@ impl Editor {
                     bottom_margin: sizes.bottom_margin.max(0.),
                     text_margin: sizes.text_margin.max(0.),
                     text_edge: sizes.text_edge.max(0.),
+                    list_line: sizes.list_line.max(1.),
+                    list_margin: sizes.list_margin.max(0.),
                 };
                 self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), sizes };
                 self.display.reveal |= was_visible.unwrap_or(true);

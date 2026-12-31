@@ -56,7 +56,7 @@ fn shift(old: (&WindowFrame, Geometry), new: (&WindowFrame, Geometry)) -> Point 
     let first = |w: &WindowFrame| w.rows.first().map_or((0, 0), |r| (r.line, r.start));
     let down = kept.unwrap_or_else(|| {
         let ((from, _), (to, _)) = (first(was), first(now));
-        let away = (from.abs_diff(to) as f32 * after.line_height).max(now.body.height);
+        let away = (from.abs_diff(to) as f32 * now.line_height).max(now.body.height);
         if first(now) > first(was) { -away } else { away }
     });
     Point::new(across, down)
@@ -81,6 +81,8 @@ pub fn seen(
         Some(shift((pane(old.frame, key)?, old.geometry), (pane(new.frame, key)?, new.geometry)))
     });
     let pane = Area { x: area.x, y: area.y, width: area.width, height: area.height };
-    let scene = Scene { pane, line_height: new.geometry.line_height, background };
+    // カーソルの高さは、その段の高さ
+    let line_height = caret.map_or_else(|| active().map_or(0., |w| w.line_height), |c| c.rect.height);
+    let scene = Scene { pane, line_height, background };
     Some(Seen { key, scene, caret: caret.map(center), shift: moved.unwrap_or_default() })
 }

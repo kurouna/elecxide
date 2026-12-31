@@ -86,7 +86,7 @@ impl Painter {
         for w in &self.frame.windows {
             let pictures: Vec<_> = pictures.by_ref().take(w.pictures.len()).collect();
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
-                self.of(Typeface::Text(&w.fonts)).window(w, &pictures, window, cx);
+                self.of(w.typeface()).window(w, &pictures, window, cx);
                 bars.mode_line(w, window, cx);
             });
         }
@@ -96,9 +96,7 @@ impl Painter {
 
     /// 別の書体で描くもの。段の高さも、その書体のものになる。
     fn of(&self, typeface: Typeface<'_>) -> Self {
-        let metrics = self.metrics.of(typeface);
-        let geometry = Geometry { line_height: metrics.line_height, ..self.geometry };
-        Self { metrics, geometry, ..self.clone() }
+        Self { metrics: self.metrics.of(typeface), ..self.clone() }
     }
 
     /// 本文に重ねる候補。
@@ -127,7 +125,7 @@ impl Painter {
     }
 
     fn line_height(&self) -> f32 {
-        self.geometry.line_height
+        self.metrics.line_height
     }
 
     fn line(&self, x: f32, y: f32, width: f32) -> Rect {

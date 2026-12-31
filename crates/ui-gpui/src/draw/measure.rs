@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use constants::ui::{
     ADVANCE_CACHE_MAX, BAR_FONT_SIZE, BAR_LINE_HEIGHT, BORDER, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT,
-    LINE_HEIGHT,
+    LINE_HEIGHT, LIST_FONT_SIZE, LIST_LINE_HEIGHT,
 };
 use editor::{DateTime, Host, TextMeasure, Typeface, grapheme_start};
 use gpui::{
@@ -45,8 +45,8 @@ pub struct Metrics {
     chosen: Rc<[String]>,
     /// バッファの書体に替えたもの。写しどうしで共有する。
     others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
-    /// 帯の書体と、ミニバッファの書体に替えたもの。これ自身がそうなら `None`。
-    fixed: Option<[Rc<Self>; 2]>,
+    /// 帯、ミニバッファ、サイドバーの一覧の書体に替えたもの。これ自身がそうなら `None`。
+    fixed: Option<[Rc<Self>; 3]>,
 }
 
 /// 入っているものを、前にあるものから順に使う。先頭に無い文字は、続く書体で出す。
@@ -60,7 +60,7 @@ fn font_of(system: &WindowTextSystem, installed: &[String], names: Vec<String>) 
 
 /// 選んだ書体の後に、標準のものを続ける。
 fn with_standard(chosen: &[String]) -> Vec<String> {
-    let standard = settings::FONTS.iter().chain(platform::FONTS.field).map(|f| (*f).to_owned());
+    let standard = settings::FONTS.iter().chain(platform::FONTS.mono).map(|f| (*f).to_owned());
     chosen.iter().cloned().chain(standard).collect()
 }
 
@@ -174,19 +174,21 @@ impl Metrics {
             Rc::new(make(names.iter().map(|f| (*f).to_owned()).collect(), font_size, line_height, None))
         };
         let bars = fix(platform::FONTS.bars, BAR_FONT_SIZE, BAR_LINE_HEIGHT);
-        let field = fix(platform::FONTS.field, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT);
+        let field = fix(platform::FONTS.mono, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT);
+        let list = fix(platform::FONTS.mono, LIST_FONT_SIZE, LIST_LINE_HEIGHT);
         let font_size = settings.font_size as f32;
         let line_height = (font_size * LINE_HEIGHT).round();
-        make(with_standard(&settings.fonts), font_size, line_height, Some([bars, field]))
+        make(with_standard(&settings.fonts), font_size, line_height, Some([bars, field, list]))
     }
 
-    /// 書体を替えたもの。帯とミニバッファは、本文の書体と大きさを替えても変わらない。
+    /// 書体を替えたもの。帯、ミニバッファ、一覧は、本文の書体と大きさを替えても変わらない。
     pub fn of(&self, typeface: Typeface<'_>) -> Self {
         match (typeface, &self.fixed) {
             (Typeface::Text(families), _) => self.of_families(families),
-            (Typeface::Bars, Some([bars, _])) => (**bars).clone(),
-            (Typeface::Field, Some([_, field])) => (**field).clone(),
-            (Typeface::Bars | Typeface::Field, None) => self.clone(),
+            (Typeface::Bars, Some([bars, ..])) => (**bars).clone(),
+            (Typeface::Field, Some([_, field, _])) => (**field).clone(),
+            (Typeface::List, Some([.., list])) => (**list).clone(),
+            (Typeface::Bars | Typeface::Field | Typeface::List, None) => self.clone(),
         }
     }
 

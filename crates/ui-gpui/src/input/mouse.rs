@@ -108,9 +108,12 @@ impl EditorView {
     }
 
     pub(crate) fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (x, y): (f32, f32) = (e.position.x.into(), e.position.y.into());
+        let under = self.frame.windows.iter().find(|w| contains(w.rect, x, y));
+        let line_height = under.map_or(self.metrics.line_height, |w| w.line_height);
         let rows = match e.delta {
             ScrollDelta::Lines(lines) => -lines.y,
-            ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / self.metrics.line_height,
+            ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / line_height,
         };
         if !e.modifiers.control || matches!(e.touch_phase, TouchPhase::Started | TouchPhase::Ended) {
             self.notches.rest();
@@ -128,7 +131,6 @@ impl EditorView {
             let _ = self.input(press, window, cx);
             return;
         }
-        let (x, y): (f32, f32) = (e.position.x.into(), e.position.y.into());
         let frame = self.frame.clone();
         if let Some(bar) = frame.tabs.as_ref().filter(|bar| contains(bar.rect, x, y)) {
             self.tab_scroll += rows * self.metrics.line_height;

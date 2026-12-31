@@ -2,8 +2,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::ui::{
-    BOTTOM_HEIGHT, BOTTOM_MARGIN, MODE_LINE_HEIGHT, SPARE_PIXELS, TAB_BAR_HEIGHT, TEXT_EDGE, TEXT_MARGIN,
-    WINDOW_TITLE,
+    BOTTOM_HEIGHT, BOTTOM_MARGIN, LIST_LINE_HEIGHT, LIST_MARGIN, MODE_LINE_HEIGHT, SPARE_PIXELS,
+    TAB_BAR_HEIGHT, TEXT_EDGE, TEXT_MARGIN, WINDOW_TITLE,
 };
 use editor::{Frame, Handled, HostEvent, Input, Sizes, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
@@ -77,6 +77,8 @@ const SIZES: Sizes = Sizes {
     bottom_margin: BOTTOM_MARGIN,
     text_margin: TEXT_MARGIN,
     text_edge: TEXT_EDGE,
+    list_line: LIST_LINE_HEIGHT,
+    list_margin: LIST_MARGIN,
 };
 
 impl EditorView {
@@ -140,7 +142,7 @@ impl EditorView {
             frame: frame.clone(),
             theme: theme.clone(),
             metrics: metrics.clone(),
-            geometry: Geometry { width: 0., height: 0., line_height: metrics.line_height, tab_scroll: 0. },
+            geometry: Geometry { width: 0., height: 0., tab_scroll: 0. },
             popup: None,
             pointed_code: None,
             pictures: Rc::default(),
@@ -181,7 +183,7 @@ impl EditorView {
 
     pub(crate) fn geometry(&self) -> Geometry {
         let (width, height) = (self.surface.size.width.into(), self.surface.size.height.into());
-        Geometry { width, height, line_height: self.metrics.line_height, tab_scroll: self.tab_scroll }
+        Geometry { width, height, tab_scroll: self.tab_scroll }
     }
 
     /// 裏の仕事の返事を取り込む。

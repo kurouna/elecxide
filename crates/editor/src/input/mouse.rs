@@ -244,10 +244,10 @@ impl Editor {
     /// 点の高さに段がある。最後の行より下なら、無い。
     fn is_on_row(&self, window: WindowId, (_, y): (f32, f32), measure: &dyn TextMeasure) -> bool {
         let Some(view) = self.windows.view(window) else { return false };
-        let text = self.buffers[view.buffer].text();
-        let rows = Rows::new(text, self.layout(Place::Window(window), measure));
+        let buffer = &self.buffers[view.buffer];
+        let rows = Rows::new(buffer.text(), self.layout(Place::Window(window), measure));
         let top = self.body(window).y + self.edge();
-        let down = f64::from((y - top) / self.display.viewport.line_height) + view.top.hidden;
+        let down = f64::from((y - top) / self.line_height(buffer)) + view.top.hidden;
         let steps = down.floor() as i64;
         rows.walk(&rows.top(&view.top), steps).1 == steps
     }
@@ -260,7 +260,7 @@ impl Editor {
         let rows = Rows::new(buffer.text(), self.layout(Place::Window(window), measure));
         // 上の余白は、最初の段の続きと見なす
         let y = if y >= body.y { (y - body.y - self.edge()).max(0.) } else { y - body.y };
-        let down = f64::from(y / self.display.viewport.line_height) + view.top.hidden;
+        let down = f64::from(y / self.line_height(buffer)) + view.top.hidden;
         let (row, _) = rows.walk(&rows.top(&view.top), down.floor() as i64);
         let has_cursor = rows.row_at(view.cursor) == row;
         let x = x - body.x - rows.screen.gutter + if has_cursor { view.scroll_x } else { 0. };

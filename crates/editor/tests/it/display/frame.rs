@@ -197,6 +197,8 @@ fn the_bars_do_not_grow_with_the_text() {
             bottom_margin: 8.,
             text_margin: 5.,
             text_edge: 4.,
+            list_line: 1.,
+            list_margin: 1.,
         };
         let _ = h.send(Input::Resize { width: 800., height: 600., line_height, sizes });
         let f = h.frame();

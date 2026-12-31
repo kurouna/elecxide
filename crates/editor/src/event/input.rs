@@ -24,6 +24,9 @@ pub struct Sizes {
     /// 本文の左の余白と、上下の余白。
     pub text_margin: f32,
     pub text_edge: f32,
+    /// サイドバーの一覧の、1 行の高さと左の余白。
+    pub list_line: f32,
+    pub list_margin: f32,
 }
 
 #[derive(Clone, Debug)]

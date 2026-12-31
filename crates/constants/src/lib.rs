@@ -272,27 +272,27 @@ pub mod ui {
     pub const WINDOW_MIN: (f32, f32) = (300., 200.);
     /// 文字の大きさに対する行の高さ。
     pub const LINE_HEIGHT: f32 = 1.5;
-    /// 本文の標準の書体。elecxzy と同じ並び。`monospace` は OS の等幅の書体 (`field`) のこと。
+    /// 本文の標準の書体。elecxzy と同じ並び。`monospace` は OS の等幅の書体 (`mono`) のこと。
     pub const TEXT_FONTS: [&str; 7] =
         ["JetBrains Mono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic", "Consolas", "monospace"];
     /// 設定によらない書体。先にあるものを使い、無い文字は後のもので補う。OS に合うものは `platform` が選ぶ。
     pub struct Fonts {
         /// 帯 (モードラインとタブ)。
         pub bars: &'static [&'static str],
-        /// ミニバッファとエコー行。本文の書体に無い文字にも使う。
-        pub field: &'static [&'static str],
+        /// ミニバッファ、エコー行、サイドバーの一覧。本文の書体に無い文字にも使う。
+        pub mono: &'static [&'static str],
     }
     pub const WINDOWS_FONTS: Fonts = Fonts {
         bars: &["Segoe UI", "Yu Gothic UI", "Meiryo UI"],
-        field: &["Consolas", "BIZ UDGothic", "MS Gothic"],
+        mono: &["Consolas", "BIZ UDGothic", "MS Gothic"],
     };
     pub const MACOS_FONTS: Fonts = Fonts {
         bars: &[".SystemUIFont", "Helvetica Neue", "Hiragino Sans"],
-        field: &["Menlo", "Hiragino Sans"],
+        mono: &["Menlo", "Hiragino Sans"],
     };
     pub const LINUX_FONTS: Fonts = Fonts {
         bars: &[".SystemUIFont", "Noto Sans", "DejaVu Sans", "Noto Sans CJK JP"],
-        field: &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"],
+        mono: &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"],
     };
     /// 帯 (モードラインとタブ) の文字の大きさと行の高さ、帯の高さ。elecxzy と同じく、本文の書体と大きさを替えても変えない。
     pub const BAR_FONT_SIZE: f32 = 12.;
@@ -308,6 +308,10 @@ pub mod ui {
     pub const FIELD_LINE_HEIGHT: f32 = 21.;
     pub const BOTTOM_HEIGHT: f32 = 28.;
     pub const BOTTOM_MARGIN: f32 = 8.;
+    /// サイドバーの一覧の文字の大きさと行の高さと、左の余白。これも本文に引かれない。
+    pub const LIST_FONT_SIZE: f32 = 12.;
+    pub const LIST_LINE_HEIGHT: f32 = 22.;
+    pub const LIST_MARGIN: f32 = 12.;
     /// 本文の左の余白と、上下の余白。どちらも字の大きさによらない。
     pub const TEXT_MARGIN: f32 = 5.;
     pub const TEXT_EDGE: f32 = 5.;

@@ -1,11 +1,11 @@
 //! サイドバー。元: elecxzy `hooks/use*Sidebar*.test.ts`、`App.sidebar*.dom.test.ts`
 
-use editor::{BufferKind, Effect, Input, Rect, Store, WindowFrame, WindowId};
+use editor::{BufferKind, Cells, Effect, Input, Rect, Sizes, Store, WindowFrame, WindowId};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use settings::Settings;
 use style::Face;
-use testkit::{Harness, SIZES, root};
+use testkit::{Harness, SIZES, WideBands, root};
 
 /// 出ているサイドバーの題と、選ばれているか。上から、左、右の順。
 fn panels(h: &Harness) -> Vec<(String, bool)> {
@@ -105,6 +105,39 @@ fn a_pinned_panel_stays() {
     h.editor.restore(state.as_object().expect("object"));
     let _ = h.send(Input::Resize { width: 80., height: 26., line_height: 1., sizes: SIZES });
     assert_eq!(panels(&h), [("Kill Ring".into(), false), ("Registers".into(), false)], "起動したときに出る");
+}
+
+/// 一覧の行の高さは、本文の字の大きさによらない。押した所の行が選ばれる。
+#[test]
+fn a_list_keeps_its_lines_when_the_text_grows() {
+    let mut h = killed();
+    // 留めておけば、選んでも閉じない
+    h.keys("C-c y s");
+    for line_height in [10., 40.] {
+        let sizes = Sizes { list_line: 20., list_margin: 7., ..SIZES };
+        let _ = h.send(Input::Resize { width: 800., height: 400., line_height, sizes });
+        let f = h.frame();
+        let w = f.windows.iter().find(|w| w.is_list).expect("list").clone();
+        assert_eq!((w.line_height, w.gutter), (20., 7.));
+        let text = f.windows.iter().find(|w| !w.is_panel).expect("text");
+        assert_eq!((text.line_height, text.gutter), (line_height, 1.));
+        for row in [2, 1] {
+            let y = w.body.y + w.edge + row as f32 * 20. + 15.;
+            let _ = h.send(Input::Click { window: w.id, x: w.rect.x + 9., y, extend: false, clicks: 1 });
+            let now = h.frame().windows.into_iter().find(|n| n.id == w.id).expect("list");
+            assert_eq!(now.cursor.expect("cursor").row, row, "{line_height}");
+        }
+    }
+}
+
+/// 右の余白 (スクロールバーの幅) も、一覧の書体で決める。
+#[test]
+fn a_list_has_the_right_margin_of_its_own_font() {
+    let mut h = killed();
+    h.keys("C-c y");
+    let f = h.editor.frame(&WideBands(Cells { tab_width: 4 }));
+    let right = |is_list| f.windows.iter().find(|w| w.is_list == is_list).expect("pane").right;
+    assert_eq!(right(true), right(false) * 2.);
 }
 
 #[test]

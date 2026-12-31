@@ -18,7 +18,6 @@ use crate::layout::follow::Place;
 pub struct Geometry {
     pub width: f32,
     pub height: f32,
-    pub line_height: f32,
     /// タブの並びを左へずらす幅。
     pub tab_scroll: f32,
 }
@@ -240,7 +239,7 @@ impl Geometry {
     }
 
     pub fn row_y(&self, w: &WindowFrame, row: usize) -> f32 {
-        w.body.y + w.edge + (row as f32 - w.hidden) * self.line_height
+        w.body.y + w.edge + (row as f32 - w.hidden) * w.line_height
     }
 
     /// スクロールバーのつまみ。1 画面に収まるなら無い。
@@ -314,7 +313,7 @@ impl Geometry {
     }
 
     fn row_under<'f>(&self, w: &'f WindowFrame, y: f32) -> Option<&'f Row> {
-        let row = ((y - w.body.y - w.edge) / self.line_height + w.hidden).floor();
+        let row = ((y - w.body.y - w.edge) / w.line_height + w.hidden).floor();
         w.rows.get((row >= 0.).then_some(row as usize)?)
     }
 
@@ -329,7 +328,7 @@ impl Geometry {
     ) -> Option<Action> {
         let row = self.row_under(w, y).filter(|row| !row.spots.is_empty())?;
         contains(self.row_clip(w, row, margin, measure).0, x, y).then_some(())?;
-        let own = measure.in_typeface(Typeface::Text(&w.fonts));
+        let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let x = x - self.row_x(w, row);
         let found = row.spots.iter().find(|(at, _)| {
@@ -348,22 +347,22 @@ impl Geometry {
 
     /// 絵の場所。上の端は、隠れていることもある。
     pub fn picture(&self, w: &WindowFrame, picture: &PictureFrame) -> Rect {
-        let y = self.row_y(w, 0) + picture.row as f32 * self.line_height;
+        let y = self.row_y(w, 0) + picture.row as f32 * w.line_height;
         Rect { x: w.rect.x + w.gutter + picture.x, y, width: picture.width, height: picture.height }
     }
 
     /// 写すボタン。かたまりの見えている所の、右上に置く。かたまりからは、下にも左にもはみ出さない。
     pub fn copy_button(&self, w: &WindowFrame, code: &CodeFrame, measure: &dyn TextMeasure) -> Rect {
-        let own = measure.in_typeface(Typeface::Text(&w.fonts));
+        let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let strokes = w.rows.get(code.rows.start).into_iter().flat_map(|row| &row.strokes);
         let ground = strokes.map(|s| s.x + s.width).fold(0., f32::max);
         let left = w.rect.x + w.gutter;
         let right = (left + ground).min(w.body.x + w.body.width - w.right).max(left);
         let width = (measure.width(copy_label(code)) + PADDING * 2.).min(right - left);
-        let last = self.row_y(w, code.rows.end) - self.line_height;
+        let last = self.row_y(w, code.rows.end) - w.line_height;
         let y = self.row_y(w, code.rows.start).max(w.body.y).min(last);
-        Rect { x: right - width, y, width, height: self.line_height }
+        Rect { x: right - width, y, width, height: w.line_height }
     }
 
     /// カーソルのそばに出す候補の場所。下に入らなければ上に出す。
@@ -402,8 +401,8 @@ impl Geometry {
             byte,
             x: self.row_x(w, row),
             y: self.row_y(w, at),
-            height: self.line_height,
-            typeface: Typeface::Text(&w.fonts),
+            height: w.line_height,
+            typeface: w.typeface(),
             shape,
         })
     }
@@ -418,7 +417,7 @@ impl Geometry {
         margin: f32,
         measure: &dyn TextMeasure,
     ) -> (Rect, [bool; 2]) {
-        let own = measure.in_typeface(Typeface::Text(&w.fonts));
+        let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let end = w.body.x + w.body.width;
         let limit = self.tail(w, row, measure).map_or(end - w.right, |x| x - margin);
@@ -427,7 +426,7 @@ impl Geometry {
         // 折り返した段の終わりの空白は、はみ出していてよい
         let is_cut = !w.is_wrapped && {
             // タブのほかは、どの文字も行の高さより広くないので、短い段は測らずに済む
-            (row.text.contains('\t') || origin + row.text.len() as f32 * self.line_height > limit)
+            (row.text.contains('\t') || origin + row.text.len() as f32 * w.line_height > limit)
                 && origin + row.arrangement.width(&row.text, measure) > limit
         };
         let mark = measure.advance(CUT);
@@ -450,7 +449,7 @@ impl Geometry {
     /// 右の端に寄せて出す文字の左端。狭ければ、段の半分までにとどめる。
     pub fn tail(&self, w: &WindowFrame, row: &Row, measure: &dyn TextMeasure) -> Option<f32> {
         let (tail, _) = row.tail.as_ref()?;
-        let own = measure.in_typeface(Typeface::Text(&w.fonts));
+        let own = measure.in_typeface(w.typeface());
         let measure = own.as_deref().unwrap_or(measure);
         let right = w.body.x + w.body.width - w.right;
         Some((right - measure.width(tail)).max(w.body.x + w.body.width / 2.))
@@ -501,7 +500,7 @@ pub fn cut_marks(
     (text, cuts): (Rect, [bool; 2]),
     measure: &dyn TextMeasure,
 ) -> impl Iterator<Item = Range<f32>> + use<> {
-    let own = measure.in_typeface(Typeface::Text(&w.fonts));
+    let own = measure.in_typeface(w.typeface());
     let mark = own.as_deref().unwrap_or(measure).advance(CUT);
     let lefts = [text.x - mark, text.x + text.width];
     cuts.into_iter().zip(lefts).filter(|(is_cut, _)| *is_cut).map(move |(_, left)| left..left + mark)

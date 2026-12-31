@@ -67,8 +67,16 @@ impl TextMeasure for FakeHost {
 pub const WIDE_FONT: &str = "Beta Mono";
 
 /// 試験の画面の、帯の寸法。1 段と 1 桁ずつ。
-pub const SIZES: Sizes =
-    Sizes { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1., text_margin: 1., text_edge: 0. };
+pub const SIZES: Sizes = Sizes {
+    tabs: 1.,
+    mode_line: 1.,
+    bottom: 1.,
+    bottom_margin: 1.,
+    text_margin: 1.,
+    text_edge: 0.,
+    list_line: 1.,
+    list_margin: 1.,
+};
 
 struct Doubled(Cells);
 
@@ -110,7 +118,7 @@ impl Host for FakeHost {
     }
 }
 
-/// 帯とミニバッファの文字だけが倍の幅。本文の書体と取り違えていれば、場所がずれる。
+/// 本文のほか (帯、ミニバッファ、一覧) の文字だけが倍の幅。本文の書体と取り違えていれば、場所がずれる。
 pub struct WideBands(pub Cells);
 
 impl TextMeasure for WideBands {
@@ -131,7 +139,7 @@ impl TextMeasure for WideBands {
     }
 
     fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
-        let is_band = matches!(typeface, Typeface::Bars | Typeface::Field);
+        let is_band = !matches!(typeface, Typeface::Text(_));
         is_band.then(|| Rc::new(Doubled(self.0)) as Rc<dyn TextMeasure>)
     }
 }

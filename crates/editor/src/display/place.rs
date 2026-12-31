@@ -10,7 +10,7 @@ use text::Wrap;
 
 use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
-use crate::model::buffer::BufferKind;
+use crate::model::buffer::{Buffer, BufferKind};
 use crate::model::marks::blocks::{BlockRow, Blocks, Side};
 use crate::outside::host::{Measure, TextMeasure, Typeface};
 use crate::window::layout::{Rect, WindowId};
@@ -51,6 +51,12 @@ impl Editor {
         Rect { y, height: (rect.height - line).max(0.), ..rect }
     }
 
+    /// 段の高さ。
+    pub(crate) fn line_height(&self, buffer: &Buffer) -> f32 {
+        let v = self.display.viewport;
+        if buffer.is_panel_list() { v.sizes.list_line } else { v.line_height }
+    }
+
     /// 本文の上と下の余白。
     pub(crate) fn edge(&self) -> f32 {
         self.display.viewport.sizes.text_edge
@@ -71,7 +77,11 @@ impl Editor {
         let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];
         let field = self.field(measure);
-        let typeface = if place == Place::Field { Typeface::Field } else { Typeface::Text(&buffer.fonts) };
+        let typeface = match place {
+            Place::Field => Typeface::Field,
+            Place::Window(_) if buffer.is_panel_list() => Typeface::List,
+            Place::Window(_) => Typeface::Text(&buffer.fonts),
+        };
         let measure = Measure::new(measure, typeface);
         let form = buffer.form().filter(|_| place != Place::Field);
         let mut gutter = self.gutter(buffer, view, &*measure);
@@ -92,7 +102,7 @@ impl Editor {
         } else {
             (!buffer.truncate_lines.unwrap_or(!self.settings().line_wrapping)).then_some(Wrap::Char)
         };
-        let (edge, line_height) = (self.edge(), self.display.viewport.line_height);
+        let (edge, line_height) = (self.edge(), self.line_height(buffer));
         let screen = Screen {
             rows: ((body.height - edge * 2.) / line_height).max(1.),
             edge: edge / line_height,
