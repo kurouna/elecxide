@@ -31,7 +31,7 @@ mod process;
 pub use clipboard::{clipboard_version, read_clipboard, write_clipboard};
 pub use process::{
     INTERRUPT, Tree, command_line, hide_console, ignore_current_dir, is_on_path, legacy_encoding,
-    send_interrupt, shell,
+    send_interrupt, shell, typed_encoding,
 };
 
 pub use os::{

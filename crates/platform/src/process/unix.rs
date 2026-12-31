@@ -65,3 +65,7 @@ pub fn shell() -> Command {
 pub fn legacy_encoding() -> &'static str {
     "utf-8"
 }
+
+pub fn typed_encoding() -> Option<&'static str> {
+    Some("utf-8")
+}

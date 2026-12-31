@@ -55,10 +55,32 @@ fn lines_are_answered_until_the_shell_ends() {
     shell.line(if cfg!(windows) { "echo [%cd%]" } else { "echo [$PWD]" });
     shell.until(|s| s.said.contains("sub]"));
     shell.line("echo 日本語");
+    // 日本語を読めないシェルなら、読めないと言う
     shell.until(|s| s.said.contains("日本語"));
+    let is_read = live::typed("日本語", platform::typed_encoding()).is_ok();
+    assert_eq!(shell.said.contains("Not sent"), !is_read, "{}", shell.said);
     shell.line("exit");
     shell.until(|s| s.ended.is_some());
     assert_eq!(shell.ended, Some(Ok(())));
+}
+
+/// 書けない文字を `?` に代えると、`del 日本.txt` が、ほかのファイルまで消す。
+#[test]
+fn a_line_the_shell_cannot_read_is_not_sent() {
+    let end = platform::LINE_ENDING;
+    assert_eq!(live::typed("del 日本.txt", Some("windows-1252")), Err(vec!['日', '本']));
+    assert_eq!(live::typed("del 😀.txt", Some("shift_jis")), Err(vec!['😀']));
+    assert_eq!(live::typed("del é.txt", None), Err(vec!['é']), "番号の分からない文字は、別の文字になる");
+    assert_eq!(live::typed("del a?.txt", None), Ok(format!("del a?.txt{end}").into_bytes()));
+    assert_eq!(live::typed("日", Some("shift_jis")), Ok([b"\x93\xfa", end.as_bytes()].concat()));
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    std::fs::write(dir.path().join("a.txt"), "").expect("write");
+    let mut shell = Shell::start(dir.path());
+    shell.line(if cfg!(windows) { "del 😀.txt" } else { "rm 😀.txt" });
+    shell.line("exit");
+    shell.until(|s| s.ended.is_some());
+    assert!(shell.said.contains('😀'), "{}", shell.said);
 }
 
 /// 2 つの流れに書いても、書いた順に届く。

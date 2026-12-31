@@ -44,7 +44,13 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
             }
             Some(Signal::Closed) => is_open = false,
             Some(Signal::Exited(_)) => tail = Some(Tail::new()),
-            Some(Signal::Order(Order::Line(line))) => running.input.send(typed(&line)),
+            Some(Signal::Order(Order::Line(line))) => match typed(&line, platform::typed_encoding()) {
+                Ok(bytes) => running.input.send(bytes),
+                Err(bad) => {
+                    let bad = String::from_iter(bad);
+                    text.push_str(&format!("Not sent: this shell cannot read {bad}\n"));
+                }
+            },
             Some(Signal::Order(Order::Interrupt)) => {
                 if program.is_none_or(|program| running.tree.interrupt(program).is_err()) {
                     running.tree.kill();
@@ -72,13 +78,13 @@ pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(
     send(Reply::Ended(Ok(())), true);
 }
 
-/// シェルがコマンドとして読む文字コードにする。書けない文字は `?` になる。
-fn typed(line: &str) -> Vec<u8> {
-    let name = platform::legacy_encoding();
+/// シェルがコマンドとして読む文字コードにする。書けない文字があれば、その文字を返す。
+///
+/// ほかの文字で代えると、別のコマンドになる。`?` は、どのファイルにも当てはまる記号でもある。
+pub fn typed(line: &str, encoding: Option<&str>) -> Result<Vec<u8>, Vec<char>> {
     let line = line.replace('\n', platform::LINE_ENDING) + platform::LINE_ENDING;
-    codec::encode(std::iter::once(&*line), name).unwrap_or_else(|_| {
-        let one =
-            |c: char| codec::encode(std::iter::once(&*c.to_string()), name).unwrap_or_else(|_| b"?".into());
-        line.chars().flat_map(one).collect()
-    })
+    if encoding.is_none() && !line.is_ascii() {
+        return Err(line.chars().filter(|c| !c.is_ascii()).collect());
+    }
+    codec::encode(std::iter::once(&*line), encoding.unwrap_or("utf-8"))
 }

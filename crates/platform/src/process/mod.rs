@@ -33,7 +33,9 @@ pub fn is_on_path(line: &str) -> bool {
     std::env::split_paths(&folders).any(|folder| is_there(&folder.join(name)))
 }
 
-pub use os::{command_line, hide_console, ignore_current_dir, legacy_encoding, send_interrupt, shell};
+pub use os::{
+    command_line, hide_console, ignore_current_dir, legacy_encoding, send_interrupt, shell, typed_encoding,
+};
 
 /// 自分の写しをこの引数と子の番号で起こすと、`send_interrupt` だけをして終わる約束。
 pub const INTERRUPT: &str = "--interrupt";

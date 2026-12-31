@@ -128,10 +128,15 @@ pub fn shell() -> Command {
     command
 }
 
-/// 古いプログラムが、コンソールに書く文字コード。
+/// 古いプログラムが、コンソールに書く文字コード。知らないものは、よく似たもので読む。
 pub fn legacy_encoding() -> &'static str {
+    typed_encoding().unwrap_or("windows-1252")
+}
+
+/// シェルが、打った行を読む文字コード。正しく書けるものを知らなければ `None` で、ASCII だけなら渡せる。
+pub fn typed_encoding() -> Option<&'static str> {
     // SAFETY: 引数の無い問い合わせ。
-    match unsafe { GetOEMCP() } {
+    Some(match unsafe { GetOEMCP() } {
         932 => "shift_jis",
         936 => "gbk",
         949 => "euc-kr",
@@ -140,6 +145,6 @@ pub fn legacy_encoding() -> &'static str {
         874 => "windows-874",
         1258 => "windows-1258",
         65001 => "utf-8",
-        _ => "windows-1252",
-    }
+        _ => return None,
+    })
 }
