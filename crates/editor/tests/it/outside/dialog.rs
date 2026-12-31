@@ -95,6 +95,20 @@ fn closing_the_buffer_does_not_allow_another_dialog() {
     asked(&mut h);
 }
 
+/// 書き終わるまでは、まだ前の名前のバッファに見える。
+#[test]
+fn a_file_another_buffer_is_being_saved_to_is_not_written_over() {
+    let mut h = Harness::new("a|");
+    h.open("other.txt", "o|");
+    h.hold = true;
+    h.keys("C-x C-w").type_text("new.txt").keys("Enter");
+    h.open("test.txt", "a|");
+    h.keys("C-x M-w");
+    let (request, _) = asked(&mut h);
+    choose(&mut h, request, "new.txt");
+    assert!(h.message().starts_with("Not saved: new.txt is open in another buffer"), "{}", h.message());
+}
+
 /// 同じファイルのバッファが 2 つになると、後で保存したほうが、もう片方の編集を消す。
 #[test]
 fn a_file_open_in_another_buffer_is_not_written_over() {
@@ -104,7 +118,7 @@ fn a_file_open_in_another_buffer_is_not_written_over() {
     h.keys("C-x M-w");
     let (request, _) = asked(&mut h);
     choose(&mut h, request, "other.txt");
-    let told = "Not saved: other.txt is open in another buffer";
+    let told = "Not saved: other.txt is open in another buffer (save under another name, or close that one)";
     assert_eq!((h.disk("other.txt"), h.message()), ("o", told));
     h.keys("C-x C-w").keys("C-a C-k").type_text(&root().join("other.txt").to_string_lossy()).keys("Enter");
     assert_eq!((h.disk("other.txt"), h.message()), ("o", told));

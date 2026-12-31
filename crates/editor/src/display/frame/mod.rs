@@ -15,11 +15,13 @@ use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
 use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
-use crate::display::{self, Part, Rows, Shown, VisualRow};
-use crate::editor::{Editor, Place};
+use crate::display::place::Place;
+use crate::display::{self, Rows, Shown, VisualRow};
+use crate::editor::Editor;
 use crate::event::{Action, Preedit};
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::marks::blocks::Part;
 use crate::model::view::View;
 use crate::outside::host::TextMeasure;
 use crate::window::layout::{Rect, WindowId};
@@ -441,8 +443,10 @@ impl Editor {
         }
         if let Some(search) = self.mode.search() {
             // かなだけで探していることは、結果を見ても分からない
-            let trouble =
-                self.no_candidates().filter(|_| search.is_migemo).map(|why| format!("no kanji: {why}"));
+            let trouble = self
+                .no_candidates()
+                .filter(|_| search.is_migemo)
+                .map(|why| format!("no kanji: {why} (M-x mozc-restart)"));
             let error = search.error.clone().or(trouble);
             let error = error.map(|e| format!(" [{e}]")).unwrap_or_default();
             return Bottom::Echo(format!("{}{}{error}", search.label(), search.query));

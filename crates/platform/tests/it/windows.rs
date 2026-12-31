@@ -219,6 +219,23 @@ fn a_file_held_for_a_moment_is_tried_again() {
     });
     assert_eq!((removed.is_ok(), tries, held.is_none()), (true, 3, true));
 
+    // 置き換えも付け替えも、離されるまで待つ。離すのは、何度か断られた後
+    for put in [platform::replace_file, platform::rename] {
+        let new = dir.path().join("new.txt");
+        std::fs::write(&new, "new").expect("write");
+        std::fs::write(&path, "old").expect("write");
+        let held = hold().expect("open");
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(constants::files::BUSY_WAIT);
+                drop(held);
+            });
+            put(&new, &path).expect("put");
+        });
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), "new");
+    }
+    std::fs::remove_file(&path).expect("remove");
+
     // 無いものは、待っても現れない
     let mut tries = 0;
     let missing = platform::patiently(|| {

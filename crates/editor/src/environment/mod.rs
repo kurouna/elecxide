@@ -1,3 +1,7 @@
+//! 動いている間は変わらないことと、それで決まるパスの読み方。
+
+pub(crate) mod paths;
+
 use std::path::PathBuf;
 
 use text::LineEnding;

@@ -4,9 +4,10 @@ use compare::replacement;
 
 use super::{NOT_HERE, lines_of};
 use crate::command::CommandResult;
-use crate::commands::{PROTECTED, READ_ONLY};
 use crate::editor::Editor;
 use crate::model::doc::{Doc, Point};
+use crate::model::refusal::PROTECTED;
+use crate::model::refusal::READ_ONLY;
 use crate::model::undo::EditKind;
 
 impl Editor {

@@ -1,6 +1,6 @@
 use constants::display::SUMMARY_CHARS;
 use constants::editing::MAX_YANK_REPEAT;
-use text::{Direction, Pattern};
+use text::{Direction, Pattern, shorten};
 use transform::insert_rectangle;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
@@ -72,7 +72,7 @@ pub(in crate::commands) const RING: PanelSpec = PanelSpec {
 /// 長い文字を 1 行で見せる。初めの空でない行と、残りの行数。
 pub(in crate::commands) fn summary(text: &str) -> String {
     let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("(blank)").trim();
-    let shown: String = first.chars().take(SUMMARY_CHARS).collect();
+    let shown = shorten(first, SUMMARY_CHARS);
     match text.trim_end().lines().count().saturating_sub(1) {
         0 => shown,
         more => format!("{shown}  (+{more})"),

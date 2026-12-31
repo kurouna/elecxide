@@ -7,10 +7,10 @@ use transform::{reindent, shift};
 use crate::command::{CommandResult, CommandSpec, Context, Traits};
 use crate::commands::text::lines::selected_lines;
 use crate::commands::{EDITS, INTERNAL};
-use crate::input::keys::keymap::Layer;
 use crate::input::mode::{Mode, Transient};
 use crate::model::doc::{Doc, Point};
 use crate::model::language::Blocks;
+use crate::model::layer::Layer;
 use crate::model::undo::EditKind;
 
 const SHIFTS: Traits = EDITS.union(Traits::INTERNAL);

@@ -4,16 +4,16 @@
 //! 前後だけを歩く。
 
 pub(crate) mod arrange;
-pub(crate) mod blocks;
 pub(crate) mod form;
 pub(crate) mod frame;
 mod line;
 pub(crate) mod mode_line;
+pub(crate) mod place;
 mod rows;
 mod scroll;
 
 pub(crate) use line::{Inline, Piece};
-pub(crate) use rows::{Layout, Part, Rows, Screen, Shown, VisualRow};
+pub(crate) use rows::{Layout, Rows, Screen, Shown, VisualRow};
 pub(crate) use scroll::{
     clamp, is_cursor_visible, is_visible, move_rows, page, pull_cursor, reveal_cursor, reveal_lines,
     scroll_state, set_progress,

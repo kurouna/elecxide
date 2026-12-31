@@ -97,7 +97,10 @@ fn an_edit_from_outside_hides_it() {
 #[test]
 fn many_tabs_are_not_folded_in_vain() {
     let mut h = Harness::new(&format!("|{}", "\t".repeat(1_000_000)));
+    let before = h.host.measured.get();
     stopwatch::within(Duration::from_millis(20), || _ = h.keys("C-;"));
+    let measured = h.host.measured.get() - before;
+    assert!(measured < 200, "見せない段まで {measured} 回測った");
     assert!(shown(&h).is_some_and(|rows| rows.len() < 24));
 }
 

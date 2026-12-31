@@ -16,6 +16,7 @@ use editor::{Order, Reply};
 use migemo::{Segment, is_japanese};
 
 use crate::input_method::Mozc;
+use crate::input_method::mozc::check_profile;
 use crate::process::control::{Control, Notice};
 
 /// 写しを置くフォルダの名前の頭。後ろに、プロセスと順の番号が付く。
@@ -145,6 +146,8 @@ fn answer(
     control: &Control,
     send: &impl Fn(Reply, bool),
 ) -> io::Result<()> {
+    // 写すだけでも、ネットワークの上のものには触ることになる
+    check_profile(place.profile)?;
     let copy = Copy::of(place)?;
     let mut engine = match Mozc::start(place.helper, &copy.0, &|| control.is_stopped()) {
         Err(_) if control.is_stopped() => return Ok(()),

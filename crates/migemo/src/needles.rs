@@ -79,8 +79,7 @@ impl Query {
         if reading.kana.chars().count() + reading.pending.len() < MIN_KANA {
             return None;
         }
-        let key = spelled(head);
-        (key.len() <= MAX_QUERY).then_some(key)
+        Some(spelled(head))
     }
 
     /// 探す言葉。長いものから並べる。`segments` は、[`Query::key`] で引いた候補。まだなら空でよい。

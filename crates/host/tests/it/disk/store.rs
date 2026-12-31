@@ -41,7 +41,7 @@ fn files_written_by_other_tools_are_read() {
         assert_eq!(r.session.editor().settings().tab_width, 3);
         r.keys("a b C-t C-w");
         assert_eq!(r.text(), "");
-        r.session.handle_command("line-number-mode", &mut r.host);
+        r.run("line-number-mode");
         let kept: serde_json::Value = serde_json::from_str(&kept(&mut r, "config.json")).expect("json");
         assert_eq!((&kept["mine"], &kept["lineNumberMode"]), (&"日本".into(), &true.into()));
     }
@@ -52,7 +52,7 @@ fn files_written_by_other_tools_are_read() {
 fn a_config_that_cannot_be_read_is_reported_and_kept() {
     let mut r = start(&[("config.json", "{ oops")], &[]);
     says(&mut r, "config.json: invalid JSON");
-    r.session.handle_command("line-number-mode", &mut r.host);
+    r.run("line-number-mode");
     says(&mut r, "not saved");
     assert_eq!(kept(&mut r, "config.json"), "{ oops");
 

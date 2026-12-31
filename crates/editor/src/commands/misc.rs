@@ -1,12 +1,11 @@
-use constants::editing::{FONT_SIZE_MAX, FONT_SIZE_MIN};
-use constants::ui::WINDOW_TITLE;
-use settings::Setting;
+//! どの分野でもない基本のコマンド: `M-x`、取りやめ、前置引数、版、タブの移動、折り返しの切り替え。
 
-use crate::command::{Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source};
+use constants::ui::WINDOW_TITLE;
+
+use crate::command::{ArgSpec, CommandResult, CommandSpec, Context};
 use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::input::keys::argument::Argument;
-use crate::model::language::{LANGUAGES, Language};
 
 const COMMAND: &[ArgSpec] = &[ArgSpec::new(prompt::COMMAND, |_| "M-x ".into()).latin().about(|ask, name| {
     let e = ask.editor;
@@ -39,12 +38,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("next-tab", "Show the next file in the order of the tabs", TEXT, |c| tab(c, 1)),
     CommandSpec::new("previous-tab", "Show the previous file in the order of the tabs", TEXT, |c| tab(c, -1)),
-    CommandSpec::new("text-scale-increase", "Make the text larger", NONE, |c| scale(c, 1)),
-    CommandSpec::new("text-scale-decrease", "Make the text smaller", NONE, |c| scale(c, -1)),
-    CommandSpec::new("set-highlight-mode", "Set the mode of this buffer", TEXT, |c| {
-        set_mode(c, Language::all().iter().find(|l| l.name == c.arg(0)))
-    })
-    .args(&[ArgSpec::new(MODE, |_| "Mode: ".into())]),
     CommandSpec::new("toggle-truncate-lines", "Toggle wrapping of long lines in this buffer", TEXT, |c| {
         let wrapping = c.editor.settings().line_wrapping;
         let buffer = c.doc().buffer;
@@ -62,13 +55,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
 ];
 
-const MODE: Source = Source::Pick(&Picker {
-    history: "",
-    candidates: |_, typed| prompt::matching(Language::all().iter().map(|l| l.name), typed),
-    accepts: Accepts::One,
-    select: NOTHING,
-});
-
 fn tab(c: &mut Context<'_>, direction: i64) -> CommandResult {
     let steps = c.count() * direction;
     let tabs = c.editor.buffers.tabs();
@@ -77,47 +63,3 @@ fn tab(c: &mut Context<'_>, direction: i64) -> CommandResult {
     c.editor.show_buffer(next);
     Ok(())
 }
-
-fn scale(c: &mut Context<'_>, direction: i64) -> CommandResult {
-    let setting = Setting::find("fontSize").ok_or("No such setting")?;
-    let size = c.editor.settings().font_size as i64 + c.count() * direction;
-    let size = size.clamp(FONT_SIZE_MIN as i64, FONT_SIZE_MAX as i64);
-    c.editor.change_setting(setting, size.into());
-    c.echo(format!("{} set to {size}", setting.label));
-    Ok(())
-}
-
-fn set_mode(c: &mut Context<'_>, language: Option<&'static Language>) -> CommandResult {
-    let language = language.ok_or("[No match]")?;
-    c.doc().buffer.set_language(language);
-    c.echo(format!("Mode: {}", language.name));
-    Ok(())
-}
-
-const fn count_modes() -> usize {
-    let (mut n, mut i) = (0, 0);
-    while i < LANGUAGES.len() {
-        n += LANGUAGES[i].modes.len();
-        i += 1;
-    }
-    n
-}
-
-/// `python-mode` のような、モードの名前のコマンド。言語の表から作るので、言語を足せばコマンドも増える。
-pub(super) const MODES: &[CommandSpec] = &{
-    const FIRST: CommandSpec =
-        CommandSpec::new("", "Highlight and comment this buffer in that language", TEXT, |c| {
-            set_mode(c, Language::all().iter().find(|l| l.modes.contains(&c.command)))
-        });
-    let mut all = [FIRST; count_modes()];
-    let (mut n, mut i) = (0, 0);
-    while i < LANGUAGES.len() {
-        let mut j = 0;
-        while j < LANGUAGES[i].modes.len() {
-            all[n].name = LANGUAGES[i].modes[j];
-            (n, j) = (n + 1, j + 1);
-        }
-        i += 1;
-    }
-    all
-};

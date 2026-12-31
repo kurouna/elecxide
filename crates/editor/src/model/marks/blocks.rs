@@ -5,7 +5,22 @@ use std::rc::Rc;
 
 use style::Face;
 
-use super::rows::{Part, RowKey};
+/// 行の中での段の位置。書いた順が、上から下の順。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Part {
+    /// 行の前に足した段の番号。
+    Above(usize),
+    /// 本文の段が始まる、つないだ行の中の位置。
+    Text(usize),
+    /// 行の後ろに足した段の番号。
+    Below(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct RowKey {
+    pub line: usize,
+    pub part: Part,
+}
 
 /// 行のどちら側に足すか。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

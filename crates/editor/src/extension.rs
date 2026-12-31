@@ -79,7 +79,7 @@ impl Editor {
             return Err("The file is not read yet".into());
         }
         if buffer.read_only {
-            return Err(crate::commands::READ_ONLY.into());
+            return Err(crate::model::refusal::READ_ONLY.into());
         }
         let patches = buffer.log().since(seq).ok_or("The buffer has changed too much")?;
         for patch in patches {
@@ -108,6 +108,6 @@ impl Editor {
         doc.break_undo();
         doc.edit(&edits, EditKind::Paste, Point::Before);
         doc.break_undo();
-        if doc.buffer.take_refusal() { Err(crate::commands::PROTECTED.into()) } else { Ok(()) }
+        if doc.buffer.take_refusal() { Err(crate::model::refusal::PROTECTED.into()) } else { Ok(()) }
     }
 }

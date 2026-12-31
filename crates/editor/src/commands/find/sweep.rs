@@ -4,17 +4,15 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use constants::search::NEARBY;
-use text::{Pattern, Text, normalize_newlines};
+use text::{Pattern, normalize_newlines};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, counted};
 use crate::commands::find::grep::running;
 use crate::commands::{INTERNAL, TEXT};
 use crate::editor::Editor;
-use crate::event::{FileMatches, LoadedFile, OpenError};
-use crate::input::keys::keymap::Layer;
+use crate::event::{LoadedFile, OpenError};
 use crate::input::mode::Mode;
 use crate::model::buffer::{BufferId, BufferKind};
 use crate::model::doc::Point;
@@ -22,8 +20,7 @@ use crate::model::marks::Span;
 use crate::model::undo::EditKind;
 use crate::outside::files::{OpenPlan, OpenUse};
 use crate::search::replace::{Asked, QueryReplace, Template, matches_in_line};
-
-pub(crate) const LAYER: Layer = Layer("grep-query-replace");
+use crate::search::sweep::{Sweep, locate};
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(
@@ -57,52 +54,6 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     }),
 ];
-
-/// 一致のあったファイル。
-#[derive(Clone, Debug)]
-pub(crate) struct Found {
-    path: PathBuf,
-    /// 探したフォルダからのパス。
-    name: String,
-    lines: Vec<FoundLine>,
-}
-
-#[derive(Clone, Debug)]
-struct FoundLine {
-    line: usize,
-    text: String,
-    /// `text` は行の頭だけ。
-    is_cut: bool,
-}
-
-impl From<FileMatches> for Found {
-    fn from(file: FileMatches) -> Self {
-        let line = |l: crate::event::MatchedLine| FoundLine { line: l.line, text: l.text, is_cut: l.is_cut };
-        Self { path: file.path, name: file.name, lines: file.lines.into_iter().map(line).collect() }
-    }
-}
-
-/// 置き換えの途中。
-#[derive(Debug)]
-pub(crate) struct Sweep {
-    pattern: Pattern,
-    template: Template,
-    /// まだ見ていないファイル。
-    files: VecDeque<Found>,
-    /// 今のファイルと、その残りの一致。
-    file: Option<(BufferId, String)>,
-    hits: VecDeque<(Span, Asked)>,
-    /// 今のファイルを、もう画面に出した。
-    is_shown: bool,
-    /// 残りのファイルも尋ねない。
-    is_all: bool,
-    replaced: usize,
-    touched: Vec<BufferId>,
-    changed: usize,
-    read_only: usize,
-    missing: usize,
-    unreadable: usize,
-}
 
 fn plan(ask: &Ask<'_>, to: &str) -> Result<(Pattern, Template), String> {
     let query = ask.editor.features.grep.query().ok_or("No grep results to replace")?;
@@ -298,16 +249,23 @@ impl Editor {
         }
     }
 
+    /// ファイルが開くのを待っていれば、そこまでで終える。
+    pub(crate) fn stop_sweep(&mut self) {
+        if let Some(sweep) = self.features.sweep.take() {
+            self.finish_sweep(&sweep);
+        }
+    }
+
     /// 終えて、したことを知らせる。
     pub(crate) fn finish_sweep(&mut self, sweep: &Sweep) {
         let skipped = [
-            (sweep.changed, "changed"),
-            (sweep.read_only, "read-only"),
-            (sweep.unreadable, "unreadable"),
-            (sweep.missing, "missing"),
+            (sweep.changed, "changed line"),
+            (sweep.read_only, "read-only file"),
+            (sweep.unreadable, "unreadable file"),
+            (sweep.missing, "missing file"),
         ];
         let skipped = skipped.into_iter().filter(|(n, _)| *n > 0);
-        let skipped: Vec<_> = skipped.map(|(n, why)| format!("{n} {why}")).collect();
+        let skipped: Vec<_> = skipped.map(|(n, why)| counted(n, why)).collect();
         let skipped =
             if skipped.is_empty() { String::new() } else { format!(" (skipped {})", skipped.join(", ")) };
         let is_modified = |id: &&BufferId| self.buffers.get(**id).is_some_and(|b| b.is_modified());
@@ -318,30 +276,4 @@ impl Editor {
         let (replaced, files) = (counted(sweep.replaced, "occurrence"), counted(sweep.touched.len(), "file"));
         self.echo(format!("Replaced {replaced} in {files}{skipped}{unsaved}"));
     }
-}
-
-/// 並べた行の、今の場所。上に行が増えたり減ったりしていても、順を保って近くを探す。見つからない行の数も返す。
-fn locate(text: &Text, lines: &[FoundLine]) -> (Vec<Range<usize>>, usize) {
-    let mut places = Vec::new();
-    // 次に探し始める行と、ここまでのずれ
-    let (mut next, mut shift, mut lost) = (0, 0, 0);
-    for found in lines {
-        let is_same = |line: &usize| {
-            let at = text.line_range(*line);
-            let has_length =
-                if found.is_cut { at.len() > found.text.len() } else { at.len() == found.text.len() };
-            has_length && text.slice(at.start..text.floor(at.start + found.text.len())) == found.text
-        };
-        let expected = found.line.saturating_add_signed(shift);
-        let near = (0..=NEARBY).flat_map(|d| [expected.checked_sub(d), expected.checked_add(d)]).flatten();
-        let mut near = near.filter(|line| (next..text.line_count()).contains(line));
-        match near.find(is_same) {
-            Some(line) => {
-                places.push(text.line_range(line));
-                (next, shift) = (line + 1, line as isize - found.line as isize);
-            }
-            None => lost += 1,
-        }
-    }
-    (places, lost)
 }

@@ -1,6 +1,6 @@
 use crate::command::{CommandResult, CommandSpec, Context, Source, Traits};
 use crate::commands::FIELD;
-use crate::outside::paths;
+use crate::environment::paths;
 
 const PROMPT: Traits = FIELD.union(Traits::INTERNAL);
 

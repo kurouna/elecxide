@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 use constants::editing::MAX_REPEAT_BYTES;
 
 use crate::command::Prefix;
-use crate::commands;
+use crate::display::place::Place;
 use crate::display::{self, Rows};
-use crate::editor::{Editor, Place, Viewport};
+use crate::editor::{Editor, Viewport};
 use crate::event::{Handled, Input, Outcome};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::refusal;
 use crate::model::view::View;
 use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
@@ -192,7 +193,7 @@ impl Editor {
         let is_refused =
             |refused: bool, (_, buffer): (BufferId, &mut Buffer)| buffer.take_refusal() | refused;
         if self.buffers.iter_mut().fold(false, is_refused) {
-            self.fail(commands::PROTECTED.into());
+            self.fail(refusal::PROTECTED.into());
         }
     }
 

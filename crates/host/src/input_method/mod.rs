@@ -64,7 +64,7 @@ impl<E: Engine + ?Sized> Engine for Box<E> {
 }
 
 /// エンジンを起動する。時間が掛かってよく、裏のスレッドで呼ばれる。
-pub type StartEngine = Box<dyn FnOnce() -> io::Result<Box<dyn Engine + Send>> + Send>;
+pub type StartEngine = Box<dyn FnOnce(&dyn Fn() -> bool) -> io::Result<Box<dyn Engine + Send>> + Send>;
 
 /// 打鍵をどう扱うか。
 #[derive(Debug, Default)]

@@ -3,10 +3,11 @@
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Traits};
 use crate::commands::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::editor::Editor;
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::layer::Layer;
+use crate::model::listing::Spot;
 use crate::model::listing::{Item, Page, Target};
-use crate::outside::files::{OpenPlan, OpenUse, Pane, Spot};
+use crate::outside::files::{OpenPlan, OpenUse, Pane};
 
 const NO_ITEM: &str = "Nothing to visit on this line";
 

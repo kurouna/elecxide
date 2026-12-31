@@ -10,9 +10,9 @@ use git::{Change, Operation};
 use super::Origin;
 use crate::command::CommandResult;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Reply, Request};
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 /// 変わったファイル。
 #[derive(Clone, Debug, PartialEq, Eq)]

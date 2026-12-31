@@ -1,5 +1,6 @@
 //! 元: elecxzy `src/utils/migemo/{romaji,matcher}.test.ts`
 
+use constants::migemo::MAX_QUERY;
 use migemo::{Query, Segment, is_japanese};
 use proptest::prelude::*;
 
@@ -199,6 +200,14 @@ fn hiragana_is_its_own_reading() {
 fn japanese_letters() {
     assert!("きしゃ記者キシャー".chars().all(is_japanese));
     assert!(!"abc 、。１".chars().any(is_japanese));
+}
+
+/// つづりを直すと、打ったものより長くなる。長さの上限は、打った長さで数える。
+#[test]
+fn a_query_as_long_as_allowed_still_has_a_key() {
+    let typed = "onna".repeat(MAX_QUERY / 4);
+    assert_eq!(key(&typed), Some("onnna".repeat(MAX_QUERY / 4)));
+    assert_eq!(key(&format!("{typed}o")), None);
 }
 
 /// Mozc は `nn` で「ん」を決めてしまうので、な行と「や」行の前では、もう 1 つ要る。

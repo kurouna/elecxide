@@ -1,8 +1,7 @@
 //! いま何に打っているか。どれか 1 つにしかならないので、キーや文字の行き先が食い違わない。
 
-use crate::commands::SWEEP_LAYER;
-use crate::input::keys::keymap::Layer;
 use crate::input::prompt::minibuffer::Minibuffer;
+use crate::model::layer::Layer;
 use crate::search::isearch::Search;
 use crate::search::jump::Jump;
 use crate::search::replace::QueryReplace;
@@ -38,7 +37,7 @@ impl Mode {
             Self::Edit => &[Layer::GLOBAL],
             Self::Prompt(_) => &[Layer::GLOBAL, Layer::MINIBUFFER],
             Self::Search(_) => &[Layer::GLOBAL, Layer::SEARCH],
-            Self::Replace(r) if r.sweep.is_some() => &[Layer::GLOBAL, Layer::REPLACE, SWEEP_LAYER],
+            Self::Replace(r) if r.sweep.is_some() => &[Layer::GLOBAL, Layer::REPLACE, Layer::SWEEP],
             Self::Replace(_) => &[Layer::GLOBAL, Layer::REPLACE],
             Self::Jump(_) => &[Layer::JUMP],
             Self::Transient(t) => t.layers,

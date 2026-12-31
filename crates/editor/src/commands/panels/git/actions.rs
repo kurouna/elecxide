@@ -12,13 +12,14 @@ use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git::{GIT, GitItem, GitRow};
 use crate::commands::{INTERNAL, NONE, prompt};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, Reply, Request, Task};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::layer::Layer;
+use crate::model::listing::Spot;
 use crate::model::listing::{Page, Target};
-use crate::outside::files::{Pane, Spot};
+use crate::outside::files::Pane;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 pub(in crate::commands) const MESSAGE_LAYER: Layer = Layer("git-commit");
 pub(in crate::commands) const DIFF_LAYER: Layer = Layer("git-diff");

@@ -5,14 +5,16 @@ use std::ops::Range;
 use constants::shell::TICK;
 
 use crate::command::CommandResult;
-use crate::commands::{GONE, PROTECTED, READ_ONLY};
 use crate::editor::Editor;
 use crate::event::Request;
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::language::Language;
+use crate::model::layer::Layer;
 use crate::model::marks::Span;
+use crate::model::refusal::GONE;
+use crate::model::refusal::PROTECTED;
+use crate::model::refusal::READ_ONLY;
 use crate::outside::files::Pane;
 
 pub(in crate::commands) const LAYER: Layer = Layer("output");

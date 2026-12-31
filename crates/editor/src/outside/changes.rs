@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use constants::files::RECHECK;
 
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, FileState, LoadedFile, OpenError, Reply, Request, Task};
 use crate::model::buffer::{BufferId, FileStamp, Outside};
 use crate::model::revision::Revision;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 #[derive(Debug, Default)]
 pub(crate) struct Changes {

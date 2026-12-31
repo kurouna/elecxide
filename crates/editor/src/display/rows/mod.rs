@@ -13,9 +13,9 @@ use document::{Align, Form};
 use text::{Text, Wrap, wrap_breaks};
 
 use super::arrange::{Arrangement, Cell};
-use super::blocks::{BlockRow, Blocks, Side};
 use super::form::{FittedForm, FittedPicture, Stroke};
 use super::line::{Inline, Line};
+use crate::model::marks::blocks::{BlockRow, Blocks, Part, RowKey, Side};
 use crate::outside::host::Measure;
 
 /// 本文を出す場所。
@@ -45,23 +45,6 @@ pub(crate) struct Layout<'a> {
     pub form: Option<Rc<Form>>,
     /// 行の順。
     pub pictures: Vec<FittedPicture>,
-}
-
-/// 行の中での段の位置。書いた順が、上から下の順。
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Part {
-    /// 行の前に足した段の番号。
-    Above(usize),
-    /// 本文の段が始まる、つないだ行の中の位置。
-    Text(usize),
-    /// 行の後ろに足した段の番号。
-    Below(usize),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct RowKey {
-    pub line: usize,
-    pub part: Part,
 }
 
 /// 画面の 1 段。

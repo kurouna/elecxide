@@ -10,9 +10,9 @@ use crate::command::{
 use crate::commands::{INTERNAL, TEXT, prompt};
 use crate::editor::Editor;
 use crate::event::{Effect, Reply, Task};
-use crate::input::keys::keymap::Layer;
 use crate::input::prompt::completion;
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
 use crate::model::listing::{Page, Target, Thing};
 use crate::outside::jobs::Answer as Heard;
 

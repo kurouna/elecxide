@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{OpenError, Reply};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 use crate::window::layout::{Axis, Content, Layout, Weight, WindowId};
 
 const SESSION: &str = "session";

@@ -9,7 +9,7 @@ use super::control::Control;
 use super::decoder::Decoder;
 use super::pace::Pace;
 use super::{Running, Signal, Tail, enter};
-use crate::codec::{self, MAX_REPORTED};
+use crate::codec;
 
 /// 終わるまで動かす。`program` は、`Ctrl+C` を送るのに使う自分の写し。
 pub fn run(dir: &Path, program: Option<&Path>, control: &Control, send: impl Fn(Reply, bool)) {
@@ -85,11 +85,7 @@ pub fn typed(line: &str, encoding: Option<&str>) -> Result<Vec<u8>, Vec<char>> {
     let line = line.replace('\n', platform::LINE_ENDING) + platform::LINE_ENDING;
     if encoding.is_none() && !line.is_ascii() {
         let mut bad = Vec::new();
-        for c in line.chars().filter(|c| !c.is_ascii()) {
-            if bad.len() < MAX_REPORTED && !bad.contains(&c) {
-                bad.push(c);
-            }
-        }
+        let _ = line.chars().filter(|c| !c.is_ascii()).any(|c| codec::report(&mut bad, c));
         return Err(bad);
     }
     codec::encode(std::iter::once(&*line), encoding.unwrap_or("utf-8"))

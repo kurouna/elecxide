@@ -3,12 +3,11 @@
 pub(crate) mod auto_save;
 pub(crate) mod changes;
 pub(crate) mod clock;
-pub(crate) mod environment;
 pub(crate) mod files;
 pub(crate) mod host;
+pub(crate) mod incoming;
 pub(crate) mod jobs;
 pub(crate) mod lookup;
 pub(crate) mod memory;
-pub(crate) mod paths;
 pub(crate) mod projects;
 pub(crate) mod session;

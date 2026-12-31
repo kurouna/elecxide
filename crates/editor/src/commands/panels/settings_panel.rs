@@ -3,12 +3,13 @@
 use constants::display::SETTING_VALUE_CHARS;
 use settings::{SECTIONS, Setting};
 use style::Face;
+use text::shorten;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
-use crate::input::keys::keymap::Layer;
+use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Target, Thing};
 use crate::window::windows::Edge;
 
@@ -147,10 +148,7 @@ fn build(e: &mut Editor) -> Page {
 fn item(e: &Editor, page: &mut Page, setting: &'static Setting) {
     let (value, standard) = (setting.get(e.configured()), setting.standard());
     let shown = setting.show(&value);
-    let mut short: String = shown.chars().take(SETTING_VALUE_CHARS).collect();
-    if short.len() < shown.len() {
-        short.push('…');
-    }
+    let short = shorten(&shown, SETTING_VALUE_CHARS);
     let is_standard = value == standard;
     let tail =
         if is_standard { (short, Face::Comment) } else { (format!("{CHANGED}{short}"), Face::Modified) };

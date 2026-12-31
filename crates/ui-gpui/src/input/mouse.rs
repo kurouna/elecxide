@@ -6,7 +6,7 @@ use gpui::{
     ScrollDelta, ScrollEvent, TouchPhase, Window,
 };
 
-use crate::layout::geometry::{Hit, contains};
+use crate::layout::geometry::{Hit, Pointer, contains};
 use crate::view::EditorView;
 
 /// ボタンを押したまま動かしているもの。
@@ -146,27 +146,25 @@ impl EditorView {
         Some((w.id, self.geometry().code_at(w, x, y)?))
     }
 
-    /// ポインタが、押せる所にあるか。
+    /// ポインタが、押せる所にあるか。何かを引いている間は、通っても押せない。
     fn is_on_button(&self) -> bool {
         let (x, y) = self.pointer;
-        self.geometry().hit(&self.frame, &self.metrics, x, y).is_some_and(|hit| hit.is_pressable())
+        self.drag.is_none()
+            && self.geometry().hit(&self.frame, &self.metrics, x, y).is_some_and(|hit| hit.is_pressable())
     }
 
     /// ポインタの形が変わる所。後のものほど手前。
     pub(crate) fn pointers(&self) -> Vec<(Rect, CursorStyle)> {
-        let geometry = self.geometry();
-        let text = self.frame.windows.iter().filter(|w| !w.is_panel).map(|w| {
-            let body = w.body;
-            (Rect { width: (body.width - w.right).max(0.), ..body }, CursorStyle::IBeam)
-        });
-        let borders = self.frame.borders.iter().map(|b| {
-            let is_row = b.axis == Axis::Row;
-            (geometry.grip(b), if is_row { CursorStyle::ResizeLeftRight } else { CursorStyle::ResizeUpDown })
-        });
-        // 押せる所は文字の並びで決まるので、並べずに、今いる所だけを見る。動いて出入りすれば、描き直す
-        let whole = Rect { x: 0., y: 0., width: geometry.width, height: geometry.height };
-        let button = self.is_on_button().then_some((whole, CursorStyle::PointingHand));
-        text.chain(borders).chain(button).collect()
+        let style = |(rect, pointer)| {
+            let style = match pointer {
+                Pointer::Text => CursorStyle::IBeam,
+                Pointer::Row => CursorStyle::ResizeLeftRight,
+                Pointer::Column => CursorStyle::ResizeUpDown,
+                Pointer::Button => CursorStyle::PointingHand,
+            };
+            (rect, style)
+        };
+        self.geometry().pointers(&self.frame, self.is_on_button()).into_iter().map(style).collect()
     }
 
     fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {

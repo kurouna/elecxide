@@ -4,16 +4,15 @@ mod open;
 mod save;
 
 use std::collections::VecDeque;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::editor::Editor;
-use crate::event::{Effect, HostEvent, Renamed, Request};
+use crate::environment::paths;
+use crate::event::{Effect, Renamed, Request};
+use crate::event::{LoadedFile, OpenError, SaveError, SavedFile};
 use crate::model::buffer::{Buffer, BufferId, SavePoint};
+use crate::model::listing::Spot;
 use crate::model::marks::Marker;
-use crate::model::marks::highlight::Highlights;
-use crate::outside::host::Host;
-use crate::outside::paths;
 
 /// 見せるペイン。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,14 +25,6 @@ pub(crate) enum Pane {
     Beside {
         stay: bool,
     },
-}
-
-/// バッファの中の行き先。
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Spot {
-    At(Marker),
-    /// 行と、行の中のバイト。どちらも 0 から。
-    Line(usize, Range<usize>),
 }
 
 /// 読んだ内容の使い道。
@@ -160,71 +151,25 @@ impl Files {
 }
 
 impl Editor {
-    pub(crate) fn host_event(&mut self, event: HostEvent, host: &mut dyn Host) {
-        match event {
-            HostEvent::Opened(request, result) => {
-                if let Some(opening) = self.files.opening.take_if(|o| o.request == request) {
-                    self.display.reveal = true;
-                    self.opened(opening.plan, result);
-                }
-            }
-            HostEvent::Saved(request, result) => {
-                if let Some(at) = self.files.saving.iter().position(|s| s.request == request) {
-                    let saving = self.files.saving.remove(at);
-                    self.saved(saving, result);
-                }
-            }
-            HostEvent::Renamed(request, result) => {
-                if let Some(at) = self.files.renaming.iter().position(|r| r.request == request) {
-                    let renaming = self.files.renaming.remove(at);
-                    self.renamed(&renaming, result);
-                }
-            }
-            HostEvent::Highlighted { buffer, seq, language, spans } => {
-                if let Some(buffer) = self.buffers.get_mut(buffer).filter(|b| b.language.name == language) {
-                    buffer.highlights = Highlights::new(seq, spans);
-                }
-            }
-            HostEvent::Outlined { buffer, seq, symbols } => {
-                // 古い版のものなら、新しいものがこの後に届く
-                if self.buffers.get(buffer).is_some_and(|b| b.log().seq() == seq) {
-                    self.outline_found(buffer, symbols);
-                }
-            }
-            HostEvent::Edits(edits) => {
-                let request = edits.request;
-                let result = self.apply_edits(edits);
-                self.effects.push(Effect::Edited(request, result));
-            }
-            HostEvent::Reply { request, reply, done } => self.answered(request, reply, done, host),
-            HostEvent::Message(message) => self.echo(message),
-            HostEvent::Fonts(fonts) => self.env.fonts = fonts,
-            HostEvent::InputMethod(label) => self.notes.input_method = label,
-            HostEvent::Activated(is_active) => {
-                if is_active {
-                    self.touched();
-                } else {
-                    // ほかのウィンドウに移られると、ボタンを離したことが届かない
-                    self.keyboard.grab = None;
-                    self.note_session();
-                }
-            }
-            HostEvent::Touched => self.touched(),
-            HostEvent::CloseRequested => {
-                self.close_minibuffer();
-                self.finish_mode();
-                self.keyboard.cancel();
-                self.run_named("quit", Vec::new(), host);
-            }
+    pub(super) fn file_opened(&mut self, request: Request, result: Result<LoadedFile, OpenError>) {
+        if let Some(opening) = self.files.opening.take_if(|o| o.request == request) {
+            self.display.reveal = true;
+            self.opened(opening.plan, result);
         }
     }
 
-    /// 外で何かが変わったかもしれない。
-    pub(crate) fn touched(&mut self) {
-        self.doubt_changes();
-        self.projects.doubt();
-        self.features.tree.listed.doubt();
-        self.check_files();
+    pub(super) fn file_saved(&mut self, request: Request, result: Result<SavedFile, SaveError>) {
+        if let Some(at) = self.files.saving.iter().position(|s| s.request == request) {
+            let saving = self.files.saving.remove(at);
+            self.saved(saving, result);
+        }
+    }
+
+    pub(super) fn file_renamed(&mut self, request: Request, result: Result<Renamed, String>) {
+        if let Some(at) = self.files.renaming.iter().position(|r| r.request == request) {
+            let renaming = self.files.renaming.remove(at);
+            self.renamed(&renaming, result);
+        }
     }
 
     /// ファイルかフォルダの名前を変え、そこにあるファイルのバッファも付いて行かせる。
@@ -278,7 +223,7 @@ impl Editor {
                 for (id, path) in self.buffers.iter().filter_map(inside).collect::<Vec<_>>() {
                     self.set_path(id, path);
                 }
-                self.features.tree.listed.doubt();
+                self.features.tree_moved();
                 if *is_in_tree {
                     self.select_in_tree(path);
                 }

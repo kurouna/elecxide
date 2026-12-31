@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use text::{Match, Pattern, Text};
 
-use crate::commands::Sweep;
 use crate::model::marks::Span;
+use crate::search::sweep::Sweep;
 
 /// 置き換える文字。正規表現では `\1` や `\&` を一致した文字に開く。
 #[derive(Clone, Debug)]

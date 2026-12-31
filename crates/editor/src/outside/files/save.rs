@@ -6,10 +6,10 @@ use constants::files::QUESTION_PAUSE;
 
 use super::{Quitting, Renaming, Saves, Saving};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, SaveError, SaveGuard, SaveRequest, SavedFile};
 use crate::model::buffer::{BufferId, Outside};
 use crate::outside::host::Host;
-use crate::outside::paths;
 
 impl Editor {
     /// 今は保存できない訳。
@@ -32,10 +32,12 @@ impl Editor {
     pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
         self.check_savable(id)?;
         let is_renamed = self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path));
-        if is_renamed && self.buffer_visiting(&path).is_some_and(|other| other != id) {
+        if is_renamed && self.is_taken(&path, id) {
             // 同じファイルのバッファが 2 つになると、後で保存したほうが、もう片方の編集を消す
             let name = path.file_name().unwrap_or(path.as_os_str()).display();
-            return Err(format!("Not saved: {name} is open in another buffer"));
+            return Err(format!(
+                "Not saved: {name} is open in another buffer (save under another name, or close that one)"
+            ));
         }
         // 書く前の中身を読んでも、もう使えない
         self.stop_loading(id);
@@ -119,6 +121,12 @@ impl Editor {
         };
         self.files.save_failed();
         self.echo(format!("Not saved: {shown}: {reason}"));
+    }
+
+    /// ほかのバッファのファイルか。別の名前で保存している途中のものも、書けばそのバッファのファイルになる。
+    fn is_taken(&self, path: &Path, by: BufferId) -> bool {
+        let is_going = |s: &Saving| s.buffer != by && paths::same_file(&s.path, path, &self.env);
+        self.buffer_visiting(path).is_some_and(|other| other != by) || self.files.saving.iter().any(is_going)
     }
 
     /// 今のバッファを保存する先。別の名前で保存している途中なら、その新しい名前。

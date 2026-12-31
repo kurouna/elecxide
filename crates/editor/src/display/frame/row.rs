@@ -8,13 +8,13 @@ use text::{Pattern, Text};
 use transform::Rectangle;
 
 use super::Row;
-use crate::display::blocks::BlockRow;
 use crate::display::{Piece, Rows, Shown, VisualRow};
 use crate::editor::Editor;
 use crate::event::Action;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferKind};
 use crate::model::listing::Listing;
+use crate::model::marks::blocks::BlockRow;
 use crate::model::marks::line_marks::LineMarks;
 use crate::model::view::View;
 

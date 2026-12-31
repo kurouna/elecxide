@@ -6,11 +6,12 @@ use std::ops::Range;
 
 use constants::input_method::{CONTEXT_CHARS, RECONVERT_CHARS};
 
-use crate::commands::{GONE, SELF_INSERT};
+use crate::commands::SELF_INSERT;
 use crate::editor::Editor;
 use crate::event::{Effect, Preedit};
 use crate::model::buffer::BufferId;
 use crate::model::marks::Span;
+use crate::model::refusal::GONE;
 use crate::model::undo::EditKind;
 
 /// 変換し直しているもの。
@@ -99,7 +100,7 @@ impl Editor {
         let doc = self.doc();
         let range = doc.selection().ok_or("Select the text to convert again")?;
         if range.start < doc.buffer.protected_end() {
-            return Err(crate::commands::PROTECTED.into());
+            return Err(crate::model::refusal::PROTECTED.into());
         }
         let text = doc.text().slice(range.clone()).into_owned();
         if text.chars().any(char::is_control) {

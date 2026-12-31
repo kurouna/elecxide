@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use text::Change;
 
-use crate::display::blocks::{BlockRow, Blocks, Side};
 use crate::model::buffer::Buffer;
 use crate::model::marks::Marker;
+use crate::model::marks::blocks::{BlockRow, Blocks, Side};
 
 #[derive(Clone, Debug)]
 struct AddedBlock {

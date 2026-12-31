@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf, is_separator};
 
 use constants::display::SHORT_DIR_PARTS;
 
-use crate::outside::environment::Environment;
+use crate::environment::Environment;
 
 /// 打ち込んだパスを絶対パスにする。`~` は家、相対パスは `base` から。`.` と `..` は畳む。
 pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {

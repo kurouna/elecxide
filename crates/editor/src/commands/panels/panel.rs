@@ -10,16 +10,12 @@ use serde_json::{Value, json};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
-use crate::commands::agent;
-use crate::commands::lists::bookmark;
 use crate::commands::lists::listing::here;
-use crate::commands::panels::{files, git as git_panel, outline, settings_panel, undo};
-use crate::commands::text::kill;
-use crate::commands::text::register;
+use crate::commands::panels::PANELS;
 use crate::editor::Editor;
 use crate::event::{Reply, Task};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::layer::Layer;
 use crate::model::listing::{Listing, Page, Target};
 use crate::model::view::View;
 use crate::window::layout::WindowId;
@@ -33,20 +29,6 @@ const PINNED: &str = "pinnedPanels";
 
 /// 左右の幅を覚える名前。
 pub(crate) const WIDTHS: &str = "panelWidths";
-
-/// サイドバーの種類。並びは、起動したときに出す順。
-const PANELS: &[&PanelSpec] = &[
-    &files::FILES,
-    &git_panel::GIT,
-    &bookmark::BOOKMARKS,
-    &outline::OUTLINE,
-    &undo::HISTORY,
-    &settings_panel::SETTINGS,
-    &bookmark::RECENT,
-    &kill::RING,
-    &register::PANEL,
-    &agent::PANEL,
-];
 
 #[derive(Debug)]
 pub(crate) struct PanelSpec {

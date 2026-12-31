@@ -37,3 +37,12 @@ proptest! {
         }
     }
 }
+
+/// 切ったものと、ちょうど収まったものを見分けられる。
+#[test]
+fn what_is_cut_short_says_so() {
+    let cases = [("", 2, ""), ("あい", 2, "あい"), ("あいう", 2, "あい…"), ("a", 0, "…")];
+    for (s, chars, shown) in cases {
+        assert_eq!(text::shorten(s, chars), shown, "{s} {chars}");
+    }
+}

@@ -5,11 +5,11 @@ use text::LineEnding;
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, Traits};
 use crate::commands::prompt;
 use crate::commands::{LAYOUT, NONE, TEXT};
+use crate::environment::paths;
 use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
 use crate::outside::files::{OpenPlan, OpenUse, Pane, Saves};
-use crate::outside::paths;
 use crate::window::layout::Axis;
 
 const BUFFER: ArgSpec = ArgSpec::new(prompt::BUFFER, |ask| {

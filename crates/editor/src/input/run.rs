@@ -5,6 +5,7 @@ use crate::commands;
 use crate::editor::Editor;
 use crate::input::dispatch::Step;
 use crate::model::listing::Target;
+use crate::model::refusal;
 use crate::outside::host::Host;
 
 impl Editor {
@@ -79,7 +80,7 @@ impl Editor {
         let doc = self.doc();
         let edits = if prefix.is_some() { Traits::EDITS | Traits::PREFIX_EDITS } else { Traits::EDITS };
         if spec.traits.intersects(edits) && doc.buffer.read_only {
-            return Err(commands::READ_ONLY.into());
+            return Err(refusal::READ_ONLY.into());
         }
         if spec.traits.contains(Traits::REGION) && doc.region().is_none_or(|r| r.is_empty()) {
             return Err(commands::NO_REGION.into());
@@ -118,7 +119,7 @@ impl Editor {
             self.keyboard.last_command = Some(spec);
             self.suggest_after(spec);
         }
-        if self.doc().buffer.take_refusal() { Err(commands::PROTECTED.into()) } else { result }
+        if self.doc().buffer.take_refusal() { Err(refusal::PROTECTED.into()) } else { result }
     }
 
     /// 失敗を知らせる。マクロの途中なら残りをやめる。

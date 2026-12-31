@@ -1,6 +1,8 @@
 //! 変換エンジンの起動、切り替え、入れ替え。編集器には触らず、してほしいことを `Said` で返す。
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
@@ -22,6 +24,8 @@ enum State {
     Off,
     Starting {
         started: Receiver<io::Result<AnyEngine>>,
+        /// 立てると、応えるのを待たずにやめる。
+        stop: Arc<AtomicBool>,
         /// 起動の前に入れようとした。起動を終えたら、すぐに入れる。
         is_wanted: bool,
         /// 使う人が起動し直した。終わりを待っているので、知らせる。
@@ -72,7 +76,7 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
     }
     let helper = settings.mozc_helper_or(paths.mozc.as_deref()).ok_or("Set mozc-helper-path to use Mozc")?;
     let profile = settings.mozc_profile_in(&paths.config);
-    Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile, &|| false)?)))))
+    Ok(Some(Box::new(move |is_stopped| Ok(Box::new(Mozc::start(&helper, &profile, is_stopped)?)))))
 }
 
 impl Conversion {
@@ -166,7 +170,7 @@ impl Conversion {
 
     /// 起動を終えたエンジンを受け取る。まだなら `None`。
     pub fn receive(&mut self) -> Option<Said> {
-        let State::Starting { started, is_wanted, is_restart } = &mut self.state else { return None };
+        let State::Starting { started, is_wanted, is_restart, .. } = &mut self.state else { return None };
         let started = match started.try_recv() {
             Ok(started) => started,
             Err(TryRecvError::Empty) => return None,
@@ -211,7 +215,7 @@ impl Conversion {
             }
             _ if said.message.is_none() => {
                 said.message =
-                    Some("No input method of its own is in use (set-japanese-input-method)".into());
+                    Some("Ready to look up kanji again; typing uses the system input method".into());
             }
             _ => {}
         }
@@ -261,7 +265,10 @@ impl Conversion {
             State::Ready(old) => self.leaving = Some(self.in_turn(move || drop(old))),
             // 起動を終えたばかりのエンジンが、口の中に居るかもしれない。口を閉じると、閉じたスレッドで消える。
             // まだ使っていないので、書き終えるのを待つ学習は無い
-            State::Starting { started, .. } => _ = self.in_turn(move || drop(started)),
+            State::Starting { started, stop, .. } => {
+                stop.store(true, Relaxed);
+                let _ = self.in_turn(move || drop(started));
+            }
             State::Off => {}
         }
     }
@@ -274,12 +281,14 @@ impl Conversion {
             Ok(Some(start)) => {
                 let (sender, started) = channel();
                 let wake = self.wake.clone();
+                let stop = Arc::new(AtomicBool::new(false));
+                let is_stopped = stop.clone();
                 let _ = self.in_turn(move || {
-                    if sender.send(start()).is_ok() {
+                    if sender.send(start(&|| is_stopped.load(Relaxed))).is_ok() {
                         wake();
                     }
                 });
-                self.state = State::Starting { started, is_wanted: false, is_restart: false };
+                self.state = State::Starting { started, stop, is_wanted: false, is_restart: false };
                 Said::default()
             }
             Ok(None) => Said::default(),

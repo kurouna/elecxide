@@ -69,7 +69,7 @@ spike/                  使い捨ての計測 (ワークスペースの外で、
 docs/  .github/workflows/
 ```
 
-依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
+依存の向き。`constants` と、`style`・`text` への依存の一部は省いた。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
 app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
@@ -84,18 +84,22 @@ calc → constants    { lexicon, migemo } → text
 
 | フォルダ | 役割 |
 |:---|:---|
-| `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、一覧 (`Listing`)。`marks/` (本文を追う位置と、それに付くもの: `Marker`、色の範囲、行の印、足した段) |
+| `editor/environment/` | 動いている間は変わらないことと、パスの読み方 |
+| `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、一覧 (`Listing`)、キーの層の名前、書き換えを断る言葉。`marks/` (本文を追う位置と、それに付くもの: `Marker`、色の範囲、行の印、足した段とその位置) |
 | `editor/event/` | 入るものと出るもの: 入力、頼みごと、裏の仕事、返事と、その中身 |
 | `editor/input/` | 入力を振り分ける流れ、モード、文字、マウス。`keys/` (打鍵、割り当て、前置引数、マクロ)、`prompt/` (ミニバッファと補完) |
 | `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`、`japanese/` (日本語入力と Mozc の辞書)。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
-| `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
-| `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
+| `editor/search/` | 増分検索、置換、ファイルをまたぐ置換、ラベルでの移動の計算と途中の状態 |
+| `editor/display/` | 段、差し込み、スクロール、本文を見せる所の場所 (`place.rs`)、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
-| `editor/outside/` | 外の世界との受け渡し: 開く・保存、裏の仕事、覚えておくこと、`Host` |
+| `editor/outside/` | 外の世界との受け渡し: 届いた知らせの振り分け (`incoming.rs`)、開く・保存、裏の仕事、覚えておくこと、`Host` |
 | `text/` のクレート | `store/` (本文の持ち方と、版の間の変わり方)、`letters/` (文字と語と文の切れ目、幅、種類)、検索、折り返し |
 | `ui-gpui/layout/` | 置き場所と動きの計算。gpui に触らず、画面なしで試験する |
 | `ui-gpui/draw/` | `Frame` を描く |
 | `ui-gpui/input/` | キー、マウス、IME を `Input` に直す |
+
+`editor/src` の中にも向きがある。`environment` → `model` → `window` → `search` が土台で (後のものが前のものを使う)、画面も入力も機能も知らない。
+`display` と `outside` は `commands` を知らない。正しい一覧は同じファイルの `FOLDERS` で、試験が見張る。
 
 - `text` / `editor` は **OS・ファイル・スレッド・時計・UI を知らない**。gpui に依存するのは `ui-gpui` と `app` だけ、`unsafe` は `platform` だけ。
   これは `crates/testkit/tests` で検査する。
@@ -219,7 +223,7 @@ CommandSpec { name: "goto-line", doc: "…", traits: MOTION, args: &[ArgSpec { s
 - **候補の出どころも宣言する。** `Picker` は「候補を作る関数・何を受け付けるか・最初に選ぶもの」の組で、`M-x` もバッファの選択も
   consult-line も同じ仕組みに載る。`preview` を付ければ選んでいる候補を本文で見せ、`prepare` を付ければ候補を裏で集める。
 - **機能の状態は、その機能のファイルだけが持つ。** `Editor.features: Features` は機能ごとの構造体を並べただけのもの。各構造体の
-  フィールドは非公開なので、ほかの機能は触れない。(型で引く棚は、取り出すと `Editor` 全体を借りるのでやめた)
+  フィールドは非公開で、外からは口になる関数 (`Features::tree_moved`、`Editor::stop_sweep` など) を呼ぶ。(型で引く棚は、取り出すと `Editor` 全体を借りるのでやめた)
 - `execute(名前, 引数)` は引数を尋ねたときと同じに確かめ、どう終わったか (`Outcome`: 終えた、尋ねている、待っている、失敗) を返す。
 - **何について頼んだかは、始めた時に決める。** 一覧で選んでいた行き先は `Context.subject` と `Ask.subject` に入り、問いの間も持ち運ぶ。
   確定した後に「今の行」を読み直さない。答えるまでの間に、一覧は変わりうる。

@@ -6,8 +6,8 @@ use text::display_width;
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::lists::listing::LISTS;
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferKind};
+use crate::model::layer::Layer;
 use crate::model::listing::{Page, Target};
 
 pub(in crate::commands) const LAYER: Layer = Layer("buffer-menu");

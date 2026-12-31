@@ -7,17 +7,17 @@ use style::Face;
 use text::{Pattern, Text};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, counted};
-use crate::commands::find::sweep::Found;
 use crate::commands::lists::listing::{LISTS, step_to_item};
 use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
+use crate::model::listing::Spot;
 use crate::model::listing::{Page, Target};
-use crate::outside::files::Spot;
-use crate::outside::paths;
+use crate::search::sweep::Found;
 
 const TITLE: &str = "*grep*";
 const NAMES: &str = "grep-files";

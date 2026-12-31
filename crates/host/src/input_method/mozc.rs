@@ -15,17 +15,20 @@ use super::sexp::{Framer, Sexp};
 use super::{Engine, Reply};
 
 /// Mozc のフォルダとして使ってよいか。
-///
-/// 相対パスだと、たまたま今いるフォルダに作られる。ネットワークの上のものは、触るだけで、相手に認証情報が送られる。
 pub(crate) fn check_profile(profile: &Path) -> io::Result<()> {
-    let wrong = if !profile.is_absolute() {
-        "the Mozc profile folder must be absolute"
-    } else if editor::is_network(profile) {
-        "the Mozc profile folder must be on this computer"
+    check_place(profile, "the Mozc profile folder")
+}
+
+/// 相対パスだと、たまたま今いるフォルダのものになる。ネットワークの上のものは、触るだけで、相手に認証情報が送られる。
+fn check_place(path: &Path, what: &str) -> io::Result<()> {
+    let wrong = if !path.is_absolute() {
+        "must be absolute"
+    } else if editor::is_network(path) {
+        "must be on this computer"
     } else {
         return Ok(());
     };
-    Err(io::Error::new(ErrorKind::InvalidInput, wrong))
+    Err(io::Error::new(ErrorKind::InvalidInput, format!("{what} {wrong}")))
 }
 
 #[derive(Debug)]
@@ -45,6 +48,7 @@ impl Mozc {
     ///
     /// 起動には何秒も掛かることがある。`is_stopped` になれば、待たずにやめる。
     pub fn start(helper: &Path, profile: &Path, is_stopped: &dyn Fn() -> bool) -> io::Result<Self> {
+        check_place(helper, "the Mozc helper")?;
         check_profile(profile)?;
         std::fs::create_dir_all(profile)?;
         let mut command = Command::new(helper);
@@ -70,39 +74,45 @@ impl Mozc {
         let stdin = child.stdin.take();
         let mut mozc =
             Self { child, stdin, replies, session: String::new(), last_id: 0, commands: Vec::new() };
-        let greeting = mozc.greeting(is_stopped)?;
+        let greeting = mozc.receive(STARTUP_TIMEOUT, is_stopped)?;
         mozc.commands = greeting.get("send-command").map(Sexp::atoms).unwrap_or_default();
-        mozc.create_session(STARTUP_TIMEOUT)?;
+        mozc.create_session(STARTUP_TIMEOUT, is_stopped)?;
         Ok(mozc)
     }
 
-    fn greeting(&mut self, is_stopped: &dyn Fn() -> bool) -> io::Result<Sexp> {
-        let deadline = Instant::now() + STARTUP_TIMEOUT;
+    /// `limit` まで待つ。止められたら、すぐにやめる。
+    fn receive(&mut self, limit: Duration, is_stopped: &dyn Fn() -> bool) -> io::Result<Sexp> {
+        let deadline = Instant::now() + limit;
         loop {
-            match self.receive(EXIT_POLL) {
-                Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() < deadline => {
-                    if is_stopped() {
-                        return Err(ErrorKind::Interrupted.into());
-                    }
+            match self.replies.recv_timeout(EXIT_POLL) {
+                Ok(reply) => return Ok(reply),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(io::Error::new(ErrorKind::BrokenPipe, "Mozc has stopped"));
                 }
-                greeting => return greeting,
+                Err(RecvTimeoutError::Timeout) if is_stopped() => return Err(ErrorKind::Interrupted.into()),
+                Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
+                    return Err(io::Error::new(ErrorKind::TimedOut, "Mozc did not answer"));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
             }
         }
     }
 
-    fn receive(&mut self, limit: Duration) -> io::Result<Sexp> {
-        self.replies.recv_timeout(limit).map_err(|e| match e {
-            RecvTimeoutError::Timeout => io::Error::new(ErrorKind::TimedOut, "Mozc did not answer"),
-            RecvTimeoutError::Disconnected => io::Error::new(ErrorKind::BrokenPipe, "Mozc has stopped"),
-        })
+    fn ask(&mut self, request: &str) -> io::Result<Sexp> {
+        self.ask_within(request, KEY_TIMEOUT, &|| false)
     }
 
-    fn ask(&mut self, request: &str, limit: Duration) -> io::Result<Sexp> {
+    fn ask_within(
+        &mut self,
+        request: &str,
+        limit: Duration,
+        is_stopped: &dyn Fn() -> bool,
+    ) -> io::Result<Sexp> {
         self.last_id += 1;
         let stdin = self.stdin.as_mut().ok_or(ErrorKind::BrokenPipe)?;
         writeln!(stdin, "({} {request})", self.last_id)?;
         stdin.flush()?;
-        let reply = self.receive(limit)?;
+        let reply = self.receive(limit, is_stopped)?;
         match reply.number("emacs-event-id") {
             Some(id) if id == self.last_id as usize => Ok(reply),
             _ => Err(io::Error::new(ErrorKind::InvalidData, "unexpected answer from Mozc")),
@@ -111,8 +121,8 @@ impl Mozc {
 }
 
 impl Mozc {
-    fn create_session(&mut self, limit: Duration) -> io::Result<()> {
-        let created = self.ask("CreateSession", limit)?;
+    fn create_session(&mut self, limit: Duration, is_stopped: &dyn Fn() -> bool) -> io::Result<()> {
+        let created = self.ask_within("CreateSession", limit, is_stopped)?;
         self.session = created.text("emacs-session-id").to_owned();
         if self.session.is_empty() {
             return Err(io::Error::new(ErrorKind::InvalidData, "Mozc did not create a session"));
@@ -122,12 +132,12 @@ impl Mozc {
 
     /// セッションを捨てて作り直す。変換の途中の文字は、確定させずに消える。
     fn renew(&mut self) -> io::Result<()> {
-        self.ask(&format!("DeleteSession {}", self.session), KEY_TIMEOUT)?;
-        self.create_session(KEY_TIMEOUT)
+        self.ask(&format!("DeleteSession {}", self.session))?;
+        self.create_session(KEY_TIMEOUT, &|| false)
     }
 
     fn press(&mut self, key: &str) -> io::Result<Sexp> {
-        self.ask(&format!("SendKey {} {key}", self.session), KEY_TIMEOUT)
+        self.ask(&format!("SendKey {} {key}", self.session))
     }
 
     /// 挙げられていなければ、送らずに `None`。
@@ -136,7 +146,7 @@ impl Mozc {
             return Ok(None);
         }
         let request = format!("SendCommand {} {name}{argument}", self.session);
-        self.ask(&request, KEY_TIMEOUT).map(Some)
+        self.ask(&request).map(Some)
     }
 }
 
@@ -229,11 +239,13 @@ fn to_reply(output: &Sexp) -> Reply {
 impl Drop for Mozc {
     /// セッションを閉じると学習が保存される。書き終えて終わるのを待ち、終わらなければ止める。
     fn drop(&mut self) {
+        // 話を始める前なら、書き終える学習も無い
+        let limit = if self.session.is_empty() { Duration::ZERO } else { EXIT_TIMEOUT };
         if !self.session.is_empty() {
-            let _ = self.ask(&format!("DeleteSession {}", self.session), KEY_TIMEOUT);
+            let _ = self.ask(&format!("DeleteSession {}", self.session));
         }
         self.stdin = None;
-        let deadline = Instant::now() + EXIT_TIMEOUT;
+        let deadline = Instant::now() + limit;
         while Instant::now() < deadline {
             if !matches!(self.child.try_wait(), Ok(None)) {
                 return;

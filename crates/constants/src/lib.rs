@@ -344,6 +344,8 @@ pub mod files {
     /// ほかのプログラムが一瞬つかんでいるファイルを、試し直す回数と間隔。
     pub const BUSY_TRIES: usize = 6;
     pub const BUSY_WAIT: Duration = Duration::from_millis(20);
+    /// 保存や実行ができないとき、書けない文字を知らせる数。
+    pub const MAX_REPORTED: usize = 5;
     /// 見張っているフォルダがこれだけ静かになったら、変わったと伝える。
     pub const WATCH_QUIET: Duration = Duration::from_millis(100);
     /// 読み直した後に、読む間の変更が無かったかを見るまでの時間。書かれ続けるファイルを読み続けないようにする。

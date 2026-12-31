@@ -9,7 +9,7 @@ use editor::{
 use proptest::prelude::*;
 use settings::Settings;
 use testkit::{Harness, WIDE_FONT};
-use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
 
 const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
 const CELLS: Cells = Cells { tab_width: 4 };
@@ -241,9 +241,29 @@ fn pressing_a_cut_mark_shows_the_whole_line() {
     w.rows[1].text = "a".repeat(200);
     w.rows[1].scroll_x = 20.;
     assert_eq!(G.hit(&f, &CELLS, 85.5, 2.), press(3));
-    assert!(press(3).is_some_and(|hit| hit.is_pressable()));
     assert_eq!(G.hit(&f, &CELLS, 84., 2.), Some(Hit::Text(WindowId(7))), "印の手前は本文");
     assert_eq!([G.hit(&f, &CELLS, 6.5, 7.), G.hit(&f, &CELLS, 86.5, 7.)], [press(4), press(4)]);
+}
+
+/// 押せる所では手の形にし、本文と境目では、その形にする。
+#[test]
+fn the_pointer_tells_what_can_be_pressed() {
+    let press = Hit::Press { window: WindowId(7), action: Action::Expand(0) };
+    for hit in [press, Hit::Tab(BufferId(1)), Hit::CloseTab(BufferId(1))] {
+        assert!(hit.is_pressable(), "{hit:?}");
+    }
+    for hit in [Hit::Text(WindowId(7)), Hit::Thumb { window: WindowId(7), grab: 0. }] {
+        assert!(!hit.is_pressable(), "{hit:?}");
+    }
+    let mut f = frame(None);
+    let rect = Rect { x: 98., y: 0., width: 1., height: 100. };
+    let border = |axis| Border { id: BorderId::Dock(Edge::Left), axis, rect };
+    f.borders = vec![border(Axis::Row), border(Axis::Column)];
+    let shapes = |f: &Frame, on| G.pointers(f, on).into_iter().map(|(_, p)| p).collect::<Vec<_>>();
+    assert_eq!(shapes(&f, false), [Pointer::Text, Pointer::Row, Pointer::Column]);
+    assert_eq!(shapes(&f, true).last(), Some(&Pointer::Button), "いちばん手前");
+    f.windows[0].is_panel = true;
+    assert_eq!(shapes(&f, false), [Pointer::Row, Pointer::Column], "一覧には打てない");
 }
 
 /// 折り返さない段は、右の余白の手前で、文字の途中でない所で切り、続きがある印を置く。

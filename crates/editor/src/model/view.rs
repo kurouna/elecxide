@@ -4,9 +4,9 @@ use constants::editing::MARK_RING_MAX;
 use text::{Bias, Patch, Text};
 use transform::Rectangle;
 
-use crate::display::Part;
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::marks::added::Added;
+use crate::model::marks::blocks::Part;
 use crate::model::marks::line_marks::LineMarks;
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。

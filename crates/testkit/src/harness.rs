@@ -56,11 +56,16 @@ impl Default for Harness {
 
 impl Harness {
     pub fn with_settings(settings: Settings) -> Self {
+        Self::with_mozc(settings, None)
+    }
+
+    /// Mozc の helper を同梱している OS で始める。
+    pub fn with_mozc(settings: Settings, mozc: Option<PathBuf>) -> Self {
         let env = Environment {
             home: root().join("home"),
             current_dir: root(),
             config_dir: root().join("config"),
-            mozc: None,
+            mozc,
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
             fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],

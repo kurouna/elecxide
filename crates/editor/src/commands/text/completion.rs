@@ -6,8 +6,8 @@ use text::Text;
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::EDITS;
 use crate::editor::Editor;
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
 use crate::model::marks::Span;
 
 /// 続きが見えている間のキー。

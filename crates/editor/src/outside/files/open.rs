@@ -4,16 +4,18 @@ use std::path::{Path, PathBuf};
 
 use text::LineEnding;
 
-use super::{OpenPlan, OpenUse, Opening, Pane, Spot};
-use crate::commands::{GONE, READ_ONLY};
+use super::{OpenPlan, OpenUse, Opening, Pane};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, LoadedFile, OpenError, Reply, Task};
 use crate::input::dispatch::Step;
 use crate::model::buffer::{BufferId, Outside};
+use crate::model::listing::Spot;
+use crate::model::refusal::GONE;
+use crate::model::refusal::READ_ONLY;
 use crate::model::revision::Revision;
 use crate::model::undo::EditKind;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 use crate::window::layout::{Axis, WindowId};
 
 impl Editor {
@@ -85,9 +87,7 @@ impl Editor {
         self.drop_steps();
         self.keyboard.cancel();
         self.echo("Quit");
-        if let Some(sweep) = self.features.sweep.take() {
-            self.finish_sweep(&sweep);
-        }
+        self.stop_sweep();
     }
 
     pub(crate) fn visit(&mut self, id: BufferId, pane: Pane, spot: Option<&Spot>) {

@@ -63,6 +63,15 @@ impl Running {
         }
     }
 
+    /// 使う人と同じに、名前を打って実行する。
+    pub fn run(&mut self, command: &str) {
+        self.keys("M-x");
+        for c in command.chars() {
+            let _ = self.session.handle(Input::Text(c.into()), &mut self.host);
+        }
+        self.keys("Enter");
+    }
+
     pub fn keys(&mut self, keys: &str) {
         for chord in Chord::parse_sequence(keys).expect("keys") {
             if self.session.handle(Input::Key(chord), &mut self.host) == Handled::No
@@ -159,7 +168,7 @@ fn labels_come_up_after_a_pause() {
 fn a_changed_setting_is_written_back() {
     let mut r = start(&[("config.json", r#"{"mine": 1, "tabWidth": 2, "showParenMode": true}"#)], &[]);
     assert_eq!(r.session.editor().settings().tab_width, 2);
-    r.session.handle_command("line-number-mode", &mut r.host);
+    r.run("line-number-mode");
     let path = r.dir.path().join("config.json");
     let expected =
         "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"lineNumberMode\": true\n}\n";
@@ -219,12 +228,34 @@ fn with_slow_engine() -> (Running, Sender<()>) {
 
 fn slow_engine() -> (ChooseEngine, Sender<()>) {
     let (go, gate) = channel::<()>();
-    let start: StartEngine = Box::new(move || {
+    let start: StartEngine = Box::new(move |_| {
         gate.recv().map_err(io::Error::other)?;
         Ok(Box::new(Shout))
     });
     let mut start = Some(start);
     (Box::new(move |_, _| Ok(start.take())), go)
+}
+
+/// 応えないエンジンを待ったままだと、設定を直しても、終えようとしても、何秒も待たせる。
+#[test]
+fn an_engine_that_never_starts_is_given_up_when_another_is_chosen() {
+    let (told, stopped) = channel();
+    let mut starts = 0;
+    let choose: ChooseEngine = Box::new(move |_, _| {
+        starts += 1;
+        let (told, is_first) = (told.clone(), starts == 1);
+        Ok(Some(Box::new(move |is_stopped| {
+            while is_first && !is_stopped() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            told.send(is_first).map_err(io::Error::other)?;
+            Ok(Box::new(Shout) as Box<dyn Engine + Send>)
+        })))
+    });
+    let mut r = start_with(&[], &[], choose);
+    r.run("mozc-restart");
+    assert_eq!(stopped.recv_timeout(crate::LIMIT), Ok(true), "やめない");
+    r.until("起動し直し", |s| s.editor().message() == Some("Input method restarted"));
 }
 
 #[test]
@@ -297,7 +328,7 @@ fn the_engine_follows_the_settings() {
     let (sender, log) = channel();
     let choose: ChooseEngine = Box::new(move |settings, _| {
         let sender = sender.clone();
-        let start: StartEngine = Box::new(move || {
+        let start: StartEngine = Box::new(move |_| {
             let _ = sender.send("始まった");
             Ok(Box::new(Farewell(sender)))
         });
@@ -315,7 +346,7 @@ fn the_engine_follows_the_settings() {
     r.keys("C-\\");
     r.until("起動", |s| s.is_composer_on());
 
-    r.session.handle_command("line-number-mode", &mut r.host);
+    r.run("line-number-mode");
     assert!(r.session.is_composer_on(), "ほかの設定では入れ替えない");
     r.keys("M-x s e t - m o z c - p r o f i l e - d i r Enter");
     assert!(log.try_recv().is_err());
@@ -363,7 +394,7 @@ fn a_stuck_engine_is_put_away_in_the_background_and_restarted() {
     let choose: ChooseEngine = Box::new(move |_, _| {
         starts += 1;
         let (log, gate, is_first) = (sender.clone(), gate.clone(), starts == 1);
-        Ok(Some(Box::new(move || {
+        Ok(Some(Box::new(move |_| {
             let _ = log.send(("始まった", std::thread::current().id()));
             Ok(if is_first {
                 Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>
@@ -384,7 +415,7 @@ fn a_stuck_engine_is_put_away_in_the_background_and_restarted() {
     assert_ne!(thread, std::thread::current().id(), "画面のスレッドで待たない");
     assert_eq!(r.text(), "a", "打った文字は残る");
 
-    r.session.handle_command("mozc-restart", &mut r.host);
+    r.run("mozc-restart");
     r.keys("b");
     assert_eq!(r.text(), "ab");
     std::thread::sleep(Duration::from_millis(20));
@@ -396,7 +427,7 @@ fn a_stuck_engine_is_put_away_in_the_background_and_restarted() {
     assert_eq!(r.text(), "abC");
 
     // 入れたまま起動し直せば、続きもそのまま打てる
-    r.session.handle_command("mozc-restart", &mut r.host);
+    r.run("mozc-restart");
     r.keys("d");
     r.until("起動し直し", Session::is_composer_on);
     assert_eq!(r.text(), "abCD");
@@ -405,8 +436,9 @@ fn a_stuck_engine_is_put_away_in_the_background_and_restarted() {
 #[test]
 fn restarting_what_is_not_used_says_so() {
     let mut r = start(&[], &[]);
-    r.session.handle_command("mozc-restart", &mut r.host);
-    assert!(r.session.editor().message().is_some_and(|m| m.contains("set-japanese-input-method")));
+    r.run("mozc-restart");
+    let said = "Ready to look up kanji again; typing uses the system input method";
+    assert_eq!(r.session.editor().message(), Some(said));
     assert!(r.session.take_requests().is_empty());
 }
 
@@ -425,6 +457,25 @@ fn mozc_without_its_helper_is_explained_when_it_is_chosen() {
     );
     r.keys("C-\\");
     assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
+}
+
+/// 何も設定しなくても、同梱の Mozc で、ローマ字から漢字を探せる。
+#[test]
+fn kanji_is_found_with_the_bundled_helper_alone() {
+    let Some(mozc) = crate::mozc_helper() else { return };
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("a.txt"), "x 記者").expect("write");
+    let root = dir.path().to_owned();
+    let paths =
+        Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: Some(mozc) };
+    let (sender, woken) = channel();
+    let wake = Arc::new(move || _ = sender.send(()));
+    let session = Session::with_engine(&paths, vec!["a.txt".into()], wake, Box::new(host::engine_of));
+    let mut r = Running { session, host: FakeHost::default(), woken, dir };
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.keys("C-s k i s h a");
+    r.until("候補", |s| s.editor().view().cursor() == "x 記者".len());
+    r.end();
 }
 
 /// 変換エンジンを使っている間も、終了の確認に答えられ、すぐに終われる。
@@ -453,7 +504,7 @@ fn an_engine_that_does_not_leave_is_waited_for_again() {
     let screen = std::thread::current().id();
     let choose: ChooseEngine = Box::new(move |_, _| {
         let (log, gate) = (sender.clone(), gate.clone());
-        Ok(Some(Box::new(move || Ok(Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>))))
+        Ok(Some(Box::new(move |_| Ok(Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>))))
     });
     let mut r = start_with(&[], &[], choose);
     r.keys("C-\\");
@@ -504,7 +555,7 @@ fn an_engine_that_was_never_received_leaves_in_the_background() {
     let choose: ChooseEngine = Box::new(move |_, _| {
         starts += 1;
         let (log, gate, is_first) = (sender.clone(), gate.clone(), starts == 1);
-        Ok(Some(Box::new(move || {
+        Ok(Some(Box::new(move |_| {
             Ok(if is_first {
                 Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>
             } else {
@@ -514,7 +565,7 @@ fn an_engine_that_was_never_received_leaves_in_the_background() {
     });
     let mut r = start_with(&[], &[], choose);
     r.woken.recv_timeout(crate::LIMIT).expect("起動の知らせ");
-    r.session.handle_command("mozc-restart", &mut r.host);
+    r.run("mozc-restart");
     let (what, thread) = log.recv_timeout(crate::LIMIT).expect("消え始め");
     assert_eq!(what, "消え始めた");
     assert_ne!(thread, screen, "画面を止める");
@@ -526,7 +577,7 @@ fn an_engine_that_was_never_received_leaves_in_the_background() {
 #[test]
 fn shutting_down_waits_for_the_children_to_end() {
     let mut r = start(&[], &[]);
-    r.session.handle_command("shell", &mut r.host);
+    r.run("shell");
     r.until("シェルの始まり", |s| s.editor().buffer().text().len() > 1);
     let line = if cfg!(windows) { "ping -n 300 127.0.0.1" } else { "sleep 300" };
     line.chars().for_each(|c| _ = r.session.handle(Input::Text(c.into()), &mut r.host));
@@ -608,7 +659,7 @@ fn nothing_overtakes_the_keys_held_for_the_engine() {
     let tab = Input::Press { window: None, action: Action::Show(a) };
     let _ = r.session.handle(tab, &mut r.host);
     r.keys("z");
-    r.session.handle_command("newline", &mut r.host);
+    r.run("newline");
     go.send(()).expect("engine");
     r.until("起動", Session::is_composer_on);
     assert_eq!((content(&r.session, "b.txt"), content(&r.session, "a.txt")), ("XY".into(), "Z\n".into()));
@@ -758,7 +809,7 @@ fn colours_come_back_when_turned_on_again() {
         frame.windows[0].rows[0].spans.iter().any(|(_, f)| *f == Face::Keyword)
     };
     assert!(!is_coloured(&r.session));
-    r.session.handle_command("font-lock-mode", &mut r.host);
+    r.run("font-lock-mode");
     r.until("色分け", is_coloured);
 }
 

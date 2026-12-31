@@ -85,7 +85,7 @@ fn items(path: &Path) -> Result<Map<String, Value>, Unreadable> {
 /// 編集器しか書かないファイルは、使う人が直すものではない。残しておくと、次から何も覚えられない。
 fn put_aside(path: &Path) -> String {
     let (name, aside) = (name_of(path), path.with_extension(DAMAGED));
-    match fs::rename(path, &aside) {
+    match platform::rename(path, &aside) {
         Ok(()) => format!("{name} was damaged; kept as {} and started afresh", name_of(&aside)),
         Err(e) => format!("{name} was damaged and could not be put aside: {e}"),
     }

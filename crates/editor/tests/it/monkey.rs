@@ -153,6 +153,9 @@ const KEYS: &[&str] = &[
     "M-x s h o u t Enter",
     "M-x r e l o a d - p l u g i n s Enter",
     "C-x x g y",
+    "C-;",
+    "C-x M-f",
+    "C-x M-w",
     "M-x m o z c - u s e r - d i c t - l i s t Enter",
     "M-x m o z c - u s e r - d i c t - a d d Enter",
 ];
@@ -170,6 +173,21 @@ fn edit_from_outside(h: &mut Harness, seed: usize) {
         edits,
     };
     let _ = h.send(Input::Host(HostEvent::Edits(edits)));
+}
+
+/// ファイルを選ぶ OS の画面を、`seed` で決めたとおりに閉じる。開いている、無い、選ばない、出せない。
+fn answer_dialogs(h: &mut Harness, seed: usize) {
+    let asked = |e: &mut Effect| matches!(e, Effect::Choose(..));
+    for effect in h.effects.extract_if(.., asked).collect::<Vec<_>>() {
+        let Effect::Choose(request, _) = effect else { continue };
+        let chosen = match seed % 4 {
+            0 => Ok(Some(root().join("test.txt"))),
+            1 => Ok(Some(root().join("none"))),
+            2 => Ok(None),
+            _ => Err("no".into()),
+        };
+        let _ = h.send(Input::Host(HostEvent::Reply { request, reply: Reply::Chosen(chosen), done: true }));
+    }
 }
 
 /// 裏の仕事が、2 回に分けて見つけたことにする。開いているファイルと、無いファイルと、行き過ぎた位置。
@@ -384,7 +402,10 @@ fn perform(h: &mut Harness, act: &Act) {
             h.keys(KEYS.get(n).unwrap_or_else(|| &SAVES[n - KEYS.len()]));
             return;
         }
-        Act::Outside(n) => return edit_from_outside(h, n),
+        Act::Outside(n) => {
+            answer_dialogs(h, n);
+            return edit_from_outside(h, n);
+        }
         Act::Elapse => return h.elapse(),
         Act::FillDisk(is_full) => return h.is_disk_full = is_full,
         Act::Click { window, at, extend, clicks } => {

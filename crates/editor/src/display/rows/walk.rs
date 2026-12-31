@@ -1,7 +1,8 @@
 //! 段から段へ動く。
 
-use super::{Part, RowKey, Rows, VisualRow};
-use crate::display::blocks::Side;
+use super::{Rows, VisualRow};
+use crate::model::marks::blocks::Side;
+use crate::model::marks::blocks::{Part, RowKey};
 
 impl Rows<'_> {
     pub(super) fn first(&self) -> VisualRow {

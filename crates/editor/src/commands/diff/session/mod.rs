@@ -10,14 +10,14 @@ use compare::{Hunk, Options};
 
 use super::{EDIT_LAYER, LAYER, MOVED_ON, NOT_HERE, Origin};
 use crate::command::CommandResult;
-use crate::commands::READ_ONLY;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Reply, Request};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::layer::Layer;
+use crate::model::refusal::READ_ONLY;
 use crate::model::undo::Version;
 use crate::model::view::Anchor;
-use crate::outside::paths;
 use crate::window::layout::{Axis, WindowId};
 use crate::window::windows::Configuration;
 

@@ -3,10 +3,10 @@
 use std::path::Path;
 
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Project, Reply, Task};
 use crate::model::buffer::Buffer;
 use crate::outside::lookup::Lookup;
-use crate::outside::paths;
 
 pub(crate) type Projects = Lookup<Project>;
 

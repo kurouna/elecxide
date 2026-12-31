@@ -10,8 +10,8 @@ use super::{NEW, SEND, TOGGLE};
 use crate::command::{ArgSpec, Ask, CommandResult, Context};
 use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::model::listing::{Target, Thing};
-use crate::outside::paths;
 
 const REFUSED: &str = "Not allowed: the agent was not started";
 

@@ -154,6 +154,19 @@ fn a_helper_that_cannot_start_leaves_nothing() {
     assert_eq!((entries(&home).len(), entries(&profile)), (0, vec!["user_dictionary.db".to_owned()]));
 }
 
+/// ネットワークの上のものは、写すだけでも相手に認証情報が送られる。
+#[test]
+fn a_dictionary_elsewhere_is_not_even_copied() {
+    let dir = tempfile::tempdir().expect("dir");
+    let home = dir.path().join("home");
+    for profile in [r"\\127.0.0.1\elecxide-never\mozc", "mozc"] {
+        let place = Place { helper: dir.path(), profile: Path::new(profile), home: &home };
+        let (_, how) = served(&place, crate::LIMIT, &["kisha".into()]);
+        assert!(how.is_err_and(|why| why.contains("the Mozc profile folder must be")), "{profile}");
+        assert!(!home.exists(), "{profile}: 写し始めた");
+    }
+}
+
 #[test]
 fn what_was_stopped_does_not_start() {
     let dir = tempfile::tempdir().expect("dir");
@@ -167,9 +180,16 @@ fn what_was_stopped_does_not_start() {
 /// 起動を待つ間でも、止められたらすぐに終わり、写しを残さない。
 #[test]
 fn a_helper_that_never_answers_is_given_up_when_stopped() {
+    // 何も言わないものと、名乗った後に黙るもの
+    for greeting in ["starting", "((mozc-emacs-helper . t))"] {
+        given_up_when_stopped(greeting);
+    }
+}
+
+fn given_up_when_stopped(greeting: &str) {
     let dir = tempfile::tempdir().expect("dir");
     let (home, profile) = (dir.path().join("home"), dir.path().join("profile"));
-    let helper = crate::silent_program(dir.path());
+    let helper = crate::silent_program(dir.path(), greeting);
     let place = Place { helper: &helper, profile: &profile, home: &home };
     let (sender, replies) = channel();
     let control = Control::default();
@@ -179,7 +199,7 @@ fn a_helper_that_never_answers_is_given_up_when_stopped() {
         let begun = std::time::Instant::now();
         control.stop();
         assert!(matches!(replies.recv_timeout(crate::LIMIT), Ok(Reply::Ended(Ok(())))));
-        assert!(begun.elapsed() < Duration::from_secs(4), "{:?}", begun.elapsed());
+        assert!(begun.elapsed() < Duration::from_secs(2), "{greeting}: {:?}", begun.elapsed());
     });
     assert!(entries(&home).is_empty());
 }

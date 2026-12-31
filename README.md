@@ -64,7 +64,7 @@ cargo run --release -p app -- --config-dir <ディレクトリパス> <ファイ
 
 ## 日本語入力（IME / Mozc）
 
-デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
+デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます（`cargo` の出力先を `target` から変えている場合は、パスの指定が必要です）。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
 
 `C-\` でオン／オフを切り替え、応答しなくなった場合は `M-x mozc-restart` で再起動できます。  
 学習データは設定ディレクトリ配下の `mozc` に保存されます（`mozcProfileDir` で変更可能）。Emacs の Mozc プロファイルとは分離されています。

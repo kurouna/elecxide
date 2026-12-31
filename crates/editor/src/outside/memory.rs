@@ -6,9 +6,9 @@ use constants::files::{RECENT_MAX, SAVED_PLACES_MAX};
 use serde_json::{Map, Value, json};
 
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, Store};
 use crate::model::buffer::BufferId;
-use crate::outside::paths;
 
 const RECENT: &str = "recentFiles";
 const BOOKMARKS: &str = "bookmarks";

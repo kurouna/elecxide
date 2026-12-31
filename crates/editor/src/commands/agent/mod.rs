@@ -16,7 +16,7 @@ use crate::command::CommandSpec;
 use crate::commands::panels::panel::{self, Body, PanelSpec};
 use crate::commands::prompt::yes_or_no;
 use crate::commands::{INTERNAL, LAYOUT, NONE};
-use crate::input::keys::keymap::Layer;
+use crate::model::layer::Layer;
 use crate::window::windows::Edge;
 
 pub(super) use session::Agent;

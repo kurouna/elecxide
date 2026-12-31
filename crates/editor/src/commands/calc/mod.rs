@@ -14,7 +14,7 @@ use constants::calc::{MAX_RANDOM_COUNT, RANDOM_RANGE};
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Prefix, Source, Traits};
 use crate::commands::{EDITS, LAYOUT, NO_REGION, PREFIX_EDITS, REGION};
 use crate::editor::Editor;
-use crate::input::keys::keymap::Layer;
+use crate::model::layer::Layer;
 use crate::model::listing::Page;
 use crate::model::undo::EditKind;
 use crate::outside::files::Pane;

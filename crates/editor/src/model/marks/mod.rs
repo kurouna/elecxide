@@ -3,6 +3,7 @@
 //! 持ち主が捨てれば追跡も終わるので、外す操作は要らない。
 
 pub(crate) mod added;
+pub(crate) mod blocks;
 pub(crate) mod highlight;
 pub(crate) mod line_marks;
 

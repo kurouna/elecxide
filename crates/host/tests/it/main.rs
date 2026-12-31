@@ -73,14 +73,15 @@ fn link_file(at: &std::path::Path, to: &std::path::Path) -> bool {
 }
 
 /// 何も答えず、入力が閉じると終わるプログラム。
-fn silent_program(dir: &std::path::Path) -> std::path::PathBuf {
+fn silent_program(dir: &std::path::Path, greeting: &str) -> std::path::PathBuf {
     if cfg!(windows) {
         let path = dir.join("silent.cmd");
-        std::fs::write(&path, "@findstr elecxide-never >nul\r\n").expect("script");
+        std::fs::write(&path, format!("@echo {greeting}\r\n@findstr elecxide-never >nul\r\n"))
+            .expect("script");
         return path;
     }
     let path = dir.join("silent.sh");
-    std::fs::write(&path, "#!/bin/sh\ncat >/dev/null\n").expect("script");
+    std::fs::write(&path, format!("#!/bin/sh\necho '{greeting}'\ncat >/dev/null\n")).expect("script");
     #[cfg(unix)]
     std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
     path

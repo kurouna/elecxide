@@ -209,7 +209,7 @@ pub fn rename(from: &Path, to: &Path) -> Result<Renamed, String> {
         return Err(format!("File already exists: {}", to.display()));
     }
     if moved {
-        fs::rename(from, &to).map_err(|e| format!("Cannot rename: {e}"))?;
+        platform::rename(from, &to).map_err(|e| format!("Cannot rename: {e}"))?;
     }
     Ok(Renamed { path: to, moved })
 }

@@ -1,5 +1,6 @@
 //! 元: elecxzy `keybinds/GrepReplaceCommands.test.ts`、`utils/results/replacePlan.test.ts`
 
+use constants::search::LINE_BYTES;
 use editor::{Bottom, Effect, FileMatches, HostEvent, Input, MatchedLine, Reply, SearchSummary, Task};
 use proptest::prelude::*;
 use testkit::{Harness, root};
@@ -17,11 +18,11 @@ fn searched(pattern: &str, files: &[(&str, &str)]) -> Harness {
     });
     let (request, pattern) = start.expect("grep");
     let found = files.iter().map(|(name, content)| {
-        let lines = content.lines().enumerate().map(|(line, text)| MatchedLine {
-            line,
-            text: text.into(),
-            is_cut: false,
-            found: pattern.matches_in(text).collect(),
+        let lines = content.lines().enumerate().map(|(line, whole)| {
+            // 本物も、長い行は初めだけを見せる
+            let text = &whole[..whole.floor_char_boundary(LINE_BYTES)];
+            let found = pattern.matches_in(text).collect();
+            MatchedLine { line, text: text.into(), is_cut: text.len() < whole.len(), found }
         });
         let lines = lines.filter(|l| !l.found.is_empty()).collect();
         FileMatches { path: root().join(name), name: (*name).into(), encoding: "utf-8".into(), lines }
@@ -62,6 +63,23 @@ fn asking_in_file_after_file() {
     assert_eq!((text_of(&h, "a.txt").as_str(), text_of(&h, "b.txt").as_str()), ("x bar\ny\nfoo bar", "bar"));
     assert_eq!(h.message(), "Replaced 3 occurrences in 2 files; 2 files not saved yet");
     assert_eq!((h.disk("a.txt"), h.disk("b.txt")), ("x foo\ny\nfoo foo", "foo"), "保存はしない");
+}
+
+/// 見せているのは初めだけでも、置き換えるのは行の全部。
+#[test]
+fn a_line_cut_in_the_list_is_replaced_to_its_end() {
+    let long = format!("foo{}foo", "あ".repeat(LINE_BYTES));
+    let mut h = replacing("foo", "bar", &[("a.txt", &long)]);
+    h.keys("!");
+    assert_eq!(text_of(&h, "a.txt"), long.replace("foo", "bar"));
+    assert_eq!(h.message(), "Replaced 2 occurrences in 1 file; 1 file not saved yet");
+}
+
+#[test]
+fn line_endings_stay_as_they_were() {
+    let mut h = replacing("foo$", "bar", &[("a.txt", "foo\r\nx foo\r\n")]);
+    h.keys("! C-x C-s");
+    assert_eq!(h.disk("a.txt"), "bar\r\nx bar\r\n");
 }
 
 #[test]
@@ -135,7 +153,7 @@ fn what_cannot_be_replaced_is_counted() {
     h.keys("r").type_text("z").keys("Enter Y");
     assert_eq!((text_of(&h, "a.txt").as_str(), text_of(&h, "d.txt").as_str()), ("new\nnew\nz 2", "z"));
     assert_eq!((text_of(&h, "b.txt").as_str(), text_of(&h, "c.txt").as_str()), ("(closed)", "(closed)"));
-    let skipped = "(skipped 1 changed, 1 read-only, 1 unreadable)";
+    let skipped = "(skipped 1 changed line, 1 read-only file, 1 unreadable file)";
     assert_eq!(h.message(), format!("Replaced 2 occurrences in 2 files {skipped}; 2 files not saved yet"));
 }
 
@@ -144,7 +162,7 @@ fn a_file_that_was_open_stays_open() {
     let mut h = searched("foo", &[("a.txt", "foo")]);
     h.open("a.txt", "gone");
     h.command("grep-query-replace").type_text("z").keys("Enter");
-    assert_eq!(h.message(), "Replaced 0 occurrences in 0 files (skipped 1 changed)");
+    assert_eq!(h.message(), "Replaced 0 occurrences in 0 files (skipped 1 changed line)");
     assert_eq!(text_of(&h, "a.txt"), "gone");
 }
 
@@ -216,7 +234,7 @@ fn a_file_that_is_gone_is_not_one_that_cannot_be_read() {
     h.unreadable.insert(root().join("a.txt"));
     h.files.remove(&root().join("b.txt"));
     h.keys("r").type_text("z").keys("Enter");
-    assert_eq!(h.message(), "Replaced 0 occurrences in 0 files (skipped 1 unreadable, 1 missing)");
+    assert_eq!(h.message(), "Replaced 0 occurrences in 0 files (skipped 1 unreadable file, 1 missing file)");
 }
 
 proptest! {

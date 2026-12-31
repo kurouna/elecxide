@@ -9,8 +9,15 @@ use std::rc::Rc;
 use crate::command::{CommandResult, Context};
 use crate::model::buffer::BufferId;
 use crate::model::marks::Marker;
-use crate::outside::files::Spot;
 use style::Face;
+
+/// バッファの中の行き先。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Spot {
+    At(Marker),
+    /// 行と、行の中のバイト。どちらも 0 から。
+    Line(usize, Range<usize>),
+}
 
 /// 行を選んだときに起こること。一覧の中で行を見分けるのにも使う。
 #[derive(Clone, Debug, PartialEq)]

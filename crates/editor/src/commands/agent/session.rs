@@ -14,14 +14,15 @@ use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
 use crate::display::{self, Rows};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, Order, Reply, Request, Task};
 use crate::input::dispatch::Step;
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::listing::Spot;
 use crate::model::view::View;
-use crate::outside::files::{OpenPlan, OpenUse, Pane, Spot};
+use crate::outside::files::{OpenPlan, OpenUse, Pane};
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 /// サイドバーに出すエージェントとの会話。1 度に 1 つ。
 #[derive(Debug)]

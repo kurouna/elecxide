@@ -142,6 +142,34 @@ fn a_commit_in_the_minibuffer_is_not_the_texts() {
     assert!(asked(&h).is_none() && matches!(h.frame().bottom, Bottom::Prompt { .. }));
 }
 
+/// 対話するシェルなどに送った所は、もう書き換えられない。
+#[test]
+fn a_commit_that_was_sent_stays() {
+    let mut h = Harness::new("|");
+    h.command("shell");
+    let request = h.effects.iter().find_map(|e| match e {
+        Effect::Start(request, editor::Task::Shell { .. }) => Some(*request),
+        _ => None,
+    });
+    compose(&mut h, "か");
+    commit(&mut h, "可");
+    // 打った所の後ろに出力が入ると、そこまでが送ったものになる
+    let request = request.expect("shell");
+    h.keys("Enter");
+    h.answer_to(request, editor::Reply::Said("out\n".into()), false);
+    h.keys("C-Backspace");
+    assert_eq!(asked(&h), None);
+
+    // 本文が変わらないまま、書き換えられなくなっても同じ
+    let mut h = Harness::new("|");
+    compose(&mut h, "か");
+    commit(&mut h, "可");
+    let id = h.editor.view().buffer;
+    h.editor.protect(id, 0.."可".len());
+    h.keys("C-Backspace");
+    assert_eq!(asked(&h), None);
+}
+
 #[test]
 fn the_context_is_what_is_before_the_cursor() {
     let context = |marked: &str| Harness::new(marked).editor.conversion_context();
@@ -158,23 +186,20 @@ fn the_context_is_what_is_before_the_cursor() {
 /// 変換し直している間に、裏の編集や別のコマンドで、隠している文字やカーソルが動くことがある。
 #[test]
 fn the_place_may_change_while_it_converts() {
-    for (keys, expected) in [
-        ("C-x C-f", "a漢字b"),
-        ("C-e", "a漢字bカンジ"),
-        ("C-x b Enter", "カンジ"),
-        ("C-a C-k", "カンジ"),
-        ("C-f Enter", "a漢カンジ"),
+    for (keys, shown, left) in [
+        ("C-x C-f", "a漢字b", "a|漢字b"),
+        ("C-e", "a漢字bカンジ", "a漢字b感じ|"),
+        ("C-x b Enter", "カンジ", "感じ|"),
+        ("C-a C-k", "カンジ", "感じ|"),
+        ("C-f Enter", "a漢", "a漢\n感じ|字b"),
     ] {
         let mut h = Harness::new("a¦漢字|b");
         h.command("mozc-reconvert");
         compose(&mut h, "カンジ");
         h.keys(keys);
-        let shown: String = h.frame().windows[0].rows[0].text.clone();
-        if keys != "C-f Enter" {
-            assert_eq!(shown, expected, "{keys}");
-        }
+        assert_eq!(h.frame().windows[0].rows[0].text, shown, "{keys}");
         commit(&mut h, "感じ");
-        h.frame();
+        assert_eq!(h.state(), left, "{keys}: 隠していた文字は消さない");
     }
 }
 

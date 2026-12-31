@@ -1,5 +1,6 @@
 //! 画面と OS の代わり。
 
+use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -15,6 +16,8 @@ pub struct FakeHost {
     pub now: DateTime,
     pub seed: u64,
     measure: Cells,
+    /// 幅を測った回数。本物は、測るたびに文字を並べるので遅い。
+    pub measured: Cell<usize>,
 }
 
 impl Default for FakeHost {
@@ -25,7 +28,14 @@ impl Default for FakeHost {
 
 impl FakeHost {
     pub(crate) fn new(tab_width: usize) -> Self {
-        Self { clipboard: None, ours: None, now: NOW, seed: 0, measure: Cells { tab_width } }
+        Self {
+            clipboard: None,
+            ours: None,
+            now: NOW,
+            seed: 0,
+            measure: Cells { tab_width },
+            measured: Cell::new(0),
+        }
     }
 }
 
@@ -35,6 +45,7 @@ impl TextMeasure for FakeHost {
     }
 
     fn width(&self, line: &str) -> f32 {
+        self.measured.update(|n| n + 1);
         self.measure.width(line)
     }
 

@@ -10,6 +10,7 @@ mod find;
 mod font;
 mod history;
 mod japanese;
+mod language;
 mod lists;
 mod macros;
 mod minibuffer;
@@ -29,29 +30,23 @@ use std::ops::Range;
 
 use self::text::{completion, indent, kill, register};
 use files::project;
-use find::{candidates, grep, occur, sweep};
+use find::{candidates, grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{
-    files as file_tree, git as git_panel, git::actions as git_actions, outline, panel, settings_panel,
-};
+use panels::{git as git_panel, git::actions as git_actions, outline, panel, settings_panel, tree};
 use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
 use crate::event::Request;
-use crate::input::keys::keymap::Layer;
 use crate::input::keys::{Chord, Key};
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
+use crate::search::sweep::Sweep;
 
 pub(crate) use self::expansion::Expansion;
 pub use self::preview::linked_file;
 pub(crate) use self::text::typing::SELF_INSERT;
-pub(crate) use find::sweep::{LAYER as SWEEP_LAYER, Sweep};
 pub(crate) use panels::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 
-pub(crate) const READ_ONLY: &str = "Buffer is read-only";
-/// 待っている間に閉じられた。
-pub(crate) const GONE: &str = "The buffer is gone";
-pub(crate) const PROTECTED: &str = "Text is read-only";
 pub(crate) const NO_REGION: &str = "The mark is not set now, or the region is empty.";
 
 /// 途中の操作をやめるキー。開いている途中やキー列の途中など、割り当てを引けない所でも効く。
@@ -92,33 +87,34 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
         macros::COMMANDS,
         minibuffer::COMMANDS,
         misc::COMMANDS,
-        misc::MODES,
+        language::MODES,
+        language::COMMANDS,
         window::COMMANDS,
     ],
 ];
 
-/// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
+/// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。`pub(crate)` のものは、口になる関数だけを外に見せる。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     agent: Option<agent::Agent>,
     calc: calc::Calc,
     candidates: candidates::Candidates,
     dabbrev: Option<completion::Dabbrev>,
-    pub(crate) diff: diff::Diff,
+    diff: diff::Diff,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
     /// 前に出した、ファイルを選ぶ OS の画面と、それで保存するバッファ。
     dialog: Option<(Request, Option<BufferId>)>,
-    pub(crate) git: git_panel::Git,
+    git: git_panel::Git,
     settings_panel: settings_panel::SettingsPanel,
     grep: grep::Grep,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
     pub(crate) panels: panel::Panels,
-    pub(crate) tree: file_tree::Tree,
+    tree: tree::Tree,
     outline: outline::Outline,
     plugins: plugins::Plugins,
-    pub(crate) previews: preview::Previews,
+    previews: preview::Previews,
     project: project::Project,
     registers: register::Registers,
     /// `next-error` がたどる一覧。
@@ -127,13 +123,18 @@ pub(crate) struct Features {
     shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
     /// ファイルが開くのを待っている、結果の置き換え。
-    pub(crate) sweep: Option<Box<sweep::Sweep>>,
+    sweep: Option<Box<Sweep>>,
     translator: translation::Translator,
     waits: answer::Waits,
     yank: Option<kill::Yank>,
 }
 
 impl Features {
+    /// ディスクの上で、何かが動いたかもしれない。ツリーを読み直す。
+    pub fn tree_moved(&mut self) {
+        self.tree.listed.doubt();
+    }
+
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
         self.registers.forget(id);
@@ -174,7 +175,7 @@ pub const LAYERS: &[Layer] = &[
     bookmark::LAYER,
     buffer_menu::LAYER,
     completion::LAYER,
-    file_tree::LAYER,
+    tree::LAYER,
     grep::LAYER,
     indent::LAYER,
     interactive::LAYER,
@@ -182,7 +183,7 @@ pub const LAYERS: &[Layer] = &[
     answer::LAYER,
     panel::LAYER,
     preview::LAYER,
-    sweep::LAYER,
+    Layer::SWEEP,
     self::japanese::lexicon::LAYER,
 ];
 

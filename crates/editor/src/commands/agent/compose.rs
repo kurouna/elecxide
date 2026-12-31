@@ -6,9 +6,9 @@ use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
 use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::model::buffer::BufferId;
 use crate::model::undo::EditKind;
-use crate::outside::paths;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(SEND, "Send what is written to the coding agent", NONE, send)

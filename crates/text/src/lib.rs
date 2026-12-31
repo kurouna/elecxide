@@ -11,6 +11,7 @@ mod wrap;
 pub use letters::boundary::{grapheme_end, grapheme_start};
 pub use letters::kana::{hiragana, katakana, narrow};
 pub use letters::sentence::sentence_ranges;
+pub use letters::shorten;
 pub use letters::width::{byte_at_column, char_width, column_at_byte, display_width};
 pub use newline::{LineEnding, normalize_newlines};
 pub use search::{Direction, Match, Pattern, PatternError, is_case_sensitive};

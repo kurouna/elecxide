@@ -6,7 +6,7 @@ mod lookup;
 
 use std::cell::RefCell;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use editor::{Chord, Input, Preedit};
@@ -266,6 +266,33 @@ fn the_real_helper_converts() {
 }
 
 #[test]
-fn a_profile_folder_is_required() {
-    assert!(Mozc::start(&PathBuf::from("none"), &PathBuf::from("relative"), &|| false).is_err());
+fn only_places_on_this_computer_are_used() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (here, share) = (dir.path().join("mozc"), PathBuf::from(r"\\127.0.0.1\elecxide-never\mozc"));
+    let refused = |helper: &Path, profile: &Path| {
+        let why = Mozc::start(helper, profile, &|| false).expect_err("refused").to_string();
+        assert!(!here.exists(), "{why}: フォルダを作った");
+        why
+    };
+    for elsewhere in [Path::new("mozc"), &share] {
+        let why = refused(elsewhere, &here);
+        assert!(why.starts_with("the Mozc helper must be "), "{why}");
+        let why = refused(&dir.path().join("helper"), elsewhere);
+        assert!(why.starts_with("the Mozc profile folder must be "), "{why}");
+    }
+}
+
+/// 差し替えたときに、版と一緒に書いた値を直し忘れない。
+#[test]
+fn the_bundled_helper_is_the_one_written_down() {
+    if !cfg!(windows) {
+        return;
+    }
+    let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/mozc");
+    let exe = vendor.join("mozc_emacs_helper.exe");
+    let told = std::process::Command::new("certutil").arg("-hashfile").arg(exe).arg("SHA256").output();
+    let told = String::from_utf8_lossy(&told.expect("certutil").stdout).into_owned();
+    let hash = told.lines().map(str::trim).find(|l| l.len() == 64).expect("hash");
+    let written = std::fs::read_to_string(vendor.join("README.md")).expect("README");
+    assert!(written.contains(&format!("exe の SHA-256 | `{hash}`")), "{hash}");
 }

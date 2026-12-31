@@ -10,7 +10,8 @@ use text::Text;
 use crate::commands::PANEL_WIDTHS;
 
 use crate::display::Rows;
-use crate::editor::{Editor, Place};
+use crate::display::place::Place;
+use crate::editor::Editor;
 use crate::event::{Action, Request};
 use crate::input::dispatch::Step;
 use crate::model::marks::Span;

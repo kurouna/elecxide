@@ -53,10 +53,6 @@ fn with(plugins: &[(&str, &str)], text: &str) -> Running {
 }
 
 impl Running {
-    fn run(&mut self, command: &str) {
-        self.session.handle_command(command, &mut self.host);
-    }
-
     fn message(&self) -> String {
         self.session.editor().message().unwrap_or_default().to_owned()
     }

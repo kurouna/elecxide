@@ -16,12 +16,12 @@ use crate::commands::diff::ChangedFile;
 use crate::commands::panels::git::actions::{Asked, Running, TRUST_COMMAND};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Reply, Task};
-use crate::input::keys::keymap::Layer;
+use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Target, Thing};
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
-use crate::outside::paths;
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("git-panel");

@@ -8,12 +8,12 @@ use super::{Asked, Diff, FOLDERS_LAYER, NOT_HERE, Origin};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::INTERNAL;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{FolderComparison, Likeness, Reply, Task};
 use crate::model::buffer::BufferId;
 use crate::model::listing::{Page, Target, Thing};
 use crate::outside::files::Pane;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 const NAME: &str = "*Dir Diff*";
 const ACTIONS: &[(&str, &str)] = &[

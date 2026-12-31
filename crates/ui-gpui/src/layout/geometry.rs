@@ -47,6 +47,18 @@ impl Hit {
     }
 }
 
+/// ポインタの形。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pointer {
+    Text,
+    /// 左右に引く境目。
+    Row,
+    /// 上下に引く境目。
+    Column,
+    /// 押せる所。
+    Button,
+}
+
 /// 打った文字が入る段と、その左上。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CaretRow<'a> {
@@ -199,6 +211,22 @@ impl Geometry {
     /// 1 行の文字を、帯の縦の真ん中に置いたときの上端。
     pub fn text_y(&self, band: Rect) -> f32 {
         band.y + ((band.height - self.line_height) / 2.).round()
+    }
+
+    /// ポインタの形が変わる所。後のものほど手前。
+    ///
+    /// 押せる所は文字の並びで決まるので、並べない。今そこにいるか (`is_on_button`) だけを受け取り、いれば全体を手の形にする。
+    pub fn pointers(&self, frame: &Frame, is_on_button: bool) -> Vec<(Rect, Pointer)> {
+        let text = frame.windows.iter().filter(|w| !w.is_panel).map(|w| {
+            let body = w.body;
+            (Rect { width: (body.width - w.right).max(0.), ..body }, Pointer::Text)
+        });
+        let borders = frame
+            .borders
+            .iter()
+            .map(|b| (self.grip(b), if b.axis == Axis::Row { Pointer::Row } else { Pointer::Column }));
+        let whole = Rect { x: 0., y: 0., width: self.width, height: self.height };
+        text.chain(borders).chain(is_on_button.then_some((whole, Pointer::Button))).collect()
     }
 
     /// 境目をつかめる範囲。

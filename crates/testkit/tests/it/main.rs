@@ -65,6 +65,42 @@ fn what_only_one_os_has_is_named_in_platform() {
     only_in(&["platform", "testkit"], "1 つの OS にしか無いもの", is_found);
 }
 
+/// `editor` の中の、フォルダごとの使ってよいもの。上の 4 つは土台なので、画面や入力や機能を知らない。
+///
+/// ここに無いもの (`commands` とフォルダに属さないファイル) は、束ねる側なので何を使ってもよい。
+const FOLDERS: &[(&str, &[&str])] = &[
+    ("environment", &[]),
+    // `command` は、一覧の行を選んだときにすることの型 (`Thing`) のため
+    ("model", &["command", "environment"]),
+    ("window", &["model"]),
+    ("search", &["event", "model", "window"]),
+    ("display", &["command", "editor", "environment", "event", "input", "model", "outside", "window"]),
+    ("outside", &["editor", "environment", "event", "input", "model", "window"]),
+];
+
+#[test]
+fn folders_of_the_editor_depend_one_way() {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut wrong = Vec::new();
+    for (path, source) in sources("src") {
+        let path = path.to_string_lossy().replace('\\', "/");
+        let Some((_, inside)) = path.split_once("editor/src/") else { continue };
+        let Some(&(folder, may_use)) = FOLDERS.iter().find(|(f, _)| inside.starts_with(&format!("{f}/")))
+        else {
+            continue;
+        };
+        seen.insert(folder);
+        for used in source.split("crate::").skip(1) {
+            let used = used.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or_default();
+            if used != folder && !may_use.contains(&used) {
+                wrong.push(format!("{inside}: crate::{used}"));
+            }
+        }
+    }
+    assert_eq!(seen.len(), FOLDERS.len(), "見つからないフォルダがある");
+    assert!(wrong.is_empty(), "使ってはいけない向き: {wrong:#?}");
+}
+
 #[test]
 fn unsafe_code_lives_in_platform() {
     only_in(&["platform", "testkit"], "unsafe", |code| words(code).any(|word| word == "unsafe"));

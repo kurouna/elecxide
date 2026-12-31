@@ -1,7 +1,7 @@
 //! バイト列と文字列の間の変換。元のバイト列に戻せない読み方をしたら `lossy` で知らせる。
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
-use constants::files::UTF8;
+use constants::files::{MAX_REPORTED, UTF8};
 use encoding_rs::{EncoderResult, Encoding, ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE};
 
 const UTF8_BOM: &str = "utf-8-with-signature";
@@ -13,8 +13,6 @@ const BOMS: &[(&[u8], &str)] = &[
     (b"\xFE\xFF", "utf-16be-with-signature"),
 ];
 
-/// 書けない文字を知らせるときの、文字の数の上限。
-pub(crate) const MAX_REPORTED: usize = 5;
 /// 判定に使う先頭の量。
 const DETECT_BYTES: usize = 256 * 1024;
 /// 片側のバイトの何 % が NUL なら、UTF-16 とみなすか。日本語の混じったものも見分けられる割合。
@@ -132,10 +130,7 @@ pub fn encode<'a>(chunks: impl Iterator<Item = &'a str>, name: &str) -> Result<V
                 EncoderResult::InputEmpty => break,
                 EncoderResult::OutputFull => {}
                 EncoderResult::Unmappable(c) => {
-                    if !bad.contains(&c) {
-                        bad.push(c);
-                    }
-                    if bad.len() == MAX_REPORTED {
+                    if report(&mut bad, c) {
                         return Err(bad);
                     }
                 }
@@ -143,4 +138,12 @@ pub fn encode<'a>(chunks: impl Iterator<Item = &'a str>, name: &str) -> Result<V
         }
     }
     if bad.is_empty() { Ok(out) } else { Err(bad) }
+}
+
+/// 書けない文字を、知らせるものに加える。もう十分なら真。
+pub(crate) fn report(bad: &mut Vec<char>, c: char) -> bool {
+    if !bad.contains(&c) {
+        bad.push(c);
+    }
+    bad.len() >= MAX_REPORTED
 }

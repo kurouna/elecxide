@@ -121,7 +121,7 @@ fn history(c: &mut Context<'_>, redo: bool) -> CommandResult {
     for done in 0..count {
         let mut doc = c.doc();
         if doc.buffer.read_only {
-            return Err(crate::commands::READ_ONLY.into());
+            return Err(crate::model::refusal::READ_ONLY.into());
         }
         if !(if redo { doc.redo() } else { doc.undo() }) {
             if done == 0 {

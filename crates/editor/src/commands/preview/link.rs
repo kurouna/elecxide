@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::outside::paths;
+use crate::environment::paths;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Target {

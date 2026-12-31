@@ -11,14 +11,14 @@ use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT, prompt};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{DirEntry, Reply, Task};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Target};
 use crate::outside::files::OpenPlan;
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
-use crate::outside::paths;
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("file-tree");

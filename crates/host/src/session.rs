@@ -57,19 +57,13 @@ const LATIN: &str = "A";
 /// `state.json` の中の、ウィンドウの場所の名前。
 const WINDOW: &str = "window";
 
-/// 待たせているもの。
-enum Held {
-    Input(Input),
-    Command(String),
-}
-
 pub struct Session {
     editor: Editor,
     config_file: PathBuf,
     state_file: PathBuf,
     conversion: Conversion,
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
-    held: VecDeque<Held>,
+    held: VecDeque<Input>,
     /// 続いて届く文字の後に出す知らせ。
     late: Option<String>,
     jobs: Worker,
@@ -257,18 +251,9 @@ impl Session {
             Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
                 return Handled::No;
             }
-            input => self.hold(Held::Input(input)),
+            input => self.hold(input),
         }
         Handled::Yes
-    }
-
-    /// 名前でコマンドを実行する。
-    pub fn handle_command(&mut self, name: &str, host: &mut dyn Host) {
-        if self.is_waiting() && !self.is_answering() {
-            return self.hold(Held::Command(name.to_owned()));
-        }
-        self.run_command(name, host);
-        self.release(host);
     }
 
     /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。何も届いていなければ偽を返すので、描き直さなくてよい。
@@ -311,7 +296,7 @@ impl Session {
         self.held.is_empty() && self.editor.prompt().is_some() && !self.conversion.is_awaited()
     }
 
-    fn hold(&mut self, held: Held) {
+    fn hold(&mut self, held: Input) {
         self.held.push_back(held);
         self.editor.note_held(true);
     }
@@ -331,16 +316,8 @@ impl Session {
             && let Some(held) = self.held.pop_front()
         {
             self.editor.note_held(!self.held.is_empty());
-            match held {
-                Held::Input(input) => self.type_again(input, host),
-                Held::Command(name) => self.run_command(&name, host),
-            }
+            self.type_again(held, host);
         }
-    }
-
-    fn run_command(&mut self, name: &str, host: &mut dyn Host) {
-        self.editor.execute(name, None, Vec::new(), host);
-        self.finish(host);
     }
 
     /// 文字は、打った時と同じにキーとして扱う。待つ間に OS が文字にしていても、割り当てのあるキーかもしれない。

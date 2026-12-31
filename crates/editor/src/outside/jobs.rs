@@ -141,7 +141,7 @@ impl Editor {
         request
     }
 
-    /// OS の画面でファイルを選んでもらう。`owner` のバッファが消えたら、答えは届かない。
+    /// OS の画面でファイルを選んでもらう。頼んだバッファが消えても、答えは届く。
     pub(crate) fn choose(&mut self, choice: FileDialog, receiver: Receiver) -> Request {
         let request = self.request();
         self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });

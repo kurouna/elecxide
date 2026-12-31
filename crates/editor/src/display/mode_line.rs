@@ -8,10 +8,10 @@ use text::Wrap;
 use crate::command::counted;
 use crate::display::Rows;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::Action;
 use crate::model::buffer::{Buffer, BufferKind, Outside};
 use crate::model::view::View;
-use crate::outside::paths;
 use crate::window::layout::WindowId;
 
 /// 文字の見せ方。

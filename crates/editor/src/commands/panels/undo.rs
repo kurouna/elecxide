@@ -4,12 +4,14 @@ use std::ops::Range;
 
 use constants::display::UNDO_SUMMARY_CHARS;
 use style::Face;
+use text::shorten;
 
 use crate::command::{ArgSpec, CommandSpec, Source};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
-use crate::commands::{INTERNAL, NONE, READ_ONLY};
+use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::model::listing::{More, Page, Target};
+use crate::model::refusal::READ_ONLY;
 use crate::model::undo::Moment;
 use crate::window::windows::Edge;
 
@@ -86,12 +88,8 @@ fn short(s: &str) -> String {
             c
         }
     });
-    let mut shown: String = shown.take(UNDO_SUMMARY_CHARS + 1).collect();
-    if shown.chars().count() > UNDO_SUMMARY_CHARS {
-        shown.pop();
-        shown.push('…');
-    }
-    shown
+    // 切る長さより先は、作らない
+    shorten(&shown.take(UNDO_SUMMARY_CHARS + 1).collect::<String>(), UNDO_SUMMARY_CHARS)
 }
 
 /// 1 行で見せる中身と、その色。これから先の編集は控えめにする。

@@ -6,6 +6,7 @@ mod command;
 mod commands;
 mod display;
 mod editor;
+mod environment;
 mod event;
 mod extension;
 mod input;
@@ -17,13 +18,14 @@ mod window;
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY, linked_file};
 pub use display::arrange::{Arrangement, Cell};
-pub use display::blocks::{BlockRow, Side};
 pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
     Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame,
 };
 pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
-pub use editor::{Block, Editor};
+pub use display::place::Block;
+pub use editor::Editor;
+pub use environment::Environment;
 pub use event::{
     Action, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison, GrepQuery,
     Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome,
@@ -31,7 +33,7 @@ pub use event::{
     SearchEnd, SearchSummary, Store, Symbol, Task,
 };
 pub use extension::Edits;
-pub use input::keys::keymap::{Keymap, Keymaps, Layer, Lookup};
+pub use input::keys::keymap::{Keymap, Keymaps, Lookup};
 pub use input::keys::{Chord, Key, describe};
 pub use input::prompt::completion::{
     common_prefix, filter as filter_candidates, resolve as resolve_candidate,
@@ -40,16 +42,17 @@ pub use model::buffer::{Buffer, BufferId, BufferKind, FileStamp, Outside, SavePo
 pub use model::doc::{Doc, Point};
 pub use model::kill_ring::{Kill, KillRing, KillSide};
 pub use model::language::Language;
+pub use model::layer::Layer;
+pub use model::marks::blocks::{BlockRow, Side};
 pub use model::revision::{Basis, Revision};
 pub use model::undo::EditKind;
 pub use model::view::{Shape, View};
-pub use outside::environment::Environment;
 pub use outside::host::{Cells, Host, TextMeasure};
 pub use window::layout::{Axis, Content, Layout, Rect, Weight, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 
 pub use document::{Drawings, Format, Ink, Picture, PictureFormat, PictureSource, Sheet};
-pub use outside::paths::is_network;
+pub use environment::paths::is_network;
 pub use settings::CursorShape;
 pub use text::{char_width, grapheme_end, grapheme_start};
 pub use transform::DateTime;

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use crate::input::keys::{Chord, describe};
+use crate::model::layer::Layer;
 
 /// 1 つの層のキー割り当て。あるキー列に割り当てがあれば、それより長いキー列には割り当てられない。
 #[derive(Clone, Debug, Default)]
@@ -55,18 +56,6 @@ impl Keymap {
         keys.sort_by_key(|k| k.len());
         keys.into_iter().map(describe).collect()
     }
-}
-
-/// キーを受け取る層の名前。後から積んだものが先に受け取る。使う部品がそれぞれ定義する。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layer(pub &'static str);
-
-impl Layer {
-    pub const GLOBAL: Self = Self("global");
-    pub(crate) const MINIBUFFER: Self = Self("minibuffer");
-    pub(crate) const SEARCH: Self = Self("isearch");
-    pub(crate) const REPLACE: Self = Self("query-replace");
-    pub(crate) const JUMP: Self = Self("jump");
 }
 
 #[derive(Clone, Debug, Default)]

@@ -6,10 +6,11 @@ use style::Face;
 
 use super::{Found, OWNER};
 use crate::command::{CommandResult, counted};
-use crate::display::blocks::{BlockRow, Side};
-use crate::editor::{Block, Editor};
+use crate::display::place::Block;
+use crate::editor::Editor;
 use crate::event::{Reply, Task};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::marks::blocks::{BlockRow, Side};
 use crate::model::marks::line_marks::{LineMark, LineMarks};
 use crate::outside::jobs::Answer;
 use crate::window::layout::WindowId;

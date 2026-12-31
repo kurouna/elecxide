@@ -1,6 +1,7 @@
 //! 画面の上端と、全体の中の位置。
 
-use super::{Part, RowKey, Rows, VisualRow};
+use super::{Rows, VisualRow};
+use crate::model::marks::blocks::{Part, RowKey};
 use crate::model::view::Anchor;
 
 impl Rows<'_> {

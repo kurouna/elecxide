@@ -13,11 +13,11 @@ use compare::Options;
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{LAYOUT, TEXT, prompt};
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{FileState, Reply, Request, Task};
-use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
+use crate::model::layer::Layer;
 use crate::outside::jobs::Answer;
-use crate::outside::paths;
 
 pub(in crate::commands) use changes::ChangedFile;
 use changes::Waiting;

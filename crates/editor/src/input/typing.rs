@@ -4,9 +4,11 @@ use crate::command::{Source, Traits, repeated};
 use crate::commands;
 use crate::editor::Editor;
 use crate::event::Handled;
-use crate::input::keys::keymap::{Layer, Lookup};
+use crate::input::keys::keymap::Lookup;
 use crate::input::keys::{Chord, Key, describe};
 use crate::input::mode::Mode;
+use crate::model::layer::Layer;
+use crate::model::refusal;
 use crate::model::undo::EditKind;
 use crate::outside::host::Host;
 
@@ -165,7 +167,7 @@ impl Editor {
         let count = self.keyboard.quoting.take().unwrap_or(1);
         let mut doc = self.doc();
         if doc.buffer.read_only {
-            return self.echo(commands::READ_ONLY);
+            return self.echo(refusal::READ_ONLY);
         }
         match repeated(s, count) {
             Ok(s) => doc.insert(doc.cursor(), &s),
