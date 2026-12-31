@@ -71,11 +71,17 @@ unsafe extern "C" {
 }
 
 pub(crate) fn thread_time() -> Option<Duration> {
-    // CLOCK_THREAD_CPUTIME_ID
-    let clock = if cfg!(target_os = "macos") { 16 } else { 3 };
+    // CLOCK_THREAD_CPUTIME_ID。番号は OS ごとに違うので、知らない OS では測らない
+    let clock = match std::env::consts::OS {
+        "linux" => 3,
+        "macos" => 16,
+        _ => return None,
+    };
     let mut now = Timespec { seconds: 0, nanos: 0 };
     // SAFETY: `now` は OS の書く形で、呼び出しの間生きている。
-    let is_told = unsafe { clock_gettime(clock, &raw mut now) } == 0;
-    let whole = Duration::from_secs(u64::try_from(now.seconds).ok()?);
-    is_told.then_some(whole + Duration::from_nanos(u64::try_from(now.nanos).ok()?))
+    if unsafe { clock_gettime(clock, &raw mut now) } != 0 {
+        return None;
+    }
+    let nanos = Duration::from_nanos(u64::try_from(now.nanos).ok()?);
+    Duration::from_secs(u64::try_from(now.seconds).ok()?).checked_add(nanos)
 }

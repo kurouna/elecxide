@@ -58,6 +58,7 @@ impl Control {
     }
 
     /// 動かしている子の後始末が済むのを、`limit` まで待つ。間に合わなければ `false`。
+    #[must_use]
     pub fn wait(&self, limit: Instant) -> bool {
         let left = limit.saturating_duration_since(Instant::now());
         let waited = self.cleared.wait_timeout_while(self.lock(), left, |line| line.children > 0);

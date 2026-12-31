@@ -37,5 +37,6 @@ fn computing_is_counted() {
 #[test]
 #[should_panic(expected = ">=")]
 fn too_much_is_refused() {
-    within(Duration::ZERO, || work(LONG / 3));
+    // OS の時計の刻みより長く動かす
+    within(Duration::from_millis(1), || work(LONG));
 }

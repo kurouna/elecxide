@@ -29,14 +29,14 @@ fn waiting_ends_after_the_children_are_cleared_away() {
     });
     is_started.recv_timeout(crate::LIMIT).expect("the prompt");
     control.stop();
-    control.wait(Instant::now() + crate::LIMIT);
+    assert!(control.wait(Instant::now() + crate::LIMIT));
     assert!(is_over.load(SeqCst));
 }
 
 #[test]
 fn waiting_is_given_up_at_the_limit_and_needs_a_child() {
     let started = Instant::now();
-    crate::stopped().wait(started + crate::LIMIT);
+    assert!(crate::stopped().wait(started + crate::LIMIT));
     assert!(started.elapsed() < crate::LIMIT, "子がいなければ待たない");
 
     let dir = tempfile::tempdir().expect("temp dir");
@@ -47,7 +47,8 @@ fn waiting_is_given_up_at_the_limit_and_needs_a_child() {
         scope.spawn(move || live::run(dir.path(), None, control, |_, _| _ = started.send(())));
         is_started.recv_timeout(crate::LIMIT).expect("the prompt");
         // 止めていないので、終わらない
-        control.wait(Instant::now() + Duration::from_millis(50));
+        assert!(!control.wait(Instant::now() + Duration::from_millis(50)));
         control.stop();
+        assert!(control.wait(Instant::now() + crate::LIMIT), "もう 1 度待てる");
     });
 }

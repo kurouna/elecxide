@@ -1,9 +1,12 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use constants::plugin::{MAX_MANIFEST_BYTES, MAX_MEMORY_BYTES, MAX_OUTPUT_BYTES, MAX_TABLES};
 use plugin::{Brake, Edit, Output};
 
 use crate::{describe, input, load, packed, plugin, run, saying};
+
+/// 止まらないことを見つけるためだけの待ち時間。
+const LIMIT: Duration = Duration::from_secs(120);
 
 #[test]
 fn a_plugin_describes_itself_and_answers() {
@@ -130,7 +133,9 @@ fn an_endless_plugin_stops_when_its_own_brake_is_pulled() {
     let (mine, other) = (Brake::default(), Brake::default());
     let (running, running_other) = (start(&mine), start(&other));
     let stop = |brake: &Brake, running: std::thread::JoinHandle<_>| {
+        let limit = Instant::now() + LIMIT;
         while !running.is_finished() {
+            assert!(Instant::now() < limit, "止まらない");
             brake.pull();
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -150,7 +155,9 @@ fn an_endless_start_stops_too() {
     let brake = Brake::default();
     let pulled = brake.clone();
     let running = std::thread::spawn(move || program.describe(&pulled));
+    let limit = Instant::now() + LIMIT;
     while !running.is_finished() {
+        assert!(Instant::now() < limit, "止まらない");
         brake.pull();
         std::thread::sleep(Duration::from_millis(5));
     }

@@ -42,6 +42,7 @@ impl Worker {
     }
 
     /// 頼んだ仕事が終わるのを待つ。応えないディスクでは待ち切らずに諦め、`false` を返す。
+    #[must_use]
     pub fn finish(&mut self) -> bool {
         self.jobs = None;
         self.finished.recv_timeout(EXIT_TIMEOUT) == Err(RecvTimeoutError::Disconnected)

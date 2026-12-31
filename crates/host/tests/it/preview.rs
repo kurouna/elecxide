@@ -21,12 +21,17 @@ fn draw_within(limit: Duration, program: Option<&Path>, source: &str) -> Result<
 
 /// `says` を書いて `code` で終わる。
 fn stand_in(dir: &Path, says: &str, code: i32) -> PathBuf {
-    let name = dir.join(format!("copy{code}{}.cmd", says.len()));
     let script = match (cfg!(windows), says) {
         (true, "") => format!("@exit {code}\r\n"),
         (true, says) => format!("@echo {says}\r\n@exit {code}\r\n"),
         (false, says) => format!("#!/bin/sh\nprintf '{says}'\nexit {code}\n"),
     };
+    program(dir, &format!("copy{code}{}", says.len()), &script)
+}
+
+/// `script` を、そのまま起こせるものにする。
+fn program(dir: &Path, name: &str, script: &str) -> PathBuf {
+    let name = dir.join(format!("{name}.cmd"));
     std::fs::write(&name, script).expect("write");
     #[cfg(unix)]
     std::fs::set_permissions(&name, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
@@ -61,16 +66,13 @@ fn every_end_of_the_copy_has_a_reason() {
 #[test]
 fn a_drawing_that_takes_too_long_is_given_up() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let name = dir.path().join("endless.cmd");
     let seconds = crate::ENDLESS;
     let script = if cfg!(windows) {
         format!("@ping -n {seconds} 127.0.0.1 >nul\r\n")
     } else {
         format!("#!/bin/sh\nsleep {seconds}\n")
     };
-    std::fs::write(&name, script).expect("write");
-    #[cfg(unix)]
-    std::fs::set_permissions(&name, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
+    let name = program(dir.path(), "endless", &script);
     let started = Instant::now();
     let drawn = draw_within(Duration::from_millis(300), Some(&name), "graph LR");
     assert!(matches!(&drawn, Err(Fault::Source(why)) if why == "Too complex to draw mermaid"), "{drawn:?}");

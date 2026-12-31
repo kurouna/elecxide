@@ -1,7 +1,7 @@
 //! 変換エンジンの起動、切り替え、入れ替え。編集器には触らず、してほしいことを `Said` で返す。
 
 use std::io;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
 use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
@@ -200,12 +200,13 @@ impl Conversion {
         }
     }
 
-    /// 終える前に呼ぶ。エンジンが学習を書き終えるのを待つ。
-    pub fn shut_down(&mut self) {
+    /// 終える前に呼ぶ。エンジンが学習を書き終えるのを待つ。上限までに終わらなければ `false` で、もう 1 度呼べば続きを待つ。
+    #[must_use]
+    pub fn shut_down(&mut self) -> bool {
         self.retire();
-        if let Some(leaving) = self.leaving.take() {
-            let _ = leaving.recv_timeout(KEY_TIMEOUT + EXIT_TIMEOUT);
-        }
+        let limit = KEY_TIMEOUT + EXIT_TIMEOUT;
+        self.leaving.take_if(|leaving| leaving.recv_timeout(limit) != Err(RecvTimeoutError::Timeout));
+        self.leaving.is_none()
     }
 
     /// OS の IME に切り替える。変換の途中の文字は消す。
@@ -217,8 +218,12 @@ impl Conversion {
 
     /// エンジンを手放す。応えないものは終わるまで何秒も掛かるので、ここでは待たない。
     fn retire(&mut self) {
-        if let State::Ready(old) = std::mem::replace(&mut self.state, State::Off) {
-            self.leaving = Some(self.in_turn(move || drop(old)));
+        match std::mem::replace(&mut self.state, State::Off) {
+            State::Ready(old) => self.leaving = Some(self.in_turn(move || drop(old))),
+            // 起動を終えたばかりのエンジンが、口の中に居るかもしれない。口を閉じると、閉じたスレッドで消える。
+            // まだ使っていないので、書き終えるのを待つ学習は無い
+            State::Starting { started, .. } => _ = self.in_turn(move || drop(started)),
+            State::Off => {}
         }
     }
 

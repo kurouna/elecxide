@@ -78,26 +78,17 @@ impl Board for Fake {
 
 /// 裏の仕事が追い付けば、ほかで写したものとして読める。
 fn becomes_readable(clipboard: &Clipboard, text: &str) {
-    let deadline = Instant::now() + crate::LIMIT;
-    while clipboard.read_others().as_deref() != Some(text) {
-        assert!(Instant::now() < deadline, "{text:?} を読めない");
-        thread::yield_now();
-    }
+    crate::wait_until(text, || clipboard.read_others().as_deref() == Some(text));
 }
 
 /// 裏の仕事が追い付いても、読めるものは無い。
 fn stays_unreadable(clipboard: &Clipboard, fake: &Fake) {
-    let deadline = Instant::now() + crate::LIMIT;
-    loop {
+    crate::wait_until("書き終わり", || {
         let before = fake.asked.load(Ordering::SeqCst);
         assert_eq!(clipboard.read_others(), None);
         // 書き終えるまでは、番号を尋ねずに断る。尋ねたなら、書き終えた後の答え
-        if fake.asked.load(Ordering::SeqCst) > before {
-            return;
-        }
-        assert!(Instant::now() < deadline, "書き終えない");
-        thread::yield_now();
-    }
+        fake.asked.load(Ordering::SeqCst) > before
+    });
 }
 
 /// 終わりまで待つ。手放すと、頼んだ分を書き終える。
@@ -185,9 +176,7 @@ fn a_failed_read_gives_nothing_and_does_not_break_the_next() {
     let clipboard = Clipboard::new(fake.clone());
     assert_eq!(clipboard.read_others(), None);
     // 混んでいると、試し終える前に諦めて戻る。決めた回数で止まることは、減り切ることで分かる
-    while fake.busy.load(Ordering::SeqCst) > 0 {
-        thread::yield_now();
-    }
+    crate::wait_until("最後の失敗", || fake.busy.load(Ordering::SeqCst) == 0);
     assert_eq!(clipboard.read_others().as_deref(), Some("theirs"));
 }
 
@@ -198,9 +187,7 @@ fn what_is_copied_during_a_failing_write_is_read() {
     fake.copied_elsewhere("old");
     let clipboard = Clipboard::new(fake.clone());
     clipboard.write("mine".into());
-    while fake.busy.load(Ordering::SeqCst) == ATTEMPTS {
-        thread::yield_now();
-    }
+    crate::wait_until("初めの失敗", || fake.busy.load(Ordering::SeqCst) < ATTEMPTS);
     fake.copied_elsewhere("newer");
     // 試し終えるまでは、自分のものが新しい
     becomes_readable(&clipboard, "newer");
@@ -219,9 +206,7 @@ fn what_is_copied_before_a_failing_write_begins_is_read() {
     // 待っていた読みも、その後の書きも、最後まで失敗する
     fake.busy.store(2 * ATTEMPTS, Ordering::SeqCst);
     fake.stuck.store(false, Ordering::SeqCst);
-    while fake.busy.load(Ordering::SeqCst) > 0 {
-        thread::yield_now();
-    }
+    crate::wait_until("最後の失敗", || fake.busy.load(Ordering::SeqCst) == 0);
     becomes_readable(&clipboard, "newer");
 }
 
@@ -231,14 +216,10 @@ fn an_older_text_of_ours_is_not_taken_for_theirs() {
     let fake = Arc::new(Fake { stuck: true.into(), busy_after: ATTEMPTS.into(), ..Fake::default() });
     let clipboard = Clipboard::new(fake.clone());
     clipboard.write("first".into());
-    while fake.entered.load(Ordering::SeqCst) == 0 {
-        thread::yield_now();
-    }
+    crate::wait_until("初めの書き込み", || fake.entered.load(Ordering::SeqCst) > 0);
     clipboard.write("second".into());
     fake.stuck.store(false, Ordering::SeqCst);
-    while fake.entered.load(Ordering::SeqCst) < 1 + ATTEMPTS {
-        thread::yield_now();
-    }
+    crate::wait_until("最後の書き込み", || fake.entered.load(Ordering::SeqCst) > ATTEMPTS);
     stays_unreadable(&clipboard, &fake);
     assert_eq!(fake.text().as_deref(), Some("first"));
 }

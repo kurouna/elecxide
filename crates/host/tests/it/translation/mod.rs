@@ -192,6 +192,11 @@ fn the_first_order_may_come_late() {
     assert!(run.next_within(Duration::ZERO).is_none(), "頼まれる前に終わった");
     run.control.stop();
     run.end();
+
+    // それでも、来ない頼みをいつまでも待たない
+    let run = Run::with(&[], Patience { first: SHORT, ..patience() });
+    run.end();
+    assert_eq!(run.stopped(), [] as [bool; 0], "何も起こしていない");
 }
 
 #[test]
@@ -199,9 +204,7 @@ fn canceling_while_it_starts_stops_the_engine() {
     let mut run = Run::new(&[Start::Loads]);
     let id = run.ask("One.");
     run.until(id, |e| *e == Event::Starting);
-    while run.asked("/health").is_empty() {
-        std::thread::yield_now();
-    }
+    crate::wait_until("起きたかの問い", || !run.asked("/health").is_empty());
     run.cancel(id);
     // 残すエンジンが無いので、仕事も終わる
     run.end();
@@ -217,11 +220,7 @@ fn canceling_a_translation_keeps_the_engine() {
     assert_eq!(run.translate("Two."), Ok("[Two.]".into()));
     assert_eq!(run.stopped(), [false]);
     // 訳すのも、やめさせてある
-    let started = Instant::now();
-    while *run.stage.dropped.lock().expect("dropped") == 0 {
-        assert!(started.elapsed() < LIMIT);
-        std::thread::yield_now();
-    }
+    crate::wait_until("切れた問い", || *run.stage.dropped.lock().expect("dropped") > 0);
 }
 
 #[test]
@@ -261,7 +260,7 @@ fn stopping_the_task_stops_the_engine() {
         run.end();
         assert_eq!(run.stopped(), [true]);
         // 後始末まで済んでいるので、待たない
-        run.control.wait(Instant::now() + LIMIT);
+        assert!(run.control.wait(Instant::now() + LIMIT));
     }
 }
 

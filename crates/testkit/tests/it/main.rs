@@ -218,7 +218,7 @@ fn crates_depend_in_one_direction() {
 /// 待つことを試すクレートは、壁の時計でよい。
 #[test]
 fn computing_is_not_measured_by_the_clock_on_the_wall() {
-    const WAITING: &[&str] = &["app", "host", "platform", "stopwatch", "testkit", "ui-gpui"];
+    const WAITING: &[&str] = &["app", "host", "platform", "stopwatch", "testkit", "ui-gpui", "wasm"];
     let bad: Vec<_> = sources("tests")
         .into_iter()
         .filter(|(path, _)| !WAITING.iter().any(|name| path.starts_with(name)))

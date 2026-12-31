@@ -402,8 +402,86 @@ fn quitting_with_the_real_helper_is_quick() {
     r.keys("C-x C-c n");
     assert_eq!(r.session.take_requests(), [Request::Quit]);
     let start = Instant::now();
-    r.session.shut_down();
+    assert!(r.session.shut_down());
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+}
+
+/// 学習を書き終えないエンジンがあれば、上限で諦めて、終わっていないと言う。もう 1 度呼べば、続きを待つ。
+#[test]
+fn an_engine_that_does_not_leave_is_waited_for_again() {
+    let (sender, log) = channel();
+    let (open, gate) = channel();
+    let gate = Arc::new(std::sync::Mutex::new(gate));
+    let screen = std::thread::current().id();
+    let choose: ChooseEngine = Box::new(move |_, _| {
+        let (log, gate) = (sender.clone(), gate.clone());
+        Ok(Some(Box::new(move || Ok(Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>))))
+    });
+    let mut r = start_with(&[], &[], choose);
+    r.keys("C-\\");
+    r.until("起動", Session::is_composer_on);
+    assert!(!r.session.shut_down(), "まだ消えていない");
+    open.send(()).expect("open");
+    r.end();
+    let said: Vec<_> = log.try_iter().map(|(what, _)| what).collect();
+    assert_eq!(said, ["消え始めた", "消えた"]);
+}
+
+/// 書き込みも同じ。
+#[test]
+fn writing_that_does_not_end_is_waited_for_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("a.txt"), "x").expect("write");
+    let root = dir.path().to_owned();
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let (sender, woken) = channel();
+    let (gate, screen) = (Arc::new(std::sync::Mutex::new(())), std::thread::current().id());
+    let shut = gate.clone();
+    // 書いたことを知らせた所で止める。書く列は、それが済むまで終わらない
+    let wake = Arc::new(move || {
+        let _ = sender.send(());
+        if std::thread::current().id() != screen {
+            drop(shut.lock());
+        }
+    });
+    let session = Session::with_engine(&paths, vec!["a.txt".into()], wake, Box::new(host::engine_of));
+    let mut r = Running { session, host: FakeHost::default(), woken, dir };
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    let closed = gate.lock().expect("gate");
+    r.keys("y C-x C-s");
+    assert!(!r.session.shut_down(), "まだ書いている");
+    drop(closed);
+    r.end();
+    assert_eq!(fs::read_to_string(r.dir.path().join("a.txt")).expect("read").trim_end(), "yx");
+}
+
+/// 起動を終えたばかりで、まだ受け取っていないエンジンも、画面のスレッドでは消さない。
+#[test]
+fn an_engine_that_was_never_received_leaves_in_the_background() {
+    let (sender, log) = channel();
+    let (open, gate) = channel();
+    let gate = Arc::new(std::sync::Mutex::new(gate));
+    let screen = std::thread::current().id();
+    let mut starts = 0;
+    let choose: ChooseEngine = Box::new(move |_, _| {
+        starts += 1;
+        let (log, gate, is_first) = (sender.clone(), gate.clone(), starts == 1);
+        Ok(Some(Box::new(move || {
+            Ok(if is_first {
+                Box::new(Stuck { log, gate, screen }) as Box<dyn Engine + Send>
+            } else {
+                Box::new(Shout)
+            })
+        })))
+    });
+    let mut r = start_with(&[], &[], choose);
+    r.woken.recv_timeout(crate::LIMIT).expect("起動の知らせ");
+    r.session.handle_command("mozc-restart", &mut r.host);
+    let (what, thread) = log.recv_timeout(crate::LIMIT).expect("消え始め");
+    assert_eq!(what, "消え始めた");
+    assert_ne!(thread, screen, "画面を止める");
+    open.send(()).expect("open");
+    r.until("起動し直し", |s| s.editor().message() == Some("Input method restarted"));
 }
 
 /// 終える前に、動かしている子を片付ける。待たずに終わると、子の起こしたものが残る OS がある。

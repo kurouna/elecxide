@@ -20,9 +20,13 @@ fn changes_in_a_folder_are_told_once() {
     watcher.watch(vec![dir.path().join("none"), dir.path().to_owned()]);
     // 見張り始めるのを待つ
     let file = dir.path().join("a.txt");
-    while told.recv_timeout(Duration::from_millis(300)).is_err() {
-        fs::write(&file, "x").expect("write");
-    }
+    crate::wait_until("見張り始め", || {
+        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
+        if !is_told {
+            fs::write(&file, "x").expect("write");
+        }
+        is_told
+    });
     // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、続けて書けるまでやり直す
     loop {
         while told.recv_timeout(QUIET).is_ok() {}
@@ -51,9 +55,13 @@ fn watched_folders_can_still_be_renamed() {
     fs::create_dir_all(&other).expect("dir");
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
-    while told.recv_timeout(Duration::from_millis(300)).is_err() {
-        fs::write(lower.join("x.txt"), "x").expect("write");
-    }
+    crate::wait_until("見張り始め", || {
+        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
+        if !is_told {
+            fs::write(lower.join("x.txt"), "x").expect("write");
+        }
+        is_told
+    });
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(other.join("x.txt"), "xy").expect("write");
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
@@ -81,9 +89,13 @@ fn a_folder_is_watched_however_it_is_written() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), dir.path().join("sub")]);
     let ready = dir.path().join("a.txt");
-    while told.recv_timeout(Duration::from_millis(300)).is_err() {
-        fs::write(&ready, "x").expect("write");
-    }
+    crate::wait_until("見張り始め", || {
+        let is_told = told.recv_timeout(Duration::from_millis(300)).is_ok();
+        if !is_told {
+            fs::write(&ready, "x").expect("write");
+        }
+        is_told
+    });
     while told.recv_timeout(QUIET).is_ok() {}
     fs::write(dir.path().join("Sub").join("x.txt"), "x").expect("write");
     // 中のフォルダの時刻が変わった知らせだけでは、足りない OS がある

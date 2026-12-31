@@ -9,7 +9,8 @@ use std::time::Duration;
 pub fn time<R>(work: impl FnOnce() -> R) -> (R, Duration) {
     let started = platform::thread_time().expect("the clock of the thread");
     let result = work();
-    (result, platform::thread_time().expect("the clock of the thread") - started)
+    // 仮想の PC では、わずかに戻ることがある
+    (result, platform::thread_time().expect("the clock of the thread").saturating_sub(started))
 }
 
 /// `limit` より長く掛かったら、試験を落とす。

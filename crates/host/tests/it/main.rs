@@ -13,7 +13,7 @@ mod session;
 mod tasks;
 mod translation;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use host::process::control::Control;
 
@@ -23,6 +23,16 @@ use host::process::control::Control;
 const LIMIT: Duration = Duration::from_secs(120);
 /// 止めなければ終わらないものが動く秒数。`LIMIT` より長いので、待っただけでは終わらない。
 const ENDLESS: u32 = 300;
+
+/// 起きるまで待つ。起きなければ、固まらずに試験を落とす。
+#[track_caller]
+fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let limit = Instant::now() + LIMIT;
+    while !is_so() {
+        assert!(Instant::now() < limit, "{what} が起きない");
+        std::thread::yield_now();
+    }
+}
 
 /// 始まる前に止めた仕事に渡すもの。
 fn stopped() -> Control {
