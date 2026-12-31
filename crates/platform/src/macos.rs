@@ -9,11 +9,8 @@ pub(crate) fn config_root() -> PathBuf {
     crate::home_dir().join("Library").join("Application Support")
 }
 
-pub(crate) use crate::unix::replace_file;
-pub use crate::unix::{
-    HOME_VARIABLE, LINE_ENDING, WATCH_BLOCKS_RENAME, color_title_bar, ime_writes_japanese, is_dir_link,
-    on_ime_change, request_redraw, set_composition_area, toggle_ime,
-};
+// 名前を並べると、足したときに忘れる。外に見せるものは `lib.rs` が選ぶ
+pub use crate::unix::*;
 
 /// OS のファイルの一覧で見せる。
 pub fn reveal(path: &Path) {

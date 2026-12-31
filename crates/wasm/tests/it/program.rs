@@ -177,3 +177,9 @@ fn a_long_description_is_refused() {
     let said = describe(format!("{}{long}{}", &wat[..from], &wat[to..])).expect_err("long");
     assert!(said.contains(&format!("over {} KB", MAX_MANIFEST_BYTES >> 10)), "{said}");
 }
+
+#[test]
+fn a_huge_answer_is_refused() {
+    let long = format!("(i64.const {})", packed(0, MAX_OUTPUT_BYTES as u64 + 1));
+    assert_eq!(run(plugin("", &long), ""), Err("It returned over 64 MB".into()));
+}

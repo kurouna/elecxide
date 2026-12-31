@@ -1,9 +1,10 @@
 //! リンクをたどるときに、行き先を確かめる。
 
 use std::fs;
-use std::path::Path;
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 
-use host::local::{Found, followed, followed_by, read};
+use host::local::{End, Found, end_by, end_of, followed, read};
 
 use crate::repository::link_folder;
 
@@ -34,40 +35,88 @@ fn links_in_a_circle_lead_nowhere() {
     assert_eq!((followed(&a), followed(&a.join("c"))), (None, None));
 }
 
+/// 作る前に、作る所までの道を確かめる。
+#[test]
+fn what_is_missing_is_made_where_the_links_lead() {
+    let dir = tempfile::tempdir().expect("dir");
+    let dir = &followed(dir.path()).expect("the folder itself");
+    fs::create_dir(dir.join("real")).expect("folder");
+    link_folder(&dir.join("one"), &dir.join("real"));
+    let missing = |way: &str| end_of(&dir.join(way));
+    assert_eq!(missing("one/new"), End::Missing(dir.join("real").join("new")));
+    assert_eq!(missing("one/new/in/it"), End::Missing(dir.join("real").join("new").join("in").join("it")));
+    assert_eq!(missing("one"), End::There(dir.join("real")));
+    // 行き先の無くなったリンクは、直すのを使う人に任せる
+    fs::remove_dir(dir.join("real")).expect("remove");
+    assert_eq!((missing("one"), missing("one/new")), (End::Elsewhere, End::Elsewhere));
+}
+
+fn top() -> PathBuf {
+    std::env::temp_dir().ancestors().last().expect("root").to_owned()
+}
+
 /// 途中のフォルダがネットワークの上を指していても、触る前にやめる。触るだけで、相手に認証情報が渡る。
 #[test]
 fn a_link_to_a_network_is_never_touched() {
-    let root = std::env::temp_dir().ancestors().last().expect("root").to_owned();
-    for to in [r"\\host\share", "//host/share"] {
-        for way in ["far", "far/a", "far/a/b.txt", "near/a", "near/../near/a"] {
+    let root = top();
+    for to in [r"\\host\share", "//host/share", r"\\?\UNC\host\share", r"\\.\UNC\host\share"] {
+        for way in ["far", "far/a", "far/a/b.txt", "near/a", "near/../near/a", "far/none"] {
             let mut touched = Vec::new();
-            let found = followed_by(&root.join(way), |at| {
+            let end = end_by(&root.join(way), |at| {
                 touched.push(at.to_owned());
-                Some(match at.file_name()?.to_str()? {
+                Ok(match at.file_name().and_then(|name| name.to_str()).expect("name") {
                     "far" => Found::Link(to.into()),
                     "near" => Found::Link("far".into()),
+                    "none" => return Err(ErrorKind::NotFound.into()),
                     _ => Found::Itself,
                 })
             });
-            assert_eq!(found, None, "{way}");
+            assert_eq!(end, End::Elsewhere, "{way}");
             assert!(touched.iter().all(|at| at.parent() == Some(&root)), "{touched:?}");
         }
-        assert_eq!(followed_by(Path::new(to), |at| panic!("{}", at.display())), None);
+        assert_eq!(end_by(Path::new(to), |at| panic!("{}", at.display())), End::Elsewhere);
     }
+}
+
+/// `links` のほかは、ふつうのファイルとフォルダ。
+fn follow(links: &[(&str, &Path)], way: &str) -> End {
+    let root = top();
+    end_by(&root.join(way), |at| -> io::Result<Found> {
+        let link = links.iter().find(|(from, _)| root.join(from) == at);
+        Ok(link.map_or(Found::Itself, |(_, to)| Found::Link(to.to_path_buf())))
+    })
 }
 
 /// リンクの先は、リンクのあるフォルダから数える。`..` は、たどった先のフォルダの上。
 #[test]
 fn targets_are_counted_from_the_link() {
-    let root = std::env::temp_dir().ancestors().last().expect("root").to_owned();
-    let links = [("a/link", root.join("b/c")), ("a/up", "../d".into()), ("a/here", "x".into())];
-    let follow = |way: &str| {
-        followed_by(&root.join(way), |at| {
-            let link = links.iter().find(|(from, _)| root.join(from) == at);
-            Some(link.map_or(Found::Itself, |(_, to)| Found::Link(to.clone())))
-        })
-    };
+    let root = top();
+    let links = [("a/link", &*root.join("b/c")), ("a/up", "../d".as_ref()), ("a/here", "x".as_ref())];
     for (way, end) in [("a/link/e", "b/c/e"), ("a/link/../e", "b/e"), ("a/up/e", "d/e"), ("a/here", "a/x")] {
-        assert_eq!(follow(way), Some(root.join(end)), "{way}");
+        assert_eq!(follow(&links, way), End::There(root.join(end)), "{way}");
     }
+}
+
+/// どこから数えるかが決まらないものは、たどらない。
+#[test]
+fn only_absolute_paths_are_followed() {
+    for path in ["a", "../a", ""] {
+        assert_eq!(end_by(Path::new(path), |at| panic!("{}", at.display())), End::Elsewhere, "{path}");
+    }
+}
+
+/// 長いパスは、頭に `\\?\` が付いて返る。この PC のドライブなら、ネットワークの上ではない。
+#[cfg(windows)]
+#[test]
+fn long_forms_of_a_drive_are_followed() {
+    let links = [("a", Path::new(r"\\?\C:\b\c")), ("d", Path::new("C:b")), ("e", Path::new(r"\f"))];
+    let root = top();
+    assert_eq!(follow(&links, "a/x"), End::There(r"\\?\C:\b\c\x".into()));
+    assert_eq!(follow(&links, "d/x"), End::Elsewhere, "今いるフォルダで行き先が変わる");
+    assert_eq!(follow(&links, "e/x"), End::There(root.join("f").join("x")));
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("a.txt"), "a").expect("write");
+    let long = fs::canonicalize(dir.path().join("a.txt")).expect("the long form");
+    assert!(long.to_string_lossy().starts_with(r"\\?\"));
+    assert_eq!(read(&followed(&long).expect("found"), 9).as_deref(), Some("a"));
 }

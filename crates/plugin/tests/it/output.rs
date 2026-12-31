@@ -1,7 +1,7 @@
 //! 元: elecxzy src/plugins/PluginHost.test.ts、PluginHost.security.test.ts。
 
-use constants::plugin::{MAX_MESSAGE, MAX_OUTPUT_VALUES};
-use plugin::{Edit, Output};
+use constants::plugin::{MAX_ERROR_LINES, MAX_MESSAGE, MAX_OUTPUT_VALUES};
+use plugin::{Edit, Output, readable};
 use proptest::prelude::*;
 
 fn refused(json: &str) -> String {
@@ -85,4 +85,15 @@ proptest! {
     ) {
         _ = Output::from_json(&json);
     }
+}
+
+/// 行と桁はそのまま残る。下の行の `^` が、悪い所を指し続ける。
+#[test]
+fn errors_are_made_readable() {
+    assert_eq!(readable("bad\n  2 | (\u{202e}\u{1b}x\tあ)\r\n    |  ^"), "bad\n  2 | (  x あ)\n    |  ^");
+    assert_eq!(readable("a\u{2028}b\u{2066}c\0"), "a b c ");
+    assert_eq!(readable(""), "");
+    let long = readable(&format!("{}\n", "あ".repeat(MAX_MESSAGE + 1)).repeat(MAX_ERROR_LINES + 1));
+    assert_eq!(long.lines().count(), MAX_ERROR_LINES);
+    assert!(long.lines().all(|line| line.chars().count() == MAX_MESSAGE));
 }

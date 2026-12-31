@@ -44,7 +44,8 @@ impl IndexMut<(usize, usize)> for Grid {
 /// 似た行どうしを、順番を変えずに、全体でいちばん似るように組にする。多すぎて探せないときは、順番どおりに組む。
 pub fn pairs(old: &[&str], new: &[&str], hunk: &Hunk) -> Vec<Pair> {
     let (a, b) = (hunk.old.len(), hunk.new.len());
-    let is_small = a.saturating_mul(b) <= MAX_PAIRING_CELLS;
+    // どちらかが空なら、組は無い
+    let is_small = a > 0 && b > 0 && a.saturating_mul(b) <= MAX_PAIRING_CELLS;
     // 長い行もあるので、文字は 1 度だけ数える
     let count = |lines: &[&str]| lines.iter().map(|line| line.chars().count()).collect::<Vec<_>>();
     let [long, wide] = if is_small {

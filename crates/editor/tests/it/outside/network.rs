@@ -1,5 +1,6 @@
 //! ネットワークの上には、使う人が選ぶまで触らない。Windows は触るだけで、相手に認証情報を送る。
 
+use editor::is_network;
 use editor::{Bottom, HostEvent, Input};
 use serde_json::{Value, json};
 use testkit::Harness;
@@ -60,5 +61,30 @@ fn folders_are_refused_wherever_they_are_typed_from() {
         let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("{command} {name}") };
         assert_eq!(notice.as_deref(), Some("Network folders are not listed"), "{name}");
         assert_eq!(h.shares, [""; 0], "{name}");
+    }
+}
+
+/// 触るだけで相手に認証情報を送る場所を、書き方だけで見分ける。
+#[test]
+fn shares_are_told_from_drives() {
+    for far in [
+        r"\\host\share",
+        "//host/share",
+        r"\/host\share",
+        r"\\",
+        r"\\?\UNC\host\share",
+        r"\\?\unc\host\share",
+        r"\\.\UNC\host\share",
+        r"\\.\C:\a",
+        r"\\?\GLOBALROOT\Device\Mup\host\share",
+        r"\\?\C:",
+        r"\\?\1:\a",
+        r"\\?\",
+        "//?/UNC/host/share",
+    ] {
+        assert!(is_network(far), "{far}");
+    }
+    for near in [r"\\?\C:\", r"\\?\c:\a\b.txt", r"C:\a", "C:/a", "/a", r"\a", "a", ""] {
+        assert!(!is_network(near), "{near}");
     }
 }

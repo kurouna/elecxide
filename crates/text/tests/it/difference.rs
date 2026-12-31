@@ -23,6 +23,13 @@ fn a_changed_line_is_whole() {
     assert_eq!(of("a\nb\nc\n", "a\nxb\nc\n"), one(2..4, 2..5));
     // 1 文字の終わりのバイトだけが同じ
     assert_eq!(of("a\nあ", "a\nも"), one(2..5, 2..5));
+    // 新しい方が、元の終わりとちょうど同じ
+    assert_eq!(of("xa\n", "a\n"), one(0..3, 0..2));
+    assert_eq!(of("a\n", "xa\n"), one(0..2, 0..3));
+    assert_eq!(of("x\na\n", "a\n"), one(0..2, 0..0));
+    // CR は、行の中身として数える
+    assert_eq!(of("a\r\nb\r\n", "a\r\nc\r\n"), one(3..6, 3..6));
+    assert_eq!(of("a\nb\n", "a\r\nb\n"), one(0..2, 0..3));
     assert_eq!(of("", "a"), one(0..0, 0..1));
     assert_eq!(of("a", ""), one(0..1, 0..0));
 }

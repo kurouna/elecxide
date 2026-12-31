@@ -25,7 +25,7 @@ impl Text {
         let tail = self.same_tail(new, self.len().min(new.len()) - head);
         let tail = self.whole_lines(new, tail);
         let whole = Difference { old: head..self.len() - tail, new: head..new.len() - tail };
-        let added = new.as_bytes()[whole.new.clone()].iter().filter(|byte| **byte == b'\n').count();
+        let added = memchr::memchr_iter(b'\n', &new.as_bytes()[whole.new.clone()]).count();
         if self.line_of(whole.old.end) - self.line_of(head) + added > MAX_DIFFERENCE_LINES {
             return vec![whole];
         }

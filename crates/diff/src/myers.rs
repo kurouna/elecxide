@@ -112,27 +112,21 @@ impl Search {
         while let Some(rest) = trimmed(a, b, at, found) {
             (a, b, at) = rest;
             // 両端が違い、どちらも空でないので、書き換えは 2 回以上。だから、どちらの側も元より小さくなる
-            let (x, y) = match self.split(a, b) {
-                Ok(met) => met,
-                Err(Cut { from_head: (x, y), from_tail: (u, v) }) => {
-                    // 両側とも、進んだ分はもう探してある。間だけを、もう一度探す
-                    self.solve(&a[u..], &b[v..], (at.0 + u, at.1 + v), found);
-                    (a, b) = (&a[..u], &b[..v]);
-                    (x, y)
-                }
+            let Cut { from_head: (x, y), from_tail: (u, v) } = match self.split(a, b) {
+                Ok(met) => Cut { from_head: met, from_tail: met },
+                // 両側とも、進んだ分はもう探してある。間だけを、もう一度探す
+                Err(cut) => cut,
             };
-            let (left, right) = ((&a[..x], &b[..y]), (&a[x..], &b[y..]));
-            let middle = (at.0 + x, at.1 + y);
-            // 小さい方だけを再帰にすれば、深さは長さの対数で済む
-            let (small, small_at);
-            if x + y < right.0.len() + right.1.len() {
-                (small, small_at) = (left, at);
-                (a, b, at) = (right.0, right.1, middle);
-            } else {
-                (small, small_at) = (right, middle);
-                (a, b) = left;
-            }
-            self.solve(small.0, small.1, small_at, found);
+            let mut parts = [
+                (&a[..x], &b[..y], at),
+                (&a[x..u], &b[y..v], (at.0 + x, at.1 + y)),
+                (&a[u..], &b[v..], (at.0 + u, at.1 + v)),
+            ];
+            // いちばん大きいものだけは再帰にしない。ほかは元の半分より小さいので、深さは長さの対数で済む
+            parts.sort_unstable_by_key(|(a, b, _)| a.len() + b.len());
+            let [small @ .., big] = parts;
+            small.into_iter().for_each(|(a, b, at)| self.solve(a, b, at, found));
+            (a, b, at) = big;
         }
     }
 
@@ -141,6 +135,7 @@ impl Search {
         assert!(a.len().max(b.len()) < i32::MAX as usize, "長すぎる");
         let size = (a.len(), b.len());
         let (n, delta) = (a.len() as isize, a.len() as isize - b.len() as isize);
+        debug_assert!(self.steps > 0, "1 回も書き換えないと、先へ進まない");
         let steps = self.steps.min(size.0.midpoint(size.1) + 1);
         let Self { forward, backward, .. } = self;
         forward.clear(steps);

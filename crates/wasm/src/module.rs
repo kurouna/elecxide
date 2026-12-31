@@ -101,12 +101,17 @@ impl Call {
         let said = said.cast_unsigned();
         let (at, len) = ((said >> 32) as usize, (said & u64::from(u32::MAX)) as usize);
         if len > most {
-            return Err(format!("It returned over {} KB", most >> 10));
+            return Err(format!("It returned over {}", size(most)));
         }
         let bytes = at.checked_add(len).and_then(|end| self.memory.data(&self.store).get(at..end));
         let bytes = bytes.ok_or("It returned a place outside its memory")?;
         std::str::from_utf8(bytes).map_err(|_| "It returned text that is not UTF-8".into())
     }
+}
+
+/// 人に見せる大きさ。
+fn size(bytes: usize) -> String {
+    if bytes < 1 << 20 { format!("{} KB", bytes >> 10) } else { format!("{} MB", bytes >> 20) }
 }
 
 /// 人に見せる、動かせなかったわけ。

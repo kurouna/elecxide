@@ -45,6 +45,15 @@ fn long_lines_are_paired_too() {
     assert!(!is_pair(&(line + "い"), &"x".repeat(MAX_LINE_CHARS)));
 }
 
+/// 足しただけか消しただけなら、探すものは無い。どれほど多くても、すぐに並ぶ。
+#[test]
+fn one_sided_hunks_are_listed() {
+    let many = vec!["x"; 300_000];
+    assert!(pairs(&[], &many, &hunk(0..0, 0..300_000)).into_iter().eq((0..300_000).map(Pair::New)));
+    assert!(pairs(&many, &[], &hunk(0..300_000, 0..0)).into_iter().eq((0..300_000).map(Pair::Old)));
+    assert_eq!(pairs(&["a"], &["a"], &hunk(1..1, 1..1)), []);
+}
+
 /// 似た行を探さないときは、似ていなくても順番どおりに並べる。
 #[test]
 fn a_very_long_line_is_paired_in_order() {

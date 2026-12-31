@@ -41,3 +41,19 @@ fn the_last_bell_is_rung() {
     brake.pull();
     assert_eq!(rung.map(|count| count.load(SeqCst)), [0, 1]);
 }
+
+/// 鳴らされる側が、同じブレーキに触っても固まらない。
+#[test]
+fn a_bell_may_touch_its_brake() {
+    let (brake, (said, heard)) = (Brake::default(), std::sync::mpsc::channel());
+    let own = brake.clone();
+    std::thread::spawn(move || {
+        let (again, inner) = (own.clone(), said.clone());
+        own.on_pull(move || {
+            again.on_pull(|| {});
+            _ = inner.send(again.is_pulled());
+        });
+        own.pull();
+    });
+    assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(10)), Ok(true));
+}

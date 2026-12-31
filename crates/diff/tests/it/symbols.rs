@@ -83,6 +83,21 @@ fn a_few_against_many() {
     }
 }
 
+/// 長さが大きく違い、打ち切りながら比べるもの。両側からの道が行き違っても、端を越えず、深く潜りもしない。
+#[test]
+fn long_and_short_inputs_that_are_cut() {
+    let finished = std::thread::Builder::new().stack_size(128 * 1024).spawn(|| {
+        for (n, m) in [(300_000, 300), (300_000, 700), (200_000, 3000), (60_000, 20_000)] {
+            for kinds in [2, 20, 1000] {
+                let (a, b) = (random(n, kinds, 1), random(m, kinds, 2));
+                assert!(check(&a, &b, &symbols(&a, &b)), "{n} {m} {kinds}");
+                assert!(check(&b, &a, &symbols(&b, &a)), "{m} {n} {kinds}");
+            }
+        }
+    });
+    finished.expect("thread").join().expect("狭いスタックで足りる");
+}
+
 proptest! {
     /// 違う所は、これ以上減らせない。
     #[test]

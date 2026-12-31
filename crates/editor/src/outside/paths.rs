@@ -116,6 +116,12 @@ pub(crate) fn split_name(input: &str) -> (&str, &str) {
 }
 
 /// `\\host\share` の形。Windows は触るだけで相手に認証情報を送るので、自動では触らない。
+///
+/// `\\?\C:\` は、長いパスのためのドライブの書き方なので、この PC の中。同じ頭でもほかのものは、どこを指すか分からないので触らない。
 pub fn is_network(path: impl AsRef<Path>) -> bool {
-    matches!(path.as_ref().as_os_str().as_encoded_bytes(), [b'\\' | b'/', b'\\' | b'/', ..])
+    match path.as_ref().as_os_str().as_encoded_bytes() {
+        [b'\\', b'\\', b'?', b'\\', drive, b':', b'\\', ..] => !drive.is_ascii_alphabetic(),
+        [b'\\' | b'/', b'\\' | b'/', ..] => true,
+        _ => false,
+    }
 }

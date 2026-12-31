@@ -119,8 +119,9 @@ impl Hasher for Folding {
         self.fold(bytes.len() as u64);
     }
 
-    /// 文字列の終わりの印。長さも混ぜてあるので、要らない。
-    fn write_u8(&mut self, _: u8) {}
+    fn write_u8(&mut self, byte: u8) {
+        self.fold(byte.into());
+    }
 
     fn finish(&self) -> u64 {
         self.0

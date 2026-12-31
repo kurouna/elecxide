@@ -1,8 +1,9 @@
 //! 決めた時間のうちに終わらせるか、諦める。
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{RecvTimeoutError, channel};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,24 +49,30 @@ pub fn within<T>(
     }
 }
 
-/// 途中で止められない仕事をする所。
+/// 置いていかれたか。仕事ごとに別のものなので、終わった後に同じ `key` で始まったものと取り違えない。
+type IsLeft = Arc<AtomicBool>;
+
+/// 途中で止められない仕事をする所。同時にするのは `MAX_LEFT_BEHIND` まで。
 ///
 /// 時間が過ぎたものは、終わるまで裏で動き続ける。ほかのプラグインと、編集は待たせない。
 #[derive(Default)]
 pub struct Workshop {
-    /// 今しているものと、置いていかれたか。
-    working: Mutex<BTreeMap<u64, bool>>,
+    working: Mutex<BTreeMap<u64, IsLeft>>,
 }
 
 /// プラグインを機械語に直す所。
 pub static WORKSHOP: Workshop = Workshop::new();
 
 /// 今しているもの 1 つ。終わるか落ちると、場所を空ける。
-struct Place(&'static Workshop, u64);
+struct Place {
+    shop: &'static Workshop,
+    key: u64,
+    is_left: IsLeft,
+}
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.0.working().remove(&self.1);
+        self.shop.working().remove(&self.key);
     }
 }
 
@@ -74,21 +81,27 @@ impl Workshop {
         Self { working: Mutex::new(BTreeMap::new()) }
     }
 
-    fn working(&self) -> MutexGuard<'_, BTreeMap<u64, bool>> {
+    fn working(&self) -> MutexGuard<'_, BTreeMap<u64, IsLeft>> {
         self.working.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// 同じ `key` のものをしている途中なら `None`。置いていったものが多すぎれば `Err`。
+    /// 同じ `key` のものか、上限いっぱいの数をしている途中なら `None`。そのすべてを置いていっていれば `Err`。
     fn enter(&'static self, key: u64) -> Result<Option<Place>, String> {
         let mut working = self.working();
         if working.contains_key(&key) {
             return Ok(None);
         }
-        if working.values().filter(|is_left| **is_left).count() >= MAX_LEFT_BEHIND {
-            return Err("Too many plugins that took too long are still being compiled".into());
+        if working.len() >= MAX_LEFT_BEHIND {
+            // 置いていっていないものは、じきに終わるか、置いていかれる
+            return if working.values().all(|is_left| is_left.load(SeqCst)) {
+                Err("Too many plugins that took too long are still being compiled".into())
+            } else {
+                Ok(None)
+            };
         }
-        working.insert(key, false);
-        Ok(Some(Place(self, key)))
+        let is_left = IsLeft::default();
+        working.insert(key, is_left.clone());
+        Ok(Some(Place { shop: self, key, is_left }))
     }
 
     /// `work` を、別のスレッドで動かす。時間が過ぎるか、やめるよう言われたら、置いて先へ進む。
@@ -113,6 +126,7 @@ impl Workshop {
                 None => thread::sleep(POLL),
             }
         };
+        let is_left = place.is_left.clone();
         let (done, finished) = channel();
         thread::spawn(move || {
             let result = work();
@@ -129,8 +143,7 @@ impl Workshop {
                 Err(RecvTimeoutError::Timeout) => {}
             }
         };
-        // 今終わったところなら、もう無い
-        self.working().entry(key).and_modify(|is_left| *is_left = true);
+        is_left.store(true, SeqCst);
         Err(why)
     }
 }

@@ -495,7 +495,7 @@ pub mod plugin {
     pub const MAX_TABLES: usize = 8;
     /// 機械語に直すのと、名乗るのを待つ時間。
     pub const COMPILE_TIMEOUT: Duration = Duration::from_secs(30);
-    /// 時間が過ぎて置いていった、まだ機械語に直しているものの数の上限。1 つがスレッド 1 本とメモリを使い続ける。
+    /// 同時に機械語に直すものの数の上限。時間が過ぎて置いていったものも、終わるまで数える。1 つがスレッド 1 本とメモリを使う。
     pub const MAX_LEFT_BEHIND: usize = 4;
     pub const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(3);
     /// 1 回の実行を待つ時間 (秒) の既定と上限。

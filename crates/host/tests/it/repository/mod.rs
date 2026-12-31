@@ -46,7 +46,7 @@ fn a_git_file_points_to_the_real_place() {
 
 /// ネットワークの上と同じ書き方で、この計算機のフォルダを指す。触れば中身が読めてしまう。
 pub fn like_a_share(dir: &Path) -> std::path::PathBuf {
-    let lead = if cfg!(windows) { r"\\?\" } else { "/" };
+    let lead = if cfg!(windows) { r"\\.\" } else { "/" };
     let mut path = std::ffi::OsString::from(lead);
     path.push(dir);
     path.into()

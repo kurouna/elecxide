@@ -298,6 +298,23 @@ fn killing_the_buffer_stops_its_plugin() {
     assert_eq!(h.text(), "ccb", "マクロが、消えたものを待ち続けない");
 }
 
+/// ほかに待っているものがあれば、その知らせは続く。
+#[test]
+fn killing_the_buffer_leaves_other_waits() {
+    let mut h = harness("|a");
+    h.open("two.txt", "¦b|");
+    h.command("translate-region").command("shout");
+    h.elapse();
+    h.keys("C-x k Enter");
+    // 閉じても、翻訳は終わらない
+    h.keys("C-a");
+    h.elapse();
+    assert_eq!(h.message(), "Translating… 2s (C-g to cancel)");
+    h.keys("C-g");
+    h.elapse();
+    assert_eq!(h.message(), "Canceled");
+}
+
 /// 次の 1 打が、変わる前の本文に入らない。終われば 1 回の undo で戻る。
 #[test]
 fn a_macro_waits_for_the_plugin() {

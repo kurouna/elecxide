@@ -3,7 +3,7 @@
 //! ネットワークの上には触らず、リンクはたどらない。Windows は触るだけで、相手に認証情報を送る。
 
 use std::fs::{self, File, Metadata};
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 
 use constants::files::MAX_LINKS;
@@ -91,9 +91,17 @@ pub fn has_no_links(dir: &Path) -> bool {
 /// 1 つずつ、触る前に行き先を確かめる。どれかがネットワークの上なら `None`。OS に任せると、途中のリンクも黙ってたどり、
 /// 確かめる前に触ってしまう。
 pub fn followed(path: &Path) -> Option<PathBuf> {
-    followed_by(path, |at| {
-        let is_link = metadata(at)?.is_symlink();
-        Some(if is_link { Found::Link(fs::read_link(at).ok()?) } else { Found::Itself })
+    if let End::There(path) = end_of(path) { Some(path) } else { None }
+}
+
+/// `path` をたどった終わり。まだ無いものを作るときも、無いことを確かめる前に、途中のリンクを見る。
+pub fn end_of(path: &Path) -> End {
+    end_by(path, |at| {
+        if is_network(at) {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let is_link = fs::symlink_metadata(at)?.is_symlink();
+        Ok(if is_link { Found::Link(fs::read_link(at)?) } else { Found::Itself })
     })
 }
 
@@ -105,14 +113,26 @@ pub enum Found {
     Link(PathBuf),
 }
 
-/// `look` で 1 つずつ見ながら、`path` をたどる。`look` は、何も無ければ `None` を返す。
-pub fn followed_by(path: &Path, mut look: impl FnMut(&Path) -> Option<Found>) -> Option<PathBuf> {
-    if is_network(path) {
-        return None;
+#[derive(Debug, PartialEq, Eq)]
+pub enum End {
+    /// ここにある。
+    There(PathBuf),
+    /// 無い。作るならここ。途中にリンクは無い。
+    Missing(PathBuf),
+    /// 使えない。ネットワークの上か、行き先の無いリンクか、見る権利が無い。
+    Elsewhere,
+}
+
+/// `look` で 1 つずつ見ながら、絶対パス `path` をたどる。
+pub fn end_by(path: &Path, mut look: impl FnMut(&Path) -> io::Result<Found>) -> End {
+    if is_network(path) || !path.is_absolute() {
+        return End::Elsewhere;
     }
     let steps =
         |path: &Path| path.components().rev().map(|c| PathBuf::from(c.as_os_str())).collect::<Vec<_>>();
     let (mut at, mut rest, mut links) = (PathBuf::new(), steps(path), 0);
+    // リンクの後に残っていた段の数。これより多く残っていれば、リンクの先の途中にいる
+    let mut after_link = usize::MAX;
     while let Some(step) = rest.pop() {
         match step.components().next() {
             Some(Component::Normal(_)) => {}
@@ -129,16 +149,24 @@ pub fn followed_by(path: &Path, mut look: impl FnMut(&Path) -> Option<Found>) ->
             }
         }
         let next = at.join(step);
-        match look(&next)? {
-            Found::Itself => at = next,
-            Found::Link(to) => {
+        match look(&next) {
+            Ok(Found::Itself) => at = next,
+            Ok(Found::Link(to)) => {
                 links += 1;
-                if links > MAX_LINKS || is_network(&to) {
-                    return None;
+                // `C:a` は、そのドライブで今いるフォルダから数えられ、行き先が決まらない
+                let is_vague = !to.has_root() && matches!(to.components().next(), Some(Component::Prefix(_)));
+                if links > MAX_LINKS || is_network(&to) || is_vague {
+                    return End::Elsewhere;
                 }
+                after_link = after_link.min(rest.len());
                 rest.extend(steps(&to));
             }
+            Err(e) if e.kind() == ErrorKind::NotFound && rest.len() < after_link => {
+                rest.push(next);
+                return End::Missing(at.join(rest.into_iter().rev().collect::<PathBuf>()));
+            }
+            Err(_) => return End::Elsewhere,
         }
     }
-    Some(at)
+    End::There(at)
 }

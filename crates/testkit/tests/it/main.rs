@@ -1,6 +1,7 @@
 //! リポジトリの構成。守る理由は docs/ARCHITECTURE.md の 2 と 9。
 
 mod licenses;
+mod platforms;
 mod reading;
 
 use std::fs;

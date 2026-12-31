@@ -320,6 +320,32 @@ fn a_linked_folder_is_followed() {
     }
 }
 
+/// 設定のフォルダがリンクでも、初めの見本は、たどった先に作る。先がネットワークの上なら、作らない。
+#[test]
+fn the_folder_is_made_where_the_links_lead() {
+    let (real, home) = (folder(&[]), folder(&[]));
+    link_folder(&home.path().join("config"), real.path());
+    let dir = home.path().join("config").join("plugins");
+    let located = format!("{:?}", ask(Order::Locate { dir: dir.clone() }, &Control::default()));
+    assert!(located.contains("enable-plugins") && !real.path().join("plugins").exists(), "{located}");
+    assert_eq!(load(&dir).len(), 1);
+    assert!(real.path().join("plugins/hello-world.wat").is_file());
+
+    let far = home.path().join("far");
+    #[cfg(windows)]
+    let made = std::os::windows::fs::symlink_dir(r"\\gpuixzy-no-such-host\share", &far);
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink("//gpuixzy-no-such-host/share", &far);
+    if made.is_err() {
+        return eprintln!("skipped: links cannot be made here");
+    }
+    let dir = far.join("plugins");
+    for order in [Order::Load { dir: dir.clone() }, Order::Locate { dir }] {
+        let said = format!("{:?}", ask(order, &Control::default()));
+        assert!(said.contains("not a folder on this PC"), "{said}");
+    }
+}
+
 #[test]
 fn locating_points_into_the_folder() {
     let dir = folder(&[]);
@@ -377,6 +403,31 @@ fn only_so_many_are_left_behind() {
     }
 }
 
+/// 置いていくと決まる前でも、同時に動くものの数は上限を超えない。
+#[test]
+fn no_more_than_the_limit_run_at_once() {
+    static SHOP: Workshop = Workshop::new();
+    let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let (now, most) = (&*Box::leak(Box::new(now)), &*Box::leak(Box::new(most)));
+    let done = std::thread::scope(|scope| {
+        let start = |key| {
+            scope.spawn(move || {
+                let work = move || {
+                    most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
+                    std::thread::sleep(POLL);
+                    now.fetch_sub(1, SeqCst);
+                    Ok(())
+                };
+                SHOP.or_leave(crate::LIMIT, &Control::default(), key, work).is_ok()
+            })
+        };
+        let all: Vec<_> = (0..MAX_LEFT_BEHIND as u64 * 4).map(start).collect();
+        all.into_iter().map(|running| running.join()).collect::<Vec<_>>()
+    });
+    assert!(done.iter().all(|ok| matches!(ok, Ok(true))), "順番を待てば、すべて終わる");
+    assert!(most.load(SeqCst) <= MAX_LEFT_BEHIND, "{most:?}");
+}
+
 /// 誤りの文には、プラグインの書いた文字が混じる。並びを変える文字や、限りの無い長さのまま見せない。
 #[test]
 fn what_went_wrong_is_readable() {
@@ -385,6 +436,16 @@ fn what_went_wrong_is_readable() {
     let said = load(dir.path()).remove(0).plugin.expect_err("broken");
     assert!(said.contains('\n') && said.contains(":2:"), "行に分かれたまま: {said}");
     assert!(!said.contains(['\u{202e}', '\u{1b}']) && said.len() < 5000, "{} {said:?}", said.len());
+}
+
+/// 動かしたときの誤りも、見せられるものにして返る。
+#[test]
+fn a_failed_run_is_readable() {
+    let dir = folder(&[("a.wat", &wat("a", r#"{"\u202e\u001bx":1}"#, "ANSWER"))]);
+    let (_, program) = load(dir.path()).remove(0).plugin.expect("loaded");
+    let order = Order::Run { program, input: input(""), limit: crate::LIMIT };
+    let Answer::Ran(Err(said)) = ask(order, &Control::default()) else { panic!("no error") };
+    assert!(said.contains("unknown field") && !said.contains(['\u{202e}', '\u{1b}']), "{said:?}");
 }
 
 /// フォルダの中のリンクは、ファイルを指していても読まない。
