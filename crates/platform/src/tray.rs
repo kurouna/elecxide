@@ -343,28 +343,35 @@ fn choose(own: HWND, x: i32, y: i32, text: &TrayText) -> Option<TrayEvent> {
 /// 同じ設定のフォルダで動いていて、隠れているものがあれば、出させる。出したら真。
 pub fn summon(config: &Path) -> bool {
     let (class, title) = (wide("STATIC"), title(config));
-    let deadline = Instant::now() + SUMMON_TIMEOUT;
-    let mut own = null_mut();
+    // 尋ねている間に消えても続けられるように、先に集める
+    let mut all: Vec<HWND> = Vec::new();
     loop {
-        // いくつも動いていることがあるので、隠れているものに当たるまで尋ねる
-        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as u32;
-        // SAFETY: 名前は NUL で終わり、呼び出しの間だけ読まれる。数は、呼び出しの間だけ書かれる。
+        let last = all.last().copied().unwrap_or(null_mut());
+        // SAFETY: 名前は NUL で終わり、呼び出しの間だけ読まれる。
+        let next = unsafe { FindWindowExW(null_mut(), last, class.as_ptr(), title.as_ptr()) };
+        // 重なりの順が変わると、同じものに戻ることがある
+        if next.is_null() || all.contains(&next) {
+            break;
+        }
+        all.push(next);
+    }
+    let deadline = Instant::now() + SUMMON_TIMEOUT;
+    // いくつも動いていることがあるので、隠れているものに当たるまで尋ねる
+    all.iter().enumerate().any(|(at, &own)| {
+        // 応えの遅いものがあっても、残りに尋ねられるように、時間を分ける
+        let left = deadline.saturating_duration_since(Instant::now()).as_millis() as usize;
+        let left = (left / (all.len() - at)).max(1) as u32;
+        // SAFETY: もう消えたウィンドウなら、失敗するだけ。数は、呼び出しの間だけ書かれる。
         unsafe {
-            own = FindWindowExW(null_mut(), own, class.as_ptr(), title.as_ptr());
-            if own.is_null() || left == 0 {
-                return false;
-            }
             let (mut process, mut is_answered) = (0, 0);
             GetWindowThreadProcessId(own, &raw mut process);
             // 手前に出る権利は、今起こされたこちらにある
             AllowSetForegroundWindow(process);
             let is_sent =
                 SendMessageTimeoutW(own, SUMMONED, 0, 0, SMTO_ABORTIFHUNG, left, &raw mut is_answered);
-            if is_sent != 0 && is_answered == 1 {
-                return true;
-            }
+            is_sent != 0 && is_answered == 1
         }
-    }
+    })
 }
 
 /// 隠したウィンドウや最小化したウィンドウを、元の大きさで手前に出す。

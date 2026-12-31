@@ -1,11 +1,13 @@
 //! 足りない引数をミニバッファで尋ねる。候補を出し、選んだものを見せ、確定したら実行する。
 
 pub(crate) mod completion;
+pub(crate) mod jump;
 pub(crate) mod minibuffer;
 
 use std::collections::BTreeMap;
 
 use constants::editing::PROMPT_HISTORY_MAX;
+use serde_json::{Map, Value, json};
 
 use crate::command::{Accepts, Ask, Candidate, CommandResult, CommandSpec, Prefix, Source};
 use crate::editor::Editor;
@@ -18,6 +20,11 @@ use crate::model::listing::Target;
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
 
+/// 名前で実行したコマンドの種類。
+pub(crate) const COMMANDS: &str = "command";
+/// 次に起動したときのために覚える名前。
+const RECENT_COMMANDS: &str = "recentCommands";
+
 /// 前に答えた文字。種類ごとに、新しいものが先。
 #[derive(Debug, Default)]
 pub(crate) struct PromptHistory(BTreeMap<&'static str, Vec<String>>);
@@ -27,11 +34,20 @@ impl PromptHistory {
         self.0.get(kind)?.get(n).map(String::as_str)
     }
 
-    fn add(&mut self, kind: &'static str, value: String) {
+    pub fn all(&self, kind: &str) -> &[String] {
+        self.0.get(kind).map_or(&[], Vec::as_slice)
+    }
+
+    /// 先頭が変わったら真。
+    fn add(&mut self, kind: &'static str, value: String) -> bool {
         let history = self.0.entry(kind).or_default();
+        if history.first() == Some(&value) {
+            return false;
+        }
         history.retain(|h| *h != value);
         history.insert(0, value);
         history.truncate(PROMPT_HISTORY_MAX);
+        true
     }
 }
 
@@ -244,11 +260,22 @@ impl Editor {
         let Some(mb) = self.close_minibuffer() else { return };
         let kind = mb.spec().source.history();
         if !kind.is_empty() && !value.is_empty() {
-            self.prompts.add(kind, value.clone());
+            let is_new = self.prompts.add(kind, value.clone());
+            // マクロは何度も繰り返すので、そのたびには書かない
+            if is_new && kind == COMMANDS && !self.keyboard.is_running_macro() {
+                self.remember_state(RECENT_COMMANDS, json!(self.prompts.all(kind)));
+            }
         }
         let Minibuffer { command, prefix, mut args, subject, .. } = mb;
         args.push(value);
         self.go_on(subject, command, prefix, args, host);
+    }
+
+    pub(crate) fn restore_prompts(&mut self, state: &Map<String, Value>) {
+        let names = state.get(RECENT_COMMANDS).and_then(Value::as_array).into_iter().flatten();
+        for name in names.rev().filter_map(Value::as_str) {
+            self.prompts.add(COMMANDS, name.to_owned());
+        }
     }
 
     /// 履歴をたどる。`older` なら古い方へ。

@@ -6,9 +6,15 @@ use constants::display::SHORT_DIR_PARTS;
 
 use crate::environment::Environment;
 
+/// 前後の空白を除く。Windows では、エクスプローラーの「パスのコピー」が付ける引用符も。名前には使えない文字。
+fn bare(input: &str) -> &str {
+    let input = input.trim();
+    if is_separator('\\') { input.trim_matches('"') } else { input }
+}
+
 /// 打ち込んだパスを絶対パスにする。`~` は家、相対パスは `base` から。`.` と `..` は畳む。
 pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
-    let input = input.trim();
+    let input = bare(input);
     let joined = match input.strip_prefix('~') {
         Some("") => env.home.clone(),
         Some(rest) if rest.starts_with(is_separator) => env.home.join(rest.trim_start_matches(is_separator)),
@@ -39,7 +45,7 @@ pub(crate) fn join(base: &Path, path: &Path) -> PathBuf {
 /// 打った文字でも確かめる。書きかけの `\\host` は、絶対パスにするとこの計算機の中に見える。
 pub(crate) fn resolve_nearby(input: &str, base: &Path, env: &Environment) -> Option<PathBuf> {
     let is_near = |path: &Path| !is_network(path);
-    is_near(Path::new(input.trim())).then(|| resolve(input, base, env)).filter(|dir| is_near(dir))
+    is_near(Path::new(bare(input))).then(|| resolve(input, base, env)).filter(|dir| is_near(dir))
 }
 
 /// 区切りを OS のものにそろえ、`.` と `..` を畳む。

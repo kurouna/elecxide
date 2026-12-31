@@ -86,7 +86,7 @@ impl Editor {
 
     /// 次の打鍵を、まだ渡してはいけないか。
     pub fn is_waiting(&self) -> bool {
-        self.is_opening() || self.is_macro_waiting() || self.is_macro_choosing()
+        self.is_opening() || self.is_macro_waiting() || self.is_macro_choosing() || self.is_command_held()
     }
 
     /// 待っていることをすべてやめ、残りのマクロも捨てる。

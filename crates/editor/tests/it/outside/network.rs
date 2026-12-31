@@ -101,6 +101,55 @@ fn a_link_to_a_share_waits_to_be_opened() {
         assert_eq!(rows(&h), ["▾ link", "    a.txt"], "{command}");
     }
 
+    // 調べている間に選んだものは、選んだものとして調べ直す
+    let mut h = Harness::new("|test");
+    h.write("link/a.txt", "");
+    h.write("w.code-workspace", r#"{"folders": [{"path": "link"}]}"#);
+    h.far = vec![testkit::root().join("link")];
+    h.hold = true;
+    h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+    h.reply_once();
+    let asks = |h: &Harness| {
+        let is_link = |e: &&editor::Effect| matches!(e, editor::Effect::Start(_, editor::Task::ListDir { dir, .. }) if dir.ends_with("link"));
+        h.held.iter().filter(is_link).count()
+    };
+    assert_eq!(asks(&h), 1, "{:?}", h.held);
+    h.execute("dired", &[&testkit::root().join("link").to_string_lossy()]);
+    h.reply();
+    look_around(&mut h);
+    assert_eq!(rows(&h), ["Workspace: w", "▾ link", "    a.txt"]);
+
+    // 断られても、よそにある今のファイルまでは開く
+    let mut h = Harness::new("|test");
+    h.write("link/a.txt", "");
+    h.open("proj/src/lib/one.rs", "|x");
+    h.write("w.code-workspace", r#"{"folders": [{"path": "link"}, {"path": "proj"}]}"#);
+    h.far = vec![testkit::root().join("link")];
+    h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+    look_around(&mut h);
+    assert!(rows(&h).iter().any(|row| row.trim() == "one.rs"), "{:?}", rows(&h));
+
+    // 大文字と小文字を打ち違えても、選んだもの
+    #[cfg(windows)]
+    {
+        let mut h = Harness::new("|test");
+        h.write("link/a.txt", "");
+        h.far = vec![testkit::root().join("link")];
+        h.keys("C-c w q");
+        h.execute("add-folder-to-workspace", &[&testkit::root().to_string_lossy()]);
+        h.execute("dired", &[&testkit::root().join("LINK").to_string_lossy()]);
+        assert!(rows(&h).iter().any(|row| row.trim() == "a.txt"), "{:?}", rows(&h));
+
+        let mut h = Harness::new("|test");
+        h.write("link/a.txt", "");
+        h.write("w.code-workspace", r#"{"folders": [{"path": "link"}]}"#);
+        h.far = vec![testkit::root().join("link")];
+        h.execute("open-workspace", &[&testkit::root().join("w.code-workspace").to_string_lossy()]);
+        assert_eq!(rows(&h), ["Workspace: w", "▸ link"]);
+        h.execute("add-folder-to-workspace", &[&testkit::root().join("LINK").to_string_lossy()]);
+        assert_eq!(rows(&h)[1..], ["▾ link", "    a.txt"]);
+    }
+
     // 行く先の途中にあるので開けたもの
     for path in ["link", "."] {
         let mut h = Harness::new("|test");

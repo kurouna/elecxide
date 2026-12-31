@@ -1,6 +1,10 @@
 //! 元: elecxzy `utils/{minibufferCandidateUtils,commandFilter,minibufferEditUtils}.test.ts`、`hooks/useMinibuffer.dom.test.ts`
 
-use editor::{Bottom, Effect, Input, Pick, Popup, common_prefix, filter_candidates, resolve_candidate};
+use editor::{
+    Bottom, Effect, Input, Jump, Pick, Popup, common_prefix, filter_candidates, jump, resolve_candidate,
+};
+use proptest::prelude::*;
+use serde_json::json;
 use testkit::{Harness, SIZES, root};
 
 const COMMANDS: &[&str] = &["find-file", "find-file-read-only", "kill-buffer", "write-file"];
@@ -131,6 +135,310 @@ fn walking_through_folders() {
     assert_eq!(popup(&h).items, ["one.txt", "two.txt"]);
     h.keys("C-n C-n Enter");
     assert_eq!(h.text(), "2");
+}
+
+/// `old` の続きに `typed` を打った後の入力。始め直さなければ `None`。
+fn restarted(old: &str, typed: &str, is_windows: bool) -> Option<String> {
+    let new = format!("{old}{typed}");
+    jump(&new, old.len()..new.len(), is_windows).map(|Jump { cut, head }| head + &new[cut..])
+}
+
+/// 入っているフォルダを消さなくても、別の所のパスを打てる。
+#[test]
+fn a_path_starts_over_where_a_root_is_typed() {
+    for (old, typed, new) in [
+        ("/home/me/", "/", "/"),
+        ("/home/me/", "/tmp/big.txt", "/tmp/big.txt"),
+        ("/home/me/", "/a//b", "/b"),
+        ("/", "/tmp", "/tmp"),
+        ("/home/me/", "~/x", "~/x"),
+        ("/home/me", "/~/", "~/"),
+        ("/home/me/", "~//etc", "/etc"),
+        ("/日本/", "/語", "/語"),
+    ] {
+        assert_eq!(restarted(old, typed, false).as_deref(), Some(new), "{old} + {typed}");
+    }
+    for (old, typed, new) in [
+        (r"C:\work\", r"D:\x", r"D:\x"),
+        (r"C:\work\", "d:/", "d:/"),
+        (r"C:\work\", r"\tmp", r"C:\tmp"),
+        (r"C:\work\", "/tmp/a", r"C:\tmp/a"),
+        (r"C:\", r"\", r"C:\"),
+        (r"C:\work\", r"~\x", r"~\x"),
+        (r"\\host\share\", r"C:\x", r"C:\x"),
+        (r"~\", r"\x", r"\x"),
+        // 貼ったものだけで行き先が決まるなら、そのまま
+        (r"C:\work\", r"D:\a\\b", r"D:\a\\b"),
+        (r"C:\work\", r"D:\\a\\b.txt", r"D:\\a\\b.txt"),
+        (r"C:\work\", r"  \\host\share\x", r"\\host\share\x"),
+        (r"C:\work\", "\"D:\\x\"", "D:\\x\""),
+        (r"C:\work\", "\"\\\\host\\x\"", "\\\\host\\x\""),
+        ("", r" \\host\share\x", r"\\host\share\x"),
+        // ファイル名まで入っている所
+        (r"C:\work\a.txt", r"D:\x", r"D:\x"),
+        // ネットワークの上のパスは、まとめて貼ったもの
+        (r"C:\work\", r"\\host\share\x", r"\\host\share\x"),
+        (r"C:\work\", "//host/share", "//host/share"),
+        (r"C:\work\", r"\\?\C:\x", r"\\?\C:\x"),
+        (r"\\host\share\", r"\\other\x", r"\\other\x"),
+        (r"C:\work\", r"\\", r"C:\"),
+    ] {
+        assert_eq!(restarted(old, typed, true).as_deref(), Some(new), "{old} + {typed}");
+    }
+}
+
+#[test]
+fn an_ordinary_path_goes_on() {
+    for (old, typed) in [
+        ("/home/me/", "a/b"),
+        ("/home/me/", "~a/"),
+        ("/home/me/a~", "/b"),
+        ("/home/me/", "~"),
+        ("/a/", "C:/x"),
+    ] {
+        assert_eq!(restarted(old, typed, false), None, "{old} + {typed}");
+    }
+    for (old, typed) in [
+        ("", r"\\host\share\x"),
+        (r"\\host\share\", r"\x"),
+        ("", r"\\?\C:\x"),
+        ("", "C:\\a"),
+        ("", r"C:\\Users\\me\\x.txt"),
+        (r"C:\work\", "~$a.docx"),
+        (r"C:\work\", "a:b"),
+    ] {
+        assert_eq!(restarted(old, typed, true), None, "{old} + {typed}");
+    }
+}
+
+/// 途中を書き直しているときの `//` では、打っていない所まで消さない。
+#[test]
+fn only_what_was_just_typed_starts_over() {
+    for (path, typed) in [
+        (r"C:\a\\c", 4..5),
+        (r"C:\a\\cX", 7..8),
+        (r"C:\a\\x", 6..7),
+        (r"C:\aY\\c", 4..5),
+        (r"C:\a\\", 6..6),
+        ("", 0..0),
+    ] {
+        assert_eq!(jump(path, typed.clone(), true), None, "{path} {typed:?}");
+    }
+}
+
+proptest! {
+    /// どこで問われても、打ったとおりのパスになる。1 文字ずつでも、貼り付けても同じ。
+    #[test]
+    fn a_full_path_can_be_typed_after_any_folder(
+        folder in "[/\\\\]?([a-z~あ:]{1,3}[/\\\\]){0,3}", root in r"[A-Z]:\\|\\\\host\\", names in prop::collection::vec("[a-zあ.]{1,3}", 1..4),
+    ) {
+        for is_windows in [false, true] {
+            let sep = if is_windows { "\\" } else { "/" };
+            let path = if is_windows { root.as_str() } else { sep }.to_owned() + &names.join(sep);
+            let folder = format!("{folder}x{sep}");
+            prop_assert_eq!(restarted(&folder, &path, is_windows), Some(path.clone()), "{}", folder);
+            if path.starts_with(r"\\") {
+                continue; // 1 文字目が、そのドライブの根と見分けられない
+            }
+            let mut input = folder;
+            for c in path.chars() {
+                input = restarted(&input, &c.to_string(), is_windows).unwrap_or(format!("{input}{c}"));
+            }
+            prop_assert_eq!(input, path);
+        }
+    }
+
+    #[test]
+    fn any_input_is_safe(old in r"[a~:/\\あC]{0,8}", typed in r"[a~:/\\あC]{0,6}") {
+        let new = format!("{old}{typed}");
+        for is_windows in [false, true] {
+            if let Some(Jump { cut, .. }) = jump(&new, old.len()..new.len(), is_windows) {
+                prop_assert!(new.is_char_boundary(cut), "{new}");
+            }
+        }
+    }
+}
+
+/// 案内のとおりに開いた後、入っているフォルダの続きに、ほかの所のパスを打つ。
+#[test]
+fn a_file_elsewhere_is_opened_without_clearing_the_field() {
+    let sep = std::path::MAIN_SEPARATOR;
+    let place = root().with_file_name("elsewhere");
+    let mut h = Harness::new("|");
+    h.write(&place.join("big.txt").to_string_lossy(), "found");
+    let full = place.join("big.txt").to_string_lossy().into_owned();
+    h.keys("C-x C-f").type_text(&full);
+    assert_eq!(input(&h), full);
+    assert_eq!(popup(&h).items, ["big.txt"], "候補も、始め直した所のもの");
+    h.keys("Enter");
+    assert_eq!(h.text(), "found");
+
+    // 消えたフォルダは、undo で戻る。戻しただけでは、また始め直さない
+    let mut h = Harness::new("|");
+    let folder = format!("{}{sep}", root().display());
+    h.keys("C-x C-f").type_text(&sep.to_string());
+    assert_ne!(input(&h), folder);
+    h.keys("C-/");
+    assert_eq!(input(&h), folder);
+    h.type_text("abc");
+    assert_eq!(input(&h), format!("{folder}abc"));
+    h.keys("C-/");
+    assert_eq!(input(&h), folder, "ふつうに打ったものは、続けて打った分がまとまる");
+
+    let mut h = Harness::new("|");
+    h.keys("C-x C-f").type_text(&format!("~{sep}notes.txt"));
+    assert_eq!(input(&h), format!("~{sep}notes.txt"));
+
+    // パスでないものは、打ったまま
+    h.keys("C-g M-x").type_text("a//b");
+    assert_eq!(input(&h), "a//b");
+}
+
+/// 打っても貼ってもいないものでは、始め直さない。使う人の入れたものが、知らないうちに消えてしまう。
+#[test]
+fn only_typing_and_pasting_start_over() {
+    let sep = std::path::MAIN_SEPARATOR;
+    let folder = format!("{}{sep}", root().display());
+    // 消して残ったものと、それを戻したもの
+    let mut h = Harness::new("|");
+    h.keys("C-x C-f").type_text(&format!("a{sep}b{sep}")).keys("C-b Backspace");
+    let left = format!("{folder}a{sep}{sep}");
+    assert_eq!(input(&h), left);
+    h.keys("C-a C-k C-/");
+    assert_eq!(input(&h), left);
+    // 候補から選んだ、`~` という名前のフォルダ
+    let mut h = Harness::new("|");
+    h.write("~/x.txt", "found");
+    h.keys("C-x C-f").type_text("~").keys("Tab");
+    assert_eq!(input(&h), format!("{folder}~{sep}"));
+    h.type_text("x.txt").keys("Enter");
+    assert_eq!(h.text(), "found");
+}
+
+/// ドライブも、`undo` と `redo` で行き来できる。
+#[cfg(windows)]
+#[test]
+fn a_drive_can_be_undone() {
+    let mut h = Harness::new("|");
+    let folder = format!("{}\\", root().display());
+    h.keys("C-x C-f").type_text("D:\\");
+    assert_eq!(input(&h), "D:\\");
+    h.keys("C-/");
+    assert_eq!(input(&h), format!("{folder}D:"));
+    h.command("redo");
+    assert_eq!(input(&h), "D:\\");
+}
+
+/// 貼ったものを `M-y` で入れ替えても、元のフォルダが残り、入れ替えたものからも始め直せる。
+#[test]
+fn a_pasted_path_can_be_replaced() {
+    let sep = std::path::MAIN_SEPARATOR;
+    let folder = format!("{}{sep}", root().display());
+    let place = root().with_file_name("elsewhere").join("a").to_string_lossy().into_owned();
+    let mut h = Harness::new(&format!("|foo\n{place}"));
+    h.keys("C-k C-n C-a C-k C-x C-f C-y");
+    assert_eq!(input(&h), place);
+    h.keys("M-y");
+    assert_eq!(input(&h), format!("{folder}foo"));
+    h.keys("M-y");
+    assert_eq!(input(&h), place);
+    h.keys("C-/");
+    assert_eq!(input(&h), folder, "貼る前に、1 回で戻る");
+}
+
+/// エクスプローラーの「パスのコピー」は、引用符で囲む。
+#[cfg(windows)]
+#[test]
+fn a_quoted_path_is_opened() {
+    let mut h = Harness::new("|");
+    let place = root().with_file_name("elsewhere").join("m.txt").to_string_lossy().into_owned();
+    h.write(&place, "found");
+    h.keys("C-x C-f").type_text(&format!("\"{place}\"")).keys("Enter");
+    assert_eq!(h.text(), "found");
+    // 囲んであっても、ほかの PC には触らない
+    let mut h = Harness::new("|\"\\\\host\\share\"");
+    h.keys("C-k").command("dired").keys("C-y Enter");
+    assert_eq!(input(&h), r#"\\host\share""#);
+    let editor::Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("prompt") };
+    assert_eq!(notice.as_deref(), Some("Network folders are not listed"));
+    assert_eq!(h.shares, [""; 0]);
+}
+
+/// マクロでも、打ったときと同じになる。
+#[test]
+fn a_macro_starts_over_too() {
+    let mut h = Harness::new("|");
+    let place = root().with_file_name("elsewhere").join("m.txt").to_string_lossy().into_owned();
+    h.write(&place, "found");
+    h.keys("C-x ( C-x C-f").type_text(&place).keys("Enter C-x ) C-x b").type_text("test.txt").keys("Enter");
+    assert_eq!(h.text(), "");
+    h.keys("C-x e");
+    assert_eq!(h.text(), "found");
+}
+
+/// 前に使ったコマンドは、名前の途中にしか当たらなくても、先に出る。
+#[test]
+fn commands_used_lately_come_first() {
+    let mut h = Harness::new("a|");
+    let items = |h: &mut Harness| {
+        h.keys("M-x").type_text("git");
+        let items = popup(h).items;
+        h.keys("C-g");
+        items
+    };
+    let before = items(&mut h);
+    assert_eq!(before[0], "git-stop");
+    for command in ["set-show-git-branch", "toggle-git-sidebar"] {
+        h.keys("M-x").type_text(command).keys("Enter C-g");
+    }
+    let mut after = items(&mut h);
+    assert_eq!(after[..3], ["toggle-git-sidebar", "set-show-git-branch", "git-stop"]);
+    after.sort();
+    let mut before = before;
+    before.sort();
+    assert_eq!(after, before, "増えも減りもしない");
+
+    // 調べただけのものは、使ったことにしない。同じものを続けて使っても、書き直さない
+    let kept = |h: &Harness| {
+        h.effects.iter().filter(|e| matches!(e, Effect::Remember { key: "recentCommands", .. })).count()
+    };
+    h.keys("M-x").type_text("where-is").keys("Enter").type_text("git-stop").keys("Enter");
+    assert_eq!(items(&mut h)[..2], ["toggle-git-sidebar", "set-show-git-branch"]);
+    let count = kept(&h);
+    h.keys("M-x").type_text("where-is").keys("Enter").type_text("git-stop").keys("Enter");
+    assert_eq!(kept(&h), count);
+    h.keys("C-x ( M-x").type_text("forward-char").keys("Enter M-x").type_text("backward-char");
+    h.keys("Enter C-x )");
+    let count = kept(&h);
+    h.keys("C-u 9 C-x e");
+    assert_eq!(kept(&h), count, "マクロでは書かない");
+    let mut h = Harness::new("a|");
+    for command in ["set-show-git-branch", "toggle-git-sidebar"] {
+        h.keys("M-x").type_text(command).keys("Enter C-g");
+    }
+
+    // 次に起動したときも
+    let kept = h.effects.iter().rev().find_map(|e| match e {
+        Effect::Remember { key: "recentCommands", value, .. } => Some(value.clone()),
+        _ => None,
+    });
+    assert_eq!(kept, Some(json!(["toggle-git-sidebar", "set-show-git-branch"])));
+    let mut h = Harness::new("a|");
+    h.editor
+        .restore(json!({ "recentCommands": [3, "gone", "toggle-git-sidebar"] }).as_object().expect("object"));
+    assert_eq!(items(&mut h)[..2], ["toggle-git-sidebar", "git-stop"]);
+}
+
+/// 使うたびに並びが変わっても、マクロは記録したものを選ぶ。
+#[test]
+fn a_macro_chooses_the_same_command_every_time() {
+    let mut h = Harness::new("ab\ncd|");
+    h.keys("C-x ( M-x").type_text("beginning-of-").keys("C-n C-n Enter C-x )");
+    assert_eq!(h.state(), "ab\n|cd");
+    h.keys("C-f C-x e");
+    assert_eq!(h.state(), "ab\n|cd");
+    h.keys("C-f C-x e");
+    assert_eq!(h.state(), "ab\n|cd");
 }
 
 #[test]

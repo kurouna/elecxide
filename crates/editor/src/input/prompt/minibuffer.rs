@@ -1,16 +1,21 @@
 //! ミニバッファ。1 行の本文を持つ普通のバッファなので、編集のコマンドがそのまま効く。
 
+use std::ops::Range;
+
 use std::path::PathBuf;
 
 use constants::files::UTF8;
 use settings::Settings;
 use text::LineEnding;
 
-use crate::command::{ArgSpec, Candidate, CommandSpec, Prefix};
+use crate::command::{ArgSpec, Candidate, CommandSpec, Prefix, Source};
 use crate::event::{DirEntry, Request};
 use crate::input::prompt::completion;
+use crate::input::prompt::jump::{Jump, jump};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::doc::Doc;
 use crate::model::listing::Target;
+use crate::model::undo::EditKind;
 use crate::model::view::View;
 use crate::window::layout::WindowId;
 
@@ -106,8 +111,26 @@ impl Minibuffer {
 
     pub fn set_input(&mut self, input: &str) {
         let len = self.buffer.text().len();
-        let mut doc = crate::model::doc::Doc { buffer: &mut self.buffer, view: &mut self.view };
-        doc.replace_to(0..len, input, crate::model::undo::EditKind::Paste, input.len());
+        let mut doc = Doc { buffer: &mut self.buffer, view: &mut self.view };
+        doc.replace_to(0..len, input, EditKind::Paste, input.len());
+    }
+
+    /// 今 `typed` に打ったか貼った文字がパスを始め直すなら、前を消し、打つ前に入っていた文字を返す。
+    ///
+    /// 打った分と、1 回の undo にまとめる。
+    pub fn start_over(&mut self, typed: Range<usize>) -> Option<String> {
+        if !matches!(self.spec().source, Source::File) {
+            return None;
+        }
+        let mut input = self.input();
+        let Jump { cut, head } = jump(&input, typed.clone(), std::path::is_separator('\\'))?;
+        let cursor = self.view.cursor.saturating_sub(cut) + head.len();
+        let group = self.buffer.history.next_id().saturating_sub(1);
+        let mut doc = Doc { buffer: &mut self.buffer, view: &mut self.view };
+        doc.replace_to(0..cut, &head, EditKind::Paste, cursor);
+        self.buffer.history.merge_since(group);
+        input.truncate(typed.start);
+        Some(input)
     }
 
     pub fn select(&mut self, steps: i64) {

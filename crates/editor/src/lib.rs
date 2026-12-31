@@ -39,6 +39,7 @@ pub use input::keys::{Chord, Key, describe};
 pub use input::prompt::completion::{
     common_prefix, filter as filter_candidates, resolve as resolve_candidate,
 };
+pub use input::prompt::jump::{Jump, jump};
 pub use model::buffer::{Buffer, BufferId, BufferKind, FileStamp, Outside, SavePoint};
 pub use model::doc::{Doc, Point};
 pub use model::kill_ring::{Kill, KillRing, KillSide};

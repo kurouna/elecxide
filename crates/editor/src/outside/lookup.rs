@@ -68,6 +68,8 @@ impl<T: PartialEq, K: Ord> Lookup<T, K> {
     pub fn withheld(&mut self, request: Request) -> Option<K> {
         if let Some(known) = self.all.values_mut().find(|k| k.asked == Some(request) && k.answer.is_some()) {
             known.asked = None;
+            // 待つ間に、また調べることになっていれば、知らせる
+            self.version += u64::from(known.is_stale);
             return None;
         }
         self.version += 1;

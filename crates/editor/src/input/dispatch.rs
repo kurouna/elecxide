@@ -118,6 +118,15 @@ impl Editor {
         self.settle(host);
     }
 
+    fn is_command_next(&self) -> bool {
+        matches!(self.keyboard.steps.front(), Some(Step::Run(..)))
+    }
+
+    /// 次のコマンドが、ワークスペースを書き終わるのを待っている。書いている間は、替えることを断られる。
+    pub(crate) fn is_command_held(&self) -> bool {
+        self.is_command_next() && self.is_saving_workspace()
+    }
+
     fn drain(&mut self, host: &mut dyn Host) {
         loop {
             // 打ったときは、1 打ごとに候補を作り直している。再生でも、同じ候補から選ぶ
@@ -127,10 +136,8 @@ impl Editor {
             if self.is_waiting() {
                 break;
             }
-            // 尋ねている間に次のコマンドを始めると、問いが消える。書いている間は、替えることを断られる
-            let is_busy = self.mode.prompt().is_some() || self.is_saving_workspace();
-            let must_wait = |step: &Step| matches!(step, Step::Run(..)) && is_busy;
-            if self.keyboard.steps.front().is_some_and(must_wait) {
+            // 尋ねている間に次のコマンドを始めると、問いが消える
+            if self.mode.prompt().is_some() && self.is_command_next() {
                 break;
             }
             let Some(step) = self.keyboard.steps.pop_front() else { break };

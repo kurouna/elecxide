@@ -53,6 +53,7 @@ impl Editor {
         };
         self.restore_folders(state);
         self.restore_panels(state);
+        self.restore_prompts(state);
     }
 
     pub(crate) fn remember_state(&mut self, key: &'static str, value: Value) {

@@ -19,6 +19,11 @@ pub fn filter<'a>(all: impl IntoIterator<Item = &'a str>, input: &str) -> Vec<&'
     head
 }
 
+/// 最近使ったものを、新しい順で先に。ほかは元の並びのまま。
+pub fn recent_first(all: &mut [&str], recent: &[String]) {
+    all.sort_by_cached_key(|name| recent.iter().position(|used| used == name).unwrap_or(usize::MAX));
+}
+
 /// 空白で区切った語をすべて含むもの。元の並びのまま。大文字を打ったときだけ、大文字と小文字を区別する。
 pub(crate) fn narrow<'a>(
     all: impl Iterator<Item = &'a str>,

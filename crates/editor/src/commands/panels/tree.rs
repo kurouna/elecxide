@@ -35,6 +35,11 @@ impl Tree {
         self.folders.iter().any(|root| root.path == path)
     }
 
+    /// 使う人が、自分で開け閉めした。
+    pub(super) fn touched(&mut self, dir: &Path) {
+        self.passed.remove(dir);
+    }
+
     /// 使う人の頼みで、見せているフォルダを調べ直す。
     pub(super) fn read_again(&mut self) {
         self.again = self.dirs.iter().cloned().collect();
@@ -59,6 +64,8 @@ pub(crate) struct Tree {
     reach: Option<PathBuf>,
     /// 行く先の途中なので開けてやったフォルダ。使う人が開いたものとは違い、中を調べてよいとは限らない。
     passed: BTreeSet<PathBuf>,
+    /// 使う人が名前で選んだフォルダ。行ができたら開く。名前は、大文字と小文字が違うことがある。
+    chosen: Option<PathBuf>,
     /// 使う人が、もう 1 度調べるように頼んだフォルダ。
     again: BTreeSet<PathBuf>,
     /// 選んでおく項目の番号。
@@ -274,6 +281,9 @@ impl Builder<'_> {
     fn folder(&mut self, dir: &Path, name: &str, depth: usize) {
         let target = Target::Folder(dir.to_owned());
         let e = &mut *self.e;
+        if e.features.tree.chosen.take_if(|chosen| paths::same_file(chosen, dir, &e.env)).is_some() {
+            e.choose_folder(dir);
+        }
         let rest = e.features.tree.reach.as_ref().and_then(|path| paths::below(path, dir, &e.env));
         let steps = rest.map_or(0, |rest| rest.components().count());
         if steps > 0 && !e.features.panels.is_open(&target, false) {
@@ -348,11 +358,16 @@ impl Editor {
                 Reply::Entries(entries) => e.features.tree.listed.answered(answer.request, entries),
                 Reply::Withheld => {
                     let tree = &mut e.features.tree;
-                    if let Some(dir) = tree.listed.withheld(answer.request) {
+                    let Some(dir) = tree.listed.withheld(answer.request) else { return };
+                    let was_passed = tree.passed.remove(&dir);
+                    let target = Target::Folder(dir);
+                    // 頼んだ後で使う人が選んでいれば、次に組み立てるときに、選んだものとして頼み直す
+                    if was_passed || !e.features.panels.is_open(&target, false) {
+                        let Target::Folder(dir) = &target else { return };
+                        // その中へは行けない。よそへ行く途中なら、続ける
+                        tree.reach.take_if(|path| paths::below(path, dir, &e.env).is_some());
                         // 使う人が開くのを待つ
-                        tree.passed.remove(&dir);
-                        tree.reach = None;
-                        e.features.panels.set_open(Target::Folder(dir), false);
+                        e.features.panels.set_open(target, false);
                     }
                 }
                 _ => {}
@@ -396,13 +411,16 @@ impl Editor {
     }
 
     fn add_folder(&mut self, root: Root) {
-        let dir = root.path.clone();
-        self.choose_folder(&dir);
+        let mut dir = root.path.clone();
         let mut folders = self.features.tree.folders.clone();
         match folders.iter_mut().find(|root| paths::same_file(&root.path, &dir, &self.env)) {
-            Some(old) => old.is_visited &= root.is_visited,
+            Some(old) => {
+                old.is_visited &= root.is_visited;
+                dir.clone_from(&old.path);
+            }
             None => folders.push(root),
         }
+        self.choose_folder(&dir);
         self.set_folders(folders);
         self.select_in_tree(dir);
     }
@@ -410,7 +428,7 @@ impl Editor {
     /// フォルダをツリーで見せる。根の外のものなら、ツリーに並べる。
     pub(crate) fn visit_dir(&mut self, dir: PathBuf) {
         if self.tree_roots().iter().any(|root| paths::below(&dir, &root.path, &self.env).is_some()) {
-            self.choose_folder(&dir);
+            self.features.tree.chosen = Some(dir.clone());
             self.select_in_tree(dir);
         } else {
             self.add_folder(Root { is_visited: true, ..Root::new(dir) });

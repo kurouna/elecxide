@@ -5,7 +5,8 @@ use text::Pattern;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, NOTHING, Picker, Source};
 use crate::environment::paths;
-use crate::input::prompt::completion::filter;
+use crate::input::prompt::COMMANDS;
+use crate::input::prompt::completion::{filter, recent_first};
 
 /// はいかいいえ。
 pub(super) const fn yes_or_no(label: fn(&Ask<'_>) -> String) -> ArgSpec {
@@ -85,12 +86,26 @@ pub(super) fn matching<'a>(all: impl IntoIterator<Item = &'a str>, typed: &str) 
 }
 
 /// `M-x` の候補。
-pub(super) const COMMAND: Source = Source::Pick(&Picker {
-    history: "command",
-    candidates: |ask, typed| matching(ask.editor.catalog.names(), typed),
-    accepts: Accepts::One,
-    select: NOTHING,
-});
+pub(super) const COMMAND: Source = Source::Pick(&named(COMMANDS));
+
+/// 名前を尋ねるだけで、動かさないコマンド。使ったものには数えない。
+pub(super) const COMMAND_NAME: Source = Source::Pick(&named("command-name"));
+
+const fn named(history: &'static str) -> Picker {
+    Picker { history, candidates: commands, accepts: Accepts::One, select: NOTHING }
+}
+
+/// 最近使ったコマンドが先。
+///
+/// マクロを記録している間と動かしている間は、名前の順。使うたびに並びが変わると、同じ打鍵で別のものを選ぶ。
+fn commands(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
+    let e = ask.editor;
+    let mut names = filter(e.catalog.names(), typed);
+    if !e.keyboard.macros.is_recording() && !e.keyboard.is_running_macro() {
+        recent_first(&mut names, e.prompts.all(COMMANDS));
+    }
+    names.into_iter().map(Candidate::from).collect()
+}
 
 /// 開いているバッファ。最近のものから並べ、今のバッファは最後に回す。
 pub(super) const BUFFER: Source = Source::Pick(&Picker {

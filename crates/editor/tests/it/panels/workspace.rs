@@ -419,6 +419,30 @@ fn several_files_are_opened_one_by_one() {
     }
 }
 
+/// 書いている間は、次のコマンドも打鍵も待つ。やめれば、残りは捨てる。
+#[test]
+fn keys_wait_while_the_next_file_waits() {
+    for quits in [false, true] {
+        let mut h = opened();
+        add(&mut h, "other");
+        h.write("b.code-workspace", "{\"folders\": [{ \"path\": \"app\" }]}");
+        h.write("c.code-workspace", "{\"folders\": [{ \"path\": \"other\" }]}");
+        let paths = ["b", "c"].map(|name| root().join(format!("{name}.code-workspace")));
+        let _ = h.send(editor::Input::Drop { window: None, paths: paths.to_vec() });
+        h.hold = true;
+        h.keys("y");
+        assert_eq!((question(&h), h.editor.is_waiting()), (None, true));
+        if quits {
+            h.editor.stop_waiting();
+            assert!(!h.editor.is_waiting());
+        }
+        h.hold = false;
+        h.reply();
+        assert!(!h.editor.is_waiting());
+        assert_eq!(lines(&h)[0] == "Workspace: c", !quits);
+    }
+}
+
 /// 中身が空になっていても、並べていたものを外したことにしない。
 #[test]
 fn a_list_that_is_gone_is_written_again() {

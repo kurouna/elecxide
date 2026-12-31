@@ -26,7 +26,9 @@ Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna
 
 ## クイックスタート
 
-Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によって自動的に導入されます。
+Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によって自動的に導入されます。Linux では、先に `libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`（Debian / Ubuntu のパッケージ名）を入れます。
+
+初回のビルドは、多くの言語の文法を組み立てるため時間がかかります。2 回目からは変えた所だけです。作業ツリーを分けるときや `target` を消した後は、[sccache](https://github.com/mozilla/sccache) を入れて `RUSTC_WRAPPER=sccache` を設定すると、前の結果を使い回せます。
 
 ```powershell
 cargo run --release -p app -- <ファイルパス>

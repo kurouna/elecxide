@@ -222,7 +222,11 @@ impl Editor {
             let single = mb.spec().source.is_single();
             let mut doc = self.doc();
             let selected = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
+            let typed = selected.start..selected.start + s.len();
             doc.replace(selected, s, EditKind::Insert);
+            if let Some(mb) = self.mode.prompt_mut() {
+                mb.start_over(typed);
+            }
             if single {
                 self.accept(host);
             }

@@ -29,7 +29,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         });
         Ok(())
     })
-    .args(&[ArgSpec::new(prompt::COMMAND, |_| "Where is command: ".into()).latin()]),
+    .args(&[ArgSpec::new(prompt::COMMAND_NAME, |_| "Where is command: ".into()).latin()]),
 ];
 
 /// 名前か説明に、すべての語を含むコマンド。名前の頭に合うもの、名前に合うもの、説明に合うものの順。

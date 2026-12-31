@@ -327,6 +327,9 @@ impl Editor {
         let Some(item) = self.item_here() else { return };
         if let Some(is_open) = item.is_open() {
             let target = item.target.clone();
+            if let Target::Folder(dir) = &target {
+                self.features.tree.touched(dir);
+            }
             self.features.panels.set_open(target, !is_open);
         }
     }

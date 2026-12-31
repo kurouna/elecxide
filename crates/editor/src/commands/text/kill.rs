@@ -248,6 +248,8 @@ pub(crate) struct Yank {
     start: Marker,
     /// 貼り付けた後のカーソル。
     cursor: Marker,
+    /// 貼ったところからパスを始め直したなら、貼る前に入っていたもの。入れ替えるときは、これに戻してから貼る。
+    before: Option<String>,
     /// 貼り付けの undo の番号。入れ替えも、この 1 回にまとめる。
     group: u64,
 }
@@ -286,9 +288,13 @@ pub(in crate::commands) fn insert(
         };
         Ok::<_, String>(doc.insert_spans(&edits, if stay { start } else { end }))
     })?;
+    let prompt = c.editor.mode.prompt_mut().zip(places.first());
+    let before = prompt.and_then(|(mb, pasted)| mb.start_over(pasted.range()));
+    let doc = c.doc();
+    let group = if before.is_some() { doc.buffer.history.next_id() - 1 } else { group };
     let cursor = doc.cursor();
     let (start, cursor) = (doc.buffer.marker(start), doc.buffer.marker(cursor));
-    Ok(Yank { buffer: doc.view.buffer, places, start, cursor, group })
+    Ok(Yank { buffer: doc.view.buffer, places, start, cursor, before, group })
 }
 
 fn yank_pop(c: &mut Context<'_>) -> CommandResult {
@@ -303,8 +309,10 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
     let kill = c.editor.kill_ring.rotate().ok_or("Kill ring is empty")?.clone();
     let mut doc = c.doc();
     let next = doc.buffer.history.next_id();
-    let start = last.start.at();
-    let old: Vec<_> = last.places.iter().map(|at| (at.range(), "")).collect();
+    let (old, start): (Vec<_>, _) = match &last.before {
+        Some(before) => (vec![(0..doc.text().len(), before.as_str())], before.len()),
+        None => (last.places.iter().map(|at| (at.range(), "")).collect(), last.start.at()),
+    };
     doc.edit(&old, EditKind::Paste, Point::At(start));
     let mut yank = match insert(c, &kill, 1, false) {
         Ok(yank) => yank,
