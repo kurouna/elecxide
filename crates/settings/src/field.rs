@@ -22,6 +22,8 @@ pub(crate) enum Kind {
     Number(Field<usize>, usize, usize),
     /// 空でない文字。
     Text(Field<String>),
+    /// 自由に書けて、よく使う書き方を候補に出すもの。
+    Suggested(Field<String>, &'static [&'static str]),
     /// 決まったものから選ぶ。
     Choice {
         names: fn() -> Vec<&'static str>,
@@ -83,7 +85,7 @@ impl Kind {
         match self {
             Self::Flag(f) => (*(f.get)(settings)).into(),
             Self::Number(f, ..) => (*(f.get)(settings)).into(),
-            Self::Text(f) => (f.get)(settings).as_str().into(),
+            Self::Text(f) | Self::Suggested(f, _) => (f.get)(settings).as_str().into(),
             Self::Choice { get, .. } => get(settings).into(),
             Self::Fonts(f) => show_fonts((f.get)(settings)).into(),
             Self::Folders(f) => {
@@ -105,7 +107,7 @@ impl Kind {
                 let n = value.as_u64().and_then(|n| usize::try_from(n).ok())?;
                 *(f.get_mut)(settings) = (*min..=*max).contains(&n).then_some(n)?;
             }
-            Self::Text(f) => {
+            Self::Text(f) | Self::Suggested(f, _) => {
                 *(f.get_mut)(settings) = value.as_str().filter(|s| !s.trim().is_empty())?.to_owned();
             }
             Self::Choice { names, set, .. } => {
@@ -147,8 +149,8 @@ impl Kind {
                 Ok(n) if n > *max as i64 => Err(format!("Value must be at most {max}")),
                 Ok(n) => Ok(n.into()),
             },
-            Self::Text(_) if word.is_empty() => Err("Type a value".into()),
-            Self::Text(_) => Ok(typed.into()),
+            Self::Text(_) | Self::Suggested(..) if word.is_empty() => Err("Type a value".into()),
+            Self::Text(_) | Self::Suggested(..) => Ok(typed.into()),
             Self::Choice { names, .. } => {
                 let found = names().into_iter().find(|name| name.eq_ignore_ascii_case(word));
                 found.map(Value::from).ok_or_else(|| format!("Use one of {}", names().join(", ")))

@@ -1,5 +1,6 @@
 //! 元: elecxzy `keybinds/ConfigCommands.test.ts`、`utils/minibufferUtils.test.ts`
 
+use constants::editing::DATETIME_FORMATS;
 use editor::{Bottom, Effect, HostEvent, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
@@ -366,4 +367,22 @@ fn the_version_is_told() {
     let mut h = Harness::default();
     h.command("version");
     assert!(h.message().ends_with(env!("CARGO_PKG_VERSION")), "{}", h.message());
+}
+
+/// `MM` は月で、`mm` は分。`HH:MM` と打っても時刻らしく見えるので、打つ前に分かるようにする。
+#[test]
+fn the_format_of_the_clock_is_suggested() {
+    let mut h = Harness::new("|");
+    let shown = |h: &Harness| match h.frame().bottom {
+        Bottom::Prompt { popup, .. } => popup.items,
+        Bottom::Echo(e) => panic!("not prompting: {e}"),
+    };
+    h.command("set-display-datetime-format");
+    assert_eq!(shown(&h), DATETIME_FORMATS);
+    h.type_text("HH:MM");
+    assert_eq!(shown(&h)[0], "HH:mm", "大文字と小文字の違いが見える");
+    h.keys("C-a C-k").type_text("HH").keys("Enter");
+    assert_eq!(h.editor.settings().datetime_format, "HH", "打ったものを、候補に替えない");
+    let doc = Setting::find("displayDateTimeFormat").expect("setting").doc;
+    assert!(doc.contains("MM is the month") && doc.contains("mm the minute"), "{doc}");
 }

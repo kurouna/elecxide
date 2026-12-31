@@ -13,6 +13,11 @@ fn start() -> (Watcher, Receiver<()>) {
     (Watcher::start(move || sender.send(()).is_ok()), told)
 }
 
+/// 静まるまで読み捨てる。見張る直前にフォルダを作ったことを、後から知らせてくる OS がある (macOS)。
+fn settle(told: &Receiver<()>) {
+    while told.recv_timeout(QUIET).is_ok() {}
+}
+
 /// 読んでから見張り始めるまでに変わったものは、OS が知らせてこない。見張り始めたことを知らせ、見てもらう。
 #[test]
 fn a_new_watch_is_told_once() {
@@ -21,10 +26,12 @@ fn a_new_watch_is_told_once() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+    settle(&told);
     watcher.watch(vec![dir.clone()]);
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "もう見張っている");
     watcher.watch(vec![dir.clone(), other]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+    settle(&told);
     watcher.watch(vec![dir]);
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "減らしただけ");
 }
@@ -38,7 +45,7 @@ fn changes_in_a_folder_are_told_once() {
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
     // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、続けて書けるまでやり直す
     loop {
-        while told.recv_timeout(QUIET).is_ok() {}
+        settle(&told);
         let start = Instant::now();
         for n in 0..5 {
             fs::write(&file, n.to_string()).expect("write");
@@ -65,7 +72,7 @@ fn watched_folders_can_still_be_renamed() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
-    while told.recv_timeout(QUIET).is_ok() {}
+    settle(&told);
     fs::write(other.join("x.txt"), "xy").expect("write");
     assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");
@@ -81,7 +88,7 @@ fn a_folder_made_again_is_watched_again() {
     let (watcher, told) = start();
     watcher.watch(vec![inner.clone(), late.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
-    while told.recv_timeout(QUIET).is_ok() {}
+    settle(&told);
     fs::remove_dir(&inner).expect("remove");
     // 消えかけの名前では、しばらく作れない
     platform::patiently(|| fs::create_dir(&inner)).expect("made again");
@@ -122,10 +129,10 @@ fn a_folder_is_watched_however_it_is_written() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), dir.path().join("sub")]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
-    while told.recv_timeout(QUIET).is_ok() {}
+    settle(&told);
     fs::write(dir.path().join("Sub").join("x.txt"), "x").expect("write");
     // 中のフォルダの時刻が変わった知らせだけでは、足りない OS がある
-    while told.recv_timeout(QUIET).is_ok() {}
+    settle(&told);
     fs::write(dir.path().join("Sub").join("x.txt"), "xyz").expect("write");
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
 }

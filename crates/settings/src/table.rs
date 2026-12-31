@@ -1,5 +1,6 @@
 use constants::editing::{
-    AUTO_SAVE_MAX, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX, UNDO_LIMIT, WRAP_COLUMN_MAX,
+    AUTO_SAVE_MAX, DATETIME_FORMATS, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX,
+    UNDO_LIMIT, WRAP_COLUMN_MAX,
 };
 use constants::plugin;
 use constants::shell::{CONFIRM_CHARS_MAX, TIMEOUT_MAX};
@@ -8,7 +9,7 @@ use style::Theme;
 
 use crate::field::{Field, Kind};
 use crate::values::{Crt, CursorShape, InputMethod, Settings};
-use Kind::{Choice, Flag, Folders, Fonts, Lines, Number, Path, Text};
+use Kind::{Choice, Flag, Folders, Fonts, Lines, Number, Path, Suggested, Text};
 
 /// 設定の 1 項目。
 #[derive(Debug)]
@@ -112,7 +113,7 @@ pub const SECTIONS: &[Section] = &[
         setting("displayDateTimeMode", "display-datetime-mode", "Show date and time", &["display-datetime-mode"],
             Flag(field!(show_datetime)), "whether the mode line shows the date and time"),
         setting("displayDateTimeFormat", "display-datetime-format", "Date format", &[],
-            Text(field!(datetime_format)), "the format of the date and time"),
+            Suggested(field!(datetime_format), DATETIME_FORMATS), "the format of the date and time; MM is the month, mm the minute"),
         setting("fontLockMode", "font-lock-mode", "Font lock mode", &["font-lock-mode", "global-font-lock-mode"],
             Flag(field!(font_lock)), "whether syntax highlighting is applied"),
     ]},
@@ -273,5 +274,10 @@ impl Setting {
             Choice { names, .. } => names(),
             _ => Vec::new(),
         }
+    }
+
+    /// 自由に書けるものの、よく使う書き方。
+    pub fn suggestions(&self) -> &'static [&'static str] {
+        if let Suggested(_, common) = self.kind { common } else { &[] }
     }
 }

@@ -75,15 +75,15 @@ fn current(ask: &Ask<'_>, setting: &Setting) -> String {
 
 fn candidates(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
     match Setting::of_command(ask.command.name) {
-        Some(s) => matching(s.choices(), typed),
+        Some(s) => matching(s.choices().into_iter().chain(s.suggestions().iter().copied()), typed),
         None => Vec::new(),
     }
 }
 
-/// 決まったものから選ぶなら、打つまでは今の値、打てば先頭を選んでおく。
+/// 決まったものから選ぶなら、打つまでは今の値、打てば先頭を選んでおく。自由に書けるものは、打ったものを替えない。
 fn select(ask: &Ask<'_>, typed: &str, candidates: &[Candidate]) -> Option<usize> {
     let s = Setting::of_command(ask.command.name)?;
-    if s.is_flag() {
+    if s.is_flag() || s.choices().is_empty() {
         return None;
     }
     if typed.is_empty() { candidates.iter().position(|c| c.value == current(ask, s)) } else { Some(0) }
