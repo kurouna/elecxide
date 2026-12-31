@@ -182,8 +182,9 @@ impl Editor {
                     doc.replace_to(at.at()..at.at(), &loaded.content, EditKind::Paste, at.at());
                     Ok(())
                 });
-                if let Err(reason) = inserted.unwrap_or(Err(GONE.into())) {
-                    self.fail(reason);
+                match inserted.unwrap_or(Err(GONE.into())) {
+                    Ok(()) => self.display.reveals.extend(self.window_on(id)),
+                    Err(reason) => self.fail(reason),
                 }
             }
             // 読み直しの返事は `read_again` に届く

@@ -17,16 +17,24 @@ fn unlisted<R>(dir: &Path, during: impl FnOnce() -> R) -> R {
         // `S-1-1-0` は、すべての人
         let how: &[&str] = if is_open { &["/remove:d", "*S-1-1-0"] } else { &["/deny", "*S-1-1-0:(RD)"] };
         let done = std::process::Command::new("icacls").arg(dir).args(how).output().expect("icacls");
-        assert!(done.status.success(), "{done:?}");
+        // 落ちている途中にまた落ちると、わけを言わずに終わる
+        assert!(done.status.success() || std::thread::panicking(), "{done:?}");
     };
     #[cfg(unix)]
     let set = |is_open: bool| {
         use std::os::unix::fs::PermissionsExt;
         let mode = if is_open { 0o755 } else { 0o311 };
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).expect("permissions");
+        let done = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode));
+        assert!(done.is_ok() || std::thread::panicking(), "{done:?}");
     };
-    set(false);
-    let result = during();
-    set(true);
-    result
+    /// 途中で落ちても戻す。戻さないと、一時フォルダを消せない。
+    struct Opened<F: Fn(bool)>(F);
+    impl<F: Fn(bool)> Drop for Opened<F> {
+        fn drop(&mut self) {
+            (self.0)(true);
+        }
+    }
+    let opened = Opened(set);
+    (opened.0)(false);
+    during()
 }

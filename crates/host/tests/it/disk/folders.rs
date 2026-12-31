@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use editor::{FileState, FolderComparison, Likeness};
+use host::folders::Listing;
 use host::process::control::Control;
 use host::{files, folders};
 use tempfile::TempDir;
@@ -67,6 +68,25 @@ fn links_are_not_followed() {
     std::os::unix::fs::symlink(a.path(), a.path().join("loop")).expect("link");
     let expected = [("d", Likeness::OnlyNew), ("d/x.txt", Likeness::OnlyOld)];
     assert_eq!(marks(&compare(a.path(), b.path())), expected);
+
+    // たどらなかったものと同じ名前の中身は、片方にしか無いとは言えない
+    let b = tree(&[("d/x.txt", b"1"), ("loop/y.txt", b"1")]);
+    let expected = [("d/x.txt", Likeness::Same), ("loop/y.txt", Likeness::Unknown)];
+    assert_eq!(marks(&compare(a.path(), b.path())), expected);
+}
+
+/// 見られなかった所にあるかもしれないものを、無いとは言わない。
+#[test]
+fn what_was_not_seen_is_not_missing() {
+    let closed = |name: &str| Listing { closed: [name.to_owned()].into(), ..Listing::default() };
+    assert!(!Listing::default().may_hide("a/b.txt"));
+    // いちばん上のフォルダの中身を、読み切れなかった
+    assert!(closed("").may_hide("x.txt") && closed("").may_hide("a/b.txt"));
+    // ファイルかフォルダかも分からない
+    let at = closed("a/b");
+    assert!(at.may_hide("a/b") && at.may_hide("a/b/c.txt") && at.may_hide("a/b/c/d.txt"));
+    assert!(!at.may_hide("a") && !at.may_hide("a/bc.txt") && !at.may_hide("b/a/b"));
+    assert!(Listing { is_cut: true, ..Listing::default() }.may_hide("x.txt"), "上限より先");
 }
 
 #[test]

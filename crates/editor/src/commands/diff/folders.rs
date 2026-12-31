@@ -157,7 +157,7 @@ impl Editor {
         let missing = match pair.likeness {
             Likeness::OnlyOld => Some(1),
             Likeness::OnlyNew => Some(0),
-            Likeness::Unknown => return Err(format!("Cannot read {}", pair.name)),
+            Likeness::Unknown => return Err(format!("Cannot compare {}", pair.name)),
             Likeness::Same | Likeness::Differs => None,
         };
         let mut open = |side: usize| {
@@ -229,7 +229,7 @@ fn summary(found: &FolderComparison) -> String {
     );
     let unknown = count(Likeness::Unknown);
     if unknown > 0 {
-        told += &format!(", {unknown} unreadable");
+        told += &format!(", {unknown} unknown");
     }
     if found.is_cut {
         told += "; stopped at the limit";

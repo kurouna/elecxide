@@ -137,8 +137,8 @@ impl Editor {
     /// 頼んだ所の文字が変わっていなければ、答えと入れ替える。1 回の undo で戻る。
     pub(in crate::commands) fn fill_in(&mut self, place: &Place, text: &str) -> CommandResult {
         let was_here = self.with_doc(place.buffer, |doc| fill(doc, place, text)).ok_or(GONE)??;
-        if was_here && self.windows.target_view().buffer == place.buffer {
-            self.display.reveals.push(self.windows.target());
+        if was_here {
+            self.display.reveals.extend(self.window_on(place.buffer));
         }
         Ok(())
     }

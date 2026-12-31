@@ -111,7 +111,13 @@ impl Harness {
                 };
                 HostEvent::Saved(request, result)
             }
-            Effect::Rename { request, from, to } => {
+            Effect::Rename { request, from, mut to } => {
+                // 本物と同じに、あるフォルダへはその中に入る
+                if self.files.keys().any(|p| *p != to && p.starts_with(&to))
+                    && let Some(name) = from.file_name()
+                {
+                    to.push(name);
+                }
                 let result = if self.files.contains_key(&to) {
                     Err(format!("File already exists: {}", to.display()))
                 } else {

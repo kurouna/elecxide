@@ -101,7 +101,7 @@ fn errors_are_told_and_leave_it_usable(desktop: usize) {
     // 終わりの印が無くても、渡された大きさより先は読まない
     put(&[0x61, 0x62]);
     let cut = read().expect("read").expect("text");
-    assert!("ab".starts_with(&cut), "{cut:?}: OS が、最後を終わりの印に変えることもある");
+    assert!(cut == "ab" || cut == "a", "{cut:?}: OS が、最後を終わりの印に変えることもある");
     // 片割れの文字も、読めないものとして残すだけ
     put(&[0x61, 0xD83D, 0]);
     assert_eq!(read().expect("read").as_deref(), Some("a\u{FFFD}"));

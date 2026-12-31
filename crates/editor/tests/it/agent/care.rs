@@ -450,3 +450,25 @@ fn a_file_goes_into_the_message_like_into_any_text() {
     h.keys("C-e C-u C-Space").type_text("X");
     assert_eq!(message(&h), "aXPARTb");
 }
+
+/// 依頼を書く所でも、裏で書かれた先へカーソルが動けば、そこを見せる。
+#[test]
+fn what_is_written_into_the_message_is_shown() {
+    let sees = |h: &Harness| panes(h).into_iter().find(|w| w.id == h.window()).expect("it").cursor.is_some();
+    let mut h = ready();
+    h.type_text("ab").keys("C-u M-!").type_text("x").keys("Enter");
+    let run = |e: &Effect| match e {
+        Effect::Start(request, Task::Run(_)) => Some(*request),
+        _ => None,
+    };
+    let request = h.effects.iter().find_map(run).expect("a command");
+    let said = shell::Ran {
+        output: "line\n".repeat(200),
+        errors: String::new(),
+        end: shell::End::Exited(Some(0)),
+        is_cut: false,
+    };
+    h.answer_to(request, editor::Reply::Ran(Ok(said)), true);
+    assert!(message(&h).starts_with("abline\n"), "{}", h.message());
+    assert!(sees(&h));
+}

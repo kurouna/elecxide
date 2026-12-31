@@ -54,7 +54,7 @@ impl Locked {
         }
         // SAFETY: 生きているメモリ。
         let start = NonNull::new(unsafe { GlobalLock(memory) }.cast());
-        start.map(|start| Self { memory, start }).ok_or_else(io::Error::last_os_error)
+        start.map(|start| Self { memory, start }).ok_or_else(nothing_given)
     }
 }
 

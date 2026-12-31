@@ -35,7 +35,8 @@ impl Board for Os {
 }
 
 enum Job {
-    Write(String),
+    /// 文字と、頼まれたときの番号。
+    Write(String, Option<u32>),
     Read(Sender<Option<String>>),
 }
 
@@ -43,7 +44,7 @@ enum Job {
 struct State {
     /// 頼まれて、まだ書いていない数。
     waiting: usize,
-    /// 最後に自分で書いたときの番号。今も同じなら、中身は自分のもの。
+    /// 今もこの番号なら、中身は自分が最後に頼んだものより古いか、それ自身。
     ours: Option<u32>,
 }
 
@@ -76,7 +77,7 @@ impl Clipboard {
     /// 書くのを頼む。終わるのを待たない。
     pub fn write(&self, text: String) {
         lock(&self.state).waiting += 1;
-        self.send(Job::Write(text));
+        self.send(Job::Write(text, self.board.version()));
     }
 
     /// ほかのアプリが写した文字。中身が自分の書いたものか、文字でなければ `None`。
@@ -117,23 +118,23 @@ impl Worker {
         let mut next = None;
         while let Some(job) = next.take().or_else(|| todo.recv().ok()) {
             match job {
-                Job::Write(mut text) => {
+                Job::Write(mut text, mut asked) => {
                     let mut count = 1;
                     // 待っている間に新しいものが来ていれば、それだけを書く
                     while let Ok(job) = todo.try_recv() {
-                        let Job::Write(newer) = job else {
+                        let Job::Write(newer, later) = job else {
                             next = Some(job);
                             break;
                         };
-                        text = newer;
+                        (text, asked) = (newer, later);
                         count += 1;
                     }
-                    let before = self.board.version();
                     let version = retry(|| self.board.write(&text));
                     let mut state = lock(&self.state);
                     state.waiting -= count;
-                    // 書けなくても、始める前にあったものより自分のほうが新しい。試している間に写されたものは、もっと新しい
-                    state.ours = version.unwrap_or(before);
+                    // 書けなくても、頼まれたときにあったものより自分のほうが新しい。その後に写されたものは、もっと新しい。
+                    // ただし、頼まれた後に書いた、前の自分のものは除く。番号は増えていく
+                    state.ours = version.unwrap_or_else(|_| state.ours.max(asked));
                 }
                 Job::Read(reply) => {
                     let _ = reply.send(retry(|| self.board.read()).ok().flatten());

@@ -2,7 +2,7 @@
 //!
 //! リンクはたどらない。保管庫と、取り寄せた部品のフォルダは見ない。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -13,21 +13,32 @@ use editor::{FolderComparison, Likeness};
 
 use crate::process::control::Control;
 
-/// `/` 区切りのパスと大きさ。読めなかったフォルダやファイルは `None`。
+/// 片側のフォルダの中身。名前は `/` 区切り。
 #[derive(Default)]
-struct Files {
-    found: BTreeMap<String, Option<u64>>,
-    is_cut: bool,
+pub struct Listing {
+    /// ファイルと、その大きさ。読めなかったフォルダやファイルは `None`。
+    pub found: BTreeMap<String, Option<u64>>,
+    /// あるが、中を見られなかったものと、たどらなかったリンク。空の名前は、いちばん上のフォルダ。
+    pub closed: BTreeSet<String>,
+    /// 上限で、途中でやめた。
+    pub is_cut: bool,
 }
 
-/// いちばん上のフォルダの中身を、読み切れなかった印。
+/// いちばん上のフォルダを、読めなかったものとして見せる名前。
 const TOP: &str = "./";
 
-impl Files {
-    /// 途中のフォルダを読めなかったので、`name` が無いとは言えないか。
-    fn may_hide(&self, name: &str) -> bool {
-        let is_unread = |dir: &str| self.found.get(dir) == Some(&None);
-        is_unread(TOP) || name.match_indices('/').any(|(at, _)| is_unread(&name[..=at]))
+impl Listing {
+    /// 見つからなかった `name` が、見られなかった所にあるかもしれないか。
+    pub fn may_hide(&self, name: &str) -> bool {
+        let is_closed = |path: &str| self.closed.contains(path);
+        let mut dirs = name.match_indices('/').map(|(at, _)| &name[..at]);
+        self.is_cut || is_closed("") || is_closed(name) || dirs.any(is_closed)
+    }
+
+    /// 読み切れなかったフォルダ。`prefix` は、`/` で終わるか、空。
+    fn close(&mut self, prefix: String) {
+        self.closed.insert(prefix.trim_end_matches('/').to_owned());
+        self.found.insert(if prefix.is_empty() { TOP.to_owned() } else { prefix }, None);
     }
 }
 
@@ -36,7 +47,7 @@ pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderCompar
         [old, new].map(|dir| list(dir, control).map_err(|e| format!("Cannot read {}: {e}", dir.display())));
     let (a, b) = (a?, b?);
     let mut found = FolderComparison { files: Vec::new(), is_cut: a.is_cut || b.is_cut };
-    let names: std::collections::BTreeSet<_> = a.found.keys().chain(b.found.keys()).collect();
+    let names: BTreeSet<_> = a.found.keys().chain(b.found.keys()).collect();
     for name in names {
         if control.is_stopped() {
             break;
@@ -59,15 +70,15 @@ pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderCompar
     Ok(found)
 }
 
-fn list(root: &Path, control: &Control) -> io::Result<Files> {
-    let mut files = Files::default();
+fn list(root: &Path, control: &Control) -> io::Result<Listing> {
+    let mut files = Listing::default();
     let mut waiting: Vec<(PathBuf, String)> = vec![(root.to_owned(), String::new())];
     while let Some((dir, prefix)) = waiting.pop() {
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if prefix.is_empty() => return Err(e),
             Err(_) => {
-                files.found.insert(prefix, None);
+                files.close(prefix);
                 continue;
             }
         };
@@ -77,12 +88,14 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
             }
             let Ok(entry) = entry else {
                 // 続きは分からない。黙って飛ばすと、片方にしか無いことになる
-                files.found.insert(if prefix.is_empty() { TOP.into() } else { prefix.clone() }, None);
+                files.close(prefix.clone());
                 continue;
             };
             let name = entry.file_name().to_string_lossy().into_owned();
             let path = format!("{prefix}{name}");
             let Ok(kind) = entry.file_type() else {
+                // ファイルかフォルダかも分からない
+                files.closed.insert(path.clone());
                 files.found.insert(path, None);
                 continue;
             };
@@ -96,6 +109,8 @@ fn list(root: &Path, control: &Control) -> io::Result<Files> {
                     return Ok(files);
                 }
                 files.found.insert(path, entry.metadata().ok().map(|m| m.len()));
+            } else {
+                files.closed.insert(path);
             }
         }
     }

@@ -232,3 +232,16 @@ fn only_ordinary_files_are_opened() {
     let device = if cfg!(windows) { r"\\.\NUL" } else { "/dev/null" };
     assert!(load(Path::new(device)).is_err());
 }
+
+/// 名前で終わらないパス。
+#[test]
+fn a_place_without_a_name_is_not_a_new_name() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (file, sub) = (dir.path().join("a.txt"), dir.path().join("sub"));
+    fs::create_dir(&sub).expect("mkdir");
+    fs::write(&file, "kept").expect("write");
+    // `sub/..` は、`a.txt` のあるフォルダ
+    assert!(rename(&file, &sub.join("..")).is_err());
+    assert!(rename(&sub.join(".."), &dir.path().join("new")).is_err());
+    assert_eq!(fs::read_to_string(&file).expect("read"), "kept");
+}

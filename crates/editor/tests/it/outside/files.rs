@@ -629,3 +629,54 @@ fn a_file_is_not_moved_onto_an_open_one() {
     h.execute("rename-visited-file", &[&to.to_string_lossy()]);
     assert!(h.message().starts_with("Another buffer is visiting "), "{}", h.message());
 }
+
+/// `from` の中の `inside` を開いてから、`from` を `to` に変える。
+fn move_folder(h: &mut Harness, inside: &str, to: &str) -> String {
+    let at = |path: &str| root().join(path).to_string_lossy().into_owned();
+    h.write(&format!("from/{inside}"), "mine");
+    h.execute("find-file", &[&at(&format!("from/{inside}"))]);
+    h.command("toggle-workspace-sidebar");
+    h.execute("dired", &[&at("from")]);
+    h.keys("R C-a C-k").type_text(&at(to)).keys("Enter");
+    h.message().to_owned()
+}
+
+/// あるフォルダへ移すと、その中に入る。中の同じ名前のものとは重ならない。
+#[test]
+fn a_folder_goes_into_another_with_files_of_the_same_name() {
+    let mut h = Harness::new("|");
+    h.open("to/mod.rs", "|theirs");
+    let said = move_folder(&mut h, "mod.rs", "to");
+    assert!(said.starts_with("Renamed to "), "{said}");
+    assert_eq!((h.disk("to/mod.rs"), h.disk("to/from/mod.rs")), ("theirs", "mine"));
+
+    // 入った先で重なるなら断る。まだ保存していないものでも
+    let mut h = Harness::new("|");
+    h.open("to/mod.rs", "|theirs");
+    h.execute("find-file", &[&root().join("to/from/sub/a.txt").to_string_lossy()]);
+    let said = move_folder(&mut h, "sub/a.txt", "to");
+    assert!(said.starts_with("Another buffer is visiting ") && said.contains("a.txt"), "{said}");
+}
+
+/// 大文字と小文字だけを変えるなら、自分のファイルとは重ならない。
+#[test]
+fn a_folder_may_change_its_case() {
+    let mut h = Harness::new("|");
+    let said = move_folder(&mut h, "sub/a.txt", "FROM");
+    assert!(said.starts_with("Renamed to "), "{said}");
+    assert_eq!(h.disk("FROM/sub/a.txt"), "mine");
+}
+
+/// 読み終えるまでによそを見ていても、差し込んだ所を見せる。
+#[test]
+fn what_was_inserted_is_shown() {
+    let mut h = Harness::new(&format!("a|b\n{}", "line\n".repeat(300)));
+    h.write("part.txt", "PART");
+    h.hold = true;
+    h.execute("insert-file", &[&root().join("part.txt").to_string_lossy()]).keys("M->");
+    let sees = |h: &Harness| h.frame().windows[0].rows.iter().any(|r| r.text.contains("PART"));
+    assert!(!sees(&h));
+    h.reply();
+    assert!(h.state().starts_with("a|PARTb"), "カーソルも、そこへ移る");
+    assert!(sees(&h));
+}

@@ -19,15 +19,24 @@ struct Fake {
     writes: AtomicU32,
     /// 立っている間、応答しない。
     stuck: AtomicBool,
+    /// 裏の仕事が触りに来た回数。
+    entered: AtomicU32,
+    /// 1 度書けた後、`busy` に入れる数。
+    busy_after: AtomicU32,
+    /// 書いた直後に、ほかのアプリが写す文字。
+    overtaken: Mutex<Option<String>>,
 }
 
 impl Fake {
-    fn copied_elsewhere(&self, text: &str) {
-        *self.text.lock().expect("text") = Some(text.into());
-        self.version.fetch_add(1, Ordering::SeqCst);
+    /// 写した後の番号を返す。
+    fn copied_elsewhere(&self, text: &str) -> u32 {
+        let mut now = self.text.lock().expect("text");
+        *now = Some(text.into());
+        self.version.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     fn open(&self) -> io::Result<()> {
+        self.entered.fetch_add(1, Ordering::SeqCst);
         thread::sleep(self.delay);
         while self.stuck.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_millis(5));
@@ -55,8 +64,22 @@ impl Board for Fake {
     fn write(&self, text: &str) -> io::Result<Option<u32>> {
         self.open()?;
         self.writes.fetch_add(1, Ordering::SeqCst);
-        self.copied_elsewhere(text);
-        Ok(self.version())
+        let version = self.copied_elsewhere(text);
+        self.busy.store(self.busy_after.swap(0, Ordering::SeqCst), Ordering::SeqCst);
+        if let Some(newer) = self.overtaken.lock().expect("newer").take() {
+            self.copied_elsewhere(&newer);
+            return Ok(None);
+        }
+        Ok(Some(version))
+    }
+}
+
+/// 裏の仕事が追い付けば、ほかで写したものとして読める。
+fn becomes_readable(clipboard: &Clipboard, text: &str) {
+    let deadline = Instant::now() + crate::LIMIT;
+    while clipboard.read_others().as_deref() != Some(text) {
+        assert!(Instant::now() < deadline, "{text:?} を読めない");
+        thread::yield_now();
     }
 }
 
@@ -93,11 +116,7 @@ fn only_what_others_copied_is_read() {
     assert_eq!(clipboard.read_others(), None);
     fake.copied_elsewhere("newer");
     // 書いた直後の後始末と重なっても、次には読める
-    let deadline = Instant::now() + crate::LIMIT;
-    while clipboard.read_others().as_deref() != Some("newer") && Instant::now() < deadline {
-        thread::yield_now();
-    }
-    assert_eq!(clipboard.read_others().as_deref(), Some("newer"));
+    becomes_readable(&clipboard, "newer");
 }
 
 #[test]
@@ -166,9 +185,52 @@ fn what_is_copied_during_a_failing_write_is_read() {
     }
     fake.copied_elsewhere("newer");
     // 試し終えるまでは、自分のものが新しい
-    let deadline = Instant::now() + crate::LIMIT;
-    while clipboard.read_others().as_deref() != Some("newer") {
-        assert!(Instant::now() < deadline, "読めない");
+    becomes_readable(&clipboard, "newer");
+}
+
+/// 頼んでから書き始めるまでに写されたものも、頼んだものより新しい。
+#[test]
+fn what_is_copied_before_a_failing_write_begins_is_read() {
+    let fake = Arc::new(Fake { stuck: true.into(), ..Fake::default() });
+    fake.copied_elsewhere("old");
+    let clipboard = Clipboard::new(fake.clone());
+    // 応答しないアプリを待っている間に
+    assert_eq!(clipboard.read_others(), None);
+    clipboard.write("mine".into());
+    fake.copied_elsewhere("newer");
+    // 待っていた読みも、その後の書きも、最後まで失敗する
+    fake.busy.store(2 * ATTEMPTS, Ordering::SeqCst);
+    fake.stuck.store(false, Ordering::SeqCst);
+    while fake.busy.load(Ordering::SeqCst) > 0 {
         thread::yield_now();
     }
+    becomes_readable(&clipboard, "newer");
+}
+
+/// 前に頼んだものが、次を頼んだ後に書かれ、次は書けなかった。前のものを、ほかで写したものと取り違えない。
+#[test]
+fn an_older_text_of_ours_is_not_taken_for_theirs() {
+    let fake = Arc::new(Fake { stuck: true.into(), busy_after: ATTEMPTS.into(), ..Fake::default() });
+    let clipboard = Clipboard::new(fake.clone());
+    clipboard.write("first".into());
+    while fake.entered.load(Ordering::SeqCst) == 0 {
+        thread::yield_now();
+    }
+    clipboard.write("second".into());
+    fake.stuck.store(false, Ordering::SeqCst);
+    while fake.entered.load(Ordering::SeqCst) < 1 + ATTEMPTS {
+        thread::yield_now();
+    }
+    // 書けなかった後の後始末を待つ
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!((fake.text().as_deref(), clipboard.read_others()), (Some("first"), None));
+}
+
+/// 書いた直後に、ほかのアプリが写した。
+#[test]
+fn what_is_copied_right_after_a_write_is_read() {
+    let fake = Arc::new(Fake { overtaken: Mutex::new(Some("newer".into())), ..Fake::default() });
+    let clipboard = Clipboard::new(fake);
+    clipboard.write("mine".into());
+    becomes_readable(&clipboard, "newer");
 }

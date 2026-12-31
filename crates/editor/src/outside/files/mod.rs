@@ -244,8 +244,12 @@ impl Editor {
     fn taken_by_moving(&self, from: &Path, to: &Path) -> Option<PathBuf> {
         let inside = |path: &Path| paths::below(path, from, &self.env);
         let open = || self.buffers.iter().filter_map(|(_, b)| b.path.as_deref());
-        // `to` があるフォルダなら、その中へ移る。あるかは、ここでは分からない
-        let ends = [Some(to.to_owned()), from.file_name().map(|name| to.join(name))];
+        // `to` があるフォルダなら、その中へ移る。ディスクにあるファイルを、その中で開いていれば確か。なければ、どちらも確かめる
+        let is_folder = self.buffers.iter().any(|(_, b)| {
+            let path = b.path.as_deref().filter(|path| b.stamp.is_some() && inside(path).is_none());
+            path.and_then(|path| paths::below(path, to, &self.env)).is_some_and(|rest| rest != Path::new(""))
+        });
+        let ends = [(!is_folder).then(|| to.to_owned()), from.file_name().map(|name| to.join(name))];
         let rests: Vec<_> = std::iter::once(PathBuf::new()).chain(open().filter_map(inside)).collect();
         let new = ends.into_iter().flatten().flat_map(|end| {
             // 空のものをつなぐと、終わりに区切りが付く
