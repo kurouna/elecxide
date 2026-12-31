@@ -153,6 +153,8 @@ const KEYS: &[&str] = &[
     "M-x s h o u t Enter",
     "M-x r e l o a d - p l u g i n s Enter",
     "C-x x g y",
+    "M-x m o z c - u s e r - d i c t - l i s t Enter",
+    "M-x m o z c - u s e r - d i c t - a d d Enter",
 ];
 
 /// AI エージェントのように、打っている途中で本文を変える。
@@ -251,6 +253,27 @@ fn answer_tasks(h: &mut Harness) {
             }
             Task::Shell { .. } => [(Reply::Said("a\r\n$ ".into()), false), (Reply::Ended(Ok(())), true)],
             Task::Git { .. } => [false, true].map(|is_last| (Reply::Git(Err("no".into())), is_last)),
+            Task::Lexicon { .. } => {
+                let word = lexicon::Word {
+                    reading: "あ".into(),
+                    word: "亜".into(),
+                    part: 1,
+                    comment: String::new(),
+                };
+                let entries = vec![lexicon::Entry { dictionary: "d".into(), word: word.clone() }];
+                let done = lexicon::Done::Added { word, is_new: true };
+                let answer = Box::new(lexicon::Answer { done, entries });
+                [false, true].map(|is_last| (Reply::Lexicon(Ok(answer.clone())), is_last))
+            }
+            Task::Candidates { .. } => {
+                let asked = h.effects.iter().rev().find_map(|e| match e {
+                    Effect::Tell(_, Order::Candidates(key)) => Some(key.clone()),
+                    _ => None,
+                });
+                let segment = migemo::Segment { reading: "に".into(), candidates: vec!["日".into()] };
+                let found = Reply::Candidates(asked.unwrap_or_default(), vec![segment]);
+                [(found, false), (Reply::Ended(Err("no".into())), true)]
+            }
             Task::Project { .. } => {
                 [false, true].map(|is_last| (Reply::Project(Project::default()), is_last))
             }

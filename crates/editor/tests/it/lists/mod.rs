@@ -1,4 +1,5 @@
 mod git;
+mod lexicon;
 mod listing;
 mod outline;
 mod panels;

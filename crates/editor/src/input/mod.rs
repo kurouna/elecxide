@@ -2,6 +2,7 @@
 
 pub(crate) mod argument;
 pub(crate) mod completion;
+pub(crate) mod conversion;
 pub(crate) mod dispatch;
 pub(crate) mod key;
 pub(crate) mod keyboard;

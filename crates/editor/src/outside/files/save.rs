@@ -13,7 +13,7 @@ use crate::outside::paths;
 
 impl Editor {
     /// 今は保存できない訳。
-    fn check_savable(&self, id: BufferId) -> Result<(), String> {
+    pub(crate) fn check_savable(&self, id: BufferId) -> Result<(), String> {
         let Some(buffer) = self.buffers.get(id) else { return Ok(()) };
         let is_in = |r: &Renaming| {
             buffer.path.as_ref().is_some_and(|p| paths::below(p, &r.from, &self.env).is_some())

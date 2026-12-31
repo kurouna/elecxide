@@ -157,6 +157,8 @@ pub mod search {
     pub const MAX_PROJECT_FILES: usize = 100_000;
     /// 一覧に見せる 1 行のバイト数。
     pub const LINE_BYTES: usize = 400;
+    /// 一覧の行が本文で動いていたとき、前後に何行まで探すか。
+    pub const NEARBY: usize = 200;
     /// 文字のファイルかどうかを見る量。
     pub const BINARY_HEAD_BYTES: u64 = 8 * 1024;
     /// まとめて知らせる数と間隔。
@@ -289,6 +291,12 @@ pub mod ui {
     /// 巨大なファイルでもつかめる大きさ。
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
     pub const PADDING: f32 = 6.;
+    /// 行の全体を見せる所の、ウィンドウの高さに対する割合。
+    pub const EXPANSION_ROWS: f32 = 0.6;
+    /// 行の全体を見せる所の、左右に空ける幅。数字の幅で数える。
+    pub const EXPANSION_MARGIN: f32 = 6.;
+    /// 数字 1 つの幅に入り得るバイト数。細い文字が並んでも足りる。
+    pub const EXPANSION_BYTES: usize = 8;
     /// 今の画面に無い絵を取っておく画素の数。1 画素は 4 バイト。
     pub const SPARE_PIXELS: u64 = 8_000_000;
     pub const BORDER: f32 = 1.;
@@ -601,6 +609,55 @@ pub mod input_method {
     pub const EXIT_POLL: Duration = Duration::from_millis(20);
     /// 取り消しで `escape` を送る回数の上限。変換 → 入力中 → 空、と戻る。
     pub const CANCEL_STEPS: usize = 4;
+    /// 変換し直せる長さ。
+    pub const RECONVERT_CHARS: usize = 256;
+    /// 変換し直すときに、元の文字に合わせるために候補を動かす数の上限。
+    pub const RECONVERT_STEPS: usize = 16;
+    /// 変換の手がかりに添える、前の文字の数。
+    pub const CONTEXT_CHARS: usize = 256;
+}
+
+/// Mozc のユーザー辞書。上限は Mozc のもの。
+pub mod lexicon {
+    /// よみ、語、コメントのそれぞれの長さ。
+    pub const MAX_BYTES: usize = 300;
+    pub const MAX_DICTIONARIES: usize = 100;
+    /// 1 つの辞書の語の数。
+    pub const MAX_WORDS: usize = 1_000_000;
+    /// 取り込むファイルの大きさの上限。
+    pub const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
+    /// 一覧の列の幅。よみ、語、品詞、辞書の名前。
+    pub const COLUMNS: [usize; 4] = [20, 24, 14, 14];
+}
+
+/// ローマ字とひらがなで、漢字かな交じりの文を探す。
+pub mod migemo {
+    use std::time::Duration;
+
+    /// 読む問いの長さ (文字)。
+    pub const MAX_QUERY: usize = 32;
+    /// 読み方の数の上限。`nn` のように、2 通りに読める所で倍になる。
+    pub const MAX_READINGS: usize = 4;
+    /// 変換の候補を引く、読みの短いほうの限り (文字)。1 文字では候補が多すぎる。
+    pub const MIN_KANA: usize = 2;
+    /// 探す言葉の数の上限。
+    pub const MAX_NEEDLES: usize = 400;
+    /// 候補を引く文節の数と、1 つの文節の候補の数。
+    pub const MAX_SEGMENTS: usize = 4;
+    pub const MAX_CANDIDATES: usize = 10;
+    pub const MAX_CANDIDATE_CHARS: usize = 64;
+    /// これより長い本文 (バイト) では、ふつうに探す。
+    pub const MAX_TEXT: usize = 3_000_000;
+    /// 覚えておく答えの数。
+    pub const MEMORY: usize = 200;
+    /// ひらがなで探すとき、候補を待って動かずにいる時間。
+    pub const PATIENCE: Duration = Duration::from_millis(800);
+    /// 使わない変換エンジンを残しておく時間。
+    pub const IDLE: Duration = Duration::from_secs(60);
+    /// 続けてこの回数だけ失敗したら、もう引かない。
+    pub const MAX_FAILURES: usize = 3;
+    /// 前に落ちたときの残りとみなす、フォルダの古さ。
+    pub const STALE: Duration = Duration::from_secs(24 * 60 * 60);
 }
 
 /// 翻訳。

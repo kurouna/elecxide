@@ -12,7 +12,7 @@ use settings::{Setting, Settings};
 use style::Face;
 use text::Wrap;
 
-use crate::commands::{Catalog, Features};
+use crate::commands::{Catalog, Expansion, Features};
 use crate::display::blocks::{BlockRow, Blocks, Side};
 use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
@@ -59,6 +59,7 @@ pub(crate) struct Display {
     pub locus: Option<(BufferId, Span)>,
     /// この入力の後、続いた行を見せるペイン。
     pub shown_lines: Option<(WindowId, std::ops::Range<usize>)>,
+    pub expansion: Option<Expansion>,
 }
 
 /// 使う人への知らせ。
@@ -118,7 +119,14 @@ impl Editor {
             mode: Mode::Edit,
             prompts: PromptHistory::default(),
             keyboard: Keyboard { keymaps, ..Keyboard::default() },
-            display: Display { viewport, reveal: true, reveals: Vec::new(), locus: None, shown_lines: None },
+            display: Display {
+                viewport,
+                reveal: true,
+                reveals: Vec::new(),
+                locus: None,
+                shown_lines: None,
+                expansion: None,
+            },
             notes: Notes::default(),
             files: Files::default(),
             jobs: Jobs::default(),
@@ -451,7 +459,7 @@ impl Editor {
         }
         if let Some(rest) = self.suggestion() {
             let spans = vec![(0..rest.len(), Face::Suggestion)];
-            return vec![Inline { at: self.view().cursor, text: rest.into(), spans, caret: None }];
+            return vec![Inline { at: self.view().cursor, over: 0, text: rest.into(), spans, caret: None }];
         }
         if preedit.text.is_empty() {
             return Vec::new();
@@ -461,7 +469,8 @@ impl Editor {
         let caret = target.as_ref().map_or(len, |t| t.start);
         let spans = [(0..len, Face::Preedit)].into_iter().chain(target.map(|t| (t, Face::PreeditTarget)));
         let at = self.mode.prompt().map_or(self.view().cursor, |mb| mb.view.cursor);
-        vec![Inline { at, text: preedit.text.clone(), spans: spans.collect(), caret: Some(caret) }]
+        let over = self.keyboard.rewrite.as_ref().map_or(0, |r| r.span.range().len());
+        vec![Inline { at, over, text: preedit.text.clone(), spans: spans.collect(), caret: Some(caret) }]
     }
 
     /// ペインに、本文に無い段を足して見せる。同じ `owner` が前に足したものは消える。

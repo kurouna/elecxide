@@ -139,17 +139,16 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 
 ## まだ無いもの
 
-`grep-query-replace`、PDF、UTF-32、同時に起動した窓どうしでの `state.json` の統合、migemo、shunti、Mozc の設定画面、マクロの演出。
+PDF、UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti、Mozc の設定画面、マクロの演出。
 
 elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
 
-- ファイル: OS の画面で選ぶ `find-file-dialog` (`C-x M-f`) と `write-file-dialog` (`C-x M-w`)、`print-buffer` (`C-c p`)、
+- ファイル: `print-buffer` (`C-c p`)、
   `open-workspace`・`save-workspace`・`save-workspace-as`、`set-current-directory`・`get-current-directory`
-- 表示: `show-line-expansion` (`C-;`)、起動画面 (`about-elecxzy`、`set-show-startup-screen`)、`playback-history`、`navigate-url`、
+- 表示: 起動画面 (`about-elecxzy`、`set-show-startup-screen`)、`playback-history`、`navigate-url`、
   `set-close-to-tray`、`split-window-prefer-longest`、`set-show-ime-indicator`、`show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs` はある)、
   `toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin` (サイドバーの中の `s` か、ピンのアイコンで留める)
 - 情報: `show-config`、`show-color-config`、`get-encoding`、`get-line-terminator`、`license`、`elecxzy-uptime`
-- Mozc: `mozc-undo-commit` (`C-Backspace`)、`mozc-reconvert`、`mozc-user-dict-*`、前の文字を渡す `japanese-input-context`
 
 次の言語には色分けとアウトラインが無く、コメントの操作とモードの名前だけがある (elecxzy では色が付く)。
 

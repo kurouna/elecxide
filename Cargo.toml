@@ -21,6 +21,8 @@ document = { path = "crates/document" }
 effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
 git = { path = "crates/git" }
+lexicon = { path = "crates/lexicon" }
+migemo = { path = "crates/migemo" }
 host = { path = "crates/host" }
 html = { path = "crates/html" }
 markdown = { path = "crates/markdown" }

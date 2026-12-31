@@ -5,6 +5,10 @@ use std::process::Command;
 use crate::listeners::{are_all, of_lsof};
 
 pub const IGNORE_PATH_CASE: bool = true;
+/// 「変換」のキーを、gpui がどのキーとして渡すか。
+pub const CONVERT_KEY: Option<&str> = None;
+/// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
+pub const WIDTH_KEY: Option<&str> = None;
 pub const FONTS: &[&str] = &["JetBrains Mono", "Menlo", "Hiragino Sans"];
 
 pub(crate) fn config_root() -> Option<PathBuf> {

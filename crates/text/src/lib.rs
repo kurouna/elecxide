@@ -5,6 +5,7 @@
 mod boundary;
 mod change_log;
 mod difference;
+mod kana;
 mod newline;
 mod patch;
 mod piece_tree;
@@ -19,6 +20,7 @@ mod wrap;
 pub use boundary::{grapheme_end, grapheme_start};
 pub use change_log::ChangeLog;
 pub use difference::Difference;
+pub use kana::{hiragana, katakana};
 pub use newline::{LineEnding, normalize_newlines};
 pub use patch::{Bias, Change, Patch};
 pub use search::{Direction, Match, Pattern, PatternError, is_case_sensitive};

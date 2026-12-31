@@ -247,10 +247,11 @@ impl Editor {
         ranges.collect()
     }
 
-    /// 変換エンジンの候補。カーソルのそばに出す。
-    pub fn preedit_popup(&self) -> Option<Popup> {
+    /// カーソルのそばに出すもの。変換エンジンの候補か、切れて見えない行の全体。
+    pub fn popup(&self) -> Option<Popup> {
         let p = &self.keyboard.preedit;
-        (!p.candidates.is_empty()).then(|| Popup::new(p.candidates.iter().map(String::as_str), p.selected))
+        let candidates = || Popup::new(p.candidates.iter().map(String::as_str), p.selected);
+        (!p.candidates.is_empty()).then(candidates).or_else(|| self.expansion())
     }
 
     pub fn preedit(&self) -> &Preedit {

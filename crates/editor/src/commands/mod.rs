@@ -4,10 +4,12 @@ mod agent;
 mod answer;
 mod calc;
 mod diff;
+mod expansion;
 mod files;
 mod find;
 mod font;
 mod history;
+mod lexicon;
 mod lists;
 mod macros;
 mod minibuffer;
@@ -27,18 +29,21 @@ use std::ops::Range;
 
 use self::text::{completion, indent, kill, register};
 use files::project;
-use find::{grep, occur};
+use find::{candidates, grep, occur, sweep};
 use lists::{apropos, bookmark, buffer_menu};
 use panels::{files as file_tree, git_actions, git_panel, outline, panel, settings_panel};
 use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
+use crate::event::Request;
 use crate::input::key::{Chord, Key};
 use crate::input::keymap::Layer;
 use crate::model::buffer::BufferId;
 
+pub(crate) use self::expansion::Expansion;
 pub use self::preview::linked_file;
 pub(crate) use self::text::typing::SELF_INSERT;
+pub(crate) use find::sweep::{LAYER as SWEEP_LAYER, Sweep};
 pub(crate) use panels::panel::{LAYER as PANEL_LAYER, WIDTHS as PANEL_WIDTHS};
 
 pub(crate) const READ_ONLY: &str = "Buffer is read-only";
@@ -78,7 +83,16 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     files::COMMANDS,
     shell::COMMANDS,
     translation::COMMANDS,
-    &[font::COMMANDS, macros::COMMANDS, minibuffer::COMMANDS, misc::COMMANDS, misc::MODES, window::COMMANDS],
+    &[
+        expansion::COMMANDS,
+        font::COMMANDS,
+        lexicon::COMMANDS,
+        macros::COMMANDS,
+        minibuffer::COMMANDS,
+        misc::COMMANDS,
+        misc::MODES,
+        window::COMMANDS,
+    ],
 ];
 
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。
@@ -86,10 +100,13 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 pub(crate) struct Features {
     agent: Option<agent::Agent>,
     calc: calc::Calc,
+    candidates: candidates::Candidates,
     dabbrev: Option<completion::Dabbrev>,
     pub(crate) diff: diff::Diff,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
+    /// 前に出した、ファイルを選ぶ OS の画面。
+    dialog: Option<Request>,
     pub(crate) git: git_panel::Git,
     settings_panel: settings_panel::SettingsPanel,
     grep: grep::Grep,
@@ -107,6 +124,8 @@ pub(crate) struct Features {
     runs: once::Runs,
     shell: Option<interactive::Shell>,
     suggestion: Option<completion::Suggestion>,
+    /// ファイルが開くのを待っている、結果の置き換え。
+    pub(crate) sweep: Option<Box<sweep::Sweep>>,
     translator: translation::Translator,
     waits: answer::Waits,
     yank: Option<kill::Yank>,
@@ -126,6 +145,7 @@ impl Features {
         self.previews.release(id);
         self.plugins.forget(id);
         self.results.take_if(|r| *r == id);
+        self.grep.forget(id);
         self.shell.take_if(|shell| shell.is_of(id));
         self.agent.take_if(|agent| agent.is_of(id));
     }
@@ -160,6 +180,8 @@ pub const LAYERS: &[Layer] = &[
     answer::LAYER,
     panel::LAYER,
     preview::LAYER,
+    sweep::LAYER,
+    self::lexicon::LAYER,
 ];
 
 /// 名前からコマンドを引く表。プラグインのコマンドも同じ表に入る。

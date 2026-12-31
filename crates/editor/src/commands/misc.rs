@@ -6,7 +6,7 @@ use crate::command::{
     Accepts, ArgSpec, CommandResult, CommandSpec, Context, NOTHING, Picker, Source, Traits,
 };
 use crate::commands::prompt;
-use crate::commands::{INTERNAL, NONE, TEXT, TRANSPARENT};
+use crate::commands::{EDITS, EDITS_FIELD, INTERNAL, NONE, TEXT, TRANSPARENT};
 use crate::event::Effect;
 use crate::input::argument::Argument;
 use crate::model::language::{LANGUAGES, Language};
@@ -46,8 +46,30 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new("mozc-restart", "Restart the Japanese input after it failed", TRANSPARENT, |c| {
         c.editor.effects.push(Effect::RestartInputMethod);
+        c.editor.forget_candidates();
         Ok(())
     }),
+    CommandSpec::new("mozc-reconvert", "Convert the region to other Japanese again", EDITS, |c| {
+        c.editor.reconvert()
+    }),
+    // 「変換」のキー。選んでいなければ、日本語入力を切り替える
+    CommandSpec::new("convert-key", "Convert the region again, or toggle Japanese input", INTERNAL, |c| {
+        let name = if c.doc().selection().is_some() { "mozc-reconvert" } else { "toggle-input-method" };
+        c.editor.run_named(name, Vec::new(), c.host);
+        Ok(())
+    }),
+    CommandSpec::new(
+        "mozc-undo-commit",
+        "Take back the text just converted, or kill to the start of the word",
+        TRANSPARENT.union(EDITS_FIELD),
+        |c| {
+            if c.prefix.is_some() || !c.editor.undo_commit()? {
+                let spec = c.editor.catalog.get("backward-kill-word").ok_or("Unknown command")?;
+                c.editor.run(spec, c.prefix, Vec::new(), c.host);
+            }
+            Ok(())
+        },
+    ),
     CommandSpec::new("next-tab", "Show the next file in the order of the tabs", TEXT, |c| tab(c, 1)),
     CommandSpec::new("previous-tab", "Show the previous file in the order of the tabs", TEXT, |c| tab(c, -1)),
     CommandSpec::new("text-scale-increase", "Make the text larger", NONE, |c| scale(c, 1)),

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use constants::editing::{AUTO_SAVE_MINUTES, DATETIME_FORMAT};
 use constants::shell::{AGENT_TIMEOUT, CONFIRM_CHARS, TIMEOUT};
@@ -95,6 +95,8 @@ pub struct Settings {
     pub kill_ring_max: usize,
     pub max_undo: usize,
     pub case_sensitive_search: bool,
+    /// ローマ字とひらがなで、漢字かな交じりの文も探す。
+    pub migemo_search: bool,
     pub datetime_format: String,
 
     // ファイル
@@ -137,6 +139,8 @@ pub struct Settings {
     pub mozc_helper: Option<PathBuf>,
     /// 学習と辞書を置くフォルダ。無ければ、設定のフォルダの中。
     pub mozc_profile: Option<PathBuf>,
+    /// 前の文字を、変換の手がかりにするか。
+    pub input_context: bool,
 }
 
 impl Default for Settings {
@@ -170,6 +174,7 @@ impl Default for Settings {
             kill_ring_max: 60,
             max_undo: 100,
             case_sensitive_search: false,
+            migemo_search: true,
             datetime_format: DATETIME_FORMAT.into(),
             save_place: true,
             trusted_repositories: Vec::new(),
@@ -191,11 +196,17 @@ impl Default for Settings {
             input_method: InputMethod::Os,
             mozc_helper: None,
             mozc_profile: None,
+            input_context: true,
         }
     }
 }
 
 impl Settings {
+    /// Mozc の学習とユーザー辞書を置くフォルダ。`config` は、設定のフォルダ。
+    pub fn mozc_profile_in(&self, config: &Path) -> PathBuf {
+        self.mozc_profile.clone().unwrap_or_else(|| config.join("mozc"))
+    }
+
     /// `config.json` を読む。返すのは、読めなかった項目の説明。その項目は元の値のまま。知らない項目は黙って残す。
     pub fn read(&mut self, json: &str) -> Vec<String> {
         let map = match object(json) {

@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use constants::files::EXIT_TIMEOUT;
 use editor::{
-    Chord, Editor, Effect, Environment, Frame, Handled, Host, HostEvent, Input, Key, Keymaps, QUIT_KEY,
-    Reply, Store, TextMeasure,
+    Chord, Editor, Effect, Environment, FileDialog, Frame, Handled, Host, HostEvent, Input, Key, Keymaps,
+    QUIT_KEY, Reply, Store, TextMeasure,
 };
 use text::LineEnding;
 
@@ -43,6 +43,8 @@ pub enum Request {
     ToggleOsInputMethod,
     /// OS の標準のもので開く。
     Browse(String),
+    /// ファイルを選ぶ画面を出す。閉じたら `HostEvent::Reply` で返す。
+    Choose(editor::Request, FileDialog),
     Quit,
 }
 
@@ -187,9 +189,9 @@ impl Session {
         self.conversion.is_on()
     }
 
-    /// OS の IME を使ってよいか。
+    /// OS の IME を使ってよいか。自前のエンジンを選んでいれば、入れていない間も使わない。
     pub fn accepts_os_input_method(&self) -> bool {
-        self.editor.accepts_text() && !self.is_composer_on()
+        self.editor.accepts_text() && self.conversion.is_off()
     }
 
     /// OS の IME が切り替わった。
@@ -359,7 +361,7 @@ impl Session {
     // --- 処理する ---
 
     fn process(&mut self, input: Input, host: &mut dyn Host) -> Handled {
-        let (mut said, pass) = self.conversion.compose(&input, self.editor.accepts_text());
+        let (mut said, pass) = self.conversion.compose(&input, &self.editor);
         // 知らせは、元の入力と、それに続く文字に消されないよう、後で出す
         let message = said.message.take().or(self.late.take());
         self.apply(said, host);
@@ -404,6 +406,18 @@ impl Session {
                     let said = self.conversion.restart();
                     self.apply(said, host);
                 }
+                Effect::ReloadInputMethod => {
+                    let said = self.conversion.reload();
+                    self.apply(said, host);
+                }
+                Effect::Reconvert(text) => {
+                    let said = self.conversion.reconvert(&text);
+                    self.apply(said, host);
+                }
+                Effect::UndoCommit(text) => {
+                    let said = self.conversion.undo_commit(&text);
+                    self.apply(said, host);
+                }
                 effect => self.run_effect(effect),
             }
         }
@@ -443,6 +457,7 @@ impl Session {
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);
             }
+            Effect::Choose(request, choice) => return self.requests.push(Request::Choose(request, choice)),
             Effect::Browse(address) => return self.requests.push(Request::Browse(address)),
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);
@@ -453,7 +468,11 @@ impl Session {
             // 編集を頼んだ部品が、できたら自分で聞く
             Effect::Edited(..) => return,
             // `run_effects` が受ける
-            Effect::ToggleInputMethod | Effect::RestartInputMethod => return,
+            Effect::ToggleInputMethod
+            | Effect::RestartInputMethod
+            | Effect::ReloadInputMethod
+            | Effect::Reconvert(_)
+            | Effect::UndoCommit(_) => return,
         };
         self.jobs.send(job);
     }

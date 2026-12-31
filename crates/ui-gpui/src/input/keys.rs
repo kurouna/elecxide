@@ -23,6 +23,8 @@ pub fn chord(stroke: &Keystroke) -> Option<Chord> {
         "end" => Key::End,
         "pageup" => Key::PageUp,
         "pagedown" => Key::PageDown,
+        name if platform::CONVERT_KEY == Some(name) => Key::Convert,
+        name if platform::WIDTH_KEY == Some(name) => Key::ZenkakuHankaku,
         name => {
             let single = |s: &str| {
                 let mut chars = s.chars();

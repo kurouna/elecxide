@@ -1556,11 +1556,14 @@ dependencies = [
  "constants",
  "document",
  "git",
+ "lexicon",
+ "migemo",
  "plugin",
  "proptest",
  "serde_json",
  "settings",
  "shell",
+ "stopwatch",
  "style",
  "testkit",
  "text",
@@ -2767,8 +2770,10 @@ dependencies = [
  "html",
  "ignore",
  "jiff",
+ "lexicon",
  "markdown",
  "mermaid",
+ "migemo",
  "notify",
  "plamo",
  "platform",
@@ -3319,6 +3324,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
+name = "lexicon"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "text",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3572,6 +3586,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.27",
  "ttf-parser",
+]
+
+[[package]]
+name = "migemo"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "proptest",
+ "text",
 ]
 
 [[package]]

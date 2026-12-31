@@ -215,6 +215,12 @@ impl Editor {
         if let Some(listing) = &mut buffer.listing {
             listing.current = Some(index);
         }
+        self.point_to(list, line);
+    }
+
+    /// 一覧を出しているペインのカーソルを、`line` の行に置く。
+    pub(in crate::commands) fn point_to(&mut self, list: BufferId, line: usize) {
+        let Some(buffer) = self.buffers.get(list) else { return };
         let at = buffer.text().line_start(line);
         for id in self.windows.ids() {
             if let Some(view) = self.windows.view_mut(id).filter(|v| v.buffer == list) {

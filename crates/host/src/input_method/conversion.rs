@@ -5,7 +5,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
 use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
-use editor::{HostEvent, Input, Preedit};
+use editor::{Editor, HostEvent, Input, Preedit};
 use settings::{InputMethod, Settings};
 
 use crate::input_method::{Composer, Engine, Mozc, StartEngine};
@@ -71,7 +71,7 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
         return Ok(None);
     }
     let helper = settings.mozc_helper.clone().ok_or("Set mozc-helper-path to use Mozc")?;
-    let profile = settings.mozc_profile.clone().unwrap_or_else(|| paths.config.join("mozc"));
+    let profile = settings.mozc_profile_in(&paths.config);
     Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?)))))
 }
 
@@ -122,10 +122,13 @@ impl Conversion {
     }
 
     /// 入力をエンジンに見せる。元の入力も編集器に渡すなら、真も返す。
-    pub fn compose(&mut self, input: &Input, accepts_text: bool) -> (Said, bool) {
+    /// `editor` には、文字を受け付けるかと、前の文字だけを尋ねる。
+    pub fn compose(&mut self, input: &Input, editor: &Editor) -> (Said, bool) {
         let State::Ready(composer) = &mut self.state else { return (Said::default(), true) };
         let routed = match input {
-            Input::Key(chord) if accepts_text => composer.key(*chord).map(|r| (r.inputs, r.pass)),
+            Input::Key(chord) if editor.accepts_text() => {
+                composer.key(*chord, || editor.conversion_context()).map(|r| (r.inputs, r.pass))
+            }
             Input::Click { .. }
             | Input::Press { .. }
             | Input::Drop { .. }
@@ -135,6 +138,35 @@ impl Conversion {
         match routed {
             Ok((inputs, pass)) => (Said::inputs(inputs), pass),
             Err(e) => (self.fail(&e), true),
+        }
+    }
+
+    /// 本文の文字を変換し直す。できなければ、変換中の文字は無いと伝える。
+    pub fn reconvert(&mut self, text: &str) -> Said {
+        self.rewrite(|composer| composer.reconvert(text))
+    }
+
+    /// 確定したばかりの文字を、変換中に戻す。
+    pub fn undo_commit(&mut self, text: &str) -> Said {
+        self.rewrite(|composer| composer.undo_commit(text))
+    }
+
+    fn rewrite(
+        &mut self,
+        ask: impl FnOnce(&mut Composer<AnyEngine>) -> io::Result<Result<Vec<Input>, &'static str>>,
+    ) -> Said {
+        let refused = |why: &str| Said {
+            inputs: vec![Input::Preedit(Preedit::default())],
+            message: Some(why.into()),
+            toggles_os: false,
+        };
+        let State::Ready(composer) = &mut self.state else {
+            return refused("Mozc is not in use (set-japanese-input-method)");
+        };
+        match ask(composer) {
+            Ok(Ok(inputs)) => Said::inputs(inputs),
+            Ok(Err(why)) => refused(why),
+            Err(e) => self.fail(&e),
         }
     }
 
@@ -188,6 +220,19 @@ impl Conversion {
                     Some("No input method of its own is in use (set-japanese-input-method)".into());
             }
             _ => {}
+        }
+        said
+    }
+
+    /// 変わったユーザー辞書を読み直させる。helper は起動するときにだけ読む。使っていなければ、何もしない。
+    pub fn reload(&mut self) -> Said {
+        if self.is_off() {
+            return Said::default();
+        }
+        let said = self.restart();
+        if let State::Starting { is_restart, .. } = &mut self.state {
+            *is_restart = false;
+            return Said::inputs(said.inputs);
         }
         said
     }

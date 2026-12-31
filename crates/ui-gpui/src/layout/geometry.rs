@@ -265,10 +265,27 @@ impl Geometry {
         if let Some(code) = w.codes.iter().find(|code| inside(self.copy_button(w, code, measure))) {
             return Some(Hit::Press { window: w.id, action: code.action.clone() });
         }
+        if let Some(line) = self.cut(w, frame.margin, measure, x, y) {
+            return Some(Hit::Press { window: w.id, action: Action::Expand(line) });
+        }
         if let Some(action) = self.spot(w, frame.margin, measure, x, y) {
             return Some(Hit::Press { window: w.id, action });
         }
         Some(Hit::Text(w.id))
+    }
+
+    /// 点に、切れた印のある段の行。
+    fn cut(&self, w: &WindowFrame, margin: f32, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<usize> {
+        let row = self.row_under(w, y).filter(|row| !row.is_inserted)?;
+        let (text, cuts) = self.row_clip(w, row, margin, measure);
+        let marks = cuts.into_iter().zip(cut_places(text, measure));
+        let is_on = |(is_cut, left): (bool, f32)| is_cut && (left..left + measure.advance(CUT)).contains(&x);
+        marks.into_iter().any(is_on).then_some(row.line)
+    }
+
+    fn row_under<'f>(&self, w: &'f WindowFrame, y: f32) -> Option<&'f Row> {
+        let row = ((y - w.body.y - w.edge) / self.line_height + w.hidden).floor();
+        w.rows.get((row >= 0.).then_some(row as usize)?)
     }
 
     /// 点にある、押せる文字。見えていない所は押せない。
@@ -280,8 +297,7 @@ impl Geometry {
         x: f32,
         y: f32,
     ) -> Option<Action> {
-        let row = ((y - w.body.y - w.edge) / self.line_height + w.hidden).floor();
-        let row = w.rows.get((row >= 0.).then_some(row as usize)?).filter(|row| !row.spots.is_empty())?;
+        let row = self.row_under(w, y).filter(|row| !row.spots.is_empty())?;
         contains(self.row_clip(w, row, margin, measure).0, x, y).then_some(())?;
         let own = own(measure, &w.fonts);
         let measure = own.as_deref().unwrap_or(measure);
@@ -443,4 +459,9 @@ impl Geometry {
         }
         self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }
+}
+
+/// 左と右の、切れた印を出す横位置。`text` は `row_clip` の答え。
+pub fn cut_places(text: Rect, measure: &dyn TextMeasure) -> [f32; 2] {
+    [text.x - measure.advance(CUT), text.x + text.width]
 }

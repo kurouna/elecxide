@@ -30,6 +30,7 @@
     "C-M-v": "scroll-other-window",
     "C-M-V": "scroll-other-window-down",
     "C-l": "recenter",
+    "C-;": "show-line-expansion",
     "M-!": "shell-command",
     "M-|": "shell-command-on-region",
     "M-g g": "goto-line",
@@ -116,6 +117,9 @@
     "C-c C-k": "kill-line-save",
     "M-d": "kill-word",
     "M-Backspace": "backward-kill-word",
+    "C-Backspace": "mozc-undo-commit",
+    "Convert": "convert-key",
+    "ZenkakuHankaku": "toggle-input-method",
     "M-k": "kill-sentence",
     "M-z": "zap-to-char",
     "M-Z": "zap-up-to-char",
@@ -156,6 +160,8 @@
     "C-x C-s": "save-buffer",
     "C-x s": "save-some-buffers",
     "C-x C-w": "write-file",
+    "C-x M-f": "find-file-dialog",
+    "C-x M-w": "write-file-dialog",
     "C-x C-q": "read-only-mode",
     "C-x b": "switch-to-buffer",
     "C-x 4 b": "switch-to-buffer-other-window",
@@ -252,6 +258,10 @@
     "Escape": "query-replace-quit",
     "C-g": "query-replace-quit"
   },
+  "grep-query-replace": {
+    "Y": "query-replace-all-files",
+    "N": "query-replace-skip-file"
+  },
   "indent-rigidly": {
     "ArrowLeft": "indent-rigidly-left",
     "ArrowRight": "indent-rigidly-right",
@@ -298,6 +308,7 @@
     "Backspace": "scroll-down-command",
     "g": "grep-rerun",
     "k": "kill-grep",
+    "r": "grep-query-replace",
     "q": "quit-window"
   },
   "apropos": {
@@ -479,6 +490,17 @@
     "n": "next-line",
     "p": "previous-line",
     "g": "list-buffers",
+    "q": "quit-window"
+  },
+  "mozc-user-dictionary": {
+    "a": "mozc-user-dict-add",
+    "e": "mozc-user-dict-edit",
+    "Enter": "mozc-user-dict-edit",
+    "d": "mozc-user-dict-delete",
+    "i": "mozc-user-dict-import",
+    "g": "mozc-user-dict-list",
+    "n": "listing-next",
+    "p": "listing-previous",
     "q": "quit-window"
   },
   "calc": {

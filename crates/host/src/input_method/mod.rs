@@ -1,12 +1,13 @@
 //! 自前の変換エンジンで日本語を打つ。どの打鍵をエンジンに渡すかと、返事を編集器の入力に直すところ。
 
 pub(crate) mod conversion;
+pub mod lookup;
 mod mozc;
 mod sexp;
 
 use std::io;
 
-use constants::input_method::CANCEL_STEPS;
+use constants::input_method::{CANCEL_STEPS, RECONVERT_STEPS};
 use editor::{Chord, Input, Key, Preedit};
 
 pub use mozc::Mozc;
@@ -17,16 +18,45 @@ pub struct Reply {
     pub consumed: bool,
     pub committed: String,
     pub preedit: Preedit,
+    /// 確定を取り消したので、カーソルの前からこれだけの文字を消してほしい。
+    pub taken_back: Option<usize>,
 }
 
 /// 変換エンジン。キーの名前は mozc_emacs_helper のもの (`space`、`enter`、印字できる文字は番号)。
 pub trait Engine {
     fn send(&mut self, key: &str) -> io::Result<Reply>;
+
+    /// `text` の読みを変換し直す。できないエンジンなら `None`。
+    fn reconvert(&mut self, _text: &str) -> io::Result<Option<Reply>> {
+        Ok(None)
+    }
+
+    /// 最後の確定を取り消し、変換中に戻す。できないエンジンなら `None`。
+    fn undo(&mut self) -> io::Result<Option<Reply>> {
+        Ok(None)
+    }
+
+    /// 次の打鍵だけに効く、前の文字を伝える。
+    fn set_context(&mut self, _text: &str) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 impl<E: Engine + ?Sized> Engine for Box<E> {
     fn send(&mut self, key: &str) -> io::Result<Reply> {
         (**self).send(key)
+    }
+
+    fn reconvert(&mut self, text: &str) -> io::Result<Option<Reply>> {
+        (**self).reconvert(text)
+    }
+
+    fn undo(&mut self) -> io::Result<Option<Reply>> {
+        (**self).undo()
+    }
+
+    fn set_context(&mut self, text: &str) -> io::Result<()> {
+        (**self).set_context(text)
     }
 }
 
@@ -47,11 +77,15 @@ pub struct Composer<E> {
     engine: E,
     is_on: bool,
     is_composing: bool,
+    /// 変換し直し始めてから、まだ何も打っていない。離れれば、元のままにする。
+    is_untouched: bool,
+    /// エンジンが最後に確定した文字。次に何かを送れば、もう取り消せない。
+    committed: Option<String>,
 }
 
 impl<E: Engine> Composer<E> {
     pub fn new(engine: E) -> Self {
-        Self { engine, is_on: false, is_composing: false }
+        Self { engine, is_on: false, is_composing: false, is_untouched: false, committed: None }
     }
 
     pub fn is_on(&self) -> bool {
@@ -69,12 +103,63 @@ impl<E: Engine> Composer<E> {
         if !self.is_composing {
             return Ok(Vec::new());
         }
-        let reply = self.engine.send("enter")?;
+        if self.is_untouched {
+            return self.cancel();
+        }
+        let reply = self.send("enter")?;
         Ok(self.inputs(reply))
     }
 
+    fn send(&mut self, key: &str) -> io::Result<Reply> {
+        (self.is_untouched, self.committed) = (false, None);
+        self.engine.send(key)
+    }
+
+    /// 本文の `text` を変換し直し始める。できなければ、わけを返す。
+    pub fn reconvert(&mut self, text: &str) -> io::Result<Result<Vec<Input>, &'static str>> {
+        let mut inputs = self.commit()?;
+        self.committed = None;
+        let Some(mut reply) = self.engine.reconvert(text)? else {
+            return Ok(Err("This Mozc helper cannot convert text again"));
+        };
+        if reply.preedit.text.is_empty() {
+            return Ok(Err("Mozc cannot convert this text again"));
+        }
+        // 読みから変換し直すので、先頭の候補は元の表記と限らない。元の表記を選んでおく
+        let steps = steps_to(&reply.preedit, text);
+        for _ in 0..steps.unsigned_abs() {
+            reply = self.engine.send(if steps > 0 { "down" } else { "up" })?;
+        }
+        (self.is_on, self.is_untouched) = (true, true);
+        inputs.extend(self.inputs(reply));
+        Ok(Ok(inputs))
+    }
+
+    /// 確定したばかりの `text` を、変換中に戻す。
+    pub fn undo_commit(&mut self, text: &str) -> io::Result<Result<Vec<Input>, &'static str>> {
+        const NOTHING: &str = "Mozc has nothing to take back";
+        if self.is_composing || self.committed.take().is_none_or(|last| last != text) {
+            return Ok(Err(NOTHING));
+        }
+        let Some(reply) = self.engine.undo()? else {
+            return Ok(Err("This Mozc helper cannot take back a conversion"));
+        };
+        if reply.preedit.text.is_empty() {
+            return Ok(Err(NOTHING));
+        }
+        let is_same = reply.taken_back == Some(text.chars().count());
+        let inputs = self.inputs(reply);
+        if !is_same {
+            self.cancel()?;
+            return Ok(Err(NOTHING));
+        }
+        (self.is_on, self.is_untouched) = (true, true);
+        Ok(Ok(inputs))
+    }
+
     /// 編集器が文字を受け付けるときの打鍵。
-    pub fn key(&mut self, chord: Chord) -> io::Result<Routed> {
+    /// `context` は、変換の手がかりになる、カーソルより前の文字。
+    pub fn key(&mut self, chord: Chord, context: impl FnOnce() -> Option<String>) -> io::Result<Routed> {
         let pass = Routed { inputs: Vec::new(), pass: true };
         if !self.is_on {
             return Ok(pass);
@@ -82,7 +167,10 @@ impl<E: Engine> Composer<E> {
         let name = key_name(chord);
         if !self.is_composing {
             let Some(name) = name.filter(|_| chord.printable().is_some()) else { return Ok(pass) };
-            let reply = self.engine.send(&name)?;
+            if let Some(context) = context() {
+                self.engine.set_context(&context)?;
+            }
+            let reply = self.send(&name)?;
             let consumed = reply.consumed;
             return Ok(Routed { inputs: self.inputs(reply), pass: !consumed });
         }
@@ -91,7 +179,7 @@ impl<E: Engine> Composer<E> {
         }
         match name {
             Some(name) => {
-                let reply = self.engine.send(&name)?;
+                let reply = self.send(&name)?;
                 let consumed = reply.consumed;
                 Ok(Routed { inputs: self.inputs(reply), pass: !consumed })
             }
@@ -101,7 +189,7 @@ impl<E: Engine> Composer<E> {
 
     fn cancel(&mut self) -> io::Result<Vec<Input>> {
         for _ in 0..CANCEL_STEPS {
-            let reply = self.engine.send("escape")?;
+            let reply = self.send("escape")?;
             if reply.preedit.text.is_empty() {
                 break;
             }
@@ -114,6 +202,7 @@ impl<E: Engine> Composer<E> {
         let mut inputs = Vec::new();
         let was_composing = std::mem::replace(&mut self.is_composing, !reply.preedit.text.is_empty());
         if !reply.committed.is_empty() {
+            self.committed = Some(reply.committed.clone());
             inputs.push(Input::Text(reply.committed));
         }
         if was_composing || self.is_composing {
@@ -121,6 +210,19 @@ impl<E: Engine> Composer<E> {
         }
         inputs
     }
+}
+
+/// 注目している文節の候補をいくつ動かすと、全体が `original` になるか。正は次へ。見つからなければ動かさない。
+fn steps_to(preedit: &Preedit, original: &str) -> isize {
+    let (Some(target), Some(selected)) = (&preedit.target, preedit.selected) else { return 0 };
+    if preedit.text == original {
+        return 0;
+    }
+    let rest = original.strip_prefix(&preedit.text[..target.start]);
+    let wanted = rest.and_then(|rest| rest.strip_suffix(&preedit.text[target.end..]));
+    let found = preedit.candidates.iter().position(|c| Some(c.as_str()) == wanted);
+    let steps = found.map_or(0, |found| found as isize - selected as isize);
+    if steps.unsigned_abs() <= RECONVERT_STEPS { steps } else { 0 }
 }
 
 fn is_cancel(chord: Chord) -> bool {
@@ -148,8 +250,9 @@ fn key_name(chord: Chord) -> Option<String> {
         Key::End => "end",
         Key::PageUp => "pageup",
         Key::PageDown => "pagedown",
+        Key::Convert => "henkan",
         Key::F(n @ 6..=10) => return Some(format!("f{n}")),
-        Key::F(_) | Key::Insert => return None,
+        Key::F(_) | Key::Insert | Key::ZenkakuHankaku => return None,
     };
     Some(if chord.shift { format!("{name} shift") } else { name.to_owned() })
 }

@@ -231,6 +231,20 @@ fn a_title_above_moves_everything_below_it() {
     assert!(matches!(G.hit(&f, &CELLS, at.x + 0.5, 5.), Some(Hit::Press { .. })));
 }
 
+#[test]
+fn pressing_a_cut_mark_shows_the_whole_line() {
+    let mut f = frame(None);
+    let press = |line| Some(Hit::Press { window: WindowId(7), action: Action::Expand(line) });
+    assert_eq!(G.hit(&f, &CELLS, 86., 2.), Some(Hit::Text(WindowId(7))), "切れていなければ、印は無い");
+    let w = &mut f.windows[0];
+    w.rows[0].text = "あ".repeat(50);
+    w.rows[1].text = "a".repeat(200);
+    w.rows[1].scroll_x = 20.;
+    assert_eq!(G.hit(&f, &CELLS, 85.5, 2.), press(3));
+    assert_eq!(G.hit(&f, &CELLS, 84., 2.), Some(Hit::Text(WindowId(7))), "印の手前は本文");
+    assert_eq!([G.hit(&f, &CELLS, 6.5, 7.), G.hit(&f, &CELLS, 86.5, 7.)], [press(4), press(4)]);
+}
+
 /// 折り返さない段は、右の余白の手前で、文字の途中でない所で切り、続きがある印を置く。
 #[test]
 fn a_long_row_is_cut_between_letters() {

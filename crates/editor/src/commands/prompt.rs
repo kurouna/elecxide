@@ -30,6 +30,20 @@ pub(super) const fn file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     )
 }
 
+/// すぐに読むファイル。ネットワークのものは断る。触るだけで認証情報が送られる。
+pub(super) const fn nearby_file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
+    ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(
+        |ask, typed| {
+            let e = ask.editor;
+            if typed.trim().is_empty() || typed.ends_with(std::path::is_separator) {
+                return Err("Type a file name".into());
+            }
+            let file = paths::resolve_nearby(&typed, &e.base_dir(), &e.env);
+            Ok(file.ok_or("Network files are not read")?.to_string_lossy().into_owned())
+        },
+    )
+}
+
 /// フォルダ。今のファイルのフォルダを入れておき、絶対パスで受け取る。
 pub(super) const fn directory(label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(

@@ -7,16 +7,18 @@ use std::path::Path;
 use ::agent::Connection;
 use compare::Comparison;
 use constants::APP_NAME;
+use constants::migemo::IDLE;
 use constants::preview::DIAGRAM_TIMEOUT;
 use document::Tools;
 use editor::{FileList, Reply, Revision, Task};
 
+use crate::input_method::lookup::{self, Place};
 use crate::process::{agent, control::Control, gather, live};
 use crate::repository::{self, git_process};
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
-use crate::{files, folders, plugins, search, translation};
+use crate::{files, folders, lexicon, plugins, search, translation};
 
 const FELL: &str = "Something went wrong inside the editor";
 
@@ -66,6 +68,12 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         }
         Task::Git { root, is_trusted, operation } => {
             send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
+        }
+        Task::Candidates { helper, profile, home } => {
+            lookup::run(&Place { helper, profile, home }, IDLE, control, send);
+        }
+        Task::Lexicon { profile, order } => {
+            send(Reply::Lexicon(lexicon::run(profile, order.clone()).map(Box::new)), true);
         }
         Task::Stat(paths) => send(Reply::States(paths.iter().map(|p| files::state(p)).collect()), true),
         Task::Load { path } => send(Reply::Loaded(files::load(path)), true),

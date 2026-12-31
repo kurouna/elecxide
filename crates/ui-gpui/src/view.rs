@@ -14,6 +14,7 @@ use host::{Request, Session};
 use settings::Settings;
 use style::{Part, Theme};
 
+use crate::dialog;
 use crate::draw::layers::{CursorLayer, TextLayer};
 use crate::draw::measure::{Metrics, UiHost};
 use crate::draw::paint::{Painter, bounds};
@@ -128,7 +129,7 @@ impl EditorView {
             theme: theme.clone(),
             metrics: metrics.clone(),
             geometry: Geometry { width: 0., height: 0., line_height: metrics.line_height, tab_scroll: 0. },
-            preedit_popup: None,
+            popup: None,
             pointed_code: None,
             pictures: Rc::default(),
         };
@@ -190,6 +191,7 @@ impl EditorView {
             match request {
                 Request::ToggleOsInputMethod => platform::toggle_ime(window),
                 Request::Browse(address) => cx.open_url(&address),
+                Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
                 Request::Quit => {
                     self.keep_place(window, cx);
                     // 待ち切れなくても、使う人をこれ以上は待たせない
@@ -231,7 +233,7 @@ impl EditorView {
             theme: self.theme.clone(),
             metrics: self.metrics.clone(),
             geometry: self.geometry(),
-            preedit_popup: self.session.editor().preedit_popup().map(Rc::new),
+            popup: self.session.editor().popup().map(Rc::new),
             pointed_code: self.pointed_code(),
             pictures: wanted.iter().map(|want| self.pictures.find(want).cloned()).collect(),
         };

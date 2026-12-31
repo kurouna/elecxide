@@ -96,6 +96,8 @@ pub enum Action {
     Close(BufferId),
     /// 押したペインの、本文のこの位置にあるリンクを開く。
     Follow(usize),
+    /// 押したペインの、この番号の行の全体を見せる。
+    Expand(usize),
     /// 押したペインの、この番号のコードを写す。
     CopyCode(usize),
 }
@@ -163,8 +165,16 @@ pub enum Effect {
     },
     /// 日本語入力を切り替える。
     ToggleInputMethod,
+    /// 文字を変換し直す。自前の変換エンジンが、変換中の文字を `Input::Preedit` で返す。できなければ、空のものを返す。
+    Reconvert(String),
+    /// 確定したばかりのこの文字を、変換中に戻す。返事は `Reconvert` と同じ。
+    UndoCommit(String),
     /// 変換エンジンを起動し直す。
     RestartInputMethod,
+    /// ユーザー辞書が変わった。変換エンジンを使っていれば、黙って読み直させる。
+    ReloadInputMethod,
+    /// OS の画面で、使う人にファイルを選んでもらう。閉じたら `Reply::Chosen` を返す。
+    Choose(Request, FileDialog),
     /// `after` だけ経ったら `Reply::Elapsed` を返す。
     Timer {
         request: Request,
@@ -175,6 +185,15 @@ pub enum Effect {
     /// OS の標準のブラウザなどで開く。
     Browse(String),
     Quit,
+}
+
+/// OS の画面で選んでもらうもの。どちらも `dir` を見せるところから始める。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileDialog {
+    /// 開くファイル。
+    Open { dir: PathBuf },
+    /// 保存する先。もうあるファイルなら、上書きしてよいかも画面が尋ねる。
+    Save { dir: PathBuf, name: String },
 }
 
 /// 動いている仕事に伝えること。
@@ -188,6 +207,8 @@ pub enum Order {
     Agent(agent::Order),
     /// 翻訳の頼み。
     Translation(translate::Order),
+    /// この読みの候補。ローマ字か、ひらがな。前に頼んだものは、もう要らない。
+    Candidates(String),
 }
 
 /// シェルに 1 度だけ読ませる行。
@@ -283,6 +304,19 @@ pub enum Task {
     },
     /// プラグインを読むか、動かす。
     Plugin(plugin::Order),
+    /// 検索のために、変換の候補を引く。しばらく使わなければ、自分で終わる。
+    Candidates {
+        helper: PathBuf,
+        /// 辞書のあるフォルダ。書き込まない。
+        profile: PathBuf,
+        /// 辞書の写しを置くフォルダ。
+        home: PathBuf,
+    },
+    /// Mozc のユーザー辞書を読むか、書き換える。`profile` は Mozc の学習のあるフォルダ。
+    Lexicon {
+        profile: PathBuf,
+        order: lexicon::Order,
+    },
 }
 
 impl Task {
@@ -290,9 +324,11 @@ impl Task {
     pub fn broken(&self, reason: String) -> Reply {
         match self {
             Self::Run(_) => Reply::Ran(Err(reason)),
-            Self::Shell { .. } | Self::Agent { .. } | Self::Translator | Self::Plugin(_) => {
-                Reply::Ended(Err(reason))
-            }
+            Self::Shell { .. }
+            | Self::Agent { .. }
+            | Self::Translator
+            | Self::Candidates { .. }
+            | Self::Plugin(_) => Reply::Ended(Err(reason)),
             Self::ListDir { .. } => Reply::Entries(Vec::new()),
             Self::ListFiles { dir } => {
                 Reply::Files(FileList { root: dir.clone(), files: Vec::new(), is_cut: true })
@@ -305,6 +341,7 @@ impl Task {
                 Reply::Done(Err(reason))
             }
             Self::Git { .. } => Reply::Git(Err(reason)),
+            Self::Lexicon { .. } => Reply::Lexicon(Err(reason)),
             Self::Stat(paths) => Reply::States(vec![FileState::Unknown; paths.len()]),
             Self::Load { .. } => Reply::Loaded(Err(OpenError::Other(reason))),
             Self::Reload { .. } => Reply::Reloaded(Err(OpenError::Other(reason))),
@@ -552,6 +589,8 @@ pub enum Reply {
     Done(Result<PathBuf, String>),
     /// 標準出力か、1 行で伝える失敗の理由。
     Git(Result<String, String>),
+    /// `Task::Lexicon` の返事。
+    Lexicon(Result<Box<lexicon::Answer>, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
     /// `Task::Reload` の返事。
@@ -570,10 +609,14 @@ pub enum Reply {
     Agent(Vec<agent::Event>),
     /// `Task::Translator` で、翻訳に起きたこと。
     Translation(Vec<translate::Report>),
-    /// `Task::Shell`、`Task::Agent`、`Task::Translator` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
+    /// `Order::Candidates` の答え。頼んだ読みと、その文節。
+    Candidates(String, Vec<migemo::Segment>),
+    /// `Task::Shell`、`Task::Agent`、`Task::Translator`、`Task::Candidates` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
     Ended(Result<(), String>),
     /// `Task::Plugin` の返事。
     Plugin(plugin::Answer),
+    /// `Effect::Choose` で選んだファイル。選ばずに閉じたら `None`。画面を出せなければ、その理由。
+    Chosen(Result<Option<PathBuf>, String>),
     /// `Effect::Timer` の時間が来た。
     Elapsed,
 }

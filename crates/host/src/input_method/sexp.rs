@@ -54,6 +54,11 @@ impl Sexp {
         if let Self::Atom(s) = self { s } else { "" }
     }
 
+    /// 並んでいるアトム。
+    pub fn atoms(&self) -> Vec<String> {
+        self.items().iter().map(|item| item.atom().to_owned()).collect()
+    }
+
     fn items(&self) -> &[Self] {
         if let Self::List(items) = self { items } else { &[] }
     }

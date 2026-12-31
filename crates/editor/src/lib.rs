@@ -25,10 +25,10 @@ pub use display::frame::{
 pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
 pub use editor::{Block, Editor};
 pub use event::{
-    Action, DirEntry, Effect, FileList, FileMatches, FileState, FolderComparison, GrepQuery, Handled,
-    HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome, Preedit,
-    Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile, SearchEnd,
-    SearchSummary, Store, Symbol, Task,
+    Action, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison, GrepQuery,
+    Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome,
+    Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile,
+    SearchEnd, SearchSummary, Store, Symbol, Task,
 };
 pub use extension::Edits;
 pub use input::completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};

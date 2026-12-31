@@ -1,7 +1,9 @@
 //! 元: elecxzy `utils/mozc/{routing,MozcController}.test.ts`、`electron/main/MozcService.integration.test.ts`
 
+use std::cell::RefCell;
 use std::io;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use editor::{Chord, Input, Preedit};
 use host::input_method::{Composer, Engine, Mozc, Reply, Routed};
@@ -10,22 +12,54 @@ use host::input_method::{Composer, Engine, Mozc, Reply, Routed};
 #[derive(Debug, Default)]
 struct Fake {
     typed: String,
-    sent: Vec<String>,
+    sent: Rc<RefCell<Vec<String>>>,
 }
 
 impl Engine for Fake {
     fn send(&mut self, key: &str) -> io::Result<Reply> {
-        self.sent.push(key.into());
+        self.sent.borrow_mut().push(key.into());
         let mut committed = String::new();
         match key {
             "enter" => committed = std::mem::take(&mut self.typed),
             "escape" => self.typed.clear(),
+            "down" => return Ok(self.candidate(1)),
             "f9" => return Err(io::ErrorKind::BrokenPipe.into()),
             "49" if self.typed.is_empty() => return Ok(Reply::default()),
             key => self.typed.extend(key.parse::<u8>().ok().map(char::from)),
         }
         let preedit = Preedit { text: self.typed.clone(), ..Preedit::default() };
-        Ok(Reply { consumed: true, committed, preedit })
+        Ok(Reply { consumed: true, committed, preedit, taken_back: None })
+    }
+
+    /// 候補は `感じ` `漢字` `幹事`。どれを選んでいるかは `down` の数で決まる。
+    fn reconvert(&mut self, text: &str) -> io::Result<Option<Reply>> {
+        self.sent.borrow_mut().push(format!("reconvert {text}"));
+        Ok(match text {
+            "漢字" => Some(self.candidate(0)),
+            "？" => Some(Reply { consumed: true, ..Reply::default() }),
+            _ => None,
+        })
+    }
+
+    fn undo(&mut self) -> io::Result<Option<Reply>> {
+        self.sent.borrow_mut().push("undo".into());
+        self.typed = "back".into();
+        let preedit = Preedit { text: self.typed.clone(), ..Preedit::default() };
+        Ok(Some(Reply { consumed: true, preedit, taken_back: Some(2), ..Reply::default() }))
+    }
+
+    fn set_context(&mut self, text: &str) -> io::Result<()> {
+        self.sent.borrow_mut().push(format!("context {text}"));
+        Ok(())
+    }
+}
+
+impl Fake {
+    fn candidate(&mut self, n: usize) -> Reply {
+        let candidates: Vec<String> = ["感じ", "漢字", "幹事"].map(String::from).into();
+        self.typed = candidates[n].clone();
+        let preedit = Preedit { text: self.typed.clone(), target: Some(0..6), selected: Some(n), candidates };
+        Reply { consumed: true, preedit, ..Reply::default() }
     }
 }
 
@@ -36,13 +70,8 @@ fn on() -> Composer<Fake> {
 }
 
 fn press(c: &mut Composer<Fake>, key: &str) -> (String, bool) {
-    let Routed { inputs, pass } = c.key(Chord::parse(key).expect("key")).expect("reply");
-    let show = |i: &Input| match i {
-        Input::Text(s) => format!("+{s}"),
-        Input::Preedit(p) => format!("[{}]", p.text),
-        other => panic!("{other:?}"),
-    };
-    (inputs.iter().map(show).collect(), pass)
+    let Routed { inputs, pass } = c.key(Chord::parse(key).expect("key"), || None).expect("reply");
+    (show(&inputs), pass)
 }
 
 #[test]
@@ -94,7 +123,108 @@ fn turning_off_commits() {
 fn a_dead_engine_is_an_error() {
     let mut c = on();
     press(&mut c, "a");
-    assert!(c.key(Chord::parse("F9").expect("key")).is_err());
+    assert!(c.key(Chord::parse("F9").expect("key"), || None).is_err());
+}
+
+fn show(inputs: &[Input]) -> String {
+    let show = |i: &Input| match i {
+        Input::Text(s) => format!("+{s}"),
+        Input::Preedit(p) => format!("[{}]", p.text),
+        other => panic!("{other:?}"),
+    };
+    inputs.iter().map(show).collect()
+}
+
+#[test]
+fn reconverting_starts_from_the_text_as_it_is() {
+    let mut c = Composer::new(Fake::default());
+    let inputs = c.reconvert("漢字").expect("engine").expect("converted");
+    assert_eq!(show(&inputs), "[漢字]", "先頭の候補の「感じ」ではなく、元の表記を選ぶ");
+    assert!(c.is_on(), "切っていても入る");
+    assert_eq!(press(&mut c, "Enter"), ("+漢字[]".into(), false));
+}
+
+/// 何も打たずに離れれば、本文は元のまま。
+#[test]
+fn leaving_an_untouched_reconversion_changes_nothing() {
+    let mut c = on();
+    let _ = c.reconvert("漢字").expect("engine");
+    assert_eq!(press(&mut c, "C-f"), ("[]".into(), true));
+    let _ = c.reconvert("漢字").expect("engine");
+    assert_eq!(show(&c.commit().expect("commit")), "[]");
+    let _ = c.reconvert("漢字").expect("engine");
+    press(&mut c, "Down");
+    assert_eq!(press(&mut c, "C-f"), ("+漢字[]".into(), true), "候補を動かした後なら、見えているもの");
+}
+
+#[test]
+fn what_cannot_be_reconverted_is_refused() {
+    let mut c = Composer::new(Fake::default());
+    assert!(c.reconvert("？").expect("engine").is_err());
+    assert!(c.reconvert("x").expect("engine").is_err());
+    assert!(!c.is_on());
+}
+
+#[test]
+fn only_the_last_commit_can_be_taken_back() {
+    let mut c = on();
+    assert!(c.undo_commit("ab").expect("engine").is_err());
+    press(&mut c, "a");
+    press(&mut c, "b");
+    press(&mut c, "Enter");
+    assert!(c.undo_commit("xy").expect("engine").is_err(), "別の文字");
+    press(&mut c, "a");
+    press(&mut c, "b");
+    press(&mut c, "Enter");
+    assert_eq!(show(&c.undo_commit("ab").expect("engine").expect("back")), "[back]");
+    press(&mut c, "Enter");
+    press(&mut c, "1"); // エンジンに届いたが、使われなかった
+    assert!(c.undo_commit("back").expect("engine").is_err());
+}
+
+/// エンジンの消したい長さが本文と違えば、消さない。
+#[test]
+fn a_different_length_is_not_taken_back() {
+    let mut c = on();
+    press(&mut c, "a");
+    press(&mut c, "Enter");
+    assert!(c.undo_commit("a").expect("engine").is_err());
+    assert_eq!(press(&mut c, "C-f"), (String::new(), true), "変換中ではない");
+}
+
+/// 手がかりは、打ち始めの 1 打の前にだけ送る。
+#[test]
+fn the_context_goes_before_the_first_key() {
+    let fake = Fake::default();
+    let sent = fake.sent.clone();
+    let mut c = Composer::new(fake);
+    c.toggle().expect("toggle");
+    for key in ["a", "b", "Enter", "C-f"] {
+        let _ = c.key(Chord::parse(key).expect("key"), || Some("前".into())).expect("reply");
+    }
+    assert_eq!(*sent.borrow(), ["context 前", "97", "98", "enter"]);
+}
+
+/// 本物の helper での変換し直しと、確定の取り消し。
+#[test]
+fn the_real_helper_converts_again_and_takes_back() {
+    let Some(helper) = std::env::var_os("ELECXIDE_MOZC_HELPER").map(PathBuf::from) else {
+        return eprintln!("ELECXIDE_MOZC_HELPER is not set; skipped");
+    };
+    let profile = tempfile::tempdir().expect("profile");
+    let mut c = Composer::new(Mozc::start(&helper, profile.path()).expect("start"));
+    let shown = c.reconvert("漢字").expect("engine").expect("converted");
+    assert_eq!(show(&shown), "[漢字]");
+    let key = |c: &mut Composer<Mozc>, key: &str| {
+        c.key(Chord::parse(key).expect("key"), || Some("東京の\"\\\"".into())).expect("reply").inputs
+    };
+    key(&mut c, "Down");
+    let done = key(&mut c, "Enter");
+    let [Input::Text(text), Input::Preedit(_)] = &done[..] else { panic!("{done:?}") };
+    let back = c.undo_commit(text).expect("engine").expect("back");
+    assert_eq!(show(&back), format!("[{text}]"));
+    assert_eq!(show(&key(&mut c, "C-g")), "[]");
+    assert_eq!(show(&key(&mut c, "a")), "[あ]");
 }
 
 /// 本物の helper。`ELECXIDE_MOZC_HELPER` に実行ファイルの場所を入れたときだけ動かす。
@@ -108,17 +238,17 @@ fn the_real_helper_converts() {
     c.toggle().expect("toggle");
     let mut last = Vec::new();
     for key in ["n", "i", "h", "o", "n", "g", "o"] {
-        last = c.key(Chord::parse(key).expect("key")).expect("reply").inputs;
+        last = c.key(Chord::parse(key).expect("key"), || None).expect("reply").inputs;
     }
     assert!(matches!(&last[..], [Input::Preedit(p)] if p.text == "にほんご"), "{last:?}");
     let space = Chord::parse("Space").expect("key");
-    c.key(space).expect("reply");
-    let shown = c.key(space).expect("reply").inputs;
+    c.key(space, || None).expect("reply");
+    let shown = c.key(space, || None).expect("reply").inputs;
     assert!(
         matches!(&shown[..], [Input::Preedit(p)] if p.candidates.len() > 1 && p.selected == Some(1) && p.target.is_some()),
         "{shown:?}"
     );
-    let done = c.key(Chord::parse("Enter").expect("key")).expect("reply").inputs;
+    let done = c.key(Chord::parse("Enter").expect("key"), || None).expect("reply").inputs;
     assert!(
         matches!(&done[..], [Input::Text(t), Input::Preedit(p)] if !t.is_empty() && p.text.is_empty()),
         "{done:?}"

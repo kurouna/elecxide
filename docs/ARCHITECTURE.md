@@ -54,6 +54,8 @@ crates/
   plugin/               プラグインとのやり取りの形と、返ってきたものの検査。何で動かすかを知らない
   wasm/                 WebAssembly で動かす。wasmtime を知るのはここだけ
   mermaid/              mermaid の図を SVG にする。mermaid-rs-renderer を知るのはここだけ
+  lexicon/              Mozc のユーザー辞書: ファイルの中身、語の確かめ、ほかの IME から写した語の読み取り
+  migemo/               ローマ字かひらがなの問いから、日本語の本文で探す言葉を作る。変換の候補は外から受け取る
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫 (git のリポジトリ) での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
   platform/             OS 依存のすべて。cfg(target_os) と unsafe はここだけ
@@ -75,7 +77,7 @@ markdown → html → document    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
-calc → constants
+calc → constants    { lexicon, migemo } → text
 ```
 
 `editor/src` と `ui-gpui/src` の中は役割で分ける。
@@ -84,7 +86,7 @@ calc → constants
 |:---|:---|
 | `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
 | `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`、`lexicon.rs` (Mozc の辞書)。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
@@ -181,7 +183,7 @@ let frame = editor.frame(&host);               // 表示する内容 (意味で�
 
 違う所は、字下げの浅い所と空の行で切れ、コメントや属性が次の行から離れないように、最後にずらす (`slide`)。空白を無視して比べても、ずらす所は元の行で決める。似た行の組を探すときは、違う所は要らず、共通する文字の数だけが要るので、64 文字ずつ数える (`diff::Pattern`)。
 
-**検索。** 文字列は流し読み。正規表現 (`regex`) はつながった文字列が要るので、使うときだけ本文を写す。後方参照と先読みは使えない。
+**検索。** 文字列は流し読み。いくつかの言葉のどれかを探すとき (`Pattern::any_of`) も同じ。正規表現 (`regex`) はつながった文字列が要るので、使うときだけ本文を写す。後方参照と先読みは使えない。
 後ろ向きの正規表現は、カーソルから窓を倍に広げて探し、いちばん後ろの一致の中だけを二分する。1 文字ずつずらすと、長さの 2 乗の時間が掛かる。
 行や本文の長さに比例したまま残しているもの: 前向きの正規表現 (残りの本文を写す)、`M-m`、`M-\`、`move-to-column`、`C-x =`、`count-words-buffer`。
 
@@ -449,6 +451,15 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   無い機能は何もしない。
 - Mozc は子プロセスと標準入出力で話す。**必ず専用の `--profile_dir` を渡す** (既定の場所は利用者の Emacs の学習データ)。
   起動と片付けは裏で 1 つずつ行い、応えないエンジンも画面を止めない。`mozc-restart` は、今のものを手放して起こし直す。
+- 自前のエンジンを選んでいる間は、入れていなくても OS の IME を外す。両方が動くと、どちらで打っているのか分からなくなる。
+  「変換」と「半角/全角」のキーは gpui が捨てるので、`platform` が別の番号に替え、打鍵の列に入れ直す (gpui はウィンドウに届く前の列で打鍵を見る)。
+- 変換し直し (`mozc-reconvert`) と確定の取り消しでは、本文を確定まで書き換えない。元の文字は画面で隠すだけなので、やめれば何も残らず、
+  undo にも載らない (`input/conversion.rs`)。
+- ユーザー辞書のファイルは `host::disk::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
+  知らない項目は読んだまま書き戻し、読めないファイルには書かない。前の中身を `user_dictionary.db.bak` に残す。
+- 検索の候補 (migemo) は、**別の helper** を、設定のフォルダに置いた辞書の写しで動かして引く (`host::input_method::lookup`)。入力中の文字にも学習にも
+  触らない。翻訳と同じ、頼みを聞き続ける仕事 (`Task::Candidates`) で、60 秒使わなければ、写しを消して終わる。
+- 変換の候補は後から届く。検索はすぐに、かなだけで始め、届いたら打ち始めた所から探し直す。使う人が次の一致へ動いた後なら、動かさない (`search/isearch.rs` の `Step`)。
 
 ### 置き場所
 

@@ -3,7 +3,7 @@
 use crate::command::{Source, Traits, repeated};
 use crate::commands;
 use crate::editor::Editor;
-use crate::event::{Handled, Preedit};
+use crate::event::Handled;
 use crate::input::key::{Chord, Key, describe};
 use crate::input::keymap::{Layer, Lookup};
 use crate::input::mode::Mode;
@@ -176,15 +176,25 @@ impl Editor {
     // --- 文字 ---
 
     pub(super) fn text(&mut self, s: &str, host: &mut dyn Host) {
-        self.keyboard.preedit = Preedit::default();
+        let was_composing = !std::mem::take(&mut self.keyboard.preedit).text.is_empty();
+        let rewrite = self.keyboard.rewrite.take();
         if s.is_empty() {
             return;
+        }
+        if let Some(rewrite) = rewrite
+            && self.write_over(&rewrite, s)
+        {
+            return self.note_commit(s);
         }
         if self.keyboard.quoting.is_some() {
             return self.insert_quoted(s);
         }
         if self.accepts_text() {
-            return self.type_text(s, host);
+            self.type_text(s, host);
+            if was_composing {
+                self.note_commit(s);
+            }
+            return;
         }
         // キー列の途中や問い合わせ置換では、文字もキーとして扱う
         for c in s.chars() {

@@ -14,6 +14,8 @@ agent.workspace = true
 calc.workspace = true
 compare.workspace = true
 git.workspace = true
+lexicon.workspace = true
+migemo.workspace = true
 bitflags.workspace = true
 constants.workspace = true
 document.workspace = true
@@ -29,6 +31,7 @@ translate.workspace = true
 [dev-dependencies]
 constants.workspace = true
 proptest.workspace = true
+stopwatch.workspace = true
 testkit.workspace = true
 
 [lints]

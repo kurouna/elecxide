@@ -4,6 +4,7 @@ mod clipboard;
 mod disk;
 mod figures;
 mod input_method;
+mod lookup;
 mod placement;
 mod plugins;
 mod preview;

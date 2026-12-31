@@ -85,6 +85,9 @@ impl Editor {
         self.drop_steps();
         self.keyboard.cancel();
         self.echo("Quit");
+        if let Some(sweep) = self.features.sweep.take() {
+            self.finish_sweep(&sweep);
+        }
     }
 
     pub(crate) fn visit(&mut self, id: BufferId, pane: Pane, spot: Option<&Spot>) {
@@ -161,6 +164,9 @@ impl Editor {
 
     pub(super) fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
         self.notes.echo = None;
+        if matches!(plan.usage, OpenUse::Sweep) {
+            return self.sweep_opened(&plan.path, result.ok());
+        }
         let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),
             (Err(OpenError::NotFound), OpenUse::Visit { .. }) => None,
@@ -188,12 +194,12 @@ impl Editor {
                 }
             }
             // 読み直しの返事は `read_again` に届く
-            (OpenUse::Revert(_), _) | (OpenUse::Insert(..), None) => {}
+            (OpenUse::Revert(_) | OpenUse::Sweep, _) | (OpenUse::Insert(..), None) => {}
         }
     }
 
     /// 読んだファイルのバッファ。名前だけのバッファがあれば、それに入れる。
-    fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
+    pub(crate) fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
         let id = self.buffer_visiting(path).unwrap_or_else(|| self.add_unread(path));
         if self.buffers[id].is_unread {
             self.read_into(id, loaded, read_only);

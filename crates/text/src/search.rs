@@ -46,10 +46,20 @@ pub struct Pattern {
 
 impl Pattern {
     pub fn literal(query: &str, always_case_sensitive: bool) -> Self {
-        let ignores_case = !is_case_sensitive(query, always_case_sensitive);
+        Self::words(&[query], !is_case_sensitive(query, always_case_sensitive))
+    }
+
+    /// どれか 1 つの文字列。同じ所から始まるなら、`words` の先のものにする。
+    pub fn any_of<S: AsRef<str>>(words: &[S], is_case_sensitive: bool) -> Self {
+        Self::words(words, !is_case_sensitive)
+    }
+
+    fn words<S: AsRef<str>>(words: &[S], ignores_case: bool) -> Self {
+        let words = || words.iter().map(AsRef::as_ref);
         // 大文字と小文字で長さの違う文字 (İ など) があるので、1 文字の最大の長さで見積もる
-        let max_len = Some(query.chars().count() * char::MAX_LEN_UTF8);
-        let query = regex::escape(query);
+        let longest = words().map(|word: &str| word.chars().count()).max().unwrap_or(0);
+        let max_len = Some(longest * char::MAX_LEN_UTF8);
+        let query = words().map(regex::escape).collect::<Vec<_>>().join("|");
         let build = |pattern: &str| {
             let mut builder = RegexBuilder::new(pattern);
             let regex = builder.case_insensitive(ignores_case).size_limit(usize::MAX).build();

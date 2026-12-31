@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use crate::command::{CommandSpec, Prefix};
 use crate::event::Preedit;
 use crate::input::argument::Argument;
+use crate::input::conversion::{Committed, Rewrite};
 use crate::input::dispatch::Step;
 use crate::input::key::Chord;
 use crate::input::keymap::Keymaps;
@@ -24,6 +25,10 @@ pub(crate) struct Keyboard {
     /// `C-q` の後。次の文字をそのまま入れる回数。
     pub quoting: Option<i64>,
     pub preedit: Preedit,
+    /// 変換中の文字で置き換える、本文にある文字。
+    pub rewrite: Option<Rewrite>,
+    /// 確定したばかりの文字。
+    pub committed: Option<Committed>,
     pub overwrite: bool,
     pub last_command: Option<&'static CommandSpec>,
     pub grab: Option<Grab>,

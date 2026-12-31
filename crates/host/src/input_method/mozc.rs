@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use constants::input_method::{EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, STARTUP_TIMEOUT};
 use editor::Preedit;
 
+use super::lookup::{Converted, Lookup};
 use super::sexp::{Framer, Sexp};
 use super::{Engine, Reply};
 
@@ -21,6 +22,8 @@ pub struct Mozc {
     replies: Receiver<Sexp>,
     session: String,
     last_id: u32,
+    /// helper が挨拶で挙げた、`SendCommand` で送れるもの。挙げていないものを送ると、helper が終わってしまう。
+    commands: Vec<String>,
 }
 
 impl Mozc {
@@ -51,13 +54,11 @@ impl Mozc {
             }
         });
         let stdin = child.stdin.take();
-        let mut mozc = Self { child, stdin, replies, session: String::new(), last_id: 0 };
-        mozc.receive(STARTUP_TIMEOUT)?; // 挨拶
-        let created = mozc.ask("CreateSession", STARTUP_TIMEOUT)?;
-        mozc.session = created.text("emacs-session-id").to_owned();
-        if mozc.session.is_empty() {
-            return Err(io::Error::new(ErrorKind::InvalidData, "Mozc did not create a session"));
-        }
+        let mut mozc =
+            Self { child, stdin, replies, session: String::new(), last_id: 0, commands: Vec::new() };
+        let greeting = mozc.receive(STARTUP_TIMEOUT)?;
+        mozc.commands = greeting.get("send-command").map(Sexp::atoms).unwrap_or_default();
+        mozc.create_session(STARTUP_TIMEOUT)?;
         Ok(mozc)
     }
 
@@ -81,11 +82,94 @@ impl Mozc {
     }
 }
 
+impl Mozc {
+    fn create_session(&mut self, limit: Duration) -> io::Result<()> {
+        let created = self.ask("CreateSession", limit)?;
+        self.session = created.text("emacs-session-id").to_owned();
+        if self.session.is_empty() {
+            return Err(io::Error::new(ErrorKind::InvalidData, "Mozc did not create a session"));
+        }
+        Ok(())
+    }
+
+    /// セッションを捨てて作り直す。変換の途中の文字は、確定させずに消える。
+    fn renew(&mut self) -> io::Result<()> {
+        self.ask(&format!("DeleteSession {}", self.session), KEY_TIMEOUT)?;
+        self.create_session(KEY_TIMEOUT)
+    }
+
+    fn press(&mut self, key: &str) -> io::Result<Sexp> {
+        self.ask(&format!("SendKey {} {key}", self.session), KEY_TIMEOUT)
+    }
+
+    /// 挙げられていなければ、送らずに `None`。
+    fn command(&mut self, name: &str, argument: &str) -> io::Result<Option<Sexp>> {
+        if !self.commands.iter().any(|c| c == name) {
+            return Ok(None);
+        }
+        let request = format!("SendCommand {} {name}{argument}", self.session);
+        self.ask(&request, KEY_TIMEOUT).map(Some)
+    }
+}
+
+/// 1 行で送れる文字列にする。改行や制御文字は送れない。
+fn quoted(text: &str) -> io::Result<String> {
+    if text.is_empty() || text.chars().any(char::is_control) {
+        return Err(io::Error::new(ErrorKind::InvalidInput, "this text cannot be sent to Mozc"));
+    }
+    Ok(format!(" \"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")))
+}
+
 impl Engine for Mozc {
     fn send(&mut self, key: &str) -> io::Result<Reply> {
-        let reply = self.ask(&format!("SendKey {} {key}", self.session), KEY_TIMEOUT)?;
-        Ok(reply.get("output").map(to_reply).unwrap_or_default())
+        self.press(key).map(|reply| output_of(&reply))
     }
+
+    fn reconvert(&mut self, text: &str) -> io::Result<Option<Reply>> {
+        Ok(self.command("convert-reverse", &quoted(text)?)?.as_ref().map(output_of))
+    }
+
+    fn undo(&mut self) -> io::Result<Option<Reply>> {
+        Ok(self.command("undo", "")?.as_ref().map(output_of))
+    }
+
+    fn set_context(&mut self, text: &str) -> io::Result<()> {
+        self.command("set-context", &quoted(text)?).map(|_| ())
+    }
+}
+
+impl Lookup for Mozc {
+    fn press(&mut self, key: &str) -> io::Result<Converted> {
+        Self::press(self, key).map(|reply| converted(&reply))
+    }
+
+    fn convert_kana(&mut self, kana: &str) -> io::Result<Option<Converted>> {
+        Ok(self.command("convert-reverse", &quoted(kana)?)?.as_ref().map(converted))
+    }
+
+    fn renew(&mut self) -> io::Result<()> {
+        Self::renew(self)
+    }
+}
+
+/// 変換の途中の様子。
+fn converted(reply: &Sexp) -> Converted {
+    let mut found = Converted::default();
+    let Some(output) = reply.get("output") else { return found };
+    found.is_empty = output.get("preedit").is_none();
+    for segment in output.get("preedit").map_or(&[][..], |preedit| preedit.list("segment")) {
+        if segment.text("annotation") == "highlight" {
+            found.target = Some(found.readings.len());
+        }
+        found.readings.push(segment.text("key").to_owned());
+    }
+    let words = output.get("all-candidate-words").map_or(&[][..], |all| all.list("candidates"));
+    found.candidates = words.iter().map(|word| word.text("value").to_owned()).collect();
+    found
+}
+
+fn output_of(reply: &Sexp) -> Reply {
+    reply.get("output").map(to_reply).unwrap_or_default()
 }
 
 fn to_reply(output: &Sexp) -> Reply {
@@ -110,6 +194,7 @@ fn to_reply(output: &Sexp) -> Reply {
         consumed: output.text("consumed") == "t",
         committed: output.get("result").map_or("", |r| r.text("value")).to_owned(),
         preedit,
+        taken_back: output.get("deletion-range").and_then(|range| range.number("length")),
     }
 }
 

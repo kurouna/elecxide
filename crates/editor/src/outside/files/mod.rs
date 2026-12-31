@@ -47,6 +47,8 @@ pub(crate) enum OpenUse {
     /// 頼んだバッファの、頼んだときのカーソルの位置に入れる。
     Insert(BufferId, Marker),
     Revert(BufferId),
+    /// grep の結果を置き換える。
+    Sweep,
 }
 
 #[derive(Clone, Debug)]

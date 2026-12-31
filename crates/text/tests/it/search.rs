@@ -193,3 +193,23 @@ fn matches_across_a_long_line_are_found_nearby() {
     let edges = Pattern::regexp("^a|b$", true).unwrap();
     assert!(edges.matches_across(&t, 1_000_000..1_000_010).is_empty(), "行の途中に、行の端は無い");
 }
+
+/// どれか 1 つを探す検索は、前にも後ろにも、1 つずつ探したいちばん近いものを見つける。
+#[test]
+fn any_of_some_words() {
+    let text = Text::from("き 記者 KISHA きしゃ (a|b)");
+    let pattern = Pattern::any_of(&["きしゃ", "記者", "kisha", "(a|b)", "き"], false);
+    let mut found = Vec::new();
+    let mut at = 0;
+    while let Some(m) = pattern.find_forward(&text, at) {
+        at = m.end;
+        found.push(text.slice(m).into_owned());
+    }
+    assert_eq!(found, ["き", "記者", "KISHA", "きしゃ", "(a|b)"]);
+    let last = pattern.find_backward(&text, text.len() - "(a|b)".len()).expect("match");
+    assert_eq!(text.slice(last), "きしゃ");
+    assert!(Pattern::any_of(&["kisha"], true).find_forward(&text, 0).is_none());
+    // 読む窓の境目にかかる一致
+    let far = Text::from(format!("{}記者", "あ".repeat(100_000)).as_str());
+    assert_eq!(pattern.find_forward(&far, 0).map(|m| m.start), Some(300_000));
+}

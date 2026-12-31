@@ -103,12 +103,17 @@ fn query(c: &mut Context<'_>, regexp: bool) -> CommandResult {
     doc.set_cursor(at.end);
     let label = format!("Query replacing {from} with {to}: (y, n, !, ., q) ");
     let at = doc.buffer.span(at);
-    c.editor.mode = Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, asked, done: 0 }));
+    c.editor.mode =
+        Mode::Replace(Box::new(QueryReplace { pattern, template, label, at, asked, done: 0, sweep: None }));
     Ok(())
 }
 
 fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
     let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
+    if session.sweep.is_some() {
+        c.editor.sweep_answer(session, yes, go_on);
+        return Ok(());
+    }
     let mut doc = c.doc();
     let from = session.at.range().end;
     let next = QueryReplace::find(doc.text(), &session.pattern, &session.template, from, true);
@@ -138,6 +143,10 @@ fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
 /// 残りは 1 回の編集にまとめる。undo も 1 回で戻る。
 fn all(c: &mut Context<'_>) -> CommandResult {
     let Some(mut session) = c.editor.mode.take_replace() else { return Ok(()) };
+    if session.sweep.is_some() {
+        c.editor.sweep_rest(session, false);
+        return Ok(());
+    }
     let mut doc = c.doc();
     let range = session.at.range().start..doc.len();
     let edits = replace_all(doc.text(), range, &session.pattern, &session.template);
@@ -158,8 +167,10 @@ fn finish(c: &mut Context<'_>) {
 impl Editor {
     /// 問い合わせ置換の途中なら終えて、置き換えた数を知らせる。
     pub(crate) fn finish_replace(&mut self) {
-        if let Some(session) = self.mode.take_replace() {
-            self.echo(format!("Replaced {} occurrences", session.done));
+        let Some(session) = self.mode.take_replace() else { return };
+        match session.sweep {
+            Some(sweep) => self.finish_sweep(&sweep),
+            None => self.echo(format!("Replaced {} occurrences", session.done)),
         }
     }
 }

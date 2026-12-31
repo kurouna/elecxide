@@ -17,7 +17,7 @@ use gpui::{
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, Shaper, places};
-use crate::layout::geometry::{CUT, Geometry, Piece, copy_label};
+use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_places};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -25,7 +25,7 @@ pub(crate) struct Painter {
     pub theme: Rc<Theme>,
     pub metrics: Metrics,
     pub geometry: Geometry,
-    pub preedit_popup: Option<Rc<Popup>>,
+    pub popup: Option<Rc<Popup>>,
     /// ポインタのあるコードのかたまり。
     pub pointed_code: Option<(WindowId, usize)>,
     /// 画素にし終えた絵。`Frame` に出てくる順で、まだのものは `None`。
@@ -100,10 +100,10 @@ impl Painter {
             let height = popup.items.len() as f32 * self.line_height();
             let bottom = self.frame.bottom_rect;
             let rect = Rect { y: bottom.y - height, height, ..bottom };
-            self.popup(popup, rect, self.frame.margin, window, cx);
+            self.popup_in(popup, rect, self.frame.margin, window, cx);
         }
-        if let Some(popup) = &self.preedit_popup {
-            self.preedit_popup(popup, window, cx);
+        if let Some(popup) = &self.popup {
+            self.popup_at_cursor(popup, window, cx);
         }
     }
 
@@ -199,7 +199,7 @@ impl Painter {
                 self.label(tail, x, y, color, window, cx);
             }
             let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
-            let places = [text.x - self.metrics.advance(CUT), text.x + text.width];
+            let places = cut_places(text, &self.metrics);
             for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
                 self.label(CUT, x, y, quiet, window, cx);
             }
@@ -460,16 +460,16 @@ impl Painter {
         }
     }
 
-    fn preedit_popup(&self, popup: &Popup, window: &mut Window, cx: &mut App) {
+    fn popup_at_cursor(&self, popup: &Popup, window: &mut Window, cx: &mut App) {
         let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics) else { return };
         let widest = popup.items.iter().map(|s| self.metrics.width(s)).fold(MIN_POPUP_WIDTH, f32::max);
         let (width, height) = (widest + PADDING * 2., popup.items.len() as f32 * self.line_height());
         let place = self.geometry.popup(&caret, width, height, &self.metrics);
-        self.popup(popup, place, PADDING, window, cx);
+        self.popup_in(popup, place, PADDING, window, cx);
     }
 
     /// `margin` は、端と文字の間。
-    fn popup(&self, popup: &Popup, rect: Rect, margin: f32, window: &mut Window, cx: &mut App) {
+    fn popup_in(&self, popup: &Popup, rect: Rect, margin: f32, window: &mut Window, cx: &mut App) {
         let t = &self.theme;
         let width = |s: &str| self.metrics.width(s);
         // 説明は、いちばん長い候補の右にそろえる

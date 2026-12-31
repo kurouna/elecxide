@@ -237,6 +237,20 @@ fn keys_wait_for_a_slow_engine() {
     assert_eq!(r.text(), "CxAB");
 }
 
+/// 自前のエンジンを選んだら、入れていない間も、起動を待つ間も、OS の IME は使わない。両方が動くと、切ったつもりで日本語になる。
+#[test]
+fn the_system_input_method_stays_out_of_the_way_of_an_engine() {
+    let (mut r, go) = with_slow_engine();
+    assert!(r.session.editor().accepts_text() && !r.session.accepts_os_input_method(), "起動中");
+    go.send(()).expect("go");
+    r.keys("ZenkakuHankaku");
+    r.until("起動", Session::is_composer_on);
+    assert!(!r.session.accepts_os_input_method(), "入れている間");
+    r.keys("a ZenkakuHankaku b");
+    assert!(!r.session.is_composer_on() && !r.session.accepts_os_input_method(), "切っている間");
+    assert_eq!((r.text(), r.session.take_requests()), ("Ab".into(), vec![]));
+}
+
 /// ファイルの名前を打つ途中でも入れられ、変換した文字はミニバッファに入る。コマンドの名前は、入れたままでも変換しない。
 #[test]
 fn a_file_name_is_typed_with_the_engine() {

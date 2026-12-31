@@ -212,7 +212,7 @@ impl Editor {
                 self.keyboard.grab = None;
                 self.text(&s, host);
             }
-            Input::Preedit(preedit) => self.keyboard.preedit = preedit.checked(),
+            Input::Preedit(preedit) => self.show_preedit(preedit.checked()),
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
             Input::Release => self.keyboard.grab = None,
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),

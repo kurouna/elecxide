@@ -13,6 +13,8 @@ use text::Text;
 pub(crate) struct Inline {
     /// 差し込む本文の位置。
     pub at: usize,
+    /// `at` から後の、代わりに隠す本文のバイト数。行をまたがない。
+    pub over: usize,
     pub text: String,
     /// `text` の中の色。
     pub spans: Vec<(Range<usize>, Face)>,
@@ -42,13 +44,15 @@ pub(crate) struct Line<'a> {
 
 impl Line<'_> {
     pub fn len(self) -> usize {
-        self.end - self.start + self.inlines.iter().map(|i| i.text.len()).sum::<usize>()
+        let end = self.end - self.start + self.inlines.iter().map(|i| i.text.len()).sum::<usize>();
+        end - self.inlines.iter().map(|i| i.over).sum::<usize>()
     }
 
-    /// 本文の位置を、つないだ行の中の位置にする。そこに差し込みがあれば、その前。
+    /// 本文の位置を、つないだ行の中の位置にする。そこに差し込みがあれば、その前。隠れた所なら、差し込みの終わり。
     pub fn before(self, at: usize) -> usize {
-        let earlier = self.inlines.iter().take_while(|i| i.at < at);
-        at - self.start + earlier.map(|i| i.text.len()).sum::<usize>()
+        let earlier = || self.inlines.iter().take_while(|i| i.at < at);
+        let hidden = earlier().map(|i| i.over.min(at - i.at)).sum::<usize>();
+        at - self.start - hidden + earlier().map(|i| i.text.len()).sum::<usize>()
     }
 
     /// 本文の位置の、差し込みの長さ。
@@ -63,18 +67,19 @@ impl Line<'_> {
 
     /// つないだ行の中の位置を、本文の位置にする。差し込みの中なら、差し込んだ所。
     pub fn to_text(self, joined: usize) -> usize {
-        let mut earlier = 0;
+        // つないだ行での位置と、本文での位置
+        let (mut before, mut at) = (0, self.start);
         for inline in self.inlines {
-            let start = inline.at - self.start + earlier;
+            let start = before + inline.at - at;
             if joined < start {
                 break;
             }
             if joined < start + inline.text.len() {
                 return inline.at;
             }
-            earlier += inline.text.len();
+            (before, at) = (start + inline.text.len(), inline.at + inline.over);
         }
-        self.start + joined - earlier
+        at + joined - before
     }
 
     /// `range` を、本文と差し込みに分けて順に返す。
@@ -91,7 +96,7 @@ impl Line<'_> {
         for (n, inline) in self.inlines.iter().enumerate() {
             push(joined, inline.at - at, &|r| Piece::Text(at + r.start..at + r.end));
             joined += inline.at - at;
-            at = inline.at;
+            at = inline.at + inline.over;
             push(joined, inline.text.len(), &|r| Piece::Inline(n, r));
             joined += inline.text.len();
         }

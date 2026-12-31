@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use text::{Match, Pattern, Text};
 
+use crate::commands::Sweep;
 use crate::model::marker::Span;
 
 /// 置き換える文字。正規表現では `\1` や `\&` を一致した文字に開く。
@@ -21,7 +22,7 @@ impl Template {
         Self(vec![Part::Text(s.to_owned())])
     }
 
-    /// `\&` は一致の全体、`\1`〜`\9` はグループ、`\\` は `\`。
+    /// `\&` は一致の全体、`\1`〜`\9` はグループ、`\\` は `\`、`\n` は改行、`\t` はタブ。
     pub fn parse(s: &str, groups: usize) -> Result<Self, String> {
         let mut parts = Vec::new();
         let mut text = String::new();
@@ -32,8 +33,12 @@ impl Template {
                 continue;
             }
             let group = match chars.next() {
-                Some('\\') => {
-                    text.push('\\');
+                Some(c @ ('\\' | 'n' | 't')) => {
+                    text.push(match c {
+                        'n' => '\n',
+                        't' => '\t',
+                        other => other,
+                    });
                     continue;
                 }
                 Some('&') => 0,
@@ -81,6 +86,22 @@ pub(crate) fn replace_all(
     pattern.matches_from(&source, range.start - start).map(edit).collect()
 }
 
+/// `line` の行の中の、空でない一致のすべて。どれも、置き換える前の行で決める。
+pub(crate) fn matches_in_line(
+    text: &Text,
+    line: Range<usize>,
+    pattern: &Pattern,
+    with: &Template,
+) -> Vec<(Match, Asked)> {
+    let source = text.slice(line.clone());
+    let found = pattern.matches_in(&source).filter(|m| !m.is_empty());
+    let ask = |m: Match| {
+        let asked = Asked { was: source[m.clone()].to_owned(), with: with.expand(pattern, &source, m.start) };
+        (line.start + m.start..line.start + m.end, asked)
+    };
+    found.map(ask).collect()
+}
+
 /// 1 件ずつ尋ねる置換の途中。
 #[derive(Debug)]
 pub(crate) struct QueryReplace {
@@ -90,6 +111,8 @@ pub(crate) struct QueryReplace {
     pub at: Span,
     pub asked: Asked,
     pub done: usize,
+    /// grep の結果をファイルをまたいで置き換えているなら、その残り。
+    pub sweep: Option<Box<Sweep>>,
 }
 
 /// 尋ねている一致の文字と、置き換える文字。
@@ -97,7 +120,7 @@ pub(crate) struct QueryReplace {
 /// 前の一致を置き換えると、行の頭や語の境目が動くので、置き換える前の本文で決めておく。まとめて置き換えたときと同じになる。
 #[derive(Debug)]
 pub(crate) struct Asked {
-    was: String,
+    pub was: String,
     pub with: String,
 }
 
@@ -125,6 +148,13 @@ impl QueryReplace {
 
     /// 今の一致。尋ねている間に中身が変わっていれば `None`。
     pub fn current(&self, text: &Text) -> Option<Match> {
-        Some(self.at.range()).filter(|at| text.slice(at.clone()) == self.asked.was)
+        self.asked.at(&self.at, text)
+    }
+}
+
+impl Asked {
+    /// 今の一致の所。中身が変わっていれば `None`。
+    pub fn at(&self, at: &Span, text: &Text) -> Option<Match> {
+        Some(at.range()).filter(|at| text.slice(at.clone()) == self.was)
     }
 }

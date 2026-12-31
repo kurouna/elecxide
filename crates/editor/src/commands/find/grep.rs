@@ -7,12 +7,14 @@ use style::Face;
 use text::{Pattern, Text};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::commands::find::sweep::Found;
 use crate::commands::lists::listing::{LISTS, step_to_item};
 use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
 use crate::input::keymap::Layer;
+use crate::model::buffer::BufferId;
 use crate::model::listing::{Page, Target};
 use crate::outside::files::Spot;
 use crate::outside::paths;
@@ -24,7 +26,33 @@ pub(in crate::commands) const LAYER: Layer = Layer("grep");
 
 /// 最後の検索。
 #[derive(Debug, Default)]
-pub(crate) struct Grep(Option<(Request, GrepQuery)>);
+pub(crate) struct Grep(Option<Search>);
+
+#[derive(Debug)]
+struct Search {
+    request: Request,
+    query: GrepQuery,
+    /// 結果を並べたバッファ。
+    list: BufferId,
+    /// 並べた行。置き換えるときに、今の本文と突き合わせる。
+    found: Vec<Found>,
+}
+
+impl Grep {
+    /// 結果を並べたバッファが消えた。同じ検索は、まだやり直せる。
+    pub fn forget(&mut self, id: BufferId) {
+        self.0.iter_mut().filter(|s| s.list == id).for_each(|s| s.found = Vec::new());
+    }
+
+    pub fn query(&self) -> Option<&GrepQuery> {
+        self.0.as_ref().map(|s| &s.query)
+    }
+
+    /// 並べた行。`next-error` と同じく、一覧の外からも使える。
+    pub fn found(&self) -> &[Found] {
+        self.0.as_ref().map_or(&[], |s| &s.found)
+    }
+}
 
 const ARGS: &[ArgSpec] = &[
     ArgSpec::new(Source::Text("grep"), |ask| {
@@ -53,7 +81,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("grep", "Search the files under a folder for a regexp", LISTS, grep).args(ARGS),
     CommandSpec::new("rgrep", "Search the files under a folder for a regexp", LISTS, grep).args(ARGS),
     CommandSpec::new("grep-rerun", "Run the last search of files again", LISTS, |c| {
-        let (_, query) = c.editor.features.grep.0.clone().ok_or("No grep to run again")?;
+        let query = c.editor.features.grep.query().cloned().ok_or("No grep to run again")?;
         search(c, query);
         Ok(())
     }),
@@ -71,9 +99,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     }),
 ];
 
-fn running(editor: &Editor) -> Option<Request> {
-    let (request, _) = editor.features.grep.0.as_ref()?;
-    Some(*request).filter(|r| editor.jobs.is_running(*r))
+pub(super) fn running(editor: &Editor) -> Option<Request> {
+    let request = editor.features.grep.0.as_ref()?.request;
+    Some(request).filter(|r| editor.jobs.is_running(*r))
 }
 
 /// 選んでいる 1 行の文字か、カーソルの所の名前。
@@ -140,7 +168,13 @@ fn search(c: &mut Context<'_>, query: GrepQuery) {
     let request = c.editor.start(Task::Grep(query.clone()), Some(buffer), |e, answer, _| {
         let Some(buffer) = answer.owner else { return };
         match answer.reply {
-            Reply::Matches(files) => e.extend_listing(buffer, matches(files)),
+            Reply::Matches(files) => {
+                e.extend_listing(buffer, matches(&files));
+                let search = e.features.grep.0.as_mut().filter(|s| s.request == answer.request);
+                if let Some(search) = search {
+                    search.found.extend(files.into_iter().map(Found::from));
+                }
+            }
             Reply::Searched(summary) => {
                 let end = ending(&summary);
                 let mut page = Page::default();
@@ -152,7 +186,7 @@ fn search(c: &mut Context<'_>, query: GrepQuery) {
             _ => {}
         }
     });
-    c.editor.features.grep = Grep(Some((request, query)));
+    c.editor.features.grep = Grep(Some(Search { request, query, list: buffer, found: Vec::new() }));
     c.echo("Searching…");
 }
 
@@ -163,14 +197,14 @@ fn other_file(c: &mut Context<'_>, direction: i64) -> CommandResult {
     })
 }
 
-fn matches(files: Vec<FileMatches>) -> Page {
+fn matches(files: &[FileMatches]) -> Page {
     let mut page = Page::default();
     for file in files {
         let encoding = match file.encoding.as_str() {
             UTF8 => String::new(),
             other => format!(" [{other}]"),
         };
-        for line in file.lines {
+        for line in &file.lines {
             let number = (line.line + 1).to_string();
             let head = format!("{}{encoding}:{number}:", file.name);
             let shown = line.found.iter().filter(|m| line.text.get(m.start..m.end).is_some());

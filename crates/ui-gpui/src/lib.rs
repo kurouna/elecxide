@@ -4,6 +4,7 @@
 
 #![allow(elided_lifetimes_in_paths, reason = "gpui の Context<Self> は省略して書くのが慣例")]
 
+mod dialog;
 pub mod draw;
 pub mod input;
 pub mod layout;

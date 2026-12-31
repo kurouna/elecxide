@@ -6,9 +6,11 @@ use std::rc::Rc;
 
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::Input::Ime::IMN_SETOPENSTATUS;
+use windows_sys::Win32::UI::Input::Ime::{IMN_SETOPENSTATUS, ImmAssociateContextEx};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONVERT, VK_F23, VK_F24, VK_OEM_AUTO, VK_OEM_ENLW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, SendMessageW, WM_IME_NOTIFY, WM_NULL,
+    CreateWindowExW, DestroyWindow, MSG, PM_REMOVE, PeekMessageW, SendMessageW, WM_IME_NOTIFY, WM_KEYDOWN,
+    WM_NULL,
 };
 
 struct Hidden(HWND);
@@ -41,6 +43,25 @@ impl Hidden {
     fn send(&self, message: u32, w: u32) {
         // SAFETY: 閉じるまで生きているウィンドウ。
         unsafe { SendMessageW(self.0, message, w as usize, 0) };
+    }
+
+    /// 列に入った打鍵。
+    fn queued_keys(&self) -> Vec<u16> {
+        let mut keys = Vec::new();
+        // SAFETY: `MSG` は数だけの構造体で、0 で始めてよい。呼び出しの間だけ書かれる。
+        unsafe {
+            let mut message: MSG = std::mem::zeroed();
+            while PeekMessageW(&mut message, self.0, WM_KEYDOWN, WM_KEYDOWN, PM_REMOVE) != 0 {
+                keys.push(message.wParam as u16);
+            }
+        }
+        keys
+    }
+
+    /// gpui と同じやり方で、OS の IME を外す。
+    fn leave_ime(&self) {
+        // SAFETY: このテストが作ったウィンドウ。NULL は「何もつながない」。
+        unsafe { ImmAssociateContextEx(self.0, std::ptr::null_mut(), 0) };
     }
 
     fn close(&self) {
@@ -83,6 +104,21 @@ fn switching_the_input_method_is_told_until_the_window_closes() {
     let (late, notify) = counter();
     platform::on_ime_change(&window, notify);
     assert_eq!(Rc::strong_count(&late), 1, "もう無いウィンドウの分は持たない");
+}
+
+/// gpui は、ウィンドウに届く前の列で打鍵を見る。だから替えたキーは、列から取り出せなければならない。
+#[test]
+fn the_keys_of_a_japanese_keyboard_come_back_in_the_queue() {
+    let window = Hidden::new();
+    platform::on_ime_change(&window, || ());
+    window.send(WM_KEYDOWN, VK_CONVERT.into());
+    window.send(WM_KEYDOWN, VK_OEM_AUTO.into());
+    assert_eq!(window.queued_keys(), [VK_F24], "IME をつないでいる間、半角/全角は IME のもの");
+    window.leave_ime();
+    window.send(WM_KEYDOWN, VK_OEM_AUTO.into());
+    window.send(WM_KEYDOWN, VK_OEM_ENLW.into());
+    window.send(WM_KEYDOWN, VK_F24.into());
+    assert_eq!(window.queued_keys(), [VK_F23, VK_F23], "入れ直したものは、もう替えない");
 }
 
 /// 知らせた相手が、その場でウィンドウを閉じる。

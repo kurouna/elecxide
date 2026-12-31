@@ -137,6 +137,8 @@ pub const SECTIONS: &[Section] = &[
             Number(field!(max_undo), 1, UNDO_LIMIT), "how many edits the undo history keeps"),
         setting("caseSensitiveSearch", "case-sensitive-search", "Case sensitive search", &[],
             Flag(field!(case_sensitive_search)), "whether searches distinguish upper and lower case"),
+        setting("migemoSearch", "migemo-search", "Migemo search", &["toggle-migemo-search"],
+            Flag(field!(migemo_search)), "whether typing romaji in a search also finds Japanese words"),
     ]},
     Section { title: "Files", settings: &[
         setting("autoSave", "auto-save", "Auto save", &["auto-save"],
@@ -195,6 +197,8 @@ pub const SECTIONS: &[Section] = &[
             Path(field!(mozc_helper)), "where the Mozc helper program is"),
         setting("mozcProfileDir", "mozc-profile-dir", "Mozc profile folder", &[],
             Path(field!(mozc_profile)), "where Mozc keeps what it has learned"),
+        setting("japaneseInputContext", "japanese-input-context", "Convert by context", &["toggle-japanese-input-context"],
+            Flag(field!(input_context)), "whether the text before the cursor helps Mozc choose"),
     ]},
 ];
 

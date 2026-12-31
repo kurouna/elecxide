@@ -19,6 +19,10 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    /// 日本語のキーボードの「変換」。
+    Convert,
+    /// 日本語のキーボードの「半角/全角」。
+    ZenkakuHankaku,
     F(u8),
 }
 
@@ -39,6 +43,8 @@ const NAMES: &[(Key, &[&str])] = &[
     (Key::End, &["End"]),
     (Key::PageUp, &["PageUp"]),
     (Key::PageDown, &["PageDown"]),
+    (Key::Convert, &["Convert"]),
+    (Key::ZenkakuHankaku, &["ZenkakuHankaku"]),
 ];
 
 /// 修飾キーとキー。文字のキーの Shift は文字そのもの (`A`、`%`) に含め、`shift` には残さない。

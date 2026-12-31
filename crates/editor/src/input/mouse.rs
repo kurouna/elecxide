@@ -105,6 +105,10 @@ impl Editor {
                 self.doc().set_cursor(at);
                 return self.follow_link(at, host).unwrap_or_else(|reason| self.fail(reason));
             }
+            Action::Expand(line) => {
+                self.go_to_cut(line);
+                ("show-line-expansion", Vec::new())
+            }
             Action::CopyCode(_) => return,
         };
         self.run_named(name, args, host);
