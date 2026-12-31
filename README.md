@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./docs/images/banner.svg" width="800" alt="elecxide - Next-generation Emacs-like native editor">
+</p>
+
 # elecxide
 
 Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の設計思想を受け継ぎ、Rust と [GPUI](https://www.gpui.rs/) で一から書き直したネイティブテキストエディタです。  

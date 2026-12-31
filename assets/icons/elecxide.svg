@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 14 232 232">
+  <!-- elecxzy のアイコンと同じ形。色だけを、画面の暗い地とオレンジに替えてある -->
+  <clipPath id="window"><rect x="40" y="20" width="184" height="216" rx="30"/></clipPath>
+  <rect x="44" y="24" width="184" height="216" rx="30" fill="#0f172a"/>
+  <rect x="40" y="20" width="184" height="216" rx="30" fill="#1e293b"/>
+  <!-- 本文 -->
+  <rect x="64" y="56" width="48" height="10" rx="5" fill="#fb923c"/>
+  <rect x="120" y="56" width="64" height="10" rx="5" fill="#94a3b8"/>
+  <rect x="64" y="80" width="96" height="10" rx="5" fill="#64748b"/>
+  <rect x="64" y="104" width="72" height="10" rx="5" fill="#64748b"/>
+  <rect x="64" y="128" width="112" height="10" rx="5" fill="#64748b"/>
+  <!-- モードライン -->
+  <g clip-path="url(#window)">
+    <rect x="40" y="184" width="184" height="24" fill="#f97316"/>
+    <rect x="84" y="192" width="64" height="8" rx="4" fill="#fff7ed"/>
+    <rect x="176" y="192" width="32" height="8" rx="4" fill="#fed7aa"/>
+  </g>
+  <!-- ミニバッファ -->
+  <rect x="76" y="216" width="64" height="8" rx="4" fill="#64748b"/>
+  <rect x="40" y="20" width="184" height="216" rx="30" fill="none" stroke="#64748b" stroke-width="3"/>
+  <!-- E の札 -->
+  <rect x="16" y="128" width="104" height="104" rx="46" fill="#ea580c" stroke="#fff7ed" stroke-width="8"/>
+  <path d="M44 156H92M44 180H76M44 204H92" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+</svg>
