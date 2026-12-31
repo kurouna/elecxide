@@ -60,7 +60,7 @@ fn font_of(system: &WindowTextSystem, installed: &[String], names: Vec<String>) 
 
 /// 選んだ書体の後に、標準のものを続ける。
 fn with_standard(chosen: &[String]) -> Vec<String> {
-    let standard = settings::FONTS.iter().chain(platform::FONTS).map(|f| (*f).to_owned());
+    let standard = settings::FONTS.iter().chain(platform::FONTS.field).map(|f| (*f).to_owned());
     chosen.iter().cloned().chain(standard).collect()
 }
 
@@ -173,8 +173,8 @@ impl Metrics {
         let fix = |names: &[&str], font_size, line_height| {
             Rc::new(make(names.iter().map(|f| (*f).to_owned()).collect(), font_size, line_height, None))
         };
-        let bars = fix(platform::BAR_FONTS, BAR_FONT_SIZE, BAR_LINE_HEIGHT);
-        let field = fix(platform::FONTS, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT);
+        let bars = fix(platform::FONTS.bars, BAR_FONT_SIZE, BAR_LINE_HEIGHT);
+        let field = fix(platform::FONTS.field, FIELD_FONT_SIZE, FIELD_LINE_HEIGHT);
         let font_size = settings.font_size as f32;
         let line_height = (font_size * LINE_HEIGHT).round();
         make(with_standard(&settings.fonts), font_size, line_height, Some([bars, field]))

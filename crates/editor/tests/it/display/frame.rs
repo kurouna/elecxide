@@ -1,11 +1,11 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
 use constants::display::COLUMN_SCAN_BYTES;
-use editor::{Bars, Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, Rect, WindowFrame};
+use editor::{Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, Rect, Sizes, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
 use style::Face;
-use testkit::{BARS, Harness};
+use testkit::{Harness, SIZES};
 
 fn window(h: &Harness) -> WindowFrame {
     h.frame().windows.remove(0)
@@ -184,19 +184,26 @@ fn the_column_is_unknown_far_into_a_huge_line() {
     assert_eq!(column(&h), None);
 }
 
-/// 帯の高さは描く側が決め、本文の文字の大きさでは変わらない。
+/// 帯の高さと余白は描く側が決め、本文の文字の大きさでは変わらない。
 #[test]
 fn the_bars_do_not_grow_with_the_text() {
     let mut h = Harness::with_settings(Settings { show_file_tabs: true, ..Settings::default() });
     h.open("a.txt", "|text");
     for line_height in [12., 21., 60.] {
-        let bars = Bars { tabs: 34., mode_line: 28., bottom: 27., bottom_margin: 8. };
-        let _ = h.send(Input::Resize { width: 800., height: 600., line_height, bars });
+        let sizes = Sizes {
+            tabs: 34.,
+            mode_line: 28.,
+            bottom: 27.,
+            bottom_margin: 8.,
+            text_margin: 5.,
+            text_edge: 4.,
+        };
+        let _ = h.send(Input::Resize { width: 800., height: 600., line_height, sizes });
         let f = h.frame();
         let w = &f.windows[0];
         assert_eq!((f.tabs.expect("tabs").rect.height, w.rect.height - w.body.height), (34., 28.));
         assert_eq!(f.bottom_rect, Rect { x: 0., y: 573., width: 800., height: 27. });
-        assert_eq!(f.bottom_margin, 8.);
+        assert_eq!((f.bottom_margin, f.margin, w.gutter, w.edge), (8., 5., 5., 4.));
     }
 }
 
@@ -205,7 +212,12 @@ fn the_bars_do_not_grow_with_the_text() {
 fn text_keeps_away_from_the_upper_and_lower_edges() {
     let text: String = (0..100).map(|i| format!("{i}\n")).collect();
     let mut h = Harness::new(&format!("|{text}"));
-    let _ = h.send(Input::Resize { width: 80., height: 400., line_height: 20., bars: BARS });
+    let _ = h.send(Input::Resize {
+        width: 80.,
+        height: 400.,
+        line_height: 20.,
+        sizes: Sizes { text_edge: 6., ..SIZES },
+    });
     (0..60).for_each(|_| _ = h.keys("C-n"));
     let w = h.frame().windows.remove(0);
     let row = w.cursor.expect("cursor").row as f32;

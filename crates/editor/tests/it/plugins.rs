@@ -9,7 +9,7 @@ use constants::plugin::MAX_INPUT_BYTES;
 use editor::{Effect, Input, Outcome, Reply, Request, Task};
 use plugin::{Answer, Brake, Change, Command, Found, Manifest, Order, Output, Program};
 use settings::Settings;
-use testkit::{BARS, Harness};
+use testkit::{Harness, SIZES};
 
 #[derive(Debug)]
 struct Fake;
@@ -491,7 +491,7 @@ fn the_folder_is_shown_or_the_reason() {
 fn the_time_limit_comes_from_the_settings() {
     let settings = Settings { enable_plugins: true, plugin_timeout: 7, ..Settings::default() };
     let mut h = Harness::with_settings(settings);
-    let _ = h.send(Input::Resize { width: 80., height: 24., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 80., height: 24., line_height: 1., sizes: SIZES });
     load(&mut h, vec![found("a.wasm", &["shout"])]);
     h.command("shout");
     let Some((_, Order::Run { limit, .. })) = orders(&mut h).pop() else { panic!("no order") };

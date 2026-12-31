@@ -6,7 +6,7 @@ use settings::{Setting, Settings};
 
 use crate::commands::{Catalog, Expansion, Features};
 use crate::environment::Environment;
-use crate::event::{Bars, Effect, Store};
+use crate::event::{Effect, Sizes, Store};
 use crate::input::keyboard::Keyboard;
 use crate::input::keys::keymap::Keymaps;
 use crate::input::mode::Mode;
@@ -34,7 +34,7 @@ pub(crate) struct Viewport {
     pub width: f32,
     pub height: f32,
     pub line_height: f32,
-    pub bars: Bars,
+    pub sizes: Sizes,
 }
 
 /// 画面の見せ方のうち、本文にもペインにも属さないもの。
@@ -97,8 +97,9 @@ impl Editor {
     pub fn new(settings: Settings, env: Environment, keymaps: Keymaps) -> Self {
         let mut buffers = Buffers::default();
         let id = buffers.add(Buffer::scratch(env.line_ending));
-        let bars = Bars { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1. };
-        let viewport = Viewport { width: FALLBACK_COLUMNS, height: FALLBACK_ROWS, line_height: 1., bars };
+        let sizes =
+            Sizes { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1., text_margin: 1., text_edge: 0. };
+        let viewport = Viewport { width: FALLBACK_COLUMNS, height: FALLBACK_ROWS, line_height: 1., sizes };
         Self {
             windows: Windows::new(id, &buffers[id]),
             buffers,

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 pub use drawn::Boxes;
 pub use harness::{FakeFile, FakeGit, Harness};
-pub use host::{BARS, FakeHost, WIDE_FONT, WideBands};
+pub use host::{FakeHost, SIZES, WIDE_FONT, WideBands};
 
 pub const DEFAULT_KEYMAP: &str = include_str!("../../../assets/keymaps/default.json");
 

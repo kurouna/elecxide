@@ -4,7 +4,7 @@ use editor::{Bottom, Effect, HostEvent, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
 use style::Face;
-use testkit::{BARS, Harness, WIDE_FONT};
+use testkit::{Harness, SIZES, WIDE_FONT};
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
     let kept = |e: &Effect| match e {
@@ -329,7 +329,7 @@ fn a_font_can_be_typed_with_its_size() {
 fn a_buffer_can_have_its_own_font() {
     let mut h = Harness::new(&format!("|{}\nnext", "a".repeat(100)));
     h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
-    let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1., sizes: SIZES });
     h.keys("C-x 2");
     h.command("get-font");
     assert_eq!(
@@ -342,7 +342,7 @@ fn a_buffer_can_have_its_own_font() {
         let windows = h.frame().windows;
         windows.iter().map(|w| (w.fonts.join(","), w.gutter, w.rows[0].text.len())).collect::<Vec<_>>()
     };
-    let wide = (WIDE_FONT.to_owned(), 2., 38);
+    let wide = (WIDE_FONT.to_owned(), 1., 38);
     assert_eq!(shape(&h), [wide.clone(), wide.clone()], "倍の幅の文字は半分で折り返す");
     let window = h.window();
     let _ = h.send(Input::Click { window, x: 8.5, y: 0.5, extend: false, clicks: 1 });

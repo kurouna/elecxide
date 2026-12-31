@@ -12,15 +12,18 @@ use crate::model::buffer::BufferId;
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 
-/// 帯の寸法。本文の文字の大きさとは別に、描く側が決める。
+/// 本文の文字の大きさによらない寸法。描く側が決める。
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Bars {
+pub struct Sizes {
     pub tabs: f32,
     pub mode_line: f32,
     /// いちばん下の、エコー行とミニバッファ。
     pub bottom: f32,
     /// その左右の余白。
     pub bottom_margin: f32,
+    /// 本文の左の余白と、上下の余白。
+    pub text_margin: f32,
+    pub text_edge: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -30,12 +33,12 @@ pub enum Input {
     Text(String),
     /// 変換中の文字。空なら変換は終わり。
     Preedit(Preedit),
-    /// 本文を置ける広さ (ピクセル) と、1 行と帯の高さ。
+    /// 本文を置ける広さ (ピクセル) と、1 行の高さと、ほかの寸法。
     Resize {
         width: f32,
         height: f32,
         line_height: f32,
-        bars: Bars,
+        sizes: Sizes,
     },
     Click {
         window: WindowId,

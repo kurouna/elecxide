@@ -12,7 +12,7 @@ use editor::{
 use proptest::prelude::*;
 use settings::Settings;
 use shell::{End, Ran};
-use testkit::{BARS, Harness, root};
+use testkit::{Harness, SIZES, root};
 use translate::{Report, Translation};
 
 const KEYS: &[&str] = &[
@@ -436,7 +436,7 @@ fn perform(h: &mut Harness, act: &Act) {
                 None => Input::Press { window: None, action: Action::Show(buffer) },
             }
         }
-        Act::Resize(width, height) => Input::Resize { width, height, line_height: 1., bars: BARS },
+        Act::Resize(width, height) => Input::Resize { width, height, line_height: 1., sizes: SIZES },
         Act::Activate(is_active) => Input::Host(HostEvent::Activated(is_active)),
         Act::Close => Input::Host(HostEvent::CloseRequested),
     };

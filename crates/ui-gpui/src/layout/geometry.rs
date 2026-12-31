@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use constants::ui::{
     BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, FIELD_LINE_HEIGHT, MIN_THUMB_HEIGHT, MODE_LINE_MARGIN,
-    PADDING, TAB_TITLE_WIDTH, THUMB_INSET,
+    PADDING, TAB_MARGIN, TAB_TITLE_WIDTH, THUMB_INSET,
 };
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
@@ -140,7 +140,7 @@ impl Geometry {
         let place = |tab: &editor::Tab| {
             let (least, most) = TAB_TITLE_WIDTH;
             let width = measure.width(&tab.title).clamp(least, most);
-            let title = Rect { x: x + PADDING * 2., width, ..bar.rect };
+            let title = Rect { x: x + TAB_MARGIN, width, ..bar.rect };
             let close = Rect { x: title.x + width + PADDING, width: BAR_LINE_HEIGHT, ..bar.rect };
             let all = Rect { x, width: close.x + close.width + PADDING - x, ..bar.rect };
             x += all.width;

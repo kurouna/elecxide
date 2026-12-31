@@ -68,10 +68,8 @@ pub const WATCH_BLOCKS_RENAME: bool = true;
 pub const CONVERT_KEY: Option<&str> = Some("f24");
 /// 「半角/全角」のキーを、gpui がどのキーとして渡すか。OS の IME を使っている間は、IME のものなので届かない。
 pub const WIDTH_KEY: Option<&str> = Some("f23");
-/// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字と、ミニバッファに使う。
-pub const FONTS: &[&str] = &["Consolas", "BIZ UDGothic", "MS Gothic"];
-/// 帯の書体。先にあるものを使う。
-pub const BAR_FONTS: &[&str] = &["Segoe UI", "Yu Gothic UI", "Meiryo UI"];
+/// 設定によらない書体。
+pub const FONTS: constants::ui::Fonts = constants::ui::WINDOWS_FONTS;
 
 pub(crate) fn config_root() -> Option<PathBuf> {
     crate::folder_named("APPDATA").or_else(|| Some(crate::home_dir()?.join("AppData").join("Roaming")))

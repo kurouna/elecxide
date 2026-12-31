@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use editor::{Bars, Cells, DateTime, Host, TextMeasure, Typeface};
+use editor::{Cells, DateTime, Host, Sizes, TextMeasure, Typeface};
 
 /// 試験の時計。
 const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
@@ -67,7 +67,8 @@ impl TextMeasure for FakeHost {
 pub const WIDE_FONT: &str = "Beta Mono";
 
 /// 試験の画面の、帯の寸法。1 段と 1 桁ずつ。
-pub const BARS: Bars = Bars { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1. };
+pub const SIZES: Sizes =
+    Sizes { tabs: 1., mode_line: 1., bottom: 1., bottom_margin: 1., text_margin: 1., text_edge: 0. };
 
 struct Doubled(Cells);
 

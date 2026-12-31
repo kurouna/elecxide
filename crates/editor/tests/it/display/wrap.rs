@@ -6,7 +6,7 @@ use std::ops::Range;
 use editor::{Cells, Cursor, Input, Preedit, Row, TextMeasure, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
-use testkit::{BARS, Harness};
+use testkit::{Harness, SIZES};
 
 /// 文字の幅で数えて、本文に使える桁と、余白 (左 1、右 2) とカーソルの 1 桁を足した幅。
 const COLUMNS: usize = 78;
@@ -15,7 +15,7 @@ const WIDTH: f32 = COLUMNS as f32 + 4.;
 fn wrapped(marked: &str) -> Harness {
     let mut h = Harness::new(marked);
     h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
-    let _ = h.send(Input::Resize { width: WIDTH, height: 26., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: WIDTH, height: 26., line_height: 1., sizes: SIZES });
     h
 }
 
@@ -164,7 +164,7 @@ fn a_new_width_keeps_what_is_at_the_top() {
     let top = |h: &Harness| (window(h).rows[0].line, window(h).rows[0].start);
     let before = top(&h);
     for width in [40., 120., 33., 80.] {
-        let _ = h.send(Input::Resize { width, height: 26., line_height: 1., bars: BARS });
+        let _ = h.send(Input::Resize { width, height: 26., line_height: 1., sizes: SIZES });
         assert_eq!(top(&h).0, before.0);
         assert!(top(&h).1 <= before.1);
     }
@@ -222,7 +222,7 @@ proptest! {
             match keys.get(step) {
                 Some(keys) => _ = h.keys(keys),
                 None if step == 12 => scroll(&mut h, f64::from(n - 100.)),
-                None => _ = h.send(Input::Resize { width: n, height: 26., line_height: 1., bars: BARS }),
+                None => _ = h.send(Input::Resize { width: n, height: 26., line_height: 1., sizes: SIZES }),
             }
             assert_rows_join(&h);
             if step < 12 {

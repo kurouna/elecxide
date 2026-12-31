@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use settings::Settings;
 use style::Face;
-use testkit::{BARS, Harness, root};
+use testkit::{Harness, SIZES, root};
 
 /// 出ているサイドバーの題と、選ばれているか。上から、左、右の順。
 fn panels(h: &Harness) -> Vec<(String, bool)> {
@@ -103,7 +103,7 @@ fn a_pinned_panel_stays() {
     let mut h = killed();
     let state = json!({ "pinnedPanels": ["registers", "no such", "kill-ring"] });
     h.editor.restore(state.as_object().expect("object"));
-    let _ = h.send(Input::Resize { width: 80., height: 26., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 80., height: 26., line_height: 1., sizes: SIZES });
     assert_eq!(panels(&h), [("Kill Ring".into(), false), ("Registers".into(), false)], "起動したときに出る");
 }
 

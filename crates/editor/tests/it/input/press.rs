@@ -4,7 +4,7 @@ use editor::{Action, Axis, BufferId, Effect, HostEvent, Input, Rect, Store, Wind
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use settings::Settings;
-use testkit::{BARS, Harness, root};
+use testkit::{Harness, SIZES, root};
 
 fn press(h: &mut Harness, window: Option<WindowId>, action: Action) {
     let _ = h.send(Input::Press { window, action });
@@ -225,11 +225,11 @@ fn a_window_without_width_keeps_the_borders() {
     let id = h.frame().borders[0].id.clone();
     let width = |h: &Harness| h.frame().windows.iter().find(|w| w.is_panel).map(|w| w.rect.width);
     let before = width(&h);
-    let _ = h.send(Input::Resize { width: 0., height: 0., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 0., height: 0., line_height: 1., sizes: SIZES });
     for at in [0., 10., f32::NAN] {
         let _ = h.send(Input::DragBorder { border: id.clone(), at, is_done: true });
     }
-    let _ = h.send(Input::Resize { width: 80., height: 25., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 80., height: 25., line_height: 1., sizes: SIZES });
     assert!(before.is_some() && width(&h) == before);
 }
 

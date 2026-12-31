@@ -1,7 +1,7 @@
 //! UI や host から届く値が半端でも、落ちない。
 
 use editor::{Input, Preedit};
-use testkit::{BARS, Harness};
+use testkit::{Harness, SIZES};
 
 /// 文字として届いた CRLF は LF にそろえて入り、カーソルは入れた文字のすぐ後ろに来る。
 #[test]
@@ -45,7 +45,7 @@ fn odd_values_from_the_ui_do_not_panic() {
         (3000., 2000., 0.5),
         (800., 600., 16.),
     ] {
-        let _ = h.send(Input::Resize { width, height, line_height, bars: BARS });
+        let _ = h.send(Input::Resize { width, height, line_height, sizes: SIZES });
         check_frame(&h, &format!("resize {width} {height} {line_height}"));
         for rows in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 0.5] {
             let _ = h.send(Input::Scroll { window, rows });

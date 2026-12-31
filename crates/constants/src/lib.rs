@@ -100,12 +100,8 @@ pub mod display {
     pub const DOCK_SHARES: [f32; 2] = [0.24, 0.26];
     /// 引いて変えられる幅。両側に出しても、本文が残る。
     pub const DOCK_SHARE_RANGE: (f32, f32) = (0.1, 0.4);
-    /// 端と文字の間の余白。数字の幅に対する割合。帯とミニバッファのものは、`ui` にある。
-    pub const TEXT_MARGIN: f32 = 1.;
     /// 本文の右の余白。スクロールバーはこの中に出る。
     pub const RIGHT_MARGIN: f32 = 2.;
-    /// 本文の上と下の余白。行の高さに対する割合。
-    pub const TEXT_EDGE: f32 = 0.3;
     /// 長く打ってミニバッファを横に送ったとき、カーソルの右に残す幅 (入力欄の幅に対する割合)。
     pub const PROMPT_MARGIN: f32 = 0.1;
     /// モードラインに出すために文字を数える、選択の大きさの上限。
@@ -276,6 +272,28 @@ pub mod ui {
     pub const WINDOW_MIN: (f32, f32) = (300., 200.);
     /// 文字の大きさに対する行の高さ。
     pub const LINE_HEIGHT: f32 = 1.5;
+    /// 本文の標準の書体。elecxzy と同じ並び。`monospace` は OS の等幅の書体 (`field`) のこと。
+    pub const TEXT_FONTS: [&str; 7] =
+        ["JetBrains Mono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic", "Consolas", "monospace"];
+    /// 設定によらない書体。先にあるものを使い、無い文字は後のもので補う。OS に合うものは `platform` が選ぶ。
+    pub struct Fonts {
+        /// 帯 (モードラインとタブ)。
+        pub bars: &'static [&'static str],
+        /// ミニバッファとエコー行。本文の書体に無い文字にも使う。
+        pub field: &'static [&'static str],
+    }
+    pub const WINDOWS_FONTS: Fonts = Fonts {
+        bars: &["Segoe UI", "Yu Gothic UI", "Meiryo UI"],
+        field: &["Consolas", "BIZ UDGothic", "MS Gothic"],
+    };
+    pub const MACOS_FONTS: Fonts = Fonts {
+        bars: &[".SystemUIFont", "Helvetica Neue", "Hiragino Sans"],
+        field: &["Menlo", "Hiragino Sans"],
+    };
+    pub const LINUX_FONTS: Fonts = Fonts {
+        bars: &[".SystemUIFont", "Noto Sans", "DejaVu Sans", "Noto Sans CJK JP"],
+        field: &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"],
+    };
     /// 帯 (モードラインとタブ) の文字の大きさと行の高さ、帯の高さ。elecxzy と同じく、本文の書体と大きさを替えても変えない。
     pub const BAR_FONT_SIZE: f32 = 12.;
     pub const BAR_LINE_HEIGHT: f32 = 18.;
@@ -283,16 +301,23 @@ pub mod ui {
     /// モードラインの左右の余白。
     pub const MODE_LINE_MARGIN: f32 = 12.;
     pub const TAB_BAR_HEIGHT: f32 = 34.;
+    /// タブの題の左の余白。
+    pub const TAB_MARGIN: f32 = 12.;
     /// ミニバッファとエコー行の文字の大きさと行の高さ、いちばん下の行の高さ。これも本文に引かれない。
     pub const FIELD_FONT_SIZE: f32 = 14.;
     pub const FIELD_LINE_HEIGHT: f32 = 21.;
     pub const BOTTOM_HEIGHT: f32 = 28.;
     pub const BOTTOM_MARGIN: f32 = 8.;
+    /// 本文の左の余白と、上下の余白。どちらも字の大きさによらない。
+    pub const TEXT_MARGIN: f32 = 5.;
+    pub const TEXT_EDGE: f32 = 5.;
     pub const CURSOR_WIDTH: f32 = 2.;
     /// 選んでいないペインのカーソルの濃さ。
     pub const FAINT: f32 = 0.35;
     /// モードラインの、無くても困らない文字の濃さ。
     pub const QUIET: f32 = 0.7;
+    /// モードラインの印の、両側の余白と角の丸み。
+    pub const BADGE_PADDING: f32 = 3.;
     pub const BADGE_RADIUS: f32 = 3.;
     /// スクロールバーのつまみの、両側の余白。
     pub const THUMB_INSET: f32 = 3.;

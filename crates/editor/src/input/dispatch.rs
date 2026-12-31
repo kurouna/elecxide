@@ -8,7 +8,7 @@ use crate::command::Prefix;
 use crate::display::place::Place;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
-use crate::event::{Bars, Handled, Input, Outcome};
+use crate::event::{Handled, Input, Outcome, Sizes};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::refusal;
 use crate::model::view::View;
@@ -44,17 +44,19 @@ impl Editor {
         let mut handled = Handled::Yes;
         match input {
             Input::Host(event) => self.host_event(event, host),
-            Input::Resize { width, height, line_height, bars } => {
+            Input::Resize { width, height, line_height, sizes } => {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
                 let was_visible =
                     self.with_rows(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
-                let bars = Bars {
-                    tabs: bars.tabs.max(0.),
-                    mode_line: bars.mode_line.max(0.),
-                    bottom: bars.bottom.max(0.),
-                    bottom_margin: bars.bottom_margin.max(0.),
+                let sizes = Sizes {
+                    tabs: sizes.tabs.max(0.),
+                    mode_line: sizes.mode_line.max(0.),
+                    bottom: sizes.bottom.max(0.),
+                    bottom_margin: sizes.bottom_margin.max(0.),
+                    text_margin: sizes.text_margin.max(0.),
+                    text_edge: sizes.text_edge.max(0.),
                 };
-                self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), bars };
+                self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), sizes };
                 self.display.reveal |= was_visible.unwrap_or(true);
             }
             Input::Scroll { window, rows: n } => {

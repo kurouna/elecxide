@@ -3,7 +3,7 @@
 use editor::{Input, Shape};
 use settings::Settings;
 use style::Face;
-use testkit::{BARS, Harness, check};
+use testkit::{Harness, SIZES, check};
 
 /// 1 行目の 1 桁から最後の行の 3 桁までを、矩形で選んだところ。
 fn selected() -> Harness {
@@ -142,7 +142,7 @@ fn only_the_rectangle_is_highlighted() {
 #[test]
 fn lines_do_not_wrap_while_selecting_a_rectangle() {
     let mut h = Harness::with_settings(Settings { line_wrapping: true, ..Settings::default() });
-    let _ = h.send(Input::Resize { width: 40., height: 20., line_height: 1., bars: BARS });
+    let _ = h.send(Input::Resize { width: 40., height: 20., line_height: 1., sizes: SIZES });
     h.open("t", &format!("|{}\nb", "x".repeat(100)));
     let rows = |h: &Harness| h.frame().windows[0].rows.len();
     assert_eq!(rows(&h), 4);

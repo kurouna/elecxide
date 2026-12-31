@@ -10,7 +10,7 @@ mod rows;
 mod source;
 
 use editor::{Input, WindowFrame};
-use testkit::{BARS, Harness, root};
+use testkit::{Harness, SIZES, root};
 
 /// 元を開き、そのプレビューを見せる。`columns` は、文字を置ける桁。
 fn preview(columns: usize, height: usize, source: &str) -> Harness {
@@ -34,7 +34,7 @@ fn resize(h: &mut Harness, columns: usize, height: usize) {
         width: columns as f32 + 4.,
         height: height as f32 + 3.,
         line_height: 1.,
-        bars: BARS,
+        sizes: SIZES,
     });
 }
 

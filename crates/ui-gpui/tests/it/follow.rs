@@ -1,6 +1,6 @@
 //! 表示の移り変わりから、カーソルと演出の動きを求める。
 
-use editor::{Bars, Cells, Edits, Frame, HostEvent, Input, Request};
+use editor::{Cells, Edits, Frame, HostEvent, Input, Request, Sizes};
 use effects::{Point, Seen};
 use style::Color;
 use testkit::Harness;
@@ -17,7 +17,14 @@ fn harness(lines: usize) -> Harness {
         width: G.width,
         height: G.height,
         line_height: G.line_height,
-        bars: Bars { tabs: 14., mode_line: 12., bottom: 13., bottom_margin: 1. },
+        sizes: Sizes {
+            tabs: 14.,
+            mode_line: 12.,
+            bottom: 13.,
+            bottom_margin: 1.,
+            text_margin: 1.,
+            text_edge: 0.,
+        },
     });
     h
 }

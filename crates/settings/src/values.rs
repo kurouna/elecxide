@@ -143,9 +143,7 @@ pub struct Settings {
     pub input_context: bool,
 }
 
-/// 標準の書体。elecxzy と同じ並び。`monospace` は OS の等幅の書体 (`platform::FONTS`) のこと。
-pub const FONTS: [&str; 7] =
-    ["JetBrains Mono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic", "Consolas", "monospace"];
+pub use constants::ui::TEXT_FONTS as FONTS;
 
 impl Default for Settings {
     fn default() -> Self {

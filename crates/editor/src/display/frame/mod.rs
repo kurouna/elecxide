@@ -5,7 +5,7 @@ mod row;
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::display::{CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS, TEXT_MARGIN};
+use constants::display::{CANDIDATE_ROWS, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS};
 use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
@@ -36,7 +36,7 @@ pub struct Frame {
     pub bottom: Bottom,
     /// いちばん下の行のある所。
     pub bottom_rect: Rect,
-    /// 本文の端と文字の間に空ける幅。
+    /// 本文の左の余白。
     pub margin: f32,
     /// いちばん下の行の、左右の余白。
     pub bottom_margin: f32,
@@ -217,8 +217,8 @@ impl Editor {
             borders,
             bottom: self.bottom(measure),
             bottom_rect: self.bottom_rect(),
-            margin: self.margin(measure),
-            bottom_margin: self.display.viewport.bars.bottom_margin,
+            margin: self.display.viewport.sizes.text_margin,
+            bottom_margin: self.display.viewport.sizes.bottom_margin,
         }
     }
 
@@ -263,11 +263,6 @@ impl Editor {
         &self.keyboard.preedit
     }
 
-    /// 端と文字の間に空ける幅。
-    fn margin(&self, measure: &dyn TextMeasure) -> f32 {
-        measure.advance("0") * TEXT_MARGIN
-    }
-
     /// 本文の右の余白。スクロールバーが出たり消えたりしても折り返しが変わらないよう、いつも空ける。
     pub(crate) fn right_margin(&self, measure: &dyn TextMeasure) -> f32 {
         measure.advance("0") * RIGHT_MARGIN
@@ -275,12 +270,13 @@ impl Editor {
 
     /// 本文の左の余白。行番号を出すなら、桁の増減で揺れないよう最低 3 桁分を取り、その両側に余白を置く。
     pub(crate) fn gutter(&self, buffer: &Buffer, view: &View, measure: &dyn TextMeasure) -> f32 {
-        let margin = self.margin(measure) + self.signs(view, measure);
+        let margin = self.display.viewport.sizes.text_margin;
+        let signs = self.signs(view, measure);
         if !self.has_numbers(buffer) {
-            return margin;
+            return margin + signs;
         }
         let digits = buffer.text().line_count().ilog10() + 1;
-        measure.advance("0") * digits.max(3) as f32 + self.margin(measure) + margin
+        measure.advance("0") * digits.max(3) as f32 + margin * 2. + signs
     }
 
     /// 行番号を出すか。書式のある文書の行は、元のファイルの行と違う。
@@ -295,7 +291,7 @@ impl Editor {
 
     /// 問いの後の、入力欄の左端と幅。
     pub(crate) fn field(&self, measure: &dyn TextMeasure) -> (f32, f32) {
-        let (all, margin) = (self.bottom_rect(), self.display.viewport.bars.bottom_margin);
+        let (all, margin) = (self.bottom_rect(), self.display.viewport.sizes.bottom_margin);
         let measure = Measure::new(measure, Typeface::Field);
         let label = self.mode.prompt().map_or(0., |mb| measure.width(&mb.label));
         let x = all.x + margin + label;

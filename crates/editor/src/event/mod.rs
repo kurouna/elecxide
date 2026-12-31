@@ -11,6 +11,6 @@ pub use found::{
     DirEntry, FileList, FileMatches, FileState, FolderComparison, Likeness, LoadedFile, MatchedLine,
     OpenError, Project, Renamed, SaveError, SavedFile, SearchEnd, SearchSummary, Symbol,
 };
-pub use input::{Action, Bars, Handled, HostEvent, Input, Preedit};
+pub use input::{Action, Handled, HostEvent, Input, Preedit, Sizes};
 pub use reply::Reply;
 pub use task::{GrepQuery, Manuscript, Task};

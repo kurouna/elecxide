@@ -3,7 +3,6 @@
 use crate::editor::Editor;
 use std::rc::Rc;
 
-use constants::display::TEXT_EDGE;
 use constants::preview::MAX_COLUMNS;
 use document::Form;
 use style::Face;
@@ -20,7 +19,7 @@ impl Editor {
     /// いちばん下の、エコー行とミニバッファ。
     pub(crate) fn bottom_rect(&self) -> Rect {
         let v = self.display.viewport;
-        let height = v.bars.bottom;
+        let height = v.sizes.bottom;
         Rect { x: 0., y: v.height - height, width: v.width, height }
     }
 
@@ -32,7 +31,7 @@ impl Editor {
 
     /// タブの帯の高さ。出していなければ 0。
     pub(crate) fn header_height(&self) -> f32 {
-        if self.settings().show_file_tabs { self.display.viewport.bars.tabs } else { 0. }
+        if self.settings().show_file_tabs { self.display.viewport.sizes.tabs } else { 0. }
     }
 
     pub(crate) fn rects(&self) -> Vec<(WindowId, Rect)> {
@@ -43,7 +42,7 @@ impl Editor {
     ///
     /// モードラインは下に置く。サイドバーは縦に積むので、下に置くと次のサイドバーの題に見える。だから上に置く。
     pub(crate) fn body(&self, window: WindowId) -> Rect {
-        let line = self.display.viewport.bars.mode_line;
+        let line = self.display.viewport.sizes.mode_line;
         let rect =
             self.rects().into_iter().find(|(id, _)| *id == window).map_or_else(Rect::default, |(_, r)| r);
         let is_panel =
@@ -54,7 +53,7 @@ impl Editor {
 
     /// 本文の上と下の余白。
     pub(crate) fn edge(&self) -> f32 {
-        (self.display.viewport.line_height * TEXT_EDGE).round()
+        self.display.viewport.sizes.text_edge
     }
 
     /// 文字を打つ所。

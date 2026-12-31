@@ -14,7 +14,7 @@ use host::placement::Placement;
 use host::{ChooseEngine, Paths, Request, Session};
 use style::Face;
 use tempfile::TempDir;
-use testkit::{BARS, FakeHost};
+use testkit::{FakeHost, SIZES};
 
 pub struct Running {
     pub session: Session,
@@ -830,8 +830,9 @@ fn a_file_opened_right_after_saving_has_the_saved_text() {
 fn a_file_changed_by_another_program_is_read_again() {
     let mut r = start(&[("a.txt", "one\n")], &["a.txt"]);
     r.until("開く", |s| s.editor().buffer().name == "a.txt");
-    let _ =
-        r.session.handle(Input::Resize { width: 80., height: 25., line_height: 1., bars: BARS }, &mut r.host);
+    let _ = r
+        .session
+        .handle(Input::Resize { width: 80., height: 25., line_height: 1., sizes: SIZES }, &mut r.host);
     let file = r.dir.path().join("a.txt");
     fs::write(&file, "zero\none\n").expect("write");
     // 見張り始める前に書いたかもしれないので、ウィンドウに戻ったことにもする

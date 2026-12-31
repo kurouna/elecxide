@@ -27,10 +27,10 @@ pub use display::place::Block;
 pub use editor::Editor;
 pub use environment::Environment;
 pub use event::{
-    Action, Bars, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison,
-    GrepQuery, Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order,
-    Outcome, Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest,
-    SavedFile, SearchEnd, SearchSummary, Store, Symbol, Task,
+    Action, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison, GrepQuery,
+    Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome,
+    Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest, SavedFile,
+    SearchEnd, SearchSummary, Sizes, Store, Symbol, Task,
 };
 pub use extension::Edits;
 pub use input::keys::keymap::{Keymap, Keymaps, Lookup};

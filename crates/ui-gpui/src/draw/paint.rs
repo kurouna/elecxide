@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::style::RECORDING;
-use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
+use constants::ui::{
+    BADGE_PADDING, BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET,
+};
 use editor::{
     Bottom, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure,
     Tone, Typeface, WindowFrame, WindowId,
@@ -396,9 +398,8 @@ impl Painter {
                 Tone::Quiet => foreground.faded(QUIET),
                 // 地と文字を入れ替えれば、どの配色でも目立ち、必ず読める
                 Tone::Badge => {
-                    let pad = self.metrics.advance("0") / 2.;
-                    let chip =
-                        Rect { x: at.x - pad, y, width: at.width + pad * 2., height: self.line_height() };
+                    let (x, width) = (at.x - BADGE_PADDING, at.width + BADGE_PADDING * 2.);
+                    let chip = self.line(x, y, width);
                     let chip = fill(bounds(chip), hsla(foreground)).corner_radii(px(BADGE_RADIUS));
                     window.paint_quad(chip);
                     background
