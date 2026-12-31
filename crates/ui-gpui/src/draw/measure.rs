@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::rc::Rc;
 
-use constants::ui::{ADVANCE_CACHE_MAX, BORDER, LINE_HEIGHT};
+use constants::ui::{ADVANCE_CACHE_MAX, BAR_FONT_SIZE, BAR_LINE_HEIGHT, BORDER, LINE_HEIGHT};
 use editor::{DateTime, Host, TextMeasure, grapheme_start};
 use gpui::{
     App, ClipboardItem, Font, FontFallbacks, FontStyle, FontWeight, Global, Hsla, Pixels, ShapedLine,
@@ -42,17 +42,23 @@ pub struct Metrics {
     chosen: Rc<[String]>,
     /// バッファの書体に替えたもの。写しどうしで共有する。
     others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
+    /// 帯の書体に替えたもの。これ自身が帯のものなら `None`。
+    bars: Option<Rc<Self>>,
 }
 
-/// 入っているものを、`chosen`、`rest`、標準の順に使う。先頭に無い文字は、続く書体で出す。
-fn font_of(system: &WindowTextSystem, installed: &[String], chosen: &[String], rest: &[String]) -> Font {
-    let standard = settings::FONTS.iter().chain(platform::FONTS).map(|f| (*f).to_owned());
-    let all = chosen.iter().chain(rest).cloned().chain(standard).collect();
-    let mut families = existing(system, installed, all).into_iter();
+/// 入っているものを、前にあるものから順に使う。先頭に無い文字は、続く書体で出す。
+fn font_of(system: &WindowTextSystem, installed: &[String], names: Vec<String>) -> Font {
+    let mut families = existing(system, installed, names).into_iter();
     let mut font = font(families.next().unwrap_or_default());
     font.features = features();
     font.fallbacks = Some(FontFallbacks::from_fonts(families.collect()));
     font
+}
+
+/// 選んだ書体の後に、標準のものを続ける。
+fn with_standard(chosen: &[String]) -> Vec<String> {
+    let standard = settings::FONTS.iter().chain(platform::FONTS).map(|f| (*f).to_owned());
+    chosen.iter().cloned().chain(standard).collect()
 }
 
 fn reach_of(shaped: &ShapedLine) -> (f32, f32) {
@@ -142,17 +148,28 @@ impl Deref for Metrics {
 impl Metrics {
     /// 設定の書体で組む。
     pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
-        let font_size = settings.font_size as f32;
-        let shaper = Shaper {
-            font: font_of(&text_system, &installed, &settings.fonts, &[]),
-            text_system,
-            font_size: px(font_size),
-            line_height: (font_size * LINE_HEIGHT).round(),
-            reach: (0., 0.),
-            tab_width: settings.tab_width,
+        let make = |names, font_size: f32, line_height, bars| {
+            let shaper = Shaper {
+                font: font_of(&text_system, &installed, names),
+                text_system: text_system.clone(),
+                font_size: px(font_size),
+                line_height,
+                reach: (0., 0.),
+                tab_width: settings.tab_width,
+            };
+            let (advances, chosen, others) = Default::default();
+            Self { shaper: shaper.with_reach(), advances, installed: installed.clone(), chosen, others, bars }
         };
-        let (advances, chosen, others) = Default::default();
-        Self { shaper: shaper.with_reach(), advances, installed, chosen, others }
+        let names = platform::BAR_FONTS.iter().map(|f| (*f).to_owned()).collect();
+        let bars = make(names, BAR_FONT_SIZE, BAR_LINE_HEIGHT, None);
+        let font_size = settings.font_size as f32;
+        let line_height = (font_size * LINE_HEIGHT).round();
+        make(with_standard(&settings.fonts), font_size, line_height, Some(Rc::new(bars)))
+    }
+
+    /// 帯の書体に替えたもの。本文の書体と大きさを替えても、変わらない。
+    pub fn of_bars(&self) -> Self {
+        self.bars.as_deref().unwrap_or(self).clone()
     }
 
     /// 書体だけを替えたもの。無い文字は、元の書体で出す。空なら今のまま。
@@ -161,10 +178,13 @@ impl Metrics {
             return self.clone();
         }
         let make = || {
-            let font = font_of(&self.text_system, &self.installed, families, &self.families());
+            let font = {
+                let names = families.iter().cloned().chain(self.families()).collect();
+                font_of(&self.text_system, &self.installed, names)
+            };
             let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
             let shaper = Shaper { font, ..self.shaper.clone() }.with_reach();
-            Self { shaper, chosen, advances, others, installed: self.installed.clone() }
+            Self { shaper, chosen, advances, others, ..self.clone() }
         };
         self.others.borrow_mut().entry(families.to_owned()).or_insert_with(make).clone()
     }
@@ -223,6 +243,10 @@ impl TextMeasure for Metrics {
 
     fn in_fonts(&self, families: &[String]) -> Option<Rc<dyn TextMeasure>> {
         Some(Rc::new(self.of(families)))
+    }
+
+    fn in_bars(&self) -> Option<Rc<dyn TextMeasure>> {
+        self.bars.clone().map(|bars| bars as Rc<dyn TextMeasure>)
     }
 }
 

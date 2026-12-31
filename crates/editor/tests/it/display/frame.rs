@@ -1,11 +1,11 @@
 //! 表示する内容と、巨大ファイルのスクロール。元: elecxzy `utils/{modeLine,bracketUtils,editorGeometry,longLineWindow}.test.ts`
 
 use constants::display::COLUMN_SCAN_BYTES;
-use editor::{Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, WindowFrame};
+use editor::{Bars, Bottom, Cursor, CursorShape, HostEvent, Input, Preedit, WindowFrame};
 use proptest::prelude::*;
 use settings::Settings;
 use style::Face;
-use testkit::Harness;
+use testkit::{BARS, Harness};
 
 fn window(h: &Harness) -> WindowFrame {
     h.frame().windows.remove(0)
@@ -184,12 +184,26 @@ fn the_column_is_unknown_far_into_a_huge_line() {
     assert_eq!(column(&h), None);
 }
 
+/// 帯の高さは描く側が決め、本文の文字の大きさでは変わらない。
+#[test]
+fn the_bars_do_not_grow_with_the_text() {
+    let mut h = Harness::with_settings(Settings { show_file_tabs: true, ..Settings::default() });
+    h.open("a.txt", "|text");
+    for line_height in [12., 21., 60.] {
+        let bars = Bars { tabs: 34., mode_line: 28. };
+        let _ = h.send(Input::Resize { width: 800., height: 600., line_height, bars });
+        let f = h.frame();
+        let w = &f.windows[0];
+        assert_eq!((f.tabs.expect("tabs").rect.height, w.rect.height - w.body.height), (34., 28.));
+    }
+}
+
 /// 上の余白を押しても 1 つ上の段には行かず、末尾まで動いても下に余白が残る。
 #[test]
 fn text_keeps_away_from_the_upper_and_lower_edges() {
     let text: String = (0..100).map(|i| format!("{i}\n")).collect();
     let mut h = Harness::new(&format!("|{text}"));
-    let _ = h.send(Input::Resize { width: 80., height: 400., line_height: 20. });
+    let _ = h.send(Input::Resize { width: 80., height: 400., line_height: 20., bars: BARS });
     (0..60).for_each(|_| _ = h.keys("C-n"));
     let w = h.frame().windows.remove(0);
     let row = w.cursor.expect("cursor").row as f32;

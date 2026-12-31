@@ -8,7 +8,7 @@ use editor::{
 };
 use proptest::prelude::*;
 use settings::Settings;
-use testkit::{Harness, WIDE_FONT};
+use testkit::{FakeHost, Harness, WIDE_FONT};
 use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Piece, Pointer};
 
 const G: Geometry = Geometry { width: 100., height: 120., line_height: 10., tab_scroll: 0. };
@@ -123,6 +123,46 @@ fn parts_of_the_mode_line_can_be_pressed() {
     let mut narrow = w.clone();
     narrow.rect.width = 20.;
     assert!(G.mode_line(&narrow, 2., &CELLS).iter().all(|(s, ..)| s.text != "Text"));
+}
+
+/// 帯の中は、帯の書体で測る。描いた所と押せる所がずれない。
+#[test]
+fn bars_are_measured_in_their_own_font() {
+    let measure = Bars(FakeHost::default());
+    let mut f = frame(None);
+    f.windows[0].rect.width = 400.;
+    let w = &f.windows[0];
+    let last = |measure: &dyn TextMeasure| G.mode_line(w, 2., measure).last().expect("last").1;
+    assert_eq!(last(&measure).width, last(&CELLS).width * 2.);
+    let (segment, at, _) =
+        G.mode_line(w, 2., &measure).into_iter().find(|(s, ..)| s.text == "Text").expect("language");
+    let pressed = Some(Hit::Press { window: w.id, action: segment.action.expect("action") });
+    assert_eq!(G.hit(&f, &measure, at.x + at.width - 0.5, 105.), pressed);
+}
+
+/// 帯の文字だけが倍の幅。
+struct Bars(FakeHost);
+
+impl TextMeasure for Bars {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.0.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line)
+    }
+
+    fn span(&self, line: &str, range: std::ops::Range<usize>) -> (f32, f32) {
+        self.0.span(line, range)
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        self.0.byte_at(line, x)
+    }
+
+    fn in_bars(&self) -> Option<std::rc::Rc<dyn TextMeasure>> {
+        self.0.in_fonts(&[WIDE_FONT.into()])
+    }
 }
 
 /// ピンは絵で描く。名前の長さによらず、いつも同じ幅で、押せる。

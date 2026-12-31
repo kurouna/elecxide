@@ -4,7 +4,7 @@ use editor::{Bottom, Effect, HostEvent, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
 use style::Face;
-use testkit::{Harness, WIDE_FONT};
+use testkit::{BARS, Harness, WIDE_FONT};
 
 fn remembered(h: &Harness) -> Vec<(&'static str, Value)> {
     let kept = |e: &Effect| match e {
@@ -329,7 +329,7 @@ fn a_font_can_be_typed_with_its_size() {
 fn a_buffer_can_have_its_own_font() {
     let mut h = Harness::new(&format!("|{}\nnext", "a".repeat(100)));
     h.editor.configure(Settings { line_wrapping: true, ..Settings::default() });
-    let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1. });
+    let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1., bars: BARS });
     h.keys("C-x 2");
     h.command("get-font");
     assert_eq!(

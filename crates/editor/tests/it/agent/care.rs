@@ -3,7 +3,7 @@
 use agent::{Answer, AnswerKind, Choice, Event, Order as Wish, Question, ToolChange};
 use editor::{Action, Effect, HostEvent, Input, SaveError, SavedFile, Task};
 use serde_json::json;
-use testkit::{Harness, root};
+use testkit::{BARS, Harness, root};
 
 use super::{TOGGLE, asks, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
 
@@ -285,7 +285,7 @@ fn nothing_is_allowed_while_the_sidebar_is_too_narrow_to_read() {
     h.type_text("go").keys("Enter");
     hear(&mut h, vec![asks(1)]);
     for width in [24., 12., 6., 1.] {
-        let _ = h.send(Input::Resize { width, height: 24., line_height: 1. });
+        let _ = h.send(Input::Resize { width, height: 24., line_height: 1., bars: BARS });
         assert!(h.frame().windows.iter().all(|w| w.rect.width >= 0.), "全角があっても描ける");
         h.keys("C-c C-a");
         assert_eq!(
@@ -294,7 +294,7 @@ fn nothing_is_allowed_while_the_sidebar_is_too_narrow_to_read() {
             "{width}"
         );
     }
-    let _ = h.send(Input::Resize { width: 200., height: 40., line_height: 1. });
+    let _ = h.send(Input::Resize { width: 200., height: 40., line_height: 1., bars: BARS });
     h.keys("C-c C-a C-c C-a");
     assert_eq!(answers(&h).len(), 1);
 }

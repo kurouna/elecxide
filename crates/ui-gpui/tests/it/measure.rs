@@ -41,6 +41,22 @@ fn the_bundled_font_is_the_standard_one() {
     }
 }
 
+/// モードラインとタブは、本文の書体と大きさを替えても同じに見える。
+#[test]
+fn the_bars_have_a_font_of_their_own() {
+    let bars = |fonts: &[&str], size| metrics(fonts, size).in_bars().expect("bars");
+    let text = "UTF-8:LF | JSON | あ | L:3 C:122";
+    let width = bars(&[], 14).width(text);
+    for (fonts, size) in [(&["Consolas"][..], 14), (&["BIZ UDPゴシック"], 14), (&[], 40)] {
+        assert_eq!(bars(fonts, size).width(text), width, "{fonts:?} {size}");
+    }
+    let own = metrics(&[], 14).of(&["Consolas".to_owned()]);
+    assert_eq!(own.in_bars().expect("bars").width(text), width, "バッファの書体にも引かれない");
+    assert!(bars(&[], 14).in_bars().is_none(), "帯の中では、これより替わらない");
+    // 区切りの空白は、等幅の書体より狭い
+    assert!(bars(&[], 14).width(" | ") < metrics(&["Consolas"], 12).width(" | "));
+}
+
 /// 日本語の Windows は `Meiryo` を `メイリオ` と呼ぶ。どちらで書いても同じ書体になる。
 #[test]
 fn a_font_is_found_by_its_english_name_too() {

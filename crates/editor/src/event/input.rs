@@ -12,6 +12,13 @@ use crate::model::buffer::BufferId;
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 
+/// 帯の高さ。本文の文字の大きさとは別に、描く側が決める。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bars {
+    pub tabs: f32,
+    pub mode_line: f32,
+}
+
 #[derive(Clone, Debug)]
 pub enum Input {
     Key(Chord),
@@ -19,11 +26,12 @@ pub enum Input {
     Text(String),
     /// 変換中の文字。空なら変換は終わり。
     Preedit(Preedit),
-    /// 本文を置ける広さ (ピクセル) と 1 行の高さ。
+    /// 本文を置ける広さ (ピクセル) と、1 行と帯の高さ。
     Resize {
         width: f32,
         height: f32,
         line_height: f32,
+        bars: Bars,
     },
     Click {
         window: WindowId,

@@ -1,7 +1,7 @@
 use constants::compare::MAX_BYTES;
 use editor::{Bottom, Effect, Input};
 use proptest::prelude::*;
-use testkit::{Harness, root};
+use testkit::{BARS, Harness, root};
 
 use super::{compared, cursors, label, names, path, shown, sides, texts};
 
@@ -251,7 +251,7 @@ fn the_sides_scroll_together() {
     let lines =
         |skip: usize| -> String { (0..200).filter(|i| *i != skip).map(|i| format!("line {i}\n")).collect() };
     let mut h = compared(&lines(50), &lines(120));
-    let _ = h.send(Input::Resize { width: 100., height: 22., line_height: 1. });
+    let _ = h.send(Input::Resize { width: 100., height: 22., line_height: 1., bars: BARS });
     let same_place = |h: &Harness| {
         let [a, b] = sides(h);
         for (x, y) in a.rows.iter().zip(&b.rows).filter(|(x, y)| !x.is_inserted && !y.is_inserted) {
@@ -279,7 +279,7 @@ fn the_sides_scroll_together() {
 fn a_whole_difference_is_brought_into_view() {
     let same: String = (0..100).map(|i| format!("{i}\n")).collect();
     let mut h = compared(&same, &format!("{same}new 1\nnew 2\nnew 3\nnew 4\nnew 5\n"));
-    let _ = h.send(Input::Resize { width: 100., height: 22., line_height: 1. });
+    let _ = h.send(Input::Resize { width: 100., height: 22., line_height: 1., bars: BARS });
     h.keys("M-< n");
     let [a, b] = sides(&h);
     assert_eq!(b.rows.iter().filter(|r| r.sign.is_some()).count(), 5, "{:?}", shown(&b));
@@ -492,7 +492,7 @@ proptest! {
         keys in prop::collection::vec(0..KEYS.len(), 0..40),
     ) {
         let mut h = compared(&a, &b);
-        let _ = h.send(Input::Resize { width: 100., height: 14., line_height: 1. });
+        let _ = h.send(Input::Resize { width: 100., height: 14., line_height: 1., bars: BARS });
         for k in keys {
             h.keys(KEYS[k]);
             let windows = h.frame().windows;

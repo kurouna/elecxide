@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use constants::style::RECORDING;
-use constants::ui::{BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET};
+use constants::ui::{
+    BADGE_RADIUS, BAR_LINE_HEIGHT, BORDER, CURSOR_WIDTH, FAINT, MIN_POPUP_WIDTH, PADDING, QUIET,
+};
 use editor::{
     Bottom, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar, TextMeasure,
     Tone, WindowFrame, WindowId,
@@ -79,17 +81,23 @@ impl Painter {
         let Geometry { width, height, .. } = self.geometry;
         let all = Rect { x: 0., y: 0., width, height };
         window.paint_quad(fill(bounds(all), hsla(self.theme.color(Part::Background))));
+        let bars = self.of_bars();
         let mut pictures = self.pictures.iter();
         for w in &self.frame.windows {
             let pictures: Vec<_> = pictures.by_ref().take(w.pictures.len()).collect();
             window.with_content_mask(Some(ContentMask { bounds: bounds(w.rect) }), |window| {
-                // 書体が違うのは本文だけで、モードラインはどのペインも同じにする
                 Self { metrics: self.metrics.of(&w.fonts), ..self.clone() }.window(w, &pictures, window, cx);
-                self.mode_line(w, window, cx);
+                bars.mode_line(w, window, cx);
             });
         }
-        self.frame.tabs.iter().for_each(|bar| self.tabs(bar, window, cx));
+        self.frame.tabs.iter().for_each(|tabs| bars.tabs(tabs, window, cx));
         self.bottom(window, cx);
+    }
+
+    /// 帯 (モードラインとタブ) を描くもの。
+    fn of_bars(&self) -> Self {
+        let geometry = Geometry { line_height: BAR_LINE_HEIGHT, ..self.geometry };
+        Self { metrics: self.metrics.of_bars(), geometry, ..self.clone() }
     }
 
     /// 本文に重ねる候補。

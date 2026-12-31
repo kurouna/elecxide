@@ -70,6 +70,8 @@ pub const CONVERT_KEY: Option<&str> = Some("f24");
 pub const WIDTH_KEY: Option<&str> = Some("f23");
 /// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字に使う。
 pub const FONTS: &[&str] = &["Consolas", "MS Gothic"];
+/// 帯の書体。先にあるものを使う。
+pub const BAR_FONTS: &[&str] = &["Segoe UI", "Yu Gothic UI", "Meiryo UI"];
 
 pub(crate) fn config_root() -> Option<PathBuf> {
     crate::folder_named("APPDATA").or_else(|| Some(crate::home_dir()?.join("AppData").join("Roaming")))

@@ -3,7 +3,7 @@
 use crate::editor::Editor;
 use std::rc::Rc;
 
-use constants::display::{BOTTOM_LINES, MODE_LINE_LINES, TAB_BAR_LINES, TEXT_EDGE};
+use constants::display::{BOTTOM_LINES, TEXT_EDGE};
 use constants::preview::MAX_COLUMNS;
 use document::Form;
 use style::Face;
@@ -32,7 +32,7 @@ impl Editor {
 
     /// タブの帯の高さ。出していなければ 0。
     pub(crate) fn header_height(&self) -> f32 {
-        if self.settings().show_file_tabs { self.display.viewport.line_height * TAB_BAR_LINES } else { 0. }
+        if self.settings().show_file_tabs { self.display.viewport.bars.tabs } else { 0. }
     }
 
     pub(crate) fn rects(&self) -> Vec<(WindowId, Rect)> {
@@ -43,7 +43,7 @@ impl Editor {
     ///
     /// モードラインは下に置く。サイドバーは縦に積むので、下に置くと次のサイドバーの題に見える。だから上に置く。
     pub(crate) fn body(&self, window: WindowId) -> Rect {
-        let line = (self.display.viewport.line_height * MODE_LINE_LINES).round();
+        let line = self.display.viewport.bars.mode_line;
         let rect =
             self.rects().into_iter().find(|(id, _)| *id == window).map_or_else(Rect::default, |(_, r)| r);
         let is_panel =

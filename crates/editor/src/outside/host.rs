@@ -25,6 +25,10 @@ pub trait TextMeasure {
     fn in_fonts(&self, _families: &[String]) -> Option<Rc<dyn TextMeasure>> {
         None
     }
+    /// 帯 (モードラインとタブ) の書体での実測。本文と同じなら `None`。
+    fn in_bars(&self) -> Option<Rc<dyn TextMeasure>> {
+        None
+    }
 }
 
 /// 借りた実測か、バッファの書体に替えたもの。

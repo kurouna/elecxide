@@ -38,9 +38,9 @@ pub use process::{
 };
 
 pub use os::{
-    CONVERT_KEY, FONTS, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, WIDTH_KEY, color_title_bar,
-    file_picker, ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized, on_ime_change,
-    request_redraw, set_composition_area, toggle_ime,
+    BAR_FONTS, CONVERT_KEY, FONTS, IGNORE_PATH_CASE, LINE_ENDING, WATCH_BLOCKS_RENAME, WIDTH_KEY,
+    color_title_bar, file_picker, ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized,
+    on_ime_change, request_redraw, set_composition_area, toggle_ime,
 };
 
 /// 実行ファイルの名前の終わり。

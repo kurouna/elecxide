@@ -3,7 +3,9 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
+use constants::ui::{
+    BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET,
+};
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CodeFrame, Cursor, CursorShape, Frame, PictureFrame,
     Rect, Row, Segment, TabBar, TextMeasure, WindowFrame, WindowId, drop_segments, grapheme_end,
@@ -132,12 +134,14 @@ fn own(measure: &dyn TextMeasure, fonts: &[String]) -> Option<Rc<dyn TextMeasure
 impl Geometry {
     /// タブの置き場所。帯からはみ出すものも含む。
     pub fn tabs(&self, bar: &TabBar, measure: &dyn TextMeasure) -> Vec<TabPlace> {
+        let own = measure.in_bars();
+        let measure = own.as_deref().unwrap_or(measure);
         let mut x = bar.rect.x - self.tab_scroll;
         let place = |tab: &editor::Tab| {
             let (least, most) = TAB_TITLE_WIDTH;
             let width = measure.width(&tab.title).clamp(least, most);
             let title = Rect { x: x + PADDING * 2., width, ..bar.rect };
-            let close = Rect { x: title.x + width + PADDING, width: self.line_height, ..bar.rect };
+            let close = Rect { x: title.x + width + PADDING, width: BAR_LINE_HEIGHT, ..bar.rect };
             let all = Rect { x, width: close.x + close.width + PADDING - x, ..bar.rect };
             x += all.width;
             TabPlace { all, title, close }
@@ -170,6 +174,8 @@ impl Geometry {
         margin: f32,
         measure: &dyn TextMeasure,
     ) -> Vec<(Segment, Rect, f32)> {
+        let own = measure.in_bars();
+        let measure = own.as_deref().unwrap_or(measure);
         let line = self.mode_line_rect(w);
         let widths = |side: &[Segment]| -> Vec<[f32; 2]> {
             let joint = |i: usize, s: &Segment| if i == 0 { 0. } else { measure.width(s.joint) };

@@ -8,7 +8,7 @@ use crate::command::Prefix;
 use crate::display::place::Place;
 use crate::display::{self, Rows};
 use crate::editor::{Editor, Viewport};
-use crate::event::{Handled, Input, Outcome};
+use crate::event::{Bars, Handled, Input, Outcome};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::refusal;
 use crate::model::view::View;
@@ -44,11 +44,12 @@ impl Editor {
         let mut handled = Handled::Yes;
         match input {
             Input::Host(event) => self.host_event(event, host),
-            Input::Resize { width, height, line_height } => {
+            Input::Resize { width, height, line_height, bars } => {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
                 let was_visible =
                     self.with_rows(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
-                self.display.viewport = Viewport { width, height, line_height: line_height.max(1.) };
+                let bars = Bars { tabs: bars.tabs.max(0.), mode_line: bars.mode_line.max(0.) };
+                self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), bars };
                 self.display.reveal |= was_visible.unwrap_or(true);
             }
             Input::Scroll { window, rows: n } => {

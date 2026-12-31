@@ -1,8 +1,8 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use constants::ui::{SPARE_PIXELS, WINDOW_TITLE};
-use editor::{Frame, Handled, HostEvent, Input, TabBar};
+use constants::ui::{MODE_LINE_HEIGHT, SPARE_PIXELS, TAB_BAR_HEIGHT, WINDOW_TITLE};
+use editor::{Bars, Frame, Handled, HostEvent, Input, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
@@ -66,6 +66,8 @@ pub(crate) struct EditorView {
     /// 最小化していないときの、ウィンドウの場所。
     place: WindowBounds,
 }
+
+const BARS: Bars = Bars { tabs: TAB_BAR_HEIGHT, mode_line: MODE_LINE_HEIGHT };
 
 impl EditorView {
     pub fn new(
@@ -281,7 +283,7 @@ impl EditorView {
     /// 広さと行の高さを編集器に伝える。
     fn resize(&mut self, cx: &mut Context<Self>) {
         let (width, height) = (self.surface.size.width.into(), self.surface.size.height.into());
-        let resize = Input::Resize { width, height, line_height: self.metrics.line_height };
+        let resize = Input::Resize { width, height, line_height: self.metrics.line_height, bars: BARS };
         let _ = self.session.handle(resize, &mut UiHost { metrics: &self.metrics, cx });
     }
 

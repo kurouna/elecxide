@@ -12,6 +12,8 @@ pub const CONVERT_KEY: Option<&str> = None;
 pub const WIDTH_KEY: Option<&str> = None;
 /// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字に使う。
 pub const FONTS: &[&str] = &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
+/// 帯の書体。先にあるものを使う。
+pub const BAR_FONTS: &[&str] = &[".SystemUIFont", "Noto Sans", "DejaVu Sans", "Noto Sans CJK JP"];
 
 pub(crate) fn config_root() -> Option<PathBuf> {
     crate::folder_named("XDG_CONFIG_HOME").or_else(|| Some(crate::home_dir()?.join(".config")))

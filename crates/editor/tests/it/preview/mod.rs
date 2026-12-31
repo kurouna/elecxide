@@ -10,7 +10,7 @@ mod rows;
 mod source;
 
 use editor::{Input, WindowFrame};
-use testkit::{Harness, root};
+use testkit::{BARS, Harness, root};
 
 /// 元を開き、そのプレビューを見せる。`columns` は、文字を置ける桁。
 fn preview(columns: usize, height: usize, source: &str) -> Harness {
@@ -30,7 +30,12 @@ fn open(h: &mut Harness, name: &str, source: &str) {
 
 /// 余白 (左 1、右 2) とカーソルの 1 桁を足した幅にする。
 fn resize(h: &mut Harness, columns: usize, height: usize) {
-    let _ = h.send(Input::Resize { width: columns as f32 + 4., height: height as f32 + 3., line_height: 1. });
+    let _ = h.send(Input::Resize {
+        width: columns as f32 + 4.,
+        height: height as f32 + 3.,
+        line_height: 1.,
+        bars: BARS,
+    });
 }
 
 fn window(h: &Harness) -> WindowFrame {

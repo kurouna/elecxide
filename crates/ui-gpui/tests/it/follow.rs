@@ -1,6 +1,6 @@
 //! 表示の移り変わりから、カーソルと演出の動きを求める。
 
-use editor::{Cells, Edits, Frame, HostEvent, Input, Request};
+use editor::{Bars, Cells, Edits, Frame, HostEvent, Input, Request};
 use effects::{Point, Seen};
 use style::Color;
 use testkit::Harness;
@@ -13,7 +13,12 @@ const CELLS: Cells = Cells { tab_width: 4 };
 fn harness(lines: usize) -> Harness {
     let text: Vec<_> = (0..lines).map(|n| format!("line {n}")).collect();
     let mut h = Harness::new(&format!("|{}", text.join("\n")));
-    let _ = h.send(Input::Resize { width: G.width, height: G.height, line_height: G.line_height });
+    let _ = h.send(Input::Resize {
+        width: G.width,
+        height: G.height,
+        line_height: G.line_height,
+        bars: Bars { tabs: 14., mode_line: 12. },
+    });
     h
 }
 
