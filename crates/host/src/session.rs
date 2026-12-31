@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
-use constants::files::EXIT_TIMEOUT;
+use constants::files::{COLOR_CONFIG, CONFIG, EXIT_TIMEOUT, KEYBINDS};
 use editor::{
     Chord, Editor, Effect, Environment, FileDialog, Frame, Handled, Host, HostEvent, Input, Key, Keymaps,
     QUIT_KEY, Reply, Store, TextMeasure,
@@ -89,8 +89,8 @@ impl Session {
 
     /// 変換エンジンの選び方を差し替えて始める。
     pub fn with_engine(paths: &Paths, files: Vec<PathBuf>, wake: Wake, choose_engine: ChooseEngine) -> Self {
-        let config_file = paths.config.join("config.json");
-        let (settings, mut problems) = store::settings(&config_file, &paths.config.join("color-config.json"));
+        let config_file = paths.config.join(CONFIG);
+        let (settings, mut problems) = store::settings(&config_file, &paths.config.join(COLOR_CONFIG));
 
         let env = Environment {
             home: paths.home.clone(),
@@ -106,7 +106,7 @@ impl Session {
             Keymaps::default()
         });
         let mut editor = Editor::new(settings.clone(), env, keymaps.clone());
-        match store::written_by_user(&paths.config.join("keybinds.json")) {
+        match store::written_by_user(&paths.config.join(KEYBINDS)) {
             Ok(None) => {}
             Ok(Some(json)) => {
                 let mut keymaps = keymaps;

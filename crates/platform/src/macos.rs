@@ -9,7 +9,8 @@ pub const IGNORE_PATH_CASE: bool = true;
 pub const CONVERT_KEY: Option<&str> = None;
 /// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
 pub const WIDTH_KEY: Option<&str> = None;
-pub const FONTS: &[&str] = &["JetBrains Mono", "Menlo", "Hiragino Sans"];
+/// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字に使う。
+pub const FONTS: &[&str] = &["Menlo", "Hiragino Sans"];
 
 pub(crate) fn config_root() -> Option<PathBuf> {
     Some(crate::home_dir()?.join("Library").join("Application Support"))

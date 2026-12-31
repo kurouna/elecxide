@@ -41,6 +41,14 @@ fn the_bundled_font_is_the_standard_one() {
     }
 }
 
+/// 日本語の Windows は `Meiryo` を `メイリオ` と呼ぶ。どちらで書いても同じ書体になる。
+#[test]
+fn a_font_is_found_by_its_english_name_too() {
+    let widths = |name| ["i", "M"].map(|text| metrics(&[name], 20).width(text));
+    // この書体の無い PC では、どちらも標準のもの
+    assert_eq!(widths("Meiryo"), widths("メイリオ"));
+}
+
 /// `->` や `!=` を 1 つの絵につなげない。打った文字がそのまま見える。
 #[test]
 fn letters_are_not_joined() {

@@ -34,7 +34,8 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 | BOM の無い UTF-16 | 半角の文字が混ざるものだけ見分ける | 内容からも推し量る | 短い日本語の文字列を取り違えない |
 | セッション (`desktop-save-mode`) | 前に開いていたファイルと分け方で始まる。標準で働く | 無い | 続きからすぐに始められる。見えるファイルだけを読むので遅くならない |
 | 標準の配色 `classic` | elecxzy の Default と同じ空色。題とモードラインだけ、少し濃い (`#0284c7`) | `#0EA5E9` | 白い文字が読める明るさの差にする |
-| 標準の書体 (`fontFamily` が空) | JetBrains Mono を同梱する。日本語は Noto Sans JP から順に、入っている書体で出す | 起動するたびに JetBrains Mono と Noto Sans JP を Google Fonts から読む | つながっていなくても同じ見た目で始まり、外と通信しない |
+| 標準の書体 (`fontFamily`) | 並びは同じ。JetBrains Mono は同梱し、ほかは入っているものだけを使う | 起動するたびに JetBrains Mono と Noto Sans JP を Google Fonts から読む | つながっていなくても同じ見た目で始まり、外と通信しない |
+| `set-default-font` に何も打たずに Enter | 標準の並びに戻す | 何も変えない | `set-font` と同じ手で戻せる |
 | 設定サイドバー | すべての設定が 1 つに並び、`/` で絞る | `mozc-config` などは別の一覧 | 探す所が 1 つで済む |
 | ウィンドウの場所 | つないでいる画面の名前も覚える (`state.json`) | 左上の点だけで決める (`window-state.json`) | 画面をつなぎ替えても、見える所に開く |
 | 読めない設定ファイル | 知らせて、書き換えない。BOM と UTF-16 は読む | 控えを取って上書きする | 書きかけの設定が消えない |
@@ -149,7 +150,8 @@ elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
 - 表示: 起動画面 (`about-elecxzy`、`set-show-startup-screen`)、`playback-history`、`navigate-url`、
   `set-close-to-tray`、`split-window-prefer-longest`、`set-show-ime-indicator`、`show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs` はある)、
   `toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin` (サイドバーの中の `s` か、ピンのアイコンで留める)
-- 情報: `show-config`、`show-color-config`、`get-encoding`、`get-line-terminator`、`license`、`elecxzy-uptime`
+- 編集: `pop-mark-command` (`C-u C-SPC` で戻れる)
+- 情報: `get-encoding`、`get-line-terminator`、`license`、`elecxzy-uptime`・`emacs-uptime`
 
 次の言語には色分けとアウトラインが無く、コメントの操作とモードの名前だけがある (elecxzy では色が付く)。
 

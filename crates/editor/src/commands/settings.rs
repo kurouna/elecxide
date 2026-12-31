@@ -2,11 +2,13 @@
 
 use std::sync::LazyLock;
 
+use constants::files::{COLOR_CONFIG, CONFIG, KEYBINDS};
 use settings::{Setting, Settings};
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
 use crate::commands::NONE;
 use crate::commands::prompt::matching;
+use crate::outside::files::{OpenPlan, OpenUse, Pane};
 
 /// `config.json` の名前。
 const THEME: &str = "theme";
@@ -26,6 +28,13 @@ pub(super) static COMMANDS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
     let named = |prefix: &str, name: &str| -> &'static str { format!("{prefix}{name}").leak() };
     let mut commands = vec![
         CommandSpec::new("default-theme", "Go back to the standard color theme", NONE, default_theme),
+        CommandSpec::new("show-config", "Open the settings file", NONE, |c| open(c, CONFIG)),
+        CommandSpec::new("show-color-config", "Open the file of your own theme colors", NONE, |c| {
+            open(c, COLOR_CONFIG)
+        }),
+        CommandSpec::new("show-keybinds-config", "Open the file of your own key bindings", NONE, |c| {
+            open(c, KEYBINDS)
+        }),
         CommandSpec::new("crt-effect-mode", "Toggle the CRT screen effect", NONE, toggle_crt),
     ];
     for s in Setting::all() {
@@ -66,7 +75,6 @@ fn current(ask: &Ask<'_>, setting: &Setting) -> String {
 
 fn candidates(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
     match Setting::of_command(ask.command.name) {
-        Some(s) if s.is_fonts() => matching(ask.editor.env.fonts.iter().map(String::as_str), typed),
         Some(s) => matching(s.choices(), typed),
         None => Vec::new(),
     }
@@ -75,10 +83,20 @@ fn candidates(ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
 /// 決まったものから選ぶなら、打つまでは今の値、打てば先頭を選んでおく。
 fn select(ask: &Ask<'_>, typed: &str, candidates: &[Candidate]) -> Option<usize> {
     let s = Setting::of_command(ask.command.name)?;
-    if s.is_flag() || s.is_fonts() {
+    if s.is_flag() {
         return None;
     }
     if typed.is_empty() { candidates.iter().position(|c| c.value == current(ask, s)) } else { Some(0) }
+}
+
+/// 設定のフォルダのファイルを開く。まだ無ければ、保存したときにできる。
+fn open(c: &mut Context<'_>, name: &str) -> CommandResult {
+    let path = c.editor.env.config_dir.join(name);
+    c.editor.start_opening(OpenPlan {
+        path,
+        usage: OpenUse::Visit { read_only: false, pane: Pane::Here, spot: None },
+    });
+    Ok(())
 }
 
 fn setting(c: &Context<'_>) -> Result<&'static Setting, String> {

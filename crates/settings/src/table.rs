@@ -258,11 +258,6 @@ impl Setting {
         self.parse(choices[next]).ok()
     }
 
-    /// 書体の名前の並びか。
-    pub fn is_fonts(&self) -> bool {
-        matches!(self.kind, Fonts(_))
-    }
-
     /// 値を 1 つずつ選ぶコマンドの名前。無い項目もある。
     pub fn shortcut(&self, choice: &str) -> Option<String> {
         let Choice { commands: Some((before, after)), .. } = &self.kind else { return None };

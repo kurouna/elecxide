@@ -10,7 +10,8 @@ pub const IGNORE_PATH_CASE: bool = false;
 pub const CONVERT_KEY: Option<&str> = None;
 /// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
 pub const WIDTH_KEY: Option<&str> = None;
-pub const FONTS: &[&str] = &["JetBrains Mono", "DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
+/// 等幅の書体。設定のものがどれも無いときと、設定のものに無い文字に使う。
+pub const FONTS: &[&str] = &["DejaVu Sans Mono", "Noto Sans Mono CJK JP"];
 
 pub(crate) fn config_root() -> Option<PathBuf> {
     crate::folder_named("XDG_CONFIG_HOME").or_else(|| Some(crate::home_dir()?.join(".config")))

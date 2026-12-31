@@ -14,7 +14,7 @@ use host::clipboard::Clipboard;
 use settings::Settings;
 use style::Style;
 
-use crate::draw::fonts::features;
+use crate::draw::fonts::{existing, features};
 use crate::layout::glyphs::Glyphs;
 use crate::layout::places::Places;
 
@@ -36,7 +36,7 @@ pub struct Metrics {
     shaper: Shaper,
     /// 測ったことのある書記素の幅。写しどうしで共有する。
     advances: Rc<RefCell<HashMap<String, f32>>>,
-    /// 入っている書体の名前。並べてある。
+    /// 入っている書体の名前。
     installed: Rc<[String]>,
     /// `of` で選んだ書体。
     chosen: Rc<[String]>,
@@ -44,11 +44,11 @@ pub struct Metrics {
     others: Rc<RefCell<HashMap<Vec<String>, Self>>>,
 }
 
-/// 入っているものを、`chosen`、`rest`、OS ごとの標準の順に使う。先頭に無い文字は、続く書体で出す。
-fn font_of(chosen: &[String], rest: &[String], installed: &[String]) -> Font {
-    let standard = platform::FONTS.iter().map(|f| (*f).to_owned());
-    let all = chosen.iter().chain(rest).cloned().chain(standard);
-    let mut families = all.filter(|f| installed.binary_search(f).is_ok());
+/// 入っているものを、`chosen`、`rest`、標準の順に使う。先頭に無い文字は、続く書体で出す。
+fn font_of(system: &WindowTextSystem, installed: &[String], chosen: &[String], rest: &[String]) -> Font {
+    let standard = settings::FONTS.iter().chain(platform::FONTS).map(|f| (*f).to_owned());
+    let all = chosen.iter().chain(rest).cloned().chain(standard).collect();
+    let mut families = existing(system, installed, all).into_iter();
     let mut font = font(families.next().unwrap_or_default());
     font.features = features();
     font.fallbacks = Some(FontFallbacks::from_fonts(families.collect()));
@@ -144,8 +144,8 @@ impl Metrics {
     pub fn new(text_system: Rc<WindowTextSystem>, installed: Rc<[String]>, settings: &Settings) -> Self {
         let font_size = settings.font_size as f32;
         let shaper = Shaper {
+            font: font_of(&text_system, &installed, &settings.fonts, &[]),
             text_system,
-            font: font_of(&settings.fonts, &[], &installed),
             font_size: px(font_size),
             line_height: (font_size * LINE_HEIGHT).round(),
             reach: (0., 0.),
@@ -161,7 +161,7 @@ impl Metrics {
             return self.clone();
         }
         let make = || {
-            let font = font_of(families, &self.families(), &self.installed);
+            let font = font_of(&self.text_system, &self.installed, families, &self.families());
             let (chosen, advances, others) = (families.into(), Rc::default(), Rc::default());
             let shaper = Shaper { font, ..self.shaper.clone() }.with_reach();
             Self { shaper, chosen, advances, others, installed: self.installed.clone() }

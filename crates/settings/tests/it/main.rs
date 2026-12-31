@@ -148,6 +148,25 @@ fn what_is_shown_can_be_typed_back() {
     }
 }
 
+/// 書体を選んでいなければ、elecxzy と同じ並び。空も `default` も、それに戻す。
+#[test]
+fn the_standard_fonts_are_those_of_elecxzy() {
+    let elecxzy =
+        r#""JetBrains Mono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic", Consolas, monospace"#;
+    let standard = Settings::default().fonts;
+    assert_eq!(settings::font_names(elecxzy), standard);
+    let font = Setting::find("fontFamily").expect("fontFamily");
+    for typed in ["", " ", "default", ",", elecxzy] {
+        let mut s = Settings { fonts: vec!["Arial".into()], ..Settings::default() };
+        font.set(&mut s, &font.parse(typed).expect(typed)).expect(typed);
+        assert_eq!(s.fonts, standard, "{typed}");
+        let mut s = Settings { fonts: vec!["Arial".into()], ..Settings::default() };
+        font.set(&mut s, &typed.into()).expect(typed);
+        assert_eq!(s.fonts, standard, "ファイルに書いた {typed}");
+    }
+    assert_eq!(settings::font_names(&font.show(&font.standard())), standard, "見せたものを打ち直せる");
+}
+
 #[test]
 fn wrong_input_is_explained() {
     let error = |key: &str, typed: &str| Setting::find(key).expect(key).parse(typed).expect_err("error");

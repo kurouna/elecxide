@@ -337,6 +337,10 @@ pub mod effects {
 
 /// ファイル。
 pub mod files {
+    /// 設定のフォルダにある、使う人のファイル。
+    pub const CONFIG: &str = "config.json";
+    pub const COLOR_CONFIG: &str = "color-config.json";
+    pub const KEYBINDS: &str = "keybinds.json";
     /// 裏で起きたことを尋ねるのは、打つのがこれだけ止まってから。打ちかけの文字が答えになってしまわない。
     pub const QUESTION_PAUSE: Duration = Duration::from_millis(1000);
     use std::time::Duration;

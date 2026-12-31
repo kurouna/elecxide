@@ -1,6 +1,6 @@
 //! 元: elecxzy `keybinds/ConfigCommands.test.ts`、`utils/minibufferUtils.test.ts`
 
-use editor::{Effect, Input, Store};
+use editor::{Bottom, Effect, HostEvent, Input, Store};
 use serde_json::{Value, json};
 use settings::{Setting, Settings};
 use style::Face;
@@ -246,6 +246,32 @@ fn every_theme_has_its_command() {
     assert_eq!(theme(&h).0, "classic");
 }
 
+fn prompt(h: &Harness) -> String {
+    match h.frame().bottom {
+        Bottom::Prompt { label, .. } => label,
+        echo => panic!("{echo:?}"),
+    }
+}
+
+/// 設定のファイルを、置き場所を知らなくても開ける。
+#[test]
+fn the_files_of_the_settings_can_be_opened() {
+    for (command, name) in [
+        ("show-config", "config.json"),
+        ("show-color-config", "color-config.json"),
+        ("show-keybinds-config", "keybinds.json"),
+    ] {
+        let mut h = Harness::new("|");
+        h.write(&format!("config/{name}"), "{ \"a\": 1 }");
+        h.command(command);
+        assert_eq!((h.editor.buffer().name.as_str(), h.text().as_str()), (name, "{ \"a\": 1 }"), "{command}");
+        assert!(!h.editor.buffer().read_only);
+        let mut h = Harness::new("|");
+        h.command(command);
+        assert_eq!((h.editor.buffer().name.as_str(), h.message()), (name, "(New file)"), "まだ無い {name}");
+    }
+}
+
 #[test]
 fn installed_fonts_are_offered() {
     let mut h = Harness::new("|");
@@ -254,12 +280,49 @@ fn installed_fonts_are_offered() {
     h.keys("Enter");
     assert_eq!(
         (h.message(), &h.editor.settings().fonts[..]),
-        ("Default font set to Beta Mono", &["Beta Mono".to_owned()][..])
+        ("Default font set to \"Beta Mono\"", &["Beta Mono".to_owned()][..])
     );
     h.command("set-default-font").type_text("Mine, Alpha Mono").keys("Enter");
     assert_eq!(h.editor.settings().fonts, ["Mine", "Alpha Mono"]);
-    h.command("set-default-font").type_text("default").keys("Enter");
-    assert_eq!(h.editor.settings().fonts, [""; 0]);
+}
+
+/// 何も打たずに Enter なら、標準の書体に戻る。何に戻ったかも分かる。
+#[test]
+fn an_empty_answer_goes_back_to_the_standard_fonts() {
+    let standard = Settings::default().fonts;
+    for typed in ["", "default"] {
+        let mut h = Harness::new("|");
+        h.editor.configure(Settings { fonts: vec!["Mine".into(), "Other".into()], ..Settings::default() });
+        h.command("set-default-font");
+        assert_eq!(prompt(&h), "Default font (now Mine, …; empty for \"JetBrains Mono\", …): ");
+        assert_eq!(h.editor.settings().fonts[0], "Mine", "尋ねているだけでは変えない");
+        h.type_text(typed).keys("Enter");
+        assert_eq!(h.editor.settings().fonts, standard, "{typed}");
+        assert!(h.message().starts_with("Default font reset to \"JetBrains Mono\", "), "{}", h.message());
+        let kept = |e: &Effect| matches!(e, Effect::Remember { key: "fontFamily", .. });
+        assert!(h.effects.iter().any(kept), "ファイルにも書く");
+    }
+}
+
+/// elecxzy と同じく、`書体-大きさ` とも打てる。
+#[test]
+fn a_font_can_be_typed_with_its_size() {
+    let mut h = Harness::new("|");
+    h.command("set-default-font").type_text("Alpha Mono-18").keys("Enter");
+    let s = h.editor.settings();
+    assert_eq!((&s.fonts[..], s.font_size), (&["Alpha Mono".to_owned()][..], 18));
+    assert_eq!(h.message(), "Default font set to \"Alpha Mono\" at size 18");
+    h.command("set-default-font").type_text("Alpha Mono-99").keys("Enter");
+    assert!(prompt(&h).starts_with("Default font "), "直せるように、閉じない");
+    h.keys("C-g");
+    assert_eq!(h.editor.settings().font_size, 18);
+    // 数で終わる名前もある
+    let _ = h.send(Input::Host(HostEvent::Fonts(vec!["Old-9".into()])));
+    for (typed, fonts) in [("Old-9", "Old-9"), ("A-b", "A-b"), ("-", "-")] {
+        h.command("set-default-font").type_text(typed).keys("Enter");
+        let s = h.editor.settings();
+        assert_eq!((s.fonts.join(","), s.font_size), (fonts.into(), 18));
+    }
 }
 
 #[test]
@@ -269,7 +332,10 @@ fn a_buffer_can_have_its_own_font() {
     let _ = h.send(Input::Resize { width: 84., height: 26., line_height: 1. });
     h.keys("C-x 2");
     h.command("get-font");
-    assert_eq!(h.message(), "Buffer font: default (Default)");
+    assert_eq!(
+        h.message(),
+        format!("Buffer font: {} (Default)", settings::show_fonts(&Settings::default().fonts))
+    );
     h.command("set-font").type_text("beta").keys("Down Enter");
     assert_eq!(h.message(), "Buffer font set to \"Beta Mono\"");
     let shape = |h: &Harness| {
@@ -285,8 +351,14 @@ fn a_buffer_can_have_its_own_font() {
     h.open("other.txt", &format!("|{}", "b".repeat(100)));
     assert_eq!(shape(&h).iter().filter(|w| **w == wide).count(), 1, "ほかのバッファは元のまま");
     h.command("set-font").type_text("beta").keys("Down Enter");
-    h.command("set-font").keys("Enter");
-    assert_eq!(h.message(), "Buffer font reset to default");
+    let settings = h.editor.settings().clone();
+    h.editor.configure(Settings { fonts: vec!["Mine".into()], ..settings });
+    h.command("set-font");
+    assert_eq!(prompt(&h), "Buffer font (now \"Beta Mono\"; empty for Mine): ");
+    h.keys("Enter");
+    assert_eq!(h.message(), "Buffer font reset to Mine");
+    assert!(h.editor.buffer().fonts.is_empty());
+    assert!(shape(&h).iter().all(|w| w.0.is_empty() || *w == wide), "{:?}", shape(&h));
 }
 
 #[test]

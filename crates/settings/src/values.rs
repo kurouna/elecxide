@@ -54,7 +54,7 @@ pub struct Settings {
     /// 配色ごとの、使う人が替えた色。`color-config.json` の中身。
     pub colors: Map<String, Value>,
     pub font_size: usize,
-    /// 先にあるものを使い、無い文字は後のもので補う。OS ごとの標準は、いつもこの後に続く。
+    /// 先にあるものを使い、無い文字は後のもので補う。`FONTS` と OS のものは、いつもこの後に続く。
     pub fonts: Vec<String>,
     pub line_numbers: bool,
     /// 長い行を折り返して見せる。
@@ -143,13 +143,17 @@ pub struct Settings {
     pub input_context: bool,
 }
 
+/// 標準の書体。elecxzy と同じ並び。`monospace` は OS の等幅の書体 (`platform::FONTS`) のこと。
+pub const FONTS: [&str; 7] =
+    ["JetBrains Mono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic", "Consolas", "monospace"];
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: Theme::DEFAULT.into(),
             colors: Map::new(),
             font_size: 14,
-            fonts: Vec::new(),
+            fonts: FONTS.map(str::to_owned).to_vec(),
             line_numbers: false,
             line_wrapping: false,
             highlight_line: false,

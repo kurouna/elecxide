@@ -57,9 +57,9 @@ cargo run --release -p app -- --config-dir <ディレクトリパス> <ファイ
 
 設定ディレクトリ内には以下のファイルが保存されます。
 
-- `config.json`: エディタ設定（`C-c s` の設定サイドバーからも変更可能）
-- `keybinds.json`: キーバインドの上書き設定
-- `color-config.json`: テーマごとの配色カスタマイズ
+- `config.json`: エディタ設定（`C-c s` の設定サイドバーからも変更可能。`M-x show-config` で開く）
+- `keybinds.json`: キーバインドの上書き設定（`M-x show-keybinds-config` で開く）
+- `color-config.json`: テーマごとの配色カスタマイズ（`M-x show-color-config` で開く）
 - `state.json`: 前回開いていたファイルやウィンドウ位置などのセッション状態（破損時は `state.damaged.json` へ退避して初期化）
 
 ## 日本語入力（IME / Mozc）
