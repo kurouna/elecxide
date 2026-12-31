@@ -1,9 +1,9 @@
 name: test
 
+# 版のタグ (`v0.1.0` など) を付けたときだけ走らせる。コミットごとの確認は手元で済ませる
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
 
 # 同じコミットに複数のタグを打ったら、後のものだけを走らせる
 concurrency:
