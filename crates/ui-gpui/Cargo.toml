@@ -28,3 +28,7 @@ testkit.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "fonts"
+harness = false

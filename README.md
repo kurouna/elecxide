@@ -6,7 +6,7 @@ Emacs の UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) �
 cargo run --release -p app -- <ファイル>
 ```
 
-動かして確かめているのは Windows だけ。macOS と Linux は、型と警告だけを `bash scripts/check-other-systems.sh` で確かめている。CI で組み立てとテストを通す設定もある。
+画面を動かして確かめているのは Windows だけ。macOS と Linux は、組み立てとテストを CI で通している。CI は、`v0.1.0` のような版のタグを付けたときだけ走る。
 
 キーは Emacs と同じ。`M-x` を押すと、すべてのコマンドが説明と割り当てたキーつきで並ぶ。標準のキーの一覧は [assets/keymaps/default.json](assets/keymaps/default.json)。
 

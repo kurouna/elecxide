@@ -46,7 +46,8 @@ encoding_rs = "0.8.44"
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 gpui = "=0.3.0"
-gpui_platform = "=0.3.0"
+# 名指ししないと、Linux は窓も書体も無い物に、macOS は書体の無い物になる
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
 icu_segmenter = "2.4"
 ignore = "0.4"
 jiff = "0.2"

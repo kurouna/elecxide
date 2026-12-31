@@ -118,8 +118,10 @@ fn parts_beyond_a_double_still_have_a_ratio() {
     assert_eq!(ratio(false, one(), ten(400).plus(&Natural::from(7))), 0.);
     let (n, d) = (times(7, &ten(400)).plus(&one()), times(4, &ten(400)).plus(&Natural::from(3)));
     assert_eq!(ratio(true, n, d), -1.75);
-    assert_eq!(ratio(true, one(), one().raised(1025)), -(2f64.powi(-1025)));
-    assert_eq!(ratio(true, Natural::from(3), one().raised(1030)), -3. * 2f64.powi(-1030));
+    // 1 度の `powi` では、2^1025 が溢れて 0 になる OS がある
+    let small = |power: i32| 2f64.powi(-1000) * 2f64.powi(power + 1000);
+    assert_eq!(ratio(true, one(), one().raised(1025)), -small(-1025));
+    assert_eq!(ratio(true, Natural::from(3), one().raised(1030)), -3. * small(-1030));
     assert_eq!(ratio(false, times(5, &ten(307)), times(18, &ten(307)).plus(&one())), 5. / 18.);
 }
 

@@ -25,7 +25,8 @@ cc=$(cygpath -m "$PWD/$out/cc.exe")
 
 check() {
     local name=${1//-/_}
-    env "CC_$name=$cc" "CXX_$name=$cc" "AR_$name=$cc" "RANLIB_$name=$cc" \
+    # この PC に無い fontconfig を、組み立てるときには探させない
+    env RUST_FONTCONFIG_DLOPEN=1 "CC_$name=$cc" "CXX_$name=$cc" "AR_$name=$cc" "RANLIB_$name=$cc" \
         cargo clippy --keep-going --workspace --all-targets --target "$1" -- -D warnings > "$out/$1.log" 2>&1
 }
 

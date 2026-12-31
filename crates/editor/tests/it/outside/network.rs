@@ -1,7 +1,7 @@
 //! ネットワークの上には、使う人が選ぶまで触らない。Windows は触るだけで、相手に認証情報を送る。
 
 use editor::is_network;
-use editor::{Bottom, HostEvent, Input};
+use editor::{HostEvent, Input};
 use serde_json::{Value, json};
 use testkit::Harness;
 
@@ -50,7 +50,8 @@ fn an_added_folder_of_the_last_run_waits_to_be_opened() {
     assert!(h.shares.iter().any(|s| s.contains("ListDir")), "{:?}", h.shares);
 }
 
-/// 今のファイルがネットワークの上にあれば、打ったものがそう見えなくても、行き先はそこになる。
+/// 今のファイルがネットワークの上にあれば、打ったものがそう見えなくても、行き先はそこになる。Windows のほかでは、`//host` はこの PC の `/host` のこと。
+#[cfg(windows)]
 #[test]
 fn folders_are_refused_wherever_they_are_typed_from() {
     for (command, name) in [("dired", SHARE), ("dired", "sub"), ("add-folder-to-workspace", "..")] {
@@ -58,7 +59,7 @@ fn folders_are_refused_wherever_they_are_typed_from() {
         h.open(&format!("{SHARE}/a.txt"), "|x");
         h.shares.clear();
         h.command(command).keys("C-a C-k").type_text(name).keys("Enter");
-        let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("{command} {name}") };
+        let editor::Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("{command} {name}") };
         assert_eq!(notice.as_deref(), Some("Network folders are not listed"), "{name}");
         assert_eq!(h.shares, [""; 0], "{name}");
     }

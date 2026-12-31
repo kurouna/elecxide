@@ -187,8 +187,9 @@ fn what_the_store_excludes_is_read_only_nearby() {
         all.retain(|name| name != ".git");
         all
     };
-    assert_eq!(listed(away.path()), ["a.txt", "sub/b.txt"]);
-    let share = crate::repository::like_a_share(away.path());
+    let near = crate::repository::without_links(away.path());
+    assert_eq!(listed(&near), ["a.txt", "sub/b.txt"]);
+    let share = crate::repository::like_a_share(&near);
     assert!(share.join("commondir").exists(), "触れば読める");
     assert_eq!(listed(&share), ["a.txt", "b.txt", "sub/b.txt"]);
     // 途中がリンクでも、その先は見に行かない

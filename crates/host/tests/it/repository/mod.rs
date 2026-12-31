@@ -52,6 +52,11 @@ pub fn like_a_share(dir: &Path) -> std::path::PathBuf {
     path.into()
 }
 
+/// リンクを含まない書き方。macOS の一時フォルダは、リンク (`/var`) の先にある。
+pub fn without_links(dir: &Path) -> std::path::PathBuf {
+    if cfg!(windows) { dir.to_owned() } else { fs::canonicalize(dir).expect("canonical") }
+}
+
 #[test]
 fn nothing_is_read_on_a_share() {
     let dir = tempfile::tempdir().expect("temp dir");

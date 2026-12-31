@@ -11,6 +11,8 @@ use host::process::control::Control;
 use host::repository::git_process;
 use tempfile::TempDir;
 
+use super::without_links;
+
 fn git(dir: &Path, args: &[&str]) {
     let done = Command::new("git").args(args).current_dir(dir).output().expect("git");
     assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
@@ -325,10 +327,10 @@ fn an_untrusted_repository_does_not_reach_elsewhere() {
 #[test]
 fn nearby_repositories_are_read() {
     let (dir, place) = (repository(), tempfile::tempdir().expect("temp dir"));
-    let (shared, tree) = (place.path().join("shared"), place.path().join("tree"));
-    let source = dir.path().to_string_lossy().into_owned();
-    git(place.path(), &["clone", "-q", "--shared", &source, "shared"]);
-    git(dir.path(), &["worktree", "add", "-q", &tree.to_string_lossy()]);
+    let (source, place) = (without_links(dir.path()), without_links(place.path()));
+    let (shared, tree) = (place.join("shared"), place.join("tree"));
+    git(&place, &["clone", "-q", "--shared", &source.to_string_lossy(), "shared"]);
+    git(&source, &["worktree", "add", "-q", &tree.to_string_lossy()]);
     for root in [shared, tree] {
         run(&root, false, Operation::Status).expect("status");
         run(&root, false, Operation::Log { count: 1 }).expect("log");

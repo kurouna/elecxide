@@ -128,12 +128,18 @@ fn what_belonged_to_an_ended_agent_is_gone() {
     assert_eq!(h.command("agent-set-option").message(), "The agent has no options to choose");
 }
 
+/// Windows のほかでは、`//server` はこの PC の `/server` のこと。
+#[cfg(windows)]
 #[test]
-fn network_folders_and_unknown_agents_are_refused() {
+fn network_folders_are_refused() {
     let mut h = trusting();
     h.open("//server/share/a.rs", "|");
     h.command(TOGGLE);
     assert_eq!((h.message(), started(&h).len()), ("Agents do not work in network folders", 0));
+}
+
+#[test]
+fn unknown_agents_are_refused() {
     let mut h = trusting();
     h.execute("agent-select", &["Codex"]).command(TOGGLE);
     assert!(started(&h)[0].1.contains("codex"));

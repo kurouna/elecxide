@@ -82,6 +82,8 @@ fn folders_are_compared_again() {
     assert_eq!(h.command("dir-diff-recompute").message(), "Not in a comparison");
 }
 
+/// Windows のほかでは、`//host` はこの PC の `/host` のこと。
+#[cfg(windows)]
 #[test]
 fn network_folders_are_refused() {
     let mut h = Harness::new("|test");

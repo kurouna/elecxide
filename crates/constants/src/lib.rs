@@ -409,8 +409,9 @@ pub mod process {
     /// 子が終わってからも出力が閉じないとき、次の出力を待つ時間と、待つ時間の合計。
     pub const PIPE_GRACE: Duration = Duration::from_millis(500);
     pub const PIPE_PATIENCE: Duration = Duration::from_secs(5);
-    /// 子が終わってから受け取る量の上限。子が書いたものは、管と読む側に入る分 (2 つの流れで 256 KB ほど) しか残っていない。
-    pub const PIPE_BYTES: usize = 512 * 1024;
+    /// 子が終わってから受け取る量の上限。子が書いたものは、管と読む側に入る分しか残っていない。
+    /// Linux の管は、子が 1 つ 1 MB まで広げられる (新しい `cat` はそうする)。2 つの流れの分に、ゆとりを足す。
+    pub const PIPE_BYTES: usize = 4 * 1024 * 1024;
     /// 流れてくる出力を編集器に渡す間隔と、1 度に渡す量の目安。
     /// 掛けた値が速さの上限になる。これより速く書く子は待たせるので、溜まり続けることが無い。
     pub const BATCH: Duration = Duration::from_millis(30);

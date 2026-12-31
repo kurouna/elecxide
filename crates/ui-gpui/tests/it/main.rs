@@ -3,6 +3,8 @@ mod follow;
 mod geometry;
 mod glyphs;
 mod keys;
+// macOS は、主スレッドでしか書体を作れない。試験はほかのスレッドで走る
+#[cfg(not(target_os = "macos"))]
 mod measure;
 mod places;
 mod rasters;
