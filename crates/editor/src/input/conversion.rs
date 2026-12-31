@@ -2,20 +2,22 @@
 //!
 //! 変換し直す文字は、確定するまで本文に残し、見せるときだけ変換中の文字で隠す。やめれば、本文は触らないまま。
 
+use std::ops::Range;
+
 use constants::input_method::{CONTEXT_CHARS, RECONVERT_CHARS};
 
 use crate::commands::{GONE, SELF_INSERT};
 use crate::editor::Editor;
 use crate::event::{Effect, Preedit};
 use crate::model::buffer::BufferId;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::model::undo::EditKind;
 
 /// 変換し直しているもの。
 #[derive(Debug)]
 pub(crate) struct Rewrite {
     buffer: BufferId,
-    pub span: Span,
+    span: Span,
     /// 元の文字。
     was: String,
     /// 変換中の文字が届いた。
@@ -57,15 +59,21 @@ impl Editor {
         }
     }
 
+    /// 変換中の文字で隠し、確定したら入れ替える所。見えているものと入れ替わるものが、食い違わないようにここで決める。
+    ///
+    /// 裏の編集やほかのコマンドで、元の文字が変わったり、カーソルが離れたりしていれば `None`。
+    pub(crate) fn rewritten(&self, rewrite: &Rewrite) -> Option<Range<usize>> {
+        let range = rewrite.span.range();
+        let is_there = self.mode.is_edit()
+            && self.view().buffer == rewrite.buffer
+            && (!rewrite.has_begun || self.view().cursor == range.start)
+            && self.buffer().text().slice(range.clone()) == rewrite.was;
+        is_there.then_some(range)
+    }
+
     /// 変換し直した文字を、元の文字と入れ替える。元の文字が、もう無ければ偽。
     pub(super) fn write_over(&mut self, rewrite: &Rewrite, s: &str) -> bool {
-        let range = rewrite.span.range();
-        let is_there = self.view().buffer == rewrite.buffer
-            && self.mode.is_edit()
-            && self.buffer().text().slice(range.clone()) == rewrite.was;
-        if !is_there {
-            return false;
-        }
+        let Some(range) = self.rewritten(rewrite) else { return false };
         let mut doc = self.doc();
         doc.break_undo();
         if s == rewrite.was {
@@ -111,7 +119,9 @@ impl Editor {
         let (view, buffer) = (self.view(), self.buffer());
         let is_now = (view.buffer, buffer.log().seq(), view.cursor) == (last.buffer, last.seq, last.cursor);
         let start = last.cursor.saturating_sub(last.text.len());
-        if !self.mode.is_edit() || !is_now || buffer.text().slice(start..last.cursor) != last.text {
+        let is_free = start >= buffer.protected_end();
+        if !self.mode.is_edit() || !is_now || !is_free || buffer.text().slice(start..last.cursor) != last.text
+        {
             return Ok(false);
         }
         self.start_rewrite(start..last.cursor, &last.text)?;
@@ -119,7 +129,7 @@ impl Editor {
         Ok(true)
     }
 
-    fn start_rewrite(&mut self, range: std::ops::Range<usize>, was: &str) -> Result<(), String> {
+    fn start_rewrite(&mut self, range: Range<usize>, was: &str) -> Result<(), String> {
         let id = self.view().buffer;
         let span = self.buffers.get_mut(id).ok_or(GONE)?.span(range);
         self.keyboard.rewrite = Some(Rewrite { buffer: id, span, was: was.to_owned(), has_begun: false });

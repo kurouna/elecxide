@@ -11,7 +11,7 @@ use crate::editor::Editor;
 use crate::event::Symbol;
 use crate::model::buffer::BufferId;
 use crate::model::listing::{More, Page, Target};
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
 use crate::window::windows::Edge;
 
 #[derive(Debug, Default)]

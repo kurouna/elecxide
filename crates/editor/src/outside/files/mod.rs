@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use crate::editor::Editor;
 use crate::event::{Effect, HostEvent, Renamed, Request};
 use crate::model::buffer::{Buffer, BufferId, SavePoint};
-use crate::model::highlight::Highlights;
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
+use crate::model::marks::highlight::Highlights;
 use crate::outside::host::Host;
 use crate::outside::paths;
 

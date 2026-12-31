@@ -1,13 +1,15 @@
 //! 切れて見えない行の全体を、カーソルのそばに折り返して見せる。次に何かを打つまで出しておく。
 
-use constants::ui::{EXPANSION_BYTES, EXPANSION_MARGIN, EXPANSION_ROWS};
+use constants::ui::{EXPANSION_BYTES, EXPANSION_FRAME, EXPANSION_MARGIN};
 use text::{grapheme_end, grapheme_start};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::TEXT;
 use crate::display::frame::Popup;
 use crate::editor::Editor;
+use crate::model::buffer::BufferId;
 use crate::outside::host::TextMeasure;
+use crate::window::layout::WindowId;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     "show-line-expansion",
@@ -20,7 +22,10 @@ pub(super) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
 #[derive(Debug)]
 pub(crate) struct Expansion {
     rows: Vec<String>,
+    window: WindowId,
     line: usize,
+    /// 見せている本文の版。裏で変わっていれば、もう出さない。
+    of: (BufferId, u64),
     /// 出したときの入力の数。変わっていれば、もう出さない。
     typed: u64,
 }
@@ -28,12 +33,14 @@ pub(crate) struct Expansion {
 fn toggle(c: &mut Context<'_>) -> CommandResult {
     let typed = c.editor.keyboard.typed;
     let line = c.editor.buffer().text().line_of(c.editor.view().cursor());
-    let is_shown = |old: &Expansion| old.line == line && old.typed + 1 == typed;
+    let window = c.editor.windows.focus();
+    let is_shown = |old: &Expansion| (old.window, old.line, old.typed + 1) == (window, line, typed);
     if c.editor.display.expansion.take().is_some_and(|old| is_shown(&old)) {
         return Ok(());
     }
     let viewport = c.editor.display.viewport;
-    let limit = ((viewport.height / viewport.line_height * EXPANSION_ROWS) as usize).max(1);
+    // カーソルの上か下の広いほうに、枠の分を空けて収まる段の数。今いる行は隠さない
+    let limit = ((((viewport.height / viewport.line_height - 1.) / 2.) - EXPANSION_FRAME) as usize).max(1);
     let digit = c.host.advance("0");
     let width = (viewport.width - digit * EXPANSION_MARGIN).max(digit);
     // どの文字の幅でも、1 段にはこれで足りる
@@ -50,7 +57,7 @@ fn toggle(c: &mut Context<'_>) -> CommandResult {
     let tab = " ".repeat(c.editor.settings().tab_width);
     let mut rows = Vec::new();
     for line in shown.split('\n') {
-        fold(&line.replace('\t', &tab), width, widest, c.host, &mut rows);
+        fold(&line.replace('\t', &tab), width, widest, limit, c.host, &mut rows);
         if rows.len() > limit {
             break;
         }
@@ -59,15 +66,17 @@ fn toggle(c: &mut Context<'_>) -> CommandResult {
         rows.truncate(limit.saturating_sub(1));
         rows.push("…".into());
     }
-    c.editor.display.expansion = Some(Expansion { rows, line, typed });
+    let of = (view.buffer, c.editor.buffer().log().seq());
+    c.editor.display.expansion = Some(Expansion { rows, window, line, of, typed });
     Ok(())
 }
 
-/// `width` に収まるように切る。
+/// `width` に収まるように切る。`limit` 段を超えたら、残りは見せないので、そこでやめる。
 fn fold(
     line: &str,
     width: f32,
     widest: usize,
+    limit: usize,
     measure: &(impl TextMeasure + ?Sized),
     rows: &mut Vec<String>,
 ) {
@@ -85,7 +94,7 @@ fn fold(
         let at = if at == 0 { grapheme_end(rest, 0) } else { at };
         rows.push(rest[..at].to_owned());
         rest = &rest[at..];
-        if rest.is_empty() {
+        if rest.is_empty() || rows.len() > limit {
             return;
         }
     }
@@ -104,7 +113,8 @@ impl Editor {
 
     pub(crate) fn expansion(&self) -> Option<Popup> {
         let shown = self.display.expansion.as_ref()?;
-        (self.mode.is_edit() && shown.typed == self.keyboard.typed).then(|| Popup {
+        let now = (self.view().buffer, self.buffer().log().seq());
+        (self.mode.is_edit() && shown.typed == self.keyboard.typed && shown.of == now).then(|| Popup {
             items: shown.rows.clone(),
             total: shown.rows.len(),
             ..Popup::default()

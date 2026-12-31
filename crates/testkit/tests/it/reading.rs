@@ -39,7 +39,7 @@ pub fn conditions(code: &str) -> impl Iterator<Item = &str> {
 pub fn branches_on_os(code: &str) -> bool {
     let is_os = |word| matches!(word, "windows" | "unix" | "target_os" | "target_family" | "target_env");
     conditions(code).any(|condition| words(condition).any(is_os))
-        || paths(code).any(|p| p.starts_with("std::os::"))
+        || paths(code).any(|p| ["std::os::", "std::env::consts"].iter().any(|os| p.starts_with(os)))
 }
 
 /// `use` で持ち込む名前を、`{ }` を開いて並べたもの。

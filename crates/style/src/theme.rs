@@ -17,9 +17,9 @@ macro_rules! built_in {
 
 /// 組み込みの配色。先頭が標準。
 const BUILT_IN: &[(&str, &str)] = built_in![
+    "classic",
     "slate-dark",
     "slate-light",
-    "classic",
     "dark",
     "light",
     "cyber",

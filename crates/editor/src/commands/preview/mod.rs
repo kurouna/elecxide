@@ -15,7 +15,7 @@ use crate::display;
 use crate::editor::Editor;
 use crate::event::{Effect, Reply, Task};
 use crate::input::dispatch::Step;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::Buffer;
 use crate::outside::files::OpenPlan;
 use crate::outside::host::Host;

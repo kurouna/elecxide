@@ -79,8 +79,7 @@ impl Query {
         if reading.kana.chars().count() + reading.pending.len() < MIN_KANA {
             return None;
         }
-        // Mozc は、`n'` も `b` と `p` の前の `m` も「ん」と読まない
-        let key = head.replace("n'", "nn").replace('\'', "").replace("mb", "nb").replace("mp", "np");
+        let key = spelled(head);
         (key.len() <= MAX_QUERY).then_some(key)
     }
 
@@ -106,6 +105,27 @@ impl Query {
         all.sort_by_key(|word| std::cmp::Reverse(word.chars().count()));
         all
     }
+}
+
+/// Mozc の読むつづりに直す。
+///
+/// Mozc は `nn` で「ん」を決めるので、`onna` は「おんあ」になる。`n'` も、`b` と `p` の前の `m` も「ん」と読まない。
+fn spelled(typed: &str) -> String {
+    let mut out = String::new();
+    let mut rest = typed;
+    while let Some(first) = rest.chars().next() {
+        let (taken, sent) = match rest.as_bytes() {
+            // 2 つ目の `n` は、次の音の頭でもある
+            [b'n', b'n', b'a' | b'i' | b'u' | b'e' | b'o' | b'y', ..] => (1, "nn"),
+            [b'n', b'n' | b'\'', ..] => (2, "nn"),
+            [b'm', b'b' | b'p', ..] => (1, "n"),
+            [b'\'', ..] => (1, ""),
+            _ => (first.len_utf8(), &rest[..first.len_utf8()]),
+        };
+        out.push_str(sent);
+        rest = &rest[taken..];
+    }
+    out
 }
 
 /// 終わりの決まらないローマ字に、続きうるかなを付ける。

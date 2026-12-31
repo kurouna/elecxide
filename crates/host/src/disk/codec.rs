@@ -14,7 +14,7 @@ const BOMS: &[(&[u8], &str)] = &[
 ];
 
 /// 書けない文字を知らせるときの、文字の数の上限。
-const MAX_REPORTED: usize = 5;
+pub(crate) const MAX_REPORTED: usize = 5;
 /// 判定に使う先頭の量。
 const DETECT_BYTES: usize = 256 * 1024;
 /// 片側のバイトの何 % が NUL なら、UTF-16 とみなすか。日本語の混じったものも見分けられる割合。

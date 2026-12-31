@@ -10,7 +10,7 @@ use crate::display::blocks::{BlockRow, Side};
 use crate::editor::{Block, Editor};
 use crate::event::{Reply, Task};
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::line_marks::{LineMark, LineMarks};
+use crate::model::marks::line_marks::{LineMark, LineMarks};
 use crate::outside::jobs::Answer;
 use crate::window::layout::WindowId;
 

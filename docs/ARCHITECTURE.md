@@ -72,9 +72,9 @@ docs/  .github/workflows/
 依存の向き。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm }
+app → ui-gpui → { host, effects }           host → { editor, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
 markdown → html → document    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin }            settings → { style, effects }
+editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
 calc → constants    { lexicon, migemo } → text
@@ -84,13 +84,15 @@ calc → constants    { lexicon, migemo } → text
 
 | フォルダ | 役割 |
 |:---|:---|
-| `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、追従する位置 (`Marker`)、一覧 (`Listing`)、色の範囲 |
-| `editor/input/` | キー、割り当て、モード、ミニバッファ、マウス、入力を振り分ける流れ |
-| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`、`lexicon.rs` (Mozc の辞書)。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
+| `editor/model/` | バッファ、`Doc`、ビュー、Undo、キルリング、一覧 (`Listing`)。`marks/` (本文を追う位置と、それに付くもの: `Marker`、色の範囲、行の印、足した段) |
+| `editor/event/` | 入るものと出るもの: 入力、頼みごと、裏の仕事、返事と、その中身 |
+| `editor/input/` | 入力を振り分ける流れ、モード、文字、マウス。`keys/` (打鍵、割り当て、前置引数、マクロ)、`prompt/` (ミニバッファと補完) |
+| `editor/commands/` | コマンドの表。`text/` (編集)、`find/` (探す)、`lists/` (一覧)、`panels/` (サイドバー)、`shell/` (外のプログラム)、`calc/` (電卓)、`diff/`、`preview/`、`agent/`、`translation/`、`plugins/`、`files/`、`japanese/` (日本語入力と Mozc の辞書)。1 分野 1 ファイル。裏で作る答えを待つことと置くことは `answer.rs` が受け持ち、シェル、AI の CLI、翻訳が使う |
 | `editor/search/` | 増分検索、置換、ラベルでの移動の計算 |
 | `editor/display/` | 段、差し込み、スクロール、`Frame` の組み立て |
 | `editor/window/` | 画面分割と、その履歴、サイドバーの置き場所 |
 | `editor/outside/` | 外の世界との受け渡し: 開く・保存、裏の仕事、覚えておくこと、`Host` |
+| `text/` のクレート | `store/` (本文の持ち方と、版の間の変わり方)、`letters/` (文字と語と文の切れ目、幅、種類)、検索、折り返し |
 | `ui-gpui/layout/` | 置き場所と動きの計算。gpui に触らず、画面なしで試験する |
 | `ui-gpui/draw/` | `Frame` を描く |
 | `ui-gpui/input/` | キー、マウス、IME を `Input` に直す |
@@ -339,7 +341,7 @@ occur・grep・バッファの一覧・ブックマーク・コマンドの一�
 - 配色は `extends` で親を継ぎ、違いだけを書く。`Theme::is_dark()` を持ち、diff の地の色や読みにくい色の置き換えは配色から導く。
 - 地の色に埋もれる文字 (明るさの比が 3 未満) は、ふつうの文字の色で出す。使う人が地の色を替えても読める。
   配色に書いていない色も同じ。書いてある色は残すので、地を戻せば戻る。
-- elecxzy の Default (空色) は `classic` と呼ぶ。`default-theme` は標準の配色に戻すコマンドにする。
+- elecxzy の Default (空色) は `classic` と呼び、elecxzy と同じく標準の配色にする。`default-theme` は標準の配色に戻すコマンドにする。
 - 色の上書きは `color-config.json` に配色ごとに持つ。配色を替えても消えない。
 - CRT は `auto / on / off`。`auto` は配色の `"crt": true` に従う。elecxzy の `true / false` も読む。
 - **フォントはバッファごと。** 代わりを順に並べた列。大きさは全体で 1 つなので、段の高さは揃ったまま。
@@ -455,7 +457,9 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   「変換」と「半角/全角」のキーは gpui が捨てるので、`platform` が別の番号に替え、打鍵の列に入れ直す (gpui はウィンドウに届く前の列で打鍵を見る)。
 - 変換し直し (`mozc-reconvert`) と確定の取り消しでは、本文を確定まで書き換えない。元の文字は画面で隠すだけなので、やめれば何も残らず、
   undo にも載らない (`input/conversion.rs`)。
-- ユーザー辞書のファイルは `host::disk::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
+- Mozc の helper はリポジトリに入れて配る (`vendor/mozc`、Windows だけ)。取ってきて組み立てれば、そのまま使える。探すのは実行ファイルの隣と、
+  `cargo` が組み立てたものならリポジトリの中だけ (`host::input_method::bundled`)。`mozcHelperPath` を書けば、そちらを使う。
+- ユーザー辞書のファイルは `host::input_method::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
   知らない項目は読んだまま書き戻し、読めないファイルには書かない。前の中身を `user_dictionary.db.bak` に残す。
 - 検索の候補 (migemo) は、**別の helper** を、設定のフォルダに置いた辞書の写しで動かして引く (`host::input_method::lookup`)。入力中の文字にも学習にも
   触らない。翻訳と同じ、頼みを聞き続ける仕事 (`Task::Candidates`) で、60 秒使わなければ、写しを消して終わる。

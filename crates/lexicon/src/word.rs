@@ -1,7 +1,7 @@
 //! 語と、その確かめ。
 
 use constants::lexicon::MAX_BYTES;
-use text::hiragana;
+use text::{hiragana, narrow};
 
 use crate::part::PARTS;
 
@@ -25,7 +25,7 @@ impl Word {
             return Err("The word is empty".into());
         }
         for (name, text) in [("word", &new.word), ("comment", &new.comment)] {
-            if text.chars().any(|c| c.is_ascii_control()) {
+            if text.chars().any(char::is_control) {
                 return Err(format!("The {name} contains a tab, a line break or a control character"));
             }
             if text.len() > MAX_BYTES {
@@ -50,11 +50,7 @@ impl Word {
 
 /// カタカナはひらがなに、全角の英数字と記号は半角にそろえる。Mozc が受けないよみは、わけを返す。
 pub fn normalize_reading(typed: &str) -> Result<String, String> {
-    let narrow = |c: char| match c {
-        '！'..='～' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
-        _ => hiragana(c),
-    };
-    let reading: String = typed.trim().chars().map(narrow).collect();
+    let reading: String = typed.trim().chars().map(|c| hiragana(narrow(c))).collect();
     let is_known = |c: char| {
         c.is_ascii_graphic()
             || matches!(c, 'ぁ'..='ゖ' | '゛' | '゜' | '・' | 'ー' | '、' | '。' | '「'..='』' | '〜')

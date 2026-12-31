@@ -3,7 +3,6 @@
 mod codec;
 mod files;
 mod folders;
-mod lexicon;
 mod local;
 mod search;
 mod store;

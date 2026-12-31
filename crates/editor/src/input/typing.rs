@@ -4,8 +4,8 @@ use crate::command::{Source, Traits, repeated};
 use crate::commands;
 use crate::editor::Editor;
 use crate::event::Handled;
-use crate::input::key::{Chord, Key, describe};
-use crate::input::keymap::{Layer, Lookup};
+use crate::input::keys::keymap::{Layer, Lookup};
+use crate::input::keys::{Chord, Key, describe};
 use crate::input::mode::Mode;
 use crate::model::undo::EditKind;
 use crate::outside::host::Host;
@@ -190,8 +190,10 @@ impl Editor {
             return self.insert_quoted(s);
         }
         if self.accepts_text() {
+            let before = self.buffer().log().seq();
             self.type_text(s, host);
-            if was_composing {
+            // 書けない本文では、確定した文字がどこにも無い
+            if was_composing && self.buffer().log().seq() != before {
                 self.note_commit(s);
             }
             return;

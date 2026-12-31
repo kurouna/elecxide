@@ -1,8 +1,8 @@
 //! いま何に打っているか。どれか 1 つにしかならないので、キーや文字の行き先が食い違わない。
 
 use crate::commands::SWEEP_LAYER;
-use crate::input::keymap::Layer;
-use crate::input::minibuffer::Minibuffer;
+use crate::input::keys::keymap::Layer;
+use crate::input::prompt::minibuffer::Minibuffer;
 use crate::search::isearch::Search;
 use crate::search::jump::Jump;
 use crate::search::replace::QueryReplace;

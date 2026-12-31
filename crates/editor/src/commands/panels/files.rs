@@ -12,7 +12,7 @@ use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE, TEXT, prompt};
 use crate::editor::Editor;
 use crate::event::{DirEntry, Reply, Task};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::model::listing::{More, Page, Target};
 use crate::outside::files::OpenPlan;

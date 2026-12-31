@@ -59,9 +59,9 @@ impl EditorView {
     }
 
     pub(crate) fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let before = self.pointed_code();
+        let before = (self.pointed_code(), self.is_on_button());
         self.pointer = (e.position.x.into(), e.position.y.into());
-        if self.pointed_code() != before {
+        if (self.pointed_code(), self.is_on_button()) != before {
             self.show_layers(window, cx);
             cx.notify();
         }
@@ -146,6 +146,12 @@ impl EditorView {
         Some((w.id, self.geometry().code_at(w, x, y)?))
     }
 
+    /// ポインタが、押せる所にあるか。
+    fn is_on_button(&self) -> bool {
+        let (x, y) = self.pointer;
+        self.geometry().hit(&self.frame, &self.metrics, x, y).is_some_and(|hit| hit.is_pressable())
+    }
+
     /// ポインタの形が変わる所。後のものほど手前。
     pub(crate) fn pointers(&self) -> Vec<(Rect, CursorStyle)> {
         let geometry = self.geometry();
@@ -157,7 +163,10 @@ impl EditorView {
             let is_row = b.axis == Axis::Row;
             (geometry.grip(b), if is_row { CursorStyle::ResizeLeftRight } else { CursorStyle::ResizeUpDown })
         });
-        text.chain(borders).collect()
+        // 押せる所は文字の並びで決まるので、並べずに、今いる所だけを見る。動いて出入りすれば、描き直す
+        let whole = Rect { x: 0., y: 0., width: geometry.width, height: geometry.height };
+        let button = self.is_on_button().then_some((whole, CursorStyle::PointingHand));
+        text.chain(borders).chain(button).collect()
     }
 
     fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {

@@ -35,6 +35,8 @@ pub struct Paths {
     pub current: PathBuf,
     /// `platform::INTERRUPT` の約束を守る、自分の実行ファイル。無ければ、`Ctrl+C` の代わりに終わらせる。
     pub program: Option<PathBuf>,
+    /// 同梱している Mozc の helper。
+    pub mozc: Option<PathBuf>,
 }
 
 /// UI にしかできないこと。
@@ -100,6 +102,7 @@ impl Session {
             home: paths.home.clone(),
             current_dir: paths.current.clone(),
             config_dir: paths.config.clone(),
+            mozc: paths.mozc.clone(),
             line_ending: LineEnding::detect(platform::LINE_ENDING).unwrap_or(LineEnding::Lf),
             ignore_path_case: platform::IGNORE_PATH_CASE,
             fonts: Vec::new(),

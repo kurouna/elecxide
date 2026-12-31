@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{
-    ERROR_INSUFFICIENT_BUFFER, FILETIME, HWND, LPARAM, LRESULT, NO_ERROR, POINT, RECT, WPARAM,
+    ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+    ERROR_UNABLE_TO_REMOVE_REPLACED, ERROR_USER_MAPPED_FILE, FILETIME, HWND, LPARAM, LRESULT, NO_ERROR,
+    POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
@@ -322,6 +324,18 @@ pub(crate) fn reveal_command(path: &Path) -> Command {
 
 fn wide(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+/// ほかのプログラムがファイルをつかんでいるせいか。消えかけのファイルには「アクセスできない」と答える。
+pub(crate) fn is_busy(error: &io::Error) -> bool {
+    const BUSY: &[u32] = &[
+        ERROR_ACCESS_DENIED,
+        ERROR_SHARING_VIOLATION,
+        ERROR_LOCK_VIOLATION,
+        ERROR_UNABLE_TO_REMOVE_REPLACED,
+        ERROR_USER_MAPPED_FILE,
+    ];
+    error.raw_os_error().is_some_and(|code| BUSY.contains(&code.cast_unsigned()))
 }
 
 pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {

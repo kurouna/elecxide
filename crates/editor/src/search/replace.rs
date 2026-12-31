@@ -5,7 +5,7 @@ use std::ops::Range;
 use text::{Match, Pattern, Text};
 
 use crate::commands::Sweep;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 
 /// 置き換える文字。正規表現では `\1` や `\&` を一致した文字に開く。
 #[derive(Clone, Debug)]
@@ -86,7 +86,7 @@ pub(crate) fn replace_all(
     pattern.matches_from(&source, range.start - start).map(edit).collect()
 }
 
-/// `line` の行の中の、空でない一致のすべて。どれも、置き換える前の行で決める。
+/// `line` の行の中の、一致のすべて。どれも、置き換える前の行で決める。
 pub(crate) fn matches_in_line(
     text: &Text,
     line: Range<usize>,
@@ -94,12 +94,11 @@ pub(crate) fn matches_in_line(
     with: &Template,
 ) -> Vec<(Match, Asked)> {
     let source = text.slice(line.clone());
-    let found = pattern.matches_in(&source).filter(|m| !m.is_empty());
     let ask = |m: Match| {
         let asked = Asked { was: source[m.clone()].to_owned(), with: with.expand(pattern, &source, m.start) };
         (line.start + m.start..line.start + m.end, asked)
     };
-    found.map(ask).collect()
+    pattern.matches_in(&source).map(ask).collect()
 }
 
 /// 1 件ずつ尋ねる置換の途中。

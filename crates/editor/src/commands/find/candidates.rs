@@ -27,9 +27,16 @@ pub(crate) struct Candidates {
     known: VecDeque<(String, Vec<Segment>)>,
     /// 続けて失敗した回数。
     failures: usize,
+    /// 最後に失敗したわけ。
+    why: String,
 }
 
 impl Candidates {
+    /// もう引かないなら、そのわけ。
+    fn trouble(&self) -> Option<&str> {
+        (self.failures >= MAX_FAILURES).then_some(&*self.why)
+    }
+
     /// 覚えている答え。
     pub(super) fn recall(&mut self, key: &str) -> Option<Vec<Segment>> {
         let at = self.known.iter().position(|(known, _)| known == key)?;
@@ -41,16 +48,21 @@ impl Candidates {
 }
 
 impl Editor {
+    /// 変換の候補を、もう引けないわけ。
+    pub(crate) fn no_candidates(&self) -> Option<&str> {
+        self.features.candidates.trouble()
+    }
+
     /// 候補を引くよう頼む。引けないなら `false`。
     pub(super) fn ask_candidates(&mut self, key: &str) -> bool {
         let settings = self.settings();
-        let Some(helper) = settings.mozc_helper.clone() else { return false };
+        let Some(helper) = settings.mozc_helper_or(self.env.mozc.as_deref()) else { return false };
         let source = (helper, settings.mozc_profile_in(&self.env.config_dir));
         if self.features.candidates.source.as_ref() != Some(&source) {
             self.forget_candidates();
         }
         let candidates = &mut self.features.candidates;
-        if candidates.failures >= MAX_FAILURES {
+        if candidates.trouble().is_some() {
             return false;
         }
         candidates.source = Some(source.clone());
@@ -94,6 +106,7 @@ impl Editor {
                 let asked = candidates.asked.take();
                 if asked.is_some() || how.is_err() {
                     candidates.failures += 1;
+                    candidates.why = how.err().unwrap_or_else(|| "it keeps stopping".into());
                 }
                 // 使われないので終わるのと、頼むのが、すれ違ったのかもしれない
                 if let Some(asked) = asked {

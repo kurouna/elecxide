@@ -27,10 +27,11 @@ pub fn faces(
     faces: &mut Vec<(Range<usize>, Face)>,
 ) {
     let before = faces.len();
+    let mut parser = Parser::new();
     for (inner, query) in &grammar.inner {
         let Some(grammar) = languages::find(inner.language) else { continue };
         each_place(query, tree, text, range.clone(), |place, holes| {
-            if let Some(tree) = parsed(grammar, text, place, holes) {
+            if let Some(tree) = parsed(&mut parser, grammar, text, place, holes) {
                 let start = range.start.max(place.start_byte);
                 faces.extend(super::faces(grammar, &tree, text, start..range.end.min(place.end_byte)));
             }
@@ -68,12 +69,12 @@ fn each_place(
 }
 
 fn parsed(
+    parser: &mut Parser,
     grammar: &Grammar,
     text: &Text,
     place: ::tree_sitter::Range,
     holes: &[::tree_sitter::Range],
 ) -> Option<Tree> {
-    let mut parser = Parser::new();
     parser.set_language(&grammar.language).ok()?;
     let (mut parts, mut rest) = (Vec::new(), place);
     for hole in holes {

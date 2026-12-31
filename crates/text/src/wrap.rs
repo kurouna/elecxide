@@ -6,7 +6,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
-use crate::width::char_width;
+use crate::letters::width::char_width;
 
 /// どこで折るか。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

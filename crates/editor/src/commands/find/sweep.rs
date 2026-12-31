@@ -9,16 +9,16 @@ use std::path::{Path, PathBuf};
 use constants::search::NEARBY;
 use text::{Pattern, Text, normalize_newlines};
 
-use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, counted};
 use crate::commands::find::grep::running;
 use crate::commands::{INTERNAL, TEXT};
 use crate::editor::Editor;
-use crate::event::{FileMatches, LoadedFile};
-use crate::input::keymap::Layer;
+use crate::event::{FileMatches, LoadedFile, OpenError};
+use crate::input::keys::keymap::Layer;
 use crate::input::mode::Mode;
 use crate::model::buffer::{BufferId, BufferKind};
 use crate::model::doc::Point;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::model::undo::EditKind;
 use crate::outside::files::{OpenPlan, OpenUse};
 use crate::search::replace::{Asked, QueryReplace, Template, matches_in_line};
@@ -101,6 +101,7 @@ pub(crate) struct Sweep {
     changed: usize,
     read_only: usize,
     missing: usize,
+    unreadable: usize,
 }
 
 fn plan(ask: &Ask<'_>, to: &str) -> Result<(Pattern, Template), String> {
@@ -133,6 +134,7 @@ fn start(c: &mut Context<'_>) -> CommandResult {
         changed: 0,
         read_only: 0,
         missing: 0,
+        unreadable: 0,
     }));
     Ok(())
 }
@@ -167,17 +169,21 @@ impl Editor {
         }
     }
 
-    /// 頼んだファイルを読み終えた。読めなければ `None`。
-    pub(crate) fn sweep_opened(&mut self, path: &Path, loaded: Option<LoadedFile>) {
+    /// 頼んだファイルを読み終えた。
+    pub(crate) fn sweep_opened(&mut self, path: &Path, loaded: Result<LoadedFile, OpenError>) {
         let Some(mut sweep) = self.features.sweep.take() else { return };
-        if loaded.is_some() {
-            let is_new = self.buffer_visiting(path).is_none();
-            let id = self.add_file(path, loaded, false);
-            self.notes.echo = None;
-            self.sweep_file(&mut sweep, id, is_new);
-        } else {
-            sweep.missing += 1;
-            sweep.files.pop_front();
+        match loaded {
+            Ok(loaded) => {
+                let is_new = self.buffer_visiting(path).is_none();
+                let id = self.add_file(path, Some(loaded), false);
+                self.notes.echo = None;
+                self.sweep_file(&mut sweep, id, is_new);
+            }
+            Err(why) => {
+                let is_gone = why == OpenError::NotFound;
+                *(if is_gone { &mut sweep.missing } else { &mut sweep.unreadable }) += 1;
+                sweep.files.pop_front();
+            }
         }
         self.sweep_on(sweep);
     }
@@ -231,7 +237,7 @@ impl Editor {
         self.display.reveal = true;
         let (at, asked) = hit;
         let name = sweep.file.as_ref().map(|(_, name)| name.as_str()).unwrap_or_default();
-        let shown = |s: &str| s.replace('\n', "\\n");
+        let shown = |s: &str| if s.is_empty() { "(nothing)".into() } else { s.replace('\n', "\\n") };
         let (was, with) = (shown(&asked.was), shown(&asked.with));
         let label = format!("Query replacing {was} with {with} in {name}: (y, n, !, Y, N, ., q) ");
         let (pattern, template) = (sweep.pattern.clone(), sweep.template.clone());
@@ -294,13 +300,14 @@ impl Editor {
 
     /// 終えて、したことを知らせる。
     pub(crate) fn finish_sweep(&mut self, sweep: &Sweep) {
-        let counted = |n: usize, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
-        let skipped: Vec<_> =
-            [(sweep.changed, "changed"), (sweep.read_only, "read-only"), (sweep.missing, "missing")]
-                .into_iter()
-                .filter(|(n, _)| *n > 0)
-                .map(|(n, why)| format!("{n} {why}"))
-                .collect();
+        let skipped = [
+            (sweep.changed, "changed"),
+            (sweep.read_only, "read-only"),
+            (sweep.unreadable, "unreadable"),
+            (sweep.missing, "missing"),
+        ];
+        let skipped = skipped.into_iter().filter(|(n, _)| *n > 0);
+        let skipped: Vec<_> = skipped.map(|(n, why)| format!("{n} {why}")).collect();
         let skipped =
             if skipped.is_empty() { String::new() } else { format!(" (skipped {})", skipped.join(", ")) };
         let is_modified = |id: &&BufferId| self.buffers.get(**id).is_some_and(|b| b.is_modified());

@@ -6,7 +6,7 @@ use std::ops::Range;
 use text::{Bias, Text, normalize_newlines};
 
 use crate::model::buffer::Buffer;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::model::undo::{EditKind, Op};
 use crate::model::view::{Shape, View};
 

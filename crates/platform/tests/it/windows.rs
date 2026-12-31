@@ -198,3 +198,41 @@ fn names_that_windows_reads_as_another_are_not_exact() {
     }
     assert!(platform::is_exact(r"C:\a\.foo".as_ref()));
 }
+
+/// ウイルス対策などが一瞬つかんだだけで、保存や片付けを失敗にしない。
+#[test]
+fn a_file_held_for_a_moment_is_tried_again() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "a").expect("write");
+    let hold = || {
+        std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::File::options().read(true), 0).open(&path)
+    };
+    let mut held = Some(hold().expect("open"));
+    let mut tries = 0;
+    let removed = platform::patiently(|| {
+        tries += 1;
+        if tries == 3 {
+            held = None;
+        }
+        std::fs::remove_file(&path)
+    });
+    assert_eq!((removed.is_ok(), tries, held.is_none()), (true, 3, true));
+
+    // 無いものは、待っても現れない
+    let mut tries = 0;
+    let missing = platform::patiently(|| {
+        tries += 1;
+        std::fs::remove_file(&path)
+    });
+    assert_eq!((missing.is_err(), tries), (true, 1));
+
+    std::fs::write(&path, "a").expect("write");
+    let _held = hold().expect("open");
+    let mut tries = 0;
+    let refused = platform::patiently(|| {
+        tries += 1;
+        std::fs::remove_file(&path)
+    });
+    assert_eq!((refused.is_err(), tries), (true, constants::files::BUSY_TRIES));
+}

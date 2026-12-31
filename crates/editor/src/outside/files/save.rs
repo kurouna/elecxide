@@ -31,6 +31,12 @@ impl Editor {
     /// 保存を始める。`path` を変えると、書けた後にそのファイルのバッファになる。
     pub(crate) fn save(&mut self, id: BufferId, path: PathBuf, how: Saves) -> Result<(), String> {
         self.check_savable(id)?;
+        let is_renamed = self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path));
+        if is_renamed && self.buffer_visiting(&path).is_some_and(|other| other != id) {
+            // 同じファイルのバッファが 2 つになると、後で保存したほうが、もう片方の編集を消す
+            let name = path.file_name().unwrap_or(path.as_os_str()).display();
+            return Err(format!("Not saved: {name} is open in another buffer"));
+        }
         // 書く前の中身を読んでも、もう使えない
         self.stop_loading(id);
         let request = self.request();

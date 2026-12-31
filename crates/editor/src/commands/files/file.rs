@@ -221,7 +221,7 @@ fn existing_or_other(ask: &Ask<'_>, typed: String) -> Result<String, String> {
     if e.buffers.named(&name).is_some() {
         return Ok(name);
     }
-    crate::input::completion::resolve(e.buffers.iter().map(|(_, b)| b.name.as_str()), &name)
+    crate::input::prompt::completion::resolve(e.buffers.iter().map(|(_, b)| b.name.as_str()), &name)
         .map(str::to_owned)
         .map_err(str::to_owned)
 }

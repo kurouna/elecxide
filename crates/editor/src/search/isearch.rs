@@ -8,7 +8,7 @@ use text::{Direction, Pattern, Text};
 
 use crate::event::Request;
 use crate::model::buffer::Buffer;
-use crate::model::marker::{Marker, Span};
+use crate::model::marks::{Marker, Span};
 
 /// 最後にしたこと。後から候補が届いたとき、動いてよいかを決める。
 #[derive(Debug)]
@@ -47,7 +47,7 @@ pub(crate) struct Search {
 
 /// かなか漢字のある、長すぎない本文か。
 pub(crate) fn is_for_migemo(text: &Text) -> bool {
-    text.len() <= MAX_TEXT && text.slice(0..text.len()).contains(is_japanese)
+    text.len() <= MAX_TEXT && text.chunks(0..text.len()).any(|chunk| chunk.contains(is_japanese))
 }
 
 impl Search {

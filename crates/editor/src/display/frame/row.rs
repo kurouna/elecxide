@@ -14,8 +14,8 @@ use crate::editor::Editor;
 use crate::event::Action;
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferKind};
-use crate::model::line_marks::LineMarks;
 use crate::model::listing::Listing;
+use crate::model::marks::line_marks::LineMarks;
 use crate::model::view::View;
 
 /// ペインに出す印。

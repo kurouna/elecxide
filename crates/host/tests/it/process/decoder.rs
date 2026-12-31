@@ -37,6 +37,15 @@ fn a_character_that_is_split_waits_for_the_rest() {
     assert_eq!(decoded([&s[..4]]).last().map(String::as_str), Some("\u{fffd}"), "続きが来なかった");
 }
 
+/// 前に読めない文字があっても、終わりの切れた文字は、続きを待つ。
+#[test]
+fn a_bad_byte_before_does_not_break_a_split_character() {
+    let s = [&b"\xff "[..], &sjis("表示")].concat();
+    let end = s.len() - 1;
+    let out = decoded([&s[..end], &s[end..]]).concat();
+    assert!(out.ends_with(" 表示"), "{out:?}");
+}
+
 proptest! {
     /// どこで切れて届いても、同じ文字になる。
     #[test]

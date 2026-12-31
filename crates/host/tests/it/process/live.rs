@@ -71,6 +71,7 @@ fn a_line_the_shell_cannot_read_is_not_sent() {
     assert_eq!(live::typed("del 日本.txt", Some("windows-1252")), Err(vec!['日', '本']));
     assert_eq!(live::typed("del 😀.txt", Some("shift_jis")), Err(vec!['😀']));
     assert_eq!(live::typed("del é.txt", None), Err(vec!['é']), "番号の分からない文字は、別の文字になる");
+    assert_eq!(live::typed("éaéüé", None), Err(vec!['é', 'ü']), "同じ文字は 1 度だけ");
     assert_eq!(live::typed("del a?.txt", None), Ok(format!("del a?.txt{end}").into_bytes()));
     assert_eq!(live::typed("日", Some("shift_jis")), Ok([b"\x93\xfa", end.as_bytes()].concat()));
 

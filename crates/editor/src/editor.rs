@@ -18,14 +18,14 @@ use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
 use crate::event::{Effect, Store};
 use crate::input::keyboard::Keyboard;
-use crate::input::keymap::Keymaps;
+use crate::input::keys::keymap::Keymaps;
 use crate::input::mode::Mode;
 use crate::input::prompt::PromptHistory;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::buffers::Buffers;
 use crate::model::doc::Doc;
 use crate::model::kill_ring::KillRing;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::model::view::View;
 use crate::outside::auto_save::AutoSave;
 use crate::outside::changes::Changes;
@@ -469,7 +469,10 @@ impl Editor {
         let caret = target.as_ref().map_or(len, |t| t.start);
         let spans = [(0..len, Face::Preedit)].into_iter().chain(target.map(|t| (t, Face::PreeditTarget)));
         let at = self.mode.prompt().map_or(self.view().cursor, |mb| mb.view.cursor);
-        let over = self.keyboard.rewrite.as_ref().map_or(0, |r| r.span.range().len());
+        let over = match &self.keyboard.rewrite {
+            Some(rewrite) => self.rewritten(rewrite).map_or(0, |range| range.len()),
+            None => 0,
+        };
         vec![Inline { at, over, text: preedit.text.clone(), spans: spans.collect(), caret: Some(caret) }]
     }
 

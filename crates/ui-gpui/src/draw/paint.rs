@@ -17,7 +17,7 @@ use gpui::{
 use style::{Color, Face, Part, Style, Theme, segments};
 
 use crate::draw::measure::{Metrics, Shaper, places};
-use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_places};
+use crate::layout::geometry::{CUT, Geometry, Piece, copy_label, cut_marks};
 
 #[derive(Clone)]
 pub(crate) struct Painter {
@@ -198,10 +198,9 @@ impl Painter {
                 let color = self.theme.style(*face).color.unwrap_or(foreground);
                 self.label(tail, x, y, color, window, cx);
             }
-            let (text, cuts) = self.geometry.row_clip(w, row, margin, &self.metrics);
-            let places = cut_places(text, &self.metrics);
-            for (_, x) in cuts.into_iter().zip(places).filter(|(is_cut, _)| *is_cut) {
-                self.label(CUT, x, y, quiet, window, cx);
+            let clip @ (text, _) = self.geometry.row_clip(w, row, margin, &self.metrics);
+            for mark in cut_marks(w, clip, &self.metrics) {
+                self.label(CUT, mark.start, y, quiet, window, cx);
             }
             window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
                 self.row(row, self.geometry.row_x(w, row), y, foreground, window, cx);

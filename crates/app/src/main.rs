@@ -37,5 +37,7 @@ fn prepared(args: impl Iterator<Item = OsString>) -> Result<(Paths, Vec<PathBuf>
     let config = config.map(|dir| current.join(dir)).or_else(platform::config_dir);
     let config = config.ok_or("The home folder is unknown: start with --config-dir <folder>")?;
     let home = home.unwrap_or_else(|| config.clone());
-    Ok((Paths { config, home, current, program: std::env::current_exe().ok() }, files))
+    let program = std::env::current_exe().ok();
+    let mozc = program.as_deref().and_then(host::input_method::bundled);
+    Ok((Paths { config, home, current, program, mozc }, files))
 }

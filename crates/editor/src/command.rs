@@ -312,9 +312,14 @@ impl Prefix {
     }
 }
 
-/// `1 line` や `2 lines` のような、数えたもの。
+/// `1 line` や `2 lines`、`2 matches` のような、数えたもの。
 pub(crate) fn counted(n: usize, what: &str) -> String {
-    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+    let end = match what {
+        _ if n == 1 => "",
+        what if what.ends_with("ch") => "es",
+        _ => "s",
+    };
+    format!("{n} {what}{end}")
 }
 
 /// 前置引数の回数だけ並べる。回数の掛かる文字列は、必ずここで作る。

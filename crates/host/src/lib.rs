@@ -21,6 +21,7 @@ pub mod worker;
 
 pub use arguments::Arguments;
 pub use clock::{now, seed};
-pub use disk::{codec, files, folders, lexicon, local, search, watcher};
+pub use disk::{codec, files, folders, local, search, watcher};
 pub use input_method::conversion::{ChooseEngine, engine_of};
+pub use input_method::lexicon;
 pub use session::{Paths, Request, Session, Wake};

@@ -1,5 +1,6 @@
 //! `Frame` のどこがウィンドウのどこにあるか。描く側とマウスの側が同じ式を使う。
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use constants::ui::{BORDER_GRIP, CURSOR_WIDTH, MIN_THUMB_HEIGHT, PADDING, TAB_TITLE_WIDTH, THUMB_INSET};
@@ -37,6 +38,13 @@ pub enum Hit {
         window: WindowId,
         grab: f32,
     },
+}
+
+impl Hit {
+    /// 押すと何かが起きる所か。見ただけで分かるように、ポインタの形を変える。
+    pub fn is_pressable(&self) -> bool {
+        matches!(self, Self::Tab(_) | Self::CloseTab(_) | Self::Press { .. })
+    }
 }
 
 /// 打った文字が入る段と、その左上。
@@ -277,10 +285,8 @@ impl Geometry {
     /// 点に、切れた印のある段の行。
     fn cut(&self, w: &WindowFrame, margin: f32, measure: &dyn TextMeasure, x: f32, y: f32) -> Option<usize> {
         let row = self.row_under(w, y).filter(|row| !row.is_inserted)?;
-        let (text, cuts) = self.row_clip(w, row, margin, measure);
-        let marks = cuts.into_iter().zip(cut_places(text, measure));
-        let is_on = |(is_cut, left): (bool, f32)| is_cut && (left..left + measure.advance(CUT)).contains(&x);
-        marks.into_iter().any(is_on).then_some(row.line)
+        let mut marks = cut_marks(w, self.row_clip(w, row, margin, measure), measure);
+        marks.any(|mark| mark.contains(&x)).then_some(row.line)
     }
 
     fn row_under<'f>(&self, w: &'f WindowFrame, y: f32) -> Option<&'f Row> {
@@ -461,7 +467,14 @@ impl Geometry {
     }
 }
 
-/// 左と右の、切れた印を出す横位置。`text` は `row_clip` の答え。
-pub fn cut_places(text: Rect, measure: &dyn TextMeasure) -> [f32; 2] {
-    [text.x - measure.advance(CUT), text.x + text.width]
+/// 切れた印を出す横の範囲。`clip` は `row_clip` の答え。
+pub fn cut_marks(
+    w: &WindowFrame,
+    (text, cuts): (Rect, [bool; 2]),
+    measure: &dyn TextMeasure,
+) -> impl Iterator<Item = Range<f32>> + use<> {
+    let own = own(measure, &w.fonts);
+    let mark = own.as_deref().unwrap_or(measure).advance(CUT);
+    let lefts = [text.x - mark, text.x + text.width];
+    cuts.into_iter().zip(lefts).filter(|(is_cut, _)| *is_cut).map(move |(_, left)| left..left + mark)
 }

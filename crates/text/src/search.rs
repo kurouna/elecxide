@@ -3,6 +3,7 @@
 //! 後ろ向きの検索では、探す所をまたぐ一致が、中で終わる一致を隠さないようにする ([`Pattern::inside`])。
 
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use constants::text::{MATCH_CONTEXT_BYTES, SCAN_WINDOW_BYTES};
 use regex::{Captures, Regex, RegexBuilder};
@@ -38,8 +39,9 @@ pub fn is_case_sensitive(query: &str, always: bool) -> bool {
 pub struct Pattern {
     regex: Regex,
     /// 式の後ろに「何か 1 文字」を足したもの。探す所の次の 1 文字まで渡せば、探す所の中で終わる一致だけが見つかり、しかも
-    /// `$` や `\b` は次の文字を見て決まる。
-    inside: Regex,
+    /// `$` や `\b` は次の文字を見て決まる。使うのは後ろ向きの検索だけなので、文字列の検索では、使うときに組み立てる。
+    inside: OnceLock<Regex>,
+    ignores_case: bool,
     /// 一致の長さの上限 (バイト)。文字列の検索だけが持ち、これがあれば流し読みできる。
     max_len: Option<usize>,
 }
@@ -60,13 +62,13 @@ impl Pattern {
         let longest = words().map(|word: &str| word.chars().count()).max().unwrap_or(0);
         let max_len = Some(longest * char::MAX_LEN_UTF8);
         let query = words().map(regex::escape).collect::<Vec<_>>().join("|");
-        let build = |pattern: &str| {
-            let mut builder = RegexBuilder::new(pattern);
-            let regex = builder.case_insensitive(ignores_case).size_limit(usize::MAX).build();
-            #[expect(clippy::expect_used, reason = "エスケープした文字列は必ず正しい式になる")]
-            regex.expect("escaped literal")
-        };
-        Self { regex: build(&query), inside: build(&followed(&query)), max_len }
+        // 探すものが無ければ、どこにも一致しない。空の式だと、どこにでも一致する
+        let query = if words().len() == 0 { NOTHING.to_owned() } else { query };
+        Self { regex: escaped(&query, ignores_case), inside: OnceLock::new(), ignores_case, max_len }
+    }
+
+    fn inside(&self) -> &Regex {
+        self.inside.get_or_init(|| escaped(&followed(self.regex.as_str()), self.ignores_case))
     }
 
     pub fn regexp(pattern: &str, always_case_sensitive: bool) -> Result<Self, PatternError> {
@@ -78,7 +80,7 @@ impl Pattern {
             let regex = build(pattern)?;
             // `(?x)` の注釈で終わる式は、改行しないと、後ろに足したものまで注釈になる
             let inside = build(&followed(pattern)).or_else(|_| build(&followed(&format!("{pattern}\n"))))?;
-            Ok(Self { regex, inside, max_len: None })
+            Ok(Self { regex, inside: inside.into(), ignores_case, max_len: None })
         };
         make().map_err(|e| PatternError(first_reason(&e)))
     }
@@ -180,7 +182,8 @@ impl Pattern {
     /// 始まりを 1 文字ずつずらして探し直すと、行末まで伸びる式で長さの 2 乗の時間が掛かる。「ここから後ろに一致があるか」は、
     /// 後ろへ行くほど無くなる一方なので、二分して探せる。
     fn last_in(&self, s: &str, from: usize, limit: usize) -> Option<Match> {
-        let (regex, extra) = if s.len() > limit { (&self.inside, s.len() - limit) } else { (&self.regex, 0) };
+        let (regex, extra) =
+            if s.len() > limit { (self.inside(), s.len() - limit) } else { (&self.regex, 0) };
         let find = |at: usize| {
             let m = regex.find_at(s, at)?;
             let end = if extra == 0 { m.end() } else { s.floor_char_boundary(m.end() - 1) };
@@ -199,6 +202,17 @@ impl Pattern {
         }
         Some(last)
     }
+}
+
+/// どこにも一致しない式。
+const NOTHING: &str = r"[^\s\S]";
+
+/// エスケープした文字列から組み立てる。
+fn escaped(pattern: &str, ignores_case: bool) -> Regex {
+    let mut builder = RegexBuilder::new(pattern);
+    let regex = builder.case_insensitive(ignores_case).size_limit(usize::MAX).build();
+    #[expect(clippy::expect_used, reason = "エスケープした文字列は必ず正しい式になる")]
+    regex.expect("escaped literal")
 }
 
 /// 後ろに、何か 1 文字が続く所。

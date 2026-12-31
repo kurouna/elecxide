@@ -165,7 +165,7 @@ impl Editor {
     pub(super) fn opened(&mut self, plan: OpenPlan, result: Result<LoadedFile, OpenError>) {
         self.notes.echo = None;
         if matches!(plan.usage, OpenUse::Sweep) {
-            return self.sweep_opened(&plan.path, result.ok());
+            return self.sweep_opened(&plan.path, result);
         }
         let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),

@@ -35,6 +35,8 @@ fn names_of_other_input_methods() {
         ("", Named::Unknown),
         // 濁点から始まるもの
         ("ﾞ", Named::Unknown),
+        ("名ﾞ", Named::Unknown),
+        ("ｻ変名詞", part("名詞サ変")),
     ] {
         assert_eq!(part_of(name), expected, "{name}");
     }
@@ -70,6 +72,7 @@ fn words_mozc_would_refuse() {
     assert!(refused(word("あ", &"亜".repeat(101), NOUN)).contains("word is too long"));
     assert!(refused(word("あ", " ", NOUN)).contains("word is empty"));
     assert!(refused(word("あ", "記\n者", NOUN)).contains("control"));
+    assert!(refused(word("あ", "亜\u{85}亜", NOUN)).contains("control"));
     assert!(refused(Word { comment: "a\u{7}".into(), ..word("あ", "亜", NOUN) }).contains("comment"));
     assert!(refused(word("あ", "亜", 45)).contains("part of speech"));
 }

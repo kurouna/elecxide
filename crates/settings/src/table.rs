@@ -194,7 +194,7 @@ pub const SECTIONS: &[Section] = &[
         setting("japaneseInputMethod", "japanese-input-method", "Japanese input method", &[],
             INPUT_METHOD, "how Japanese is typed"),
         setting("mozcHelperPath", "mozc-helper-path", "Mozc helper", &[],
-            Path(field!(mozc_helper)), "where the Mozc helper program is"),
+            Path(field!(mozc_helper)), "where the Mozc helper program is; empty for the bundled one"),
         setting("mozcProfileDir", "mozc-profile-dir", "Mozc profile folder", &[],
             Path(field!(mozc_profile)), "where Mozc keeps what it has learned"),
         setting("japaneseInputContext", "japanese-input-context", "Convert by context", &["toggle-japanese-input-context"],

@@ -20,6 +20,30 @@ fn known_items_are_read() {
     assert_eq!((s.input_method, &s.mozc_helper), (InputMethod::Mozc, &None));
 }
 
+/// elecxzy の `DEFAULT_CONFIG` と同じ。違えてあるもの (`docs/DIFFERENCES.md`) と、elecxzy に無いものは並べない。
+#[test]
+fn defaults_are_those_of_elecxzy() {
+    let same = r#"{
+        "fontSize": 14, "clipboardIntegration": true, "autoSave": true, "autoSaveInterval": 5,
+        "autoRevertClean": true, "caseSensitiveSearch": false, "migemoSearch": true, "savePlaceMode": true,
+        "maxUndoLimit": 100, "tabWidth": 4, "wrapColumn": 70, "autoFillMode": false, "lineNumberMode": false,
+        "lineWrapping": false, "fontLockMode": true, "showParenMode": true, "hlLineMode": false,
+        "electricPairMode": false, "electricIndentMode": false, "killRingMax": 60, "killRegionDwim": false,
+        "killRingDeindentMode": false, "completionPreviewMode": false, "cursorVfx": "off", "smoothCursor": false,
+        "displayDateTimeMode": false, "displayDateTimeFormat": "YYYY/MM/DD HH:mm", "showFileTabs": false,
+        "showGitBranch": true, "enablePlugins": false, "pluginTimeout": 5, "shellCommandTimeout": 60,
+        "claudeCliCommand": "claude -p", "antigravityCliCommand": "agy",
+        "codexCliCommand": "codex exec --skip-git-repo-check -", "aiCliTimeout": 300, "aiCliConfirmChars": 20000,
+        "japaneseInputMethod": "os", "japaneseInputContext": true, "mozcHelperPath": "", "mozcProfileDir": "",
+        "theme": "classic"
+    }"#;
+    let same: Value = serde_json::from_str(same).expect("json");
+    for (key, value) in same.as_object().expect("object") {
+        let standard = Setting::find(key).expect(key).standard();
+        assert_eq!(&standard, value, "{key}");
+    }
+}
+
 #[test]
 fn bad_values_keep_the_default_and_are_reported() {
     let mut s = Settings::default();
@@ -36,7 +60,7 @@ fn bad_values_keep_the_default_and_are_reported() {
 #[test]
 fn colours_are_kept_for_each_theme() {
     let mut s = Settings::default();
-    let json = r##"{"nord": {"ui": {"cursor": "#ff0000"}}, "slate-dark": {"ui": {"cursor": "#00ff00"}}}"##;
+    let json = r##"{"nord": {"ui": {"cursor": "#ff0000"}}, "classic": {"ui": {"cursor": "#00ff00"}}}"##;
     assert_eq!(s.read_colors(json), [""; 0]);
     assert_eq!(s.theme().color(Part::Cursor), Color(0x00FF_00FF));
     s.theme = "nord".into();

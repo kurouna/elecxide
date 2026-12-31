@@ -9,6 +9,8 @@ pub struct Environment {
     pub current_dir: PathBuf,
     /// 設定のフォルダ。
     pub config_dir: PathBuf,
+    /// 同梱している Mozc の helper。無い OS もある。
+    pub mozc: Option<PathBuf>,
     /// 改行の無いファイルと新しいファイルの改行。
     pub line_ending: LineEnding,
     /// ファイル名の大文字と小文字を区別しない。

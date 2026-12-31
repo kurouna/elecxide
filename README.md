@@ -64,10 +64,7 @@ cargo run --release -p app -- --config-dir <ディレクトリパス> <ファイ
 
 ## 日本語入力（IME / Mozc）
 
-デフォルトでは OS 標準の IME を使用します。Mozc を利用する場合は以下の手順で設定します。
-
-1. `M-x set-mozc-helper-path` で [`mozc_emacs_helper.exe`](https://github.com/kurouna/mozc-emacs-standalone) のパスを指定する
-2. `M-x set-japanese-input-method` で `mozc` を選択する
+デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
 
 `C-\` でオン／オフを切り替え、応答しなくなった場合は `M-x mozc-restart` で再起動できます。  
 学習データは設定ディレクトリ配下の `mozc` に保存されます（`mozcProfileDir` で変更可能）。Emacs の Mozc プロファイルとは分離されています。
@@ -131,9 +128,8 @@ OS 依存コード（`crates/platform`）を変更した場合は、Windows 上�
 bash scripts/check-other-systems.sh
 ```
 
-実環境を使った結合テストは、以下の環境変数を設定した場合にのみ実行されます。
+同梱の Mozc を使った結合テストは、学習データ保護のため一時プロファイルで実行されます（`ELECXIDE_MOZC_HELPER` で別の helper を指定可能）。elecdex を使った結合テストは、以下の環境変数を設定した場合にのみ実行されます。
 
-- `ELECXIDE_MOZC_HELPER`: `mozc_emacs_helper.exe` のパス（学習データ保護のため一時プロファイルで実行）
 - `ELECXIDE_ELECDEX`: セットアップ済みの elecdex ディレクトリパス
 
 ## ライセンス
@@ -141,7 +137,8 @@ bash scripts/check-other-systems.sh
 [MIT License](LICENSE) — Copyright (c) 2026 elecxzy project
 
 組み込みライブラリおよびテーマ配色の権利表記は [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt) にまとめています。  
-**バイナリを配布する際は、`LICENSE` と `LICENSES-THIRD-PARTY.txt` を必ず同梱してください**（GPUI などの Apache-2.0 / BSD / MPL / Unicode ライセンス要件による）。
+**バイナリを配布する際は、`LICENSE` と `LICENSES-THIRD-PARTY.txt` を必ず同梱してください**（GPUI などの Apache-2.0 / BSD / MPL / Unicode ライセンス要件による）。  
+Windows 版では、権利表記を含む `vendor/mozc` フォルダも `mozc` という名前で実行ファイルの隣に置いてください。
 
 This software is based in part on the work of the Independent JPEG Group.
 

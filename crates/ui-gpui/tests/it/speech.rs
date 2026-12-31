@@ -28,7 +28,7 @@ fn the_chosen_candidate_is_read() {
     h.command("set-theme");
     let (place, line, note) = speech(&h);
     assert!(place.starts_with("Theme"));
-    assert_eq!((line, note), (String::new(), "slate-dark".into()));
+    assert_eq!((line, note), (String::new(), "classic".into()));
     h.type_text("nor");
     assert_eq!((speech(&h).1, speech(&h).2), ("nor".into(), "nord".into()));
 }

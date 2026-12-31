@@ -8,11 +8,11 @@ use crate::command::CommandResult;
 use crate::commands::{GONE, PROTECTED, READ_ONLY};
 use crate::editor::Editor;
 use crate::event::Request;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::doc::Doc;
 use crate::model::language::Language;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::outside::files::Pane;
 
 pub(in crate::commands) const LAYER: Layer = Layer("output");

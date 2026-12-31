@@ -14,7 +14,7 @@ use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{LAYOUT, TEXT, prompt};
 use crate::editor::Editor;
 use crate::event::{FileState, Reply, Request, Task};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::outside::jobs::Answer;
 use crate::outside::paths;

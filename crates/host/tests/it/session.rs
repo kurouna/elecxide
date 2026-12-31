@@ -38,7 +38,7 @@ pub(crate) fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEn
 /// 用意の済んだフォルダで始める。
 pub(crate) fn start_in(dir: TempDir, open: &[&str], engine: ChooseEngine) -> Running {
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
     let session = Session::with_engine(&paths, open.iter().map(PathBuf::from).collect(), wake, engine);
@@ -430,9 +430,7 @@ fn mozc_without_its_helper_is_explained_when_it_is_chosen() {
 /// 変換エンジンを使っている間も、終了の確認に答えられ、すぐに終われる。
 #[test]
 fn quitting_with_the_real_helper_is_quick() {
-    let Some(helper) = std::env::var_os("ELECXIDE_MOZC_HELPER") else {
-        return eprintln!("ELECXIDE_MOZC_HELPER is not set; skipped");
-    };
+    let Some(helper) = crate::mozc_helper() else { return };
     let config = serde_json::json!({ "japaneseInputMethod": "mozc", "mozcHelperPath": helper.to_str() });
     let mut r = start(&[("a.txt", ""), ("config.json", &config.to_string())], &["a.txt"]);
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
@@ -473,7 +471,7 @@ fn writing_that_does_not_end_is_waited_for_again() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
     let (sender, woken) = channel();
     let (gate, screen) = (Arc::new(std::sync::Mutex::new(())), std::thread::current().id());
     let shut = gate.clone();
@@ -576,7 +574,7 @@ fn what_was_learned_is_there_next_time() {
     r.end();
 
     let root = r.dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
     let (sender, woken) = channel();
     r.woken = woken;
     r.session = Session::start(&paths, vec!["a.txt".into()], Arc::new(move || _ = sender.send(())));
@@ -832,7 +830,7 @@ fn an_analysis_that_falls_leaves_nobody_waiting() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("a.md"), "# One\n").expect("write");
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
+    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
     let (sender, woken) = channel();
     let falls = Arc::new(AtomicBool::new(false));
     let (is_to_fall, just_fell) = (falls.clone(), AtomicBool::new(false));

@@ -8,7 +8,7 @@ use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Sour
 use crate::commands::TEXT;
 use crate::editor::Editor;
 use crate::event::{FileList, Reply, Task};
-use crate::input::completion;
+use crate::input::prompt::completion;
 use crate::outside::files::OpenPlan;
 
 /// 届いているファイル。

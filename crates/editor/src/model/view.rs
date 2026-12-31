@@ -5,9 +5,9 @@ use text::{Bias, Patch, Text};
 use transform::Rectangle;
 
 use crate::display::Part;
-use crate::model::added::Added;
 use crate::model::buffer::{Buffer, BufferId};
-use crate::model::line_marks::LineMarks;
+use crate::model::marks::added::Added;
+use crate::model::marks::line_marks::LineMarks;
 
 /// 縦に動くときに保つ横の位置。カーソルがほかの理由で動いたら使わない。
 #[derive(Clone, Copy, Debug)]

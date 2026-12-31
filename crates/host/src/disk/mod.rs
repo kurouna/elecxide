@@ -3,7 +3,6 @@
 pub mod codec;
 pub mod files;
 pub mod folders;
-pub mod lexicon;
 pub mod local;
 pub mod search;
 pub(crate) mod store;

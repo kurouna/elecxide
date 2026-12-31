@@ -6,7 +6,7 @@ use text::display_width;
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::lists::listing::LISTS;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferKind};
 use crate::model::listing::{Page, Target};
 

@@ -14,6 +14,20 @@ use super::lookup::{Converted, Lookup};
 use super::sexp::{Framer, Sexp};
 use super::{Engine, Reply};
 
+/// Mozc のフォルダとして使ってよいか。
+///
+/// 相対パスだと、たまたま今いるフォルダに作られる。ネットワークの上のものは、触るだけで、相手に認証情報が送られる。
+pub(crate) fn check_profile(profile: &Path) -> io::Result<()> {
+    let wrong = if !profile.is_absolute() {
+        "the Mozc profile folder must be absolute"
+    } else if editor::is_network(profile) {
+        "the Mozc profile folder must be on this computer"
+    } else {
+        return Ok(());
+    };
+    Err(io::Error::new(ErrorKind::InvalidInput, wrong))
+}
+
 #[derive(Debug)]
 pub struct Mozc {
     child: Child,
@@ -28,10 +42,10 @@ pub struct Mozc {
 
 impl Mozc {
     /// `profile` は学習を置くフォルダ。helper の既定の場所は利用者の Emacs と同じなので、必ず指定する。
-    pub fn start(helper: &Path, profile: &Path) -> io::Result<Self> {
-        if !profile.is_absolute() {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "the Mozc profile folder must be absolute"));
-        }
+    ///
+    /// 起動には何秒も掛かることがある。`is_stopped` になれば、待たずにやめる。
+    pub fn start(helper: &Path, profile: &Path, is_stopped: &dyn Fn() -> bool) -> io::Result<Self> {
+        check_profile(profile)?;
         std::fs::create_dir_all(profile)?;
         let mut command = Command::new(helper);
         command.arg("--suppress_stderr").arg(format!("--profile_dir={}", profile.display()));
@@ -56,10 +70,24 @@ impl Mozc {
         let stdin = child.stdin.take();
         let mut mozc =
             Self { child, stdin, replies, session: String::new(), last_id: 0, commands: Vec::new() };
-        let greeting = mozc.receive(STARTUP_TIMEOUT)?;
+        let greeting = mozc.greeting(is_stopped)?;
         mozc.commands = greeting.get("send-command").map(Sexp::atoms).unwrap_or_default();
         mozc.create_session(STARTUP_TIMEOUT)?;
         Ok(mozc)
+    }
+
+    fn greeting(&mut self, is_stopped: &dyn Fn() -> bool) -> io::Result<Sexp> {
+        let deadline = Instant::now() + STARTUP_TIMEOUT;
+        loop {
+            match self.receive(EXIT_POLL) {
+                Err(e) if e.kind() == ErrorKind::TimedOut && Instant::now() < deadline => {
+                    if is_stopped() {
+                        return Err(ErrorKind::Interrupted.into());
+                    }
+                }
+                greeting => return greeting,
+            }
+        }
     }
 
     fn receive(&mut self, limit: Duration) -> io::Result<Sexp> {

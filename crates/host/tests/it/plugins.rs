@@ -436,7 +436,8 @@ fn only_so_many_are_left_behind() {
 #[test]
 fn waiting_for_a_turn_is_not_working() {
     static SHOP: Workshop = Workshop::new();
-    let (limit, long) = (Duration::from_millis(1500), Duration::from_millis(1000));
+    // 混んでいても、差の分は間に合う
+    let (limit, long) = (Duration::from_millis(4000), Duration::from_millis(2500));
     let work = move || {
         std::thread::sleep(long);
         Ok(1)

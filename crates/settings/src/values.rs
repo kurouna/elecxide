@@ -202,6 +202,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Mozc の helper。場所を書いていなければ、同梱しているもの。
+    pub fn mozc_helper_or(&self, bundled: Option<&Path>) -> Option<PathBuf> {
+        self.mozc_helper.clone().or_else(|| bundled.map(Path::to_owned))
+    }
+
     /// Mozc の学習とユーザー辞書を置くフォルダ。`config` は、設定のフォルダ。
     pub fn mozc_profile_in(&self, config: &Path) -> PathBuf {
         self.mozc_profile.clone().unwrap_or_else(|| config.join("mozc"))

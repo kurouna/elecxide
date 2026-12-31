@@ -80,3 +80,32 @@ fn only_one_dialog_at_a_time() {
     h.keys("C-x M-w");
     asked(&mut h);
 }
+
+/// 画面は OS のもので、こちらからは閉じられない。バッファが消えても、まだ出ている。
+#[test]
+fn closing_the_buffer_does_not_allow_another_dialog() {
+    let mut h = Harness::new("a|");
+    h.keys("C-x M-w");
+    let (request, _) = asked(&mut h);
+    h.keys("C-x k Enter C-x M-f");
+    assert_eq!(h.message(), "A file dialog is already open");
+    choose(&mut h, request, "new.txt");
+    assert_eq!((h.disk("new.txt"), h.message()), ("(none)", "Not saved: the buffer is closed"));
+    h.keys("C-x M-f");
+    asked(&mut h);
+}
+
+/// 同じファイルのバッファが 2 つになると、後で保存したほうが、もう片方の編集を消す。
+#[test]
+fn a_file_open_in_another_buffer_is_not_written_over() {
+    let mut h = Harness::new("a|");
+    h.open("other.txt", "o|");
+    h.open("test.txt", "a|");
+    h.keys("C-x M-w");
+    let (request, _) = asked(&mut h);
+    choose(&mut h, request, "other.txt");
+    let told = "Not saved: other.txt is open in another buffer";
+    assert_eq!((h.disk("other.txt"), h.message()), ("o", told));
+    h.keys("C-x C-w").keys("C-a C-k").type_text(&root().join("other.txt").to_string_lossy()).keys("Enter");
+    assert_eq!((h.disk("other.txt"), h.message()), ("o", told));
+}

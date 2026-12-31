@@ -4,12 +4,12 @@ use std::collections::VecDeque;
 
 use crate::command::{CommandSpec, Prefix};
 use crate::event::Preedit;
-use crate::input::argument::Argument;
 use crate::input::conversion::{Committed, Rewrite};
 use crate::input::dispatch::Step;
-use crate::input::key::Chord;
-use crate::input::keymap::Keymaps;
-use crate::input::macros::Macros;
+use crate::input::keys::Chord;
+use crate::input::keys::argument::Argument;
+use crate::input::keys::keymap::Keymaps;
+use crate::input::keys::macros::Macros;
 use crate::input::mouse::Grab;
 
 #[derive(Debug, Default)]

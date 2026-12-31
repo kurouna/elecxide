@@ -9,7 +9,7 @@ mod files;
 mod find;
 mod font;
 mod history;
-mod lexicon;
+mod japanese;
 mod lists;
 mod macros;
 mod minibuffer;
@@ -31,13 +31,15 @@ use self::text::{completion, indent, kill, register};
 use files::project;
 use find::{candidates, grep, occur, sweep};
 use lists::{apropos, bookmark, buffer_menu};
-use panels::{files as file_tree, git_actions, git_panel, outline, panel, settings_panel};
+use panels::{
+    files as file_tree, git as git_panel, git::actions as git_actions, outline, panel, settings_panel,
+};
 use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
 use crate::event::Request;
-use crate::input::key::{Chord, Key};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
+use crate::input::keys::{Chord, Key};
 use crate::model::buffer::BufferId;
 
 pub(crate) use self::expansion::Expansion;
@@ -81,12 +83,12 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
     &[plugins::COMMANDS],
     preview::COMMANDS,
     files::COMMANDS,
+    japanese::COMMANDS,
     shell::COMMANDS,
     translation::COMMANDS,
     &[
         expansion::COMMANDS,
         font::COMMANDS,
-        lexicon::COMMANDS,
         macros::COMMANDS,
         minibuffer::COMMANDS,
         misc::COMMANDS,
@@ -105,8 +107,8 @@ pub(crate) struct Features {
     pub(crate) diff: diff::Diff,
     /// `expand-region` で広げる前の範囲。続けて使う間だけ有効。
     expanded: Vec<Range<usize>>,
-    /// 前に出した、ファイルを選ぶ OS の画面。
-    dialog: Option<Request>,
+    /// 前に出した、ファイルを選ぶ OS の画面と、それで保存するバッファ。
+    dialog: Option<(Request, Option<BufferId>)>,
     pub(crate) git: git_panel::Git,
     settings_panel: settings_panel::SettingsPanel,
     grep: grep::Grep,
@@ -181,7 +183,7 @@ pub const LAYERS: &[Layer] = &[
     panel::LAYER,
     preview::LAYER,
     sweep::LAYER,
-    self::lexicon::LAYER,
+    self::japanese::lexicon::LAYER,
 ];
 
 /// 名前からコマンドを引く表。プラグインのコマンドも同じ表に入る。

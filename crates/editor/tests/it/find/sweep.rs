@@ -135,7 +135,7 @@ fn what_cannot_be_replaced_is_counted() {
     h.keys("r").type_text("z").keys("Enter Y");
     assert_eq!((text_of(&h, "a.txt").as_str(), text_of(&h, "d.txt").as_str()), ("new\nnew\nz 2", "z"));
     assert_eq!((text_of(&h, "b.txt").as_str(), text_of(&h, "c.txt").as_str()), ("(closed)", "(closed)"));
-    let skipped = "(skipped 1 changed, 1 read-only, 1 missing)";
+    let skipped = "(skipped 1 changed, 1 read-only, 1 unreadable)";
     assert_eq!(h.message(), format!("Replaced 2 occurrences in 2 files {skipped}; 2 files not saved yet"));
 }
 
@@ -193,6 +193,30 @@ fn the_file_keys_mean_nothing_in_an_ordinary_replacement() {
         ("aN a", false),
         "ほかのキーと同じに、終えて打つ"
     );
+}
+
+/// 空の一致も、行の頭や終わりに足す置き換えになる。
+#[test]
+fn empty_matches_add_to_the_lines() {
+    let mut h = replacing("^", "> ", &[("a.txt", "x\ny")]);
+    assert!(prompt(&h).contains("Query replacing (nothing) with >  in a.txt"), "{}", prompt(&h));
+    h.keys("y y");
+    assert_eq!(text_of(&h, "a.txt"), "> x\n> y");
+    let mut h = replacing("$", ";", &[("a.txt", "x\ny")]);
+    h.keys("n y");
+    assert_eq!(text_of(&h, "a.txt"), "x\ny;");
+    let mut h = replacing("b*", "-", &[("a.txt", "abbc")]);
+    h.keys("!");
+    assert_eq!(text_of(&h, "a.txt"), "-a-c-");
+}
+
+#[test]
+fn a_file_that_is_gone_is_not_one_that_cannot_be_read() {
+    let mut h = searched("foo", &[("a.txt", "foo"), ("b.txt", "foo")]);
+    h.unreadable.insert(root().join("a.txt"));
+    h.files.remove(&root().join("b.txt"));
+    h.keys("r").type_text("z").keys("Enter");
+    assert_eq!(h.message(), "Replaced 0 occurrences in 0 files (skipped 1 unreadable, 1 missing)");
 }
 
 proptest! {

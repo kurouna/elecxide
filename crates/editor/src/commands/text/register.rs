@@ -11,7 +11,7 @@ use crate::commands::{EDITS, INTERNAL, LAYOUT, NO_REGION, NONE, REGION, TEXT};
 use crate::model::buffer::BufferId;
 use crate::model::kill_ring::Kill;
 use crate::model::listing::{Page, Target};
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
 use crate::window::windows::{Configuration, Edge};
 
 #[derive(Clone, Debug)]

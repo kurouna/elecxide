@@ -6,14 +6,14 @@ use constants::files::UTF8;
 use style::Face;
 use text::{Pattern, Text};
 
-use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
+use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source, counted};
 use crate::commands::find::sweep::Found;
 use crate::commands::lists::listing::{LISTS, step_to_item};
 use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::BufferId;
 use crate::model::listing::{Page, Target};
 use crate::outside::files::Spot;
@@ -220,12 +220,8 @@ fn matches(files: &[FileMatches]) -> Page {
     page
 }
 
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 fn ending(summary: &SearchSummary) -> String {
-    let matches = counted(summary.matches, "match", "matches");
+    let matches = counted(summary.matches, "match");
     match &summary.end {
         SearchEnd::Failed(reason) => format!("Grep exited abnormally: {reason}"),
         SearchEnd::Killed => "Grep killed".into(),
@@ -236,14 +232,15 @@ fn ending(summary: &SearchSummary) -> String {
 }
 
 fn details(summary: &SearchSummary) -> String {
+    let things = |n: usize, what: &str, end: &str| (n > 0).then(|| counted(n, what) + end);
+    let states = |n: usize, what: &str| (n > 0).then(|| format!("{n} {what}"));
     let parts = [
-        (summary.files, "file", "files", ""),
-        (summary.binary, "binary file", "binary files", " skipped"),
-        (summary.too_large, "too large", "too large", ""),
-        (summary.links, "link", "links", " not followed"),
-        (summary.unreadable, "unreadable", "unreadable", ""),
+        things(summary.files, "file", ""),
+        things(summary.binary, "binary file", " skipped"),
+        states(summary.too_large, "too large"),
+        things(summary.links, "link", " not followed"),
+        states(summary.unreadable, "unreadable"),
     ];
-    let parts = parts.iter().filter(|(n, ..)| *n > 0);
-    let parts: Vec<_> = parts.map(|(n, one, many, end)| counted(*n, one, many) + end).collect();
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
     if parts.is_empty() { String::new() } else { format!(" ({})", parts.join(", ")) }
 }

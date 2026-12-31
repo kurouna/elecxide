@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use editor::{Action, Input, TextMeasure};
+use editor::{Action, Edits, HostEvent, Input, Request, TextMeasure};
 use proptest::prelude::*;
 use testkit::Harness;
 
@@ -64,6 +64,50 @@ fn a_huge_line_shows_only_its_head() {
     stopwatch::within(Duration::from_millis(100), || _ = h.keys("C-;"));
     let rows = shown(&h).expect("shown");
     assert!(rows.len() < 24 && rows.last().is_some_and(|row| row == "…"), "{}", rows.len());
+}
+
+/// 同じファイルを 2 つのペインで見ていても、押した所のものを見せる。
+#[test]
+fn the_same_line_of_another_pane_is_another_line() {
+    let mut h = Harness::new("|one\ntwo");
+    h.open("b.txt", "|uno\ndos");
+    h.keys("C-x 2 C-x b Enter");
+    let windows: Vec<_> = h.frame().windows.iter().map(|w| w.id).collect();
+    let mut texts = Vec::new();
+    for window in &windows {
+        let _ = h.send(Input::Press { window: Some(*window), action: Action::Expand(1) });
+        texts.push(shown(&h));
+    }
+    assert!(texts.iter().all(Option::is_some) && texts[0] != texts[1], "{texts:?}");
+}
+
+/// 裏で本文が変われば、もう古い。
+#[test]
+fn an_edit_from_outside_hides_it() {
+    let mut h = Harness::new("|one");
+    h.keys("C-;");
+    let id = h.editor.view().buffer;
+    let seq = h.editor.buffer().log().seq();
+    let edits = vec![(0..3, "two".to_owned())];
+    let _ = h.send(Input::Host(HostEvent::Edits(Edits { request: Request(0), buffer: id, seq, edits })));
+    assert_eq!((h.text().as_str(), shown(&h)), ("two", None));
+}
+
+/// タブは何文字分にもなるので、長さだけで切ると、見せない段まで作ることになる。
+#[test]
+fn many_tabs_are_not_folded_in_vain() {
+    let mut h = Harness::new(&format!("|{}", "\t".repeat(1_000_000)));
+    stopwatch::within(Duration::from_millis(20), || _ = h.keys("C-;"));
+    assert!(shown(&h).is_some_and(|rows| rows.len() < 24));
+}
+
+/// カーソルの上か下に、必ず入る高さにする。今いる行は隠さない。
+#[test]
+fn it_is_lower_than_half_of_the_window() {
+    let mut h = Harness::new(&format!("|{}", "x".repeat(20_000)));
+    h.keys("C-;");
+    let rows = shown(&h).expect("shown").len();
+    assert!((5..=11).contains(&rows), "24 段のウィンドウに {rows} 段");
 }
 
 proptest! {

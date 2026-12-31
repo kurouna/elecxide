@@ -10,7 +10,7 @@ use crate::commands::LAYOUT;
 use crate::commands::history::Sent;
 use crate::editor::Editor;
 use crate::event::{Effect, Order, Reply, Request, Task};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::undo::EditKind;
 use crate::outside::files::Pane;

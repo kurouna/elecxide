@@ -54,6 +54,17 @@ fn os_branches_live_in_platform() {
     only_in(&["platform", "testkit"], "OS ごとの分岐", branches_on_os);
 }
 
+/// `cfg` で分けなくても、OS の呼び口や道具を名指しすれば、ほかの OS では動かない。
+#[test]
+fn what_only_one_os_has_is_named_in_platform() {
+    const CRATES: &[&str] = &["windows_sys", "libc", "objc2", "winreg"];
+    const TOOLS: &[&str] =
+        &["cmd.exe", "explorer.exe", "powershell.exe", "xdg-open", "APPDATA", "USERPROFILE"];
+    let calls = |code: &str| words(code).any(|word| CRATES.contains(&word));
+    let is_found = |code: &str| calls(code) || TOOLS.iter().any(|tool| code.contains(tool));
+    only_in(&["platform", "testkit"], "1 つの OS にしか無いもの", is_found);
+}
+
 #[test]
 fn unsafe_code_lives_in_platform() {
     only_in(&["platform", "testkit"], "unsafe", |code| words(code).any(|word| word == "unsafe"));
@@ -223,9 +234,15 @@ fn crates_depend_in_one_direction() {
 #[test]
 fn only_one_folder_knows_the_parser() {
     let folder = Path::new("syntax/src/tree_sitter");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../syntax/Cargo.toml");
+    let used = dependencies(&fs::read_to_string(manifest).expect("manifest"));
+    let grammars = used.iter().filter(|name| !MAY_USE.iter().any(|(ours, _)| ours == name));
+    let grammars: Vec<_> =
+        grammars.map(|name| name.replace('-', "_")).filter(|name| name != "tree_sitter").collect();
+    assert!(grammars.iter().any(|name| name == "arborium_vim"), "{grammars:?}");
     let uses = |source: &str| {
         let code = code(source);
-        code.contains("::tree_sitter::") || words(&code).any(|word| word.starts_with("tree_sitter_"))
+        code.contains("::tree_sitter::") || words(&code).any(|word| grammars.iter().any(|g| g == word))
     };
     let (inside, outside): (Vec<_>, Vec<_>) = sources("src")
         .into_iter()

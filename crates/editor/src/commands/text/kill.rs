@@ -11,7 +11,7 @@ use crate::model::buffer::BufferId;
 use crate::model::doc::Point;
 use crate::model::kill_ring::{Kill, KillSide};
 use crate::model::listing::{Page, Target};
-use crate::model::marker::{Marker, Span};
+use crate::model::marks::{Marker, Span};
 use crate::model::undo::EditKind;
 use crate::model::view::Shape;
 use crate::window::windows::Edge;

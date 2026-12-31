@@ -241,6 +241,7 @@ fn pressing_a_cut_mark_shows_the_whole_line() {
     w.rows[1].text = "a".repeat(200);
     w.rows[1].scroll_x = 20.;
     assert_eq!(G.hit(&f, &CELLS, 85.5, 2.), press(3));
+    assert!(press(3).is_some_and(|hit| hit.is_pressable()));
     assert_eq!(G.hit(&f, &CELLS, 84., 2.), Some(Hit::Text(WindowId(7))), "印の手前は本文");
     assert_eq!([G.hit(&f, &CELLS, 6.5, 7.), G.hit(&f, &CELLS, 86.5, 7.)], [press(4), press(4)]);
 }
@@ -464,6 +465,13 @@ fn places_are_measured_in_the_fonts_of_the_buffer() {
     w.fonts = vec![WIDE_FONT.into()];
     assert_eq!((button(w), plain.0), (20., 16.), "余白の 12 は変わらず、文字だけが倍になる");
     assert_eq!((clip(w).width, plain.1.width), (81., 85.), "4 の幅の文字の間で切る");
+    let pressed: Vec<bool> = (160..176)
+        .map(|x| matches!(G.hit(&f, &h.host, x as f32 / 2., 7.), Some(Hit::Press { .. })))
+        .collect();
+    let mark = clip(&f.windows[0]);
+    let left = mark.x + mark.width;
+    let expected: Vec<bool> = (160..176).map(|x| (left..left + 4.).contains(&(x as f32 / 2.))).collect();
+    assert_eq!(pressed, expected, "印も、倍の幅で押せる");
 }
 
 /// 上に隠れている分だけ、上にはみ出す。

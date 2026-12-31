@@ -13,7 +13,7 @@ use crate::command::CommandResult;
 use crate::commands::READ_ONLY;
 use crate::editor::Editor;
 use crate::event::{Reply, Request};
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::undo::Version;
 use crate::model::view::Anchor;

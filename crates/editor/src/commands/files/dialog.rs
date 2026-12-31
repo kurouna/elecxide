@@ -27,9 +27,11 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             let name = name.map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let dir = c.editor.base_dir();
             show(c, FileDialog::Save { dir, name }, Some(id), |e, answer, _| {
-                let Some(id) = answer.owner else { return };
+                let saved = e.features.dialog.take().and_then(|(_, saved)| saved);
                 let Some(path) = chosen(e, answer) else { return };
-                if let Err(reason) = e.save(id, path, Saves::Overwriting) {
+                let id = saved.filter(|id| e.buffers.get(*id).is_some());
+                let written = id.ok_or("Not saved: the buffer is closed".into());
+                if let Err(reason) = written.and_then(|id| e.save(id, path, Saves::Overwriting)) {
                     e.echo(reason);
                 }
             })
@@ -38,16 +40,18 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 ];
 
 /// 画面を出す。2 つ重ねると、どちらに答えているのか分からなくなる。
+///
+/// 画面は OS のもので、こちらからは閉じられない。保存するバッファが消えても、答えが届くまでは出ているものとして扱う。
 fn show(
     c: &mut Context<'_>,
     choice: FileDialog,
-    owner: Option<BufferId>,
+    saved: Option<BufferId>,
     receiver: Receiver,
 ) -> CommandResult {
-    if c.editor.features.dialog.is_some_and(|request| c.editor.jobs.is_running(request)) {
+    if c.editor.features.dialog.is_some_and(|(request, _)| c.editor.jobs.is_running(request)) {
         return Err("A file dialog is already open".into());
     }
-    c.editor.features.dialog = Some(c.editor.choose(choice, owner, receiver));
+    c.editor.features.dialog = Some((c.editor.choose(choice, receiver), saved));
     Ok(())
 }
 

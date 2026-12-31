@@ -8,7 +8,7 @@ use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::listing::{More, Page, Target, Thing};
 use crate::window::windows::Edge;
 

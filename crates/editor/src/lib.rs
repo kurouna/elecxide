@@ -31,9 +31,11 @@ pub use event::{
     SearchEnd, SearchSummary, Store, Symbol, Task,
 };
 pub use extension::Edits;
-pub use input::completion::{common_prefix, filter as filter_candidates, resolve as resolve_candidate};
-pub use input::key::{Chord, Key, describe};
-pub use input::keymap::{Keymap, Keymaps, Layer, Lookup};
+pub use input::keys::keymap::{Keymap, Keymaps, Layer, Lookup};
+pub use input::keys::{Chord, Key, describe};
+pub use input::prompt::completion::{
+    common_prefix, filter as filter_candidates, resolve as resolve_candidate,
+};
 pub use model::buffer::{Buffer, BufferId, BufferKind, FileStamp, Outside, SavePoint};
 pub use model::doc::{Doc, Point};
 pub use model::kill_ring::{Kill, KillRing, KillSide};

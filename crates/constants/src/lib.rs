@@ -291,8 +291,8 @@ pub mod ui {
     /// 巨大なファイルでもつかめる大きさ。
     pub const MIN_THUMB_HEIGHT: f32 = 24.;
     pub const PADDING: f32 = 6.;
-    /// 行の全体を見せる所の、ウィンドウの高さに対する割合。
-    pub const EXPANSION_ROWS: f32 = 0.6;
+    /// 行の全体を見せる所の枠に空けておく高さ。段の数で数える。
+    pub const EXPANSION_FRAME: f32 = 1.;
     /// 行の全体を見せる所の、左右に空ける幅。数字の幅で数える。
     pub const EXPANSION_MARGIN: f32 = 6.;
     /// 数字 1 つの幅に入り得るバイト数。細い文字が並んでも足りる。
@@ -341,6 +341,9 @@ pub mod files {
     pub const QUESTION_PAUSE: Duration = Duration::from_millis(1000);
     use std::time::Duration;
 
+    /// ほかのプログラムが一瞬つかんでいるファイルを、試し直す回数と間隔。
+    pub const BUSY_TRIES: usize = 6;
+    pub const BUSY_WAIT: Duration = Duration::from_millis(20);
     /// 見張っているフォルダがこれだけ静かになったら、変わったと伝える。
     pub const WATCH_QUIET: Duration = Duration::from_millis(100);
     /// 読み直した後に、読む間の変更が無かったかを見るまでの時間。書かれ続けるファイルを読み続けないようにする。
@@ -601,6 +604,12 @@ pub mod syntax {
 pub mod input_method {
     use std::time::Duration;
 
+    /// 変換エンジンの実行ファイル。拡張子は OS ごとに付ける。
+    pub const HELPER: &str = "mozc_emacs_helper";
+    /// 同梱するフォルダ。配るときは実行ファイルの隣、リポジトリの中では `SOURCE_DIR`。
+    pub const BUNDLED_DIR: &str = "mozc";
+    pub const SOURCE_DIR: &str = "vendor/mozc";
+
     pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
     pub const KEY_TIMEOUT: Duration = Duration::from_secs(2);
     /// 終了を頼んでから待つ時間。学習の保存に使われる。
@@ -626,6 +635,8 @@ pub mod lexicon {
     pub const MAX_WORDS: usize = 1_000_000;
     /// 取り込むファイルの大きさの上限。
     pub const MAX_IMPORT_BYTES: u64 = 32 * 1024 * 1024;
+    /// 辞書のファイルの大きさの上限。語の数の上限まで登録しても、ふつうは届かない。
+    pub const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
     /// 一覧の列の幅。よみ、語、品詞、辞書の名前。
     pub const COLUMNS: [usize; 4] = [20, 24, 14, 14];
 }

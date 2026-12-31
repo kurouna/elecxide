@@ -52,8 +52,15 @@ impl Decoder {
             // 終わりが切れているだけの UTF-8
             Err(e) if e.error_len().is_none() => line.len() - e.valid_up_to(),
             Err(_) => {
-                let is_broken = |line: &[u8]| self.legacy.decode_without_bom_handling(line).1;
-                usize::from(is_broken(line) && !is_broken(&line[..line.len() - 1]))
+                // 前に読めない文字があっても、終わりが文字の途中かどうかだけを見る
+                let is_unfinished = |line: &[u8]| {
+                    let mut decoder = self.legacy.new_decoder_without_bom_handling();
+                    let room = decoder.max_utf8_buffer_length(line.len()).unwrap_or(line.len());
+                    let mut out = String::with_capacity(room);
+                    let _ = decoder.decode_to_string(line, &mut out, false);
+                    decoder.decode_to_string(b"", &mut out, true).2
+                };
+                (0..line.len()).find(|cut| !is_unfinished(&line[..line.len() - cut])).unwrap_or(line.len())
             }
         }
     }

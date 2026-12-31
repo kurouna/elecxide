@@ -161,7 +161,7 @@ fn a_new_theme_draws_diagrams_again() {
     h.editor.configure(settings.clone());
     h.keys("C-n");
     assert!(asked(&h).is_empty());
-    settings.theme = "classic".into();
+    settings.theme = "nord".into();
     h.editor.configure(settings);
     h.keys("C-n");
     assert_eq!(asked(&h).len(), 1);

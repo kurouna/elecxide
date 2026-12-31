@@ -8,11 +8,11 @@ use text::{Bias, ChangeLog, LineEnding, Patch, Text, normalize_newlines};
 
 use constants::files::UTF8;
 
-use crate::input::keymap::Layer;
-use crate::model::highlight::Highlights;
+use crate::input::keys::keymap::Layer;
 use crate::model::language::Language;
 use crate::model::listing::{Listing, Page};
-use crate::model::marker::{Marker, Markers, Span};
+use crate::model::marks::highlight::Highlights;
+use crate::model::marks::{Marker, Markers, Span};
 use crate::model::revision::{Basis, Revision};
 use crate::model::undo::{EditKind, History, Moment, Version};
 use crate::outside::paths;

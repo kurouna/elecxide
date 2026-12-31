@@ -24,6 +24,11 @@ pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {
     file_type.is_symlink() && path.is_dir()
 }
 
+/// 開いているファイルも、替えたり消したりできる。
+pub(crate) fn is_busy(_error: &io::Error) -> bool {
+    false
+}
+
 pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
     let (old, made) = (fs::metadata(target)?, fs::metadata(new)?);
     if (old.uid(), old.gid()) != (made.uid(), made.gid()) {

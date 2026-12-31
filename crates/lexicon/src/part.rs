@@ -3,6 +3,8 @@
 //! 読み替えの表は、Mozc の `data/rules/third_party_pos_map.def` から作った。権利の表記は
 //! `assets/licenses/parts/mozc.txt` にある。
 
+use text::narrow;
+
 /// Mozc の品詞。番号が `PosType` の値。
 pub const PARTS: &[&str] = &[
     "品詞なし",
@@ -256,6 +258,21 @@ pub fn part_of(name: &str) -> Named {
     }
 }
 
+/// 濁点か半濁点の付いたカナ。付かない文字なら `None`。
+fn marked(kana: char, is_half: bool) -> Option<char> {
+    let step = match kana {
+        'ウ' if !is_half => return Some('ヴ'),
+        'ハ' | 'ヒ' | 'フ' | 'ヘ' | 'ホ' if is_half => 2,
+        'カ'..='ト' | 'ハ'..='ホ'
+            if !is_half && "カキクケコサシスセソタチツテトハヒフヘホ".contains(kana) =>
+        {
+            1
+        }
+        _ => return None,
+    };
+    char::from_u32(kana as u32 + step)
+}
+
 /// 全角の英数字、半角のカナ、言語の指定 (`:ja`)、ATOK の自動登録の印 (`*`、`$`) を区別しない。
 fn plain(name: &str) -> String {
     /// 半角のカナの、U+FF66 からの並び。
@@ -263,14 +280,16 @@ fn plain(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars() {
         match c {
-            '\u{ff01}'..='\u{ff5e}' => out.extend(char::from_u32(c as u32 - 0xfee0)),
             '\u{ff66}'..='\u{ff9d}' => out.extend(KANA.chars().nth(c as usize - 0xff66)),
             // 濁点と半濁点は、前の文字と 1 つにする
             '\u{ff9e}' | '\u{ff9f}' => {
-                let marked = out.pop().and_then(|last| char::from_u32(last as u32 + c as u32 - 0xff9d));
-                out.extend(marked);
+                let last = out.pop();
+                match last.and_then(|last| marked(last, c == '\u{ff9f}')) {
+                    Some(marked) => out.push(marked),
+                    None => out.extend(last.into_iter().chain([c])),
+                }
             }
-            c => out.push(c),
+            c => out.push(narrow(c)),
         }
     }
     let name = out.split(':').next().unwrap_or_default();

@@ -4,7 +4,6 @@ mod clipboard;
 mod disk;
 mod figures;
 mod input_method;
-mod lookup;
 mod placement;
 mod plugins;
 mod preview;
@@ -14,6 +13,7 @@ mod session;
 mod tasks;
 mod translation;
 
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use host::process::control::Control;
@@ -33,6 +33,18 @@ fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
         assert!(Instant::now() < limit, "{what} が起きない");
         std::thread::yield_now();
     }
+}
+
+/// 本物の Mozc。同梱している OS では、いつも動かす。`ELECXIDE_MOZC_HELPER` で、ほかの版に替えられる。
+fn mozc_helper() -> Option<PathBuf> {
+    let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/elecxide");
+    let helper = std::env::var_os("ELECXIDE_MOZC_HELPER").map(PathBuf::from);
+    let helper = helper.or_else(|| host::input_method::bundled(&program));
+    assert!(helper.is_some() || !cfg!(windows), "同梱の Mozc が見つからない");
+    if helper.is_none() {
+        eprintln!("skipped: no Mozc here");
+    }
+    helper
 }
 
 /// 始まる前に止めた仕事に渡すもの。
@@ -58,4 +70,32 @@ fn link_file(at: &std::path::Path, to: &std::path::Path) -> bool {
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(to, at);
     can_link(&made)
+}
+
+/// 何も答えず、入力が閉じると終わるプログラム。
+fn silent_program(dir: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) {
+        let path = dir.join("silent.cmd");
+        std::fs::write(&path, "@findstr elecxide-never >nul\r\n").expect("script");
+        return path;
+    }
+    let path = dir.join("silent.sh");
+    std::fs::write(&path, "#!/bin/sh\ncat >/dev/null\n").expect("script");
+    #[cfg(unix)]
+    std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("mode");
+    path
+}
+
+/// フォルダを、ずっと前に書いたことにする。
+fn make_old(dir: &std::path::Path) {
+    let mut options = std::fs::File::options();
+    #[cfg(windows)]
+    {
+        const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        std::os::windows::fs::OpenOptionsExt::custom_flags(options.write(true), BACKUP_SEMANTICS);
+    }
+    #[cfg(unix)]
+    options.read(true);
+    let old = std::time::SystemTime::now() - constants::migemo::STALE * 2;
+    options.open(dir).expect("open").set_modified(old).expect("time");
 }

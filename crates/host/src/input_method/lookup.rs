@@ -146,7 +146,10 @@ fn answer(
     send: &impl Fn(Reply, bool),
 ) -> io::Result<()> {
     let copy = Copy::of(place)?;
-    let mut engine = Mozc::start(place.helper, &copy.0)?;
+    let mut engine = match Mozc::start(place.helper, &copy.0, &|| control.is_stopped()) {
+        Err(_) if control.is_stopped() => return Ok(()),
+        started => started?,
+    };
     if !copy.0.join(MADE).exists() {
         return Err(io::Error::other("this Mozc helper does not keep to the folder it is given"));
     }

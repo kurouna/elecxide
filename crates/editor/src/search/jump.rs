@@ -1,7 +1,7 @@
 //! 見えている位置に付けるラベル (avy)。
 
 use crate::model::buffer::BufferId;
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
 use crate::window::layout::WindowId;
 
 const LETTERS: &[u8; 26] = b"abcdefghijklmnopqrstuvwxyz";

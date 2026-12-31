@@ -8,7 +8,7 @@ use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
 use editor::{Editor, HostEvent, Input, Preedit};
 use settings::{InputMethod, Settings};
 
-use crate::input_method::{Composer, Engine, Mozc, StartEngine};
+use crate::input_method::{Composer, Engine, Mozc, Redone, StartEngine};
 use crate::session::{Paths, Wake};
 
 type AnyEngine = Box<dyn Engine + Send>;
@@ -70,9 +70,9 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
     if settings.input_method != InputMethod::Mozc {
         return Ok(None);
     }
-    let helper = settings.mozc_helper.clone().ok_or("Set mozc-helper-path to use Mozc")?;
+    let helper = settings.mozc_helper_or(paths.mozc.as_deref()).ok_or("Set mozc-helper-path to use Mozc")?;
     let profile = settings.mozc_profile_in(&paths.config);
-    Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile)?)))))
+    Ok(Some(Box::new(move || Ok(Box::new(Mozc::start(&helper, &profile, &|| false)?)))))
 }
 
 impl Conversion {
@@ -151,21 +151,15 @@ impl Conversion {
         self.rewrite(|composer| composer.undo_commit(text))
     }
 
-    fn rewrite(
-        &mut self,
-        ask: impl FnOnce(&mut Composer<AnyEngine>) -> io::Result<Result<Vec<Input>, &'static str>>,
-    ) -> Said {
-        let refused = |why: &str| Said {
-            inputs: vec![Input::Preedit(Preedit::default())],
-            message: Some(why.into()),
-            toggles_os: false,
-        };
+    fn rewrite(&mut self, ask: impl FnOnce(&mut Composer<AnyEngine>) -> io::Result<Redone>) -> Said {
         let State::Ready(composer) = &mut self.state else {
-            return refused("Mozc is not in use (set-japanese-input-method)");
+            let inputs = vec![Input::Preedit(Preedit::default())];
+            return Said { inputs, ..Said::message("Mozc is not in use (set-japanese-input-method)") };
         };
         match ask(composer) {
-            Ok(Ok(inputs)) => Said::inputs(inputs),
-            Ok(Err(why)) => refused(why),
+            Ok(Redone { inputs, refusal }) => {
+                Said { inputs, message: refusal.map(Into::into), toggles_os: false }
+            }
             Err(e) => self.fail(&e),
         }
     }

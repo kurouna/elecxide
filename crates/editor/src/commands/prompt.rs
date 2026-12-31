@@ -4,7 +4,7 @@ use constants::files::ENCODINGS;
 use text::Pattern;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, NOTHING, Picker, Source};
-use crate::input::completion::filter;
+use crate::input::prompt::completion::filter;
 use crate::outside::paths;
 
 /// はいかいいえ。

@@ -208,6 +208,8 @@ fn any_of_some_words() {
     assert_eq!(found, ["き", "記者", "KISHA", "きしゃ", "(a|b)"]);
     let last = pattern.find_backward(&text, text.len() - "(a|b)".len()).expect("match");
     assert_eq!(text.slice(last), "きしゃ");
+    let nothing = Pattern::any_of(&[] as &[&str], false);
+    assert_eq!((nothing.find_forward(&text, 0), nothing.find_backward(&text, text.len())), (None, None));
     assert!(Pattern::any_of(&["kisha"], true).find_forward(&text, 0).is_none());
     // 読む窓の境目にかかる一致
     let far = Text::from(format!("{}記者", "あ".repeat(100_000)).as_str());

@@ -73,7 +73,7 @@ pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
     let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
     let bytes = codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)?;
     let put = |new: &Path, target: &Path| {
-        if now.is_some() { platform::replace_file(new, target) } else { fs::rename(new, target) }
+        if now.is_some() { platform::replace_file(new, target) } else { platform::rename(new, target) }
     };
     let meta = replace(&target, &bytes, now.as_ref(), put).map_err(failed)?;
     Ok(SavedFile { stamp: stamp(&meta) })
@@ -151,7 +151,7 @@ pub(crate) fn replace(
         Ok(now.filter(|_| fs::read(target).is_ok_and(|now| now == bytes)).unwrap_or(written))
     })();
     if written.is_err() {
-        let _ = fs::remove_file(&temporary);
+        let _ = platform::patiently(|| fs::remove_file(&temporary));
     }
     written
 }

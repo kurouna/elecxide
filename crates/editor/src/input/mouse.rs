@@ -13,7 +13,7 @@ use crate::display::Rows;
 use crate::editor::{Editor, Place};
 use crate::event::{Action, Request};
 use crate::input::dispatch::Step;
-use crate::model::marker::Span;
+use crate::model::marks::Span;
 use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;

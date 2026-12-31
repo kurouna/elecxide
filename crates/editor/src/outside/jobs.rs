@@ -142,14 +142,9 @@ impl Editor {
     }
 
     /// OS の画面でファイルを選んでもらう。`owner` のバッファが消えたら、答えは届かない。
-    pub(crate) fn choose(
-        &mut self,
-        choice: FileDialog,
-        owner: Option<BufferId>,
-        receiver: Receiver,
-    ) -> Request {
+    pub(crate) fn choose(&mut self, choice: FileDialog, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner, source: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
         self.effects.push(Effect::Choose(request, choice));
         request
     }

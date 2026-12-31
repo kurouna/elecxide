@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use constants::APP_NAME;
+use constants::files::{BUSY_TRIES, BUSY_WAIT};
 
 #[cfg(unix)]
 mod unix;
@@ -39,6 +40,9 @@ pub use os::{
     file_picker, ime_writes_japanese, is_dir_link, is_heard_only_by, is_minimized, on_ime_change,
     request_redraw, set_composition_area, toggle_ime,
 };
+
+/// 実行ファイルの名前の終わり。
+pub const PROGRAM_SUFFIX: &str = std::env::consts::EXE_SUFFIX;
 
 /// ファイルを選ぶ画面を出し、閉じるまで待つ。選ばずに閉じたら `None`。
 pub type FilePicker = Box<dyn FnOnce() -> io::Result<Option<PathBuf>> + Send>;
@@ -125,9 +129,30 @@ pub fn reveal(path: &Path) -> io::Result<()> {
 pub fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
     // Windows の置き換えは何段かに分かれていて、同じ所で 2 つ重なると、途中のファイルを残す
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = patiently(|| {
+        let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        os::replace_file(new, target)
+    });
     // 引き継げないファイルシステムもある。中身を保存できないより、印を失うほうがよい
-    os::replace_file(new, target).or_else(|_| std::fs::rename(new, target))
+    kept.or_else(|_| rename(new, target))
+}
+
+/// 名前を付け替える。`target` があれば、置き換える。
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| std::fs::rename(from, to))
+}
+
+/// ウイルス対策や索引作りのプログラムがファイルをつかんでいる間は、少し待って試し直す。
+///
+/// 使う人には何も起きていないように見えるので、そのまま断ると、わけの分からない失敗になる。
+pub fn patiently<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    for _ in 1..BUSY_TRIES {
+        match attempt() {
+            Err(e) if os::is_busy(&e) => std::thread::sleep(BUSY_WAIT),
+            done => return done,
+        }
+    }
+    attempt()
 }
 
 /// 誰にも当てられない `N` バイト。合い言葉に使ってよい。

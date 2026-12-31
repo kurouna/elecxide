@@ -106,9 +106,7 @@ pub(crate) fn remember(path: &Path, store: Store, key: &str, value: Value) -> Op
     map.insert(key.into(), value);
     let json = format!("{:#}\n", Value::Object(map));
     let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {
-        files::replace(path, json.as_bytes(), fs::metadata(path).ok().as_ref(), |new, path| {
-            fs::rename(new, path)
-        })
+        files::replace(path, json.as_bytes(), fs::metadata(path).ok().as_ref(), platform::rename)
     });
     written.err().map(|e| format!("{name}: {e}")).or(notice)
 }

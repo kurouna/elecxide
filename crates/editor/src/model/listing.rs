@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::command::{CommandResult, Context};
 use crate::model::buffer::BufferId;
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
 use crate::outside::files::Spot;
 use style::Face;
 

@@ -7,10 +7,10 @@ use text::Pattern;
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::lists::listing::{LISTS, not_in_listing};
 use crate::commands::prompt;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::Buffer;
 use crate::model::listing::{Page, Target};
-use crate::model::marker::Marker;
+use crate::model::marks::Marker;
 
 pub(in crate::commands) const LAYER: Layer = Layer("occur");
 

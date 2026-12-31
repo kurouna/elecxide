@@ -1,4 +1,3 @@
-mod conversion;
 mod keymap;
 mod keys;
 mod macros;

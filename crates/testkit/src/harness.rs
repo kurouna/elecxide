@@ -60,6 +60,7 @@ impl Harness {
             home: root().join("home"),
             current_dir: root(),
             config_dir: root().join("config"),
+            mozc: None,
             line_ending: LineEnding::Lf,
             ignore_path_case: cfg!(windows),
             fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],

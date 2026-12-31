@@ -201,6 +201,28 @@ fn japanese_letters() {
     assert!(!"abc 、。１".chars().any(is_japanese));
 }
 
+/// Mozc は `nn` で「ん」を決めてしまうので、な行と「や」行の前では、もう 1 つ要る。
+#[test]
+fn a_double_n_is_spelled_as_mozc_reads_it() {
+    for (typed, sent) in [
+        ("onna", "onnna"),
+        ("konnichiha", "konnnichiha"),
+        ("konnnichiha", "konnnichiha"),
+        ("kinnyuu", "kinnnyuu"),
+        ("konna", "konnna"),
+        ("kon'na", "konnna"),
+        ("kan'i", "kanni"),
+        ("minna", "minnna"),
+        ("honn", "honn"),
+        ("hon", "hon"),
+        ("kanji", "kanji"),
+        ("annnai", "annnai"),
+        ("shimbun", "shinbun"),
+    ] {
+        assert_eq!(key(typed).as_deref(), Some(sent), "{typed}");
+    }
+}
+
 proptest! {
     #[test]
     fn any_letters(typed in "[a-z'-]{0,32}") {

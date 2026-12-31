@@ -3,7 +3,7 @@
 use crate::command::{CommandResult, CommandSpec, Context, Prefix, Traits};
 use crate::commands::{INTERNAL, LAYOUT, TEXT, WINDOWS};
 use crate::editor::Editor;
-use crate::input::keymap::Layer;
+use crate::input::keys::keymap::Layer;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
 use crate::model::listing::{Item, Page, Target};
 use crate::outside::files::{OpenPlan, OpenUse, Pane, Spot};

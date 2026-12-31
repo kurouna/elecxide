@@ -180,9 +180,9 @@ fn theme(h: &Harness) -> (&str, Vec<Value>) {
 fn a_theme_is_shown_while_choosing() {
     let mut h = Harness::new("|");
     h.command("set-theme");
-    assert_eq!(theme(&h), ("slate-dark", vec![]), "今の配色を選んだ所から始まる");
+    assert_eq!(theme(&h), ("classic", vec![]), "今の配色を選んだ所から始まる");
     h.keys("Down");
-    assert_eq!(theme(&h), ("slate-light", vec![]));
+    assert_eq!(theme(&h), ("slate-dark", vec![]));
     h.type_text("nor");
     assert_eq!(theme(&h), ("nord", vec![]));
     h.keys("Enter");
@@ -243,7 +243,7 @@ fn every_theme_has_its_command() {
         assert_eq!((h.message().to_owned(), theme(&h).0), (format!("Theme set to {name}"), name));
     }
     h.command("default-theme");
-    assert_eq!(theme(&h).0, "slate-dark");
+    assert_eq!(theme(&h).0, "classic");
 }
 
 #[test]

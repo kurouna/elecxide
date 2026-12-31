@@ -1,6 +1,8 @@
 //! 自前の変換エンジンで日本語を打つ。どの打鍵をエンジンに渡すかと、返事を編集器の入力に直すところ。
 
+mod bundled;
 pub(crate) mod conversion;
+pub mod lexicon;
 pub mod lookup;
 mod mozc;
 mod sexp;
@@ -10,6 +12,7 @@ use std::io;
 use constants::input_method::{CANCEL_STEPS, RECONVERT_STEPS};
 use editor::{Chord, Input, Key, Preedit};
 
+pub use bundled::bundled;
 pub use mozc::Mozc;
 
 /// 打鍵 1 つへの返事。
@@ -72,6 +75,23 @@ pub struct Routed {
     pub pass: bool,
 }
 
+/// 変換中に戻そうとした結果。
+#[derive(Debug, Default)]
+pub struct Redone {
+    /// 編集器へ渡すもの。断ったときも、その前に確定した文字がある。
+    pub inputs: Vec<Input>,
+    /// できなかったわけ。
+    pub refusal: Option<&'static str>,
+}
+
+impl Redone {
+    /// 変換中の文字は無いと伝える。
+    fn refused(mut inputs: Vec<Input>, why: &'static str) -> Self {
+        inputs.push(Input::Preedit(Preedit::default()));
+        Self { inputs, refusal: Some(why) }
+    }
+}
+
 #[derive(Debug)]
 pub struct Composer<E> {
     engine: E,
@@ -115,15 +135,15 @@ impl<E: Engine> Composer<E> {
         self.engine.send(key)
     }
 
-    /// 本文の `text` を変換し直し始める。できなければ、わけを返す。
-    pub fn reconvert(&mut self, text: &str) -> io::Result<Result<Vec<Input>, &'static str>> {
+    /// 本文の `text` を変換し直し始める。
+    pub fn reconvert(&mut self, text: &str) -> io::Result<Redone> {
         let mut inputs = self.commit()?;
         self.committed = None;
         let Some(mut reply) = self.engine.reconvert(text)? else {
-            return Ok(Err("This Mozc helper cannot convert text again"));
+            return Ok(Redone::refused(inputs, "This Mozc helper cannot convert text again"));
         };
         if reply.preedit.text.is_empty() {
-            return Ok(Err("Mozc cannot convert this text again"));
+            return Ok(Redone::refused(inputs, "Mozc cannot convert this text again"));
         }
         // 読みから変換し直すので、先頭の候補は元の表記と限らない。元の表記を選んでおく
         let steps = steps_to(&reply.preedit, text);
@@ -132,29 +152,29 @@ impl<E: Engine> Composer<E> {
         }
         (self.is_on, self.is_untouched) = (true, true);
         inputs.extend(self.inputs(reply));
-        Ok(Ok(inputs))
+        Ok(Redone { inputs, refusal: None })
     }
 
     /// 確定したばかりの `text` を、変換中に戻す。
-    pub fn undo_commit(&mut self, text: &str) -> io::Result<Result<Vec<Input>, &'static str>> {
-        const NOTHING: &str = "Mozc has nothing to take back";
+    pub fn undo_commit(&mut self, text: &str) -> io::Result<Redone> {
+        let nothing = || Redone::refused(Vec::new(), "Mozc has nothing to take back");
         if self.is_composing || self.committed.take().is_none_or(|last| last != text) {
-            return Ok(Err(NOTHING));
+            return Ok(nothing());
         }
         let Some(reply) = self.engine.undo()? else {
-            return Ok(Err("This Mozc helper cannot take back a conversion"));
+            return Ok(Redone::refused(Vec::new(), "This Mozc helper cannot take back a conversion"));
         };
         if reply.preedit.text.is_empty() {
-            return Ok(Err(NOTHING));
+            return Ok(nothing());
         }
         let is_same = reply.taken_back == Some(text.chars().count());
         let inputs = self.inputs(reply);
         if !is_same {
             self.cancel()?;
-            return Ok(Err(NOTHING));
+            return Ok(nothing());
         }
         (self.is_on, self.is_untouched) = (true, true);
-        Ok(Ok(inputs))
+        Ok(Redone { inputs, refusal: None })
     }
 
     /// 編集器が文字を受け付けるときの打鍵。
