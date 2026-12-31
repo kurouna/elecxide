@@ -226,13 +226,16 @@ impl Session {
     }
 
     /// 終える前に呼ぶ。頼んだ書き込み、動かしている子の後始末、変換エンジンの学習が終わるのを待つ。
-    pub fn shut_down(&mut self) {
+    ///
+    /// 上限までに終わらなかったものがあれば `false`。もう 1 度呼べば、続きを待つ。
+    pub fn shut_down(&mut self) -> bool {
         self.tasks.iter().for_each(|(_, control)| control.stop());
-        self.jobs.finish();
+        let is_written = self.jobs.finish();
         // 待たずに終わると、子の起こしたものが残る OS がある
         let limit = Instant::now() + EXIT_TIMEOUT;
-        self.tasks.iter().for_each(|(_, control)| control.wait(limit));
+        let is_clear = self.tasks.iter().fold(true, |all, (_, control)| control.wait(limit) && all);
         self.conversion.shut_down();
+        is_written && is_clear
     }
 
     /// 入力を 1 つ処理する。`Handled::No` なら、UI は続けて `Input::Text` を渡す。

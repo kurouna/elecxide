@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::null_mut;
 use std::rc::Rc;
+use std::time::Duration;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{
-    ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM, LRESULT, NO_ERROR, POINT, RECT, WPARAM,
+    ERROR_INSUFFICIENT_BUFFER, FILETIME, HWND, LPARAM, LRESULT, NO_ERROR, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
@@ -28,6 +29,7 @@ use windows_sys::Win32::Security::Cryptography::{BCRYPT_USE_SYSTEM_PREFERRED_RNG
 use windows_sys::Win32::Storage::FileSystem::{
     REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
 };
+use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
 use windows_sys::Win32::UI::Input::Ime::{
     CANDIDATEFORM, CFS_EXCLUDE, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
     ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmReleaseContext,
@@ -339,4 +341,14 @@ pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
     let status =
         unsafe { BCryptGenRandom(null_mut(), bytes.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
     if status == 0 { Ok(()) } else { Err(io::Error::other(format!("no random numbers ({status:#x})"))) }
+}
+
+pub(crate) fn thread_time() -> Option<Duration> {
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let [mut begun, mut ended, mut kernel, mut user] = [zero; 4];
+    // SAFETY: 自分のスレッドを指す決まった値と、呼び出しの間生きている 4 つの置き場所。
+    let done = unsafe { GetThreadTimes(GetCurrentThread(), &mut begun, &mut ended, &mut kernel, &mut user) };
+    // 100 ナノ秒が 1
+    let all = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)) * 100;
+    (done != 0).then(|| Duration::from_nanos(all(kernel) + all(user)))
 }

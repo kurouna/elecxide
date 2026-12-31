@@ -284,6 +284,7 @@ pub fn patience() -> Patience {
         per_gigabyte: Duration::ZERO,
         call: LIMIT,
         poll: Duration::from_millis(1),
+        first: LIMIT,
         idle: LIMIT,
         flush: Duration::ZERO,
     }
@@ -343,6 +344,11 @@ impl Run {
 
     pub fn cancel(&self, id: u64) {
         self.control.tell(Tell::Translation(Order::Cancel(id)));
+    }
+
+    /// `limit` までに届いた知らせ。
+    pub fn next_within(&self, limit: Duration) -> Option<Reply> {
+        self.replies.recv_timeout(limit).ok().map(|(reply, _)| reply)
     }
 
     /// 次に起きたこと。仕事が終わっていれば `None`。

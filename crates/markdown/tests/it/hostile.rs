@@ -1,6 +1,8 @@
 //! 編集の途中や、わざと崩した文書でも、短い時間で、溢れずに読める。
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+use stopwatch::time;
 
 use super::read;
 
@@ -8,9 +10,7 @@ use super::read;
 const ENOUGH: Duration = Duration::from_secs(20);
 
 fn is_read_quickly(name: &str, source: String) {
-    let begun = Instant::now();
-    let _ = read(&source);
-    let took = begun.elapsed();
+    let (_, took) = time(|| read(&source));
     println!("{name}: {took:?}");
     assert!(took < ENOUGH, "{name}: {took:?}");
 }

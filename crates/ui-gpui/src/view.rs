@@ -192,7 +192,8 @@ impl EditorView {
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Quit => {
                     self.keep_place(window, cx);
-                    self.session.shut_down();
+                    // 待ち切れなくても、使う人をこれ以上は待たせない
+                    let _ = self.session.shut_down();
                     cx.quit();
                 }
             }

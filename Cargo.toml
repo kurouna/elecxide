@@ -29,6 +29,7 @@ plamo = { path = "crates/plamo" }
 platform = { path = "crates/platform" }
 plugin = { path = "crates/plugin" }
 settings = { path = "crates/settings" }
+stopwatch = { path = "crates/stopwatch" }
 style = { path = "crates/style" }
 syntax = { path = "crates/syntax" }
 testkit = { path = "crates/testkit" }

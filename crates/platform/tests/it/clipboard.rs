@@ -19,7 +19,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
-const SLOW: Duration = Duration::from_millis(400);
+/// 混んでいても、待たされたのかどうかが分かる長さ。
+const SLOW: Duration = Duration::from_millis(1500);
 
 #[test]
 fn in_a_station_of_its_own() {

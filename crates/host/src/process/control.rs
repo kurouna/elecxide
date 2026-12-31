@@ -57,11 +57,11 @@ impl Control {
         Some(Permit(self))
     }
 
-    /// 動かしている子の後始末が済むのを、`limit` まで待つ。
-    pub fn wait(&self, limit: Instant) {
+    /// 動かしている子の後始末が済むのを、`limit` まで待つ。間に合わなければ `false`。
+    pub fn wait(&self, limit: Instant) -> bool {
         let left = limit.saturating_duration_since(Instant::now());
-        // 間に合わなければ、諦めて先へ進む
-        _ = self.cleared.wait_timeout_while(self.lock(), left, |line| line.children > 0);
+        let waited = self.cleared.wait_timeout_while(self.lock(), left, |line| line.children > 0);
+        waited.unwrap_or_else(PoisonError::into_inner).0.children == 0
     }
 
     pub fn is_stopped(&self) -> bool {

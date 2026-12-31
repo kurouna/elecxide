@@ -1,9 +1,11 @@
 //! macOS と Linux で同じもの。
 
+use std::ffi::{c_int, c_long};
 use std::fs::{self, FileType};
 use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, chown};
 use std::path::Path;
+use std::time::Duration;
 
 use raw_window_handle::HasWindowHandle;
 
@@ -55,4 +57,25 @@ pub fn color_title_bar(_window: &impl HasWindowHandle, _background: [u8; 3], _te
 
 pub(crate) fn fill_random(bytes: &mut [u8]) -> io::Result<()> {
     fs::File::open("/dev/urandom")?.read_exact(bytes)
+}
+
+/// `clock_gettime` が書く形。
+#[repr(C)]
+struct Timespec {
+    seconds: c_long,
+    nanos: c_long,
+}
+
+unsafe extern "C" {
+    fn clock_gettime(clock: c_int, to: *mut Timespec) -> c_int;
+}
+
+pub(crate) fn thread_time() -> Option<Duration> {
+    // CLOCK_THREAD_CPUTIME_ID
+    let clock = if cfg!(target_os = "macos") { 16 } else { 3 };
+    let mut now = Timespec { seconds: 0, nanos: 0 };
+    // SAFETY: `now` は OS の書く形で、呼び出しの間生きている。
+    let is_told = unsafe { clock_gettime(clock, &raw mut now) } == 0;
+    let whole = Duration::from_secs(u64::try_from(now.seconds).ok()?);
+    is_told.then_some(whole + Duration::from_nanos(u64::try_from(now.nanos).ok()?))
 }

@@ -184,6 +184,16 @@ fn loading_does_not_go_on_forever() {
     }
 }
 
+/// 頼みが遅れて届いても、待っている。エンジンの答えを待つ時間とは、別のもの。
+#[test]
+fn the_first_order_may_come_late() {
+    let run = Run::with(&[], Patience { call: SHORT, ..patience() });
+    std::thread::sleep(SHORT * 3);
+    assert!(run.next_within(Duration::ZERO).is_none(), "頼まれる前に終わった");
+    run.control.stop();
+    run.end();
+}
+
 #[test]
 fn canceling_while_it_starts_stops_the_engine() {
     let mut run = Run::new(&[Start::Loads]);

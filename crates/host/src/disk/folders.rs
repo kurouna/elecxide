@@ -100,7 +100,9 @@ fn list(root: &Path, control: &Control) -> io::Result<Listing> {
                 continue;
             };
             if kind.is_dir() {
-                if !SKIPPED_DIRS.contains(&name.as_str()) {
+                if SKIPPED_DIRS.contains(&name.as_str()) {
+                    files.closed.insert(path);
+                } else {
                     waiting.push((entry.path(), path + "/"));
                 }
             } else if kind.is_file() {

@@ -21,7 +21,7 @@ fn draw(source: &str, control: &Control) -> Result<Picture, Fault> {
         size: 14.,
     };
     let program = Path::new(env!("CARGO_BIN_EXE_gpuixzy"));
-    Apart { program: Some(program), control }.draw("mermaid", source, &ink)
+    Apart { program: Some(program), control, limit: DIAGRAM_TIMEOUT }.draw("mermaid", source, &ink)
 }
 
 /// 線の多い図。描く道具では、何十秒も終わらない。

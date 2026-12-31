@@ -1,10 +1,11 @@
 //! 編集の途中や、わざと崩した文書でも、短い時間で、溢れずに読める。
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use constants::preview::{MAX_BYTES, MAX_DEPTH};
 use document::{Content, Rich, typeset};
 use proptest::prelude::*;
+use stopwatch::time;
 
 use super::{depth, each_rich, read, shape};
 
@@ -12,9 +13,7 @@ use super::{depth, each_rich, read, shape};
 const ENOUGH: Duration = Duration::from_secs(30);
 
 fn is_read_quickly(name: &str, source: String) {
-    let begun = Instant::now();
-    drop(html::parse(source));
-    let took = begun.elapsed();
+    let ((), took) = time(|| drop(html::parse(source)));
     println!("{took:>10.1?} {name}");
     assert!(took < ENOUGH, "{name}: {took:?}");
 }
@@ -353,10 +352,12 @@ proptest! {
         const SIZE: usize = 128 * 1024;
         let unit = parts.concat();
         let source = unit.repeat(SIZE / unit.len());
-        let begun = Instant::now();
-        let document = read(&source);
-        let _ = typeset(&document);
-        prop_assert!(begun.elapsed() < ENOUGH, "{}: {:?}", unit, begun.elapsed());
+        let (document, took) = time(|| {
+            let document = read(&source);
+            let _ = typeset(&document);
+            document
+        });
+        prop_assert!(took < ENOUGH, "{}: {:?}", unit, took);
         prop_assert!(depth(&document.blocks) <= MAX_DEPTH + 2, "{}: {}", unit, depth(&document.blocks));
     }
 }

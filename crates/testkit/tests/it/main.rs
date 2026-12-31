@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 
 use reading::{branches_on_os, code, conditions, dependencies, touches_the_outside, words};
 
-fn sources() -> Vec<(PathBuf, String)> {
+/// 各クレートの `folder` にあるソース。
+fn sources(folder: &str) -> Vec<(PathBuf, String)> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
             let path = entry.path();
@@ -23,7 +24,7 @@ fn sources() -> Vec<(PathBuf, String)> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut paths = Vec::new();
     for entry in fs::read_dir(&crates).expect("crates").flatten() {
-        walk(&entry.path().join("src"), &mut paths);
+        walk(&entry.path().join(folder), &mut paths);
     }
     assert!(paths.len() > 30, "ソースが見つからない");
     paths
@@ -39,7 +40,7 @@ fn sources() -> Vec<(PathBuf, String)> {
 
 /// `is_found` に当てはまるのは、`allowed` のクレートだけ。
 fn only_in(allowed: &[&str], what: &str, is_found: impl Fn(&str) -> bool) {
-    let bad: Vec<_> = sources()
+    let bad: Vec<_> = sources("src")
         .into_iter()
         .filter(|(path, _)| !allowed.iter().any(|a| path.starts_with(a)))
         .filter(|(_, source)| is_found(&code(source)))
@@ -61,7 +62,7 @@ fn unsafe_code_lives_in_platform() {
 /// 作業ツリーに書いてある先を、触ってよいか確かめずに見ない。
 #[test]
 fn what_a_repository_names_is_read_through_one_door() {
-    let all = sources();
+    let all = sources("src");
     let (path, source) =
         all.iter().find(|(path, _)| path.ends_with("host/src/repository/mod.rs")).expect("repository");
     for direct in ["fs::", ".exists()", ".is_dir()", "canonicalize"] {
@@ -104,7 +105,7 @@ const LINES_MAX: usize = 1000;
 #[test]
 fn no_file_grows_huge() {
     let lines = |s: &str| s.lines().count();
-    let huge = sources().into_iter().filter(|(_, s)| lines(s) > LINES_MAX);
+    let huge = sources("src").into_iter().filter(|(_, s)| lines(s) > LINES_MAX);
     let huge: Vec<_> = huge.map(|(path, s)| (path, lines(&s))).collect();
     assert!(huge.is_empty(), "{LINES_MAX} 行を超えている: {huge:?}");
 }
@@ -115,7 +116,7 @@ const FILES_MAX: usize = 15;
 #[test]
 fn no_folder_grows_crowded() {
     let mut folders = std::collections::BTreeMap::new();
-    for (path, _) in sources() {
+    for (path, _) in sources("src") {
         *folders.entry(path.parent().expect("folder").to_owned()).or_insert(0) += 1;
     }
     let crowded: Vec<_> = folders.into_iter().filter(|(_, n)| *n > FILES_MAX).collect();
@@ -146,6 +147,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("effects", &["constants", "style"]),
     ("syntax", &["constants", "style", "text"]),
     ("platform", &[]),
+    ("stopwatch", &["platform"]),
     ("git", &["constants"]),
     (
         "editor",
@@ -209,4 +211,19 @@ fn crates_depend_in_one_direction() {
         found += 1;
     }
     assert_eq!(found, MAY_USE.len());
+}
+
+/// 計算の量を壁の時計で測ると、ほかの試験で混んでいるだけで落ちる。`stopwatch` で測る。
+///
+/// 待つことを試すクレートは、壁の時計でよい。
+#[test]
+fn computing_is_not_measured_by_the_clock_on_the_wall() {
+    const WAITING: &[&str] = &["app", "host", "platform", "stopwatch", "testkit", "ui-gpui"];
+    let bad: Vec<_> = sources("tests")
+        .into_iter()
+        .filter(|(path, _)| !WAITING.iter().any(|name| path.starts_with(name)))
+        .filter(|(_, source)| words(&code(source)).any(|word| word == "Instant" || word == "SystemTime"))
+        .map(|(path, _)| path)
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
 }

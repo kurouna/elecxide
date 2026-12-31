@@ -1,7 +1,8 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use diff::symbols;
 use proptest::prelude::*;
+use stopwatch::within;
 
 use crate::{change, check, least, size};
 
@@ -43,10 +44,9 @@ pub(crate) fn random(n: usize, kinds: u32, seed: u32) -> Vec<u32> {
 /// 何もかも違っても、長さの 2 乗の時間は掛からない。
 #[test]
 fn different_inputs_finish() {
-    let started = Instant::now();
     let (a, b) = (random(60_000, 20, 1), random(60_000, 20, 2));
-    assert!(check(&a, &b, &symbols(&a, &b)));
-    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+    let found = within(Duration::from_secs(20), || symbols(&a, &b));
+    assert!(check(&a, &b, &found));
 }
 
 /// 探すのを打ち切るほど違うものも、正しく書き換えられ、最少から大きくは離れない。

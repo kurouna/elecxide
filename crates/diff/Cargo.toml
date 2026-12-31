@@ -11,6 +11,7 @@ doctest = false
 
 [dev-dependencies]
 proptest.workspace = true
+stopwatch.workspace = true
 
 [lints]
 workspace = true

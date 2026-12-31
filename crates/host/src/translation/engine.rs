@@ -122,7 +122,7 @@ impl<'a> Desk<'a> {
     /// 次の頼み。`None` なら、もう用は無い。
     pub fn next_job(&mut self) -> Option<(u64, Job)> {
         self.current = None;
-        let limit = if self.own.is_some() { self.patience.idle } else { self.patience.call };
+        let limit = if self.own.is_some() { self.patience.idle } else { self.patience.first };
         let due = Instant::now() + limit;
         while self.next.is_none() || self.is_stopped {
             // 残しておくエンジンが無ければ、待っている意味も無い

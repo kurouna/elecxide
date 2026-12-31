@@ -7,6 +7,7 @@ use std::path::Path;
 use ::agent::Connection;
 use compare::Comparison;
 use constants::APP_NAME;
+use constants::preview::DIAGRAM_TIMEOUT;
 use document::Tools;
 use editor::{FileList, Reply, Revision, Task};
 
@@ -86,7 +87,10 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::Translator => translation::run(control, send),
         Task::Typeset { manuscript, ink, dir, drawings } => {
             let source = Source { manuscript, ink, drawings };
-            let tools = Tools { draw: &Apart { program, control }, fetch: &Folder(dir.as_deref()) };
+            let tools = Tools {
+                draw: &Apart { program, control, limit: DIAGRAM_TIMEOUT },
+                fetch: &Folder(dir.as_deref()),
+            };
             preview::show(&source, &tools, control, send);
         }
         Task::ListFiles { dir } => {

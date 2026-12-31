@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -51,6 +52,14 @@ impl Running {
         while !done(&self.session) {
             self.woken.recv_timeout(crate::LIMIT).unwrap_or_else(|_| panic!("{what} が起きない"));
             self.session.poll(&mut self.host);
+        }
+    }
+
+    /// 終える。混んでいて 1 度では待ち切れなくても、終わるまで待つ。
+    pub fn end(&mut self) {
+        let limit = Instant::now() + crate::LIMIT;
+        while !self.session.shut_down() {
+            assert!(Instant::now() < limit, "終わらない");
         }
     }
 
@@ -128,9 +137,9 @@ fn a_changed_setting_is_written_back() {
     let path = r.dir.path().join("config.json");
     let expected =
         "{\n  \"mine\": 1,\n  \"tabWidth\": 2,\n  \"showParenMode\": true,\n  \"lineNumberMode\": true\n}\n";
-    let deadline = std::time::Instant::now() + crate::LIMIT;
+    let deadline = Instant::now() + crate::LIMIT;
     while fs::read_to_string(&path).expect("read") != expected {
-        assert!(std::time::Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
+        assert!(Instant::now() < deadline, "{:?}", fs::read_to_string(&path));
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -392,7 +401,7 @@ fn quitting_with_the_real_helper_is_quick() {
     assert!(!r.text().is_empty(), "{:?}", r.session.editor().message());
     r.keys("C-x C-c n");
     assert_eq!(r.session.take_requests(), [Request::Quit]);
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     r.session.shut_down();
     assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
 }
@@ -406,7 +415,7 @@ fn shutting_down_waits_for_the_children_to_end() {
     let line = if cfg!(windows) { "ping -n 300 127.0.0.1" } else { "sleep 300" };
     line.chars().for_each(|c| _ = r.session.handle(Input::Text(c.into()), &mut r.host));
     r.keys("Enter");
-    r.session.shut_down();
+    r.end();
     r.session.poll(&mut r.host);
     assert!(r.text().contains("Process finished"), "{}", r.text());
 }
@@ -446,7 +455,7 @@ fn what_was_learned_is_there_next_time() {
     r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
     r.keys("C-n C-f C-x r m C-x C-c");
     assert!(r.session.take_requests().contains(&Request::Quit));
-    r.session.shut_down();
+    r.end();
 
     let root = r.dir.path().to_owned();
     let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
@@ -611,7 +620,7 @@ fn the_place_of_the_window_is_kept() {
     let area = editor::Rect { x: 10., y: 20., width: 640., height: 480. };
     let placement = Placement { screen: Some("s".into()), area, is_maximized: true };
     r.session.remember_placement(placement.clone());
-    r.session.shut_down();
+    r.end();
     let again = start_in(r.dir, &[], Box::new(host::engine_of));
     assert_eq!(again.session.placement(), Some(&placement));
     let state = fs::read_to_string(again.dir.path().join("state.json")).expect("read");
@@ -707,24 +716,29 @@ fn an_analysis_that_falls_leaves_nobody_waiting() {
     let root = dir.path().to_owned();
     let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None };
     let (sender, woken) = channel();
-    let falls = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let is_to_fall = falls.clone();
+    let falls = Arc::new(AtomicBool::new(false));
+    let (is_to_fall, just_fell) = (falls.clone(), AtomicBool::new(false));
     // 色を知らせた所で落ちる
     let wake = Arc::new(move || {
         let _ = sender.send(());
         let is_analyst = std::thread::current().name() == Some("analyst");
-        assert!(!is_analyst || !is_to_fall.swap(false, std::sync::atomic::Ordering::SeqCst), "on purpose");
+        // 落ちたことの知らせだけは通す。1 度だけ落とすと、前の見出しの知らせで使い切ることがある
+        if is_analyst && !just_fell.swap(false, SeqCst) && is_to_fall.load(SeqCst) {
+            just_fell.store(true, SeqCst);
+            panic!("on purpose");
+        }
     });
     let session = Session::with_engine(&paths, vec!["a.md".into()], wake, Box::new(host::engine_of));
     let mut r = Running { session, host: FakeHost::default(), woken, dir };
     r.until("読み込み", |s| s.editor().buffer().name == "a.md");
     r.keys("C-c o s C-x o");
     r.until("見出し", |s| panel_rows(s).contains(&"One".to_owned()));
-    falls.store(true, std::sync::atomic::Ordering::SeqCst);
+    falls.store(true, SeqCst);
     r.keys("x");
     r.until("見出しは無いという答え", |s| {
         panel_rows(s).iter().any(|row| row.starts_with("No outline"))
     });
+    falls.store(false, SeqCst);
     r.keys("Backspace");
     r.until("次の見出し", |s| panel_rows(s).contains(&"One".to_owned()));
 }

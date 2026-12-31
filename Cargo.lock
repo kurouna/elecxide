@@ -636,6 +636,7 @@ dependencies = [
  "constants",
  "proptest",
  "serde_json",
+ "stopwatch",
 ]
 
 [[package]]
@@ -774,6 +775,7 @@ dependencies = [
  "constants",
  "diff",
  "proptest",
+ "stopwatch",
  "text",
 ]
 
@@ -1202,6 +1204,7 @@ name = "diff"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "stopwatch",
 ]
 
 [[package]]
@@ -1284,6 +1287,7 @@ version = "0.1.0"
 dependencies = [
  "constants",
  "proptest",
+ "stopwatch",
  "style",
  "text",
 ]
@@ -2504,6 +2508,7 @@ dependencies = [
  "document",
  "memchr",
  "proptest",
+ "stopwatch",
  "style",
  "text",
 ]
@@ -3179,6 +3184,7 @@ dependencies = [
  "proptest",
  "pulldown-cmark",
  "regex",
+ "stopwatch",
  "style",
  "text",
 ]
@@ -5160,6 +5166,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
+name = "stopwatch"
+version = "0.1.0"
+dependencies = [
+ "platform",
+]
+
+[[package]]
 name = "streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5393,6 +5406,7 @@ dependencies = [
  "memchr",
  "proptest",
  "regex",
+ "stopwatch",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -5638,6 +5652,7 @@ dependencies = [
  "constants",
  "proptest",
  "serde_json",
+ "stopwatch",
  "text",
 ]
 

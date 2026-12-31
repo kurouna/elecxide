@@ -2,10 +2,12 @@
 //! 例は `fixtures/indent.json` に入力と答えの組で持つ (elecxzy のテストから取り出したもの)。
 
 use std::ops::Range;
+use std::time::Duration;
 
 use constants::editing::INDENT_LOOK_BACK_MAX_BYTES;
 use proptest::prelude::*;
 use serde_json::Value;
+use stopwatch::time;
 use text::Text;
 use transform::{Dialect, deindent, newline_indent, reindent, shift};
 
@@ -259,10 +261,8 @@ fn a_long_line_of_openings_takes_time_in_proportion() {
             for end in ["", "]", ")", "{}{}"] {
                 let line =
                     start.repeat(200_000 / start.len()) + &end.repeat(if end.len() > 1 { 25_000 } else { 1 });
-                let begun = std::time::Instant::now();
-                reindent(&Text::from(line), 0..1, dialect, TAB);
-                let took = begun.elapsed();
-                assert!(took < std::time::Duration::from_secs(5), "{start} {end}: {took:?}");
+                let (_, took) = time(|| reindent(&Text::from(line), 0..1, dialect, TAB));
+                assert!(took < Duration::from_secs(5), "{start} {end}: {took:?}");
             }
         }
     }

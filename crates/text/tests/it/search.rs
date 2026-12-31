@@ -1,9 +1,8 @@
 //! elecxzy: src/utils/searchUtils.test.ts, searchUtils.findMatch.test.ts, searchUtils.fold.test.ts, searchRegexp.test.ts
 
-use std::time::Instant;
-
 use constants::text::SCAN_WINDOW_BYTES;
 use proptest::prelude::*;
+use stopwatch::time;
 use text::{Pattern, Text, is_case_sensitive};
 
 fn lit(q: &str) -> Pattern {
@@ -81,13 +80,11 @@ fn backward_regexps_take_linear_time() {
     // 最後の 1 つは、一致が探す所の終わりをまたぐ
     for (pattern, ends) in [("a.*", ""), ("a.*b", ""), (r"\w+$", "a\n"), ("a.*b|c", "cb")] {
         let pattern = Pattern::regexp(pattern, true).unwrap();
-        let time = |len: usize| {
+        let taken = |len: usize| {
             let t = Text::from("a".repeat(len) + ends);
-            let start = Instant::now();
-            let _ = pattern.find_backward(&t, len);
-            start.elapsed().as_secs_f64()
+            time(|| pattern.find_backward(&t, len)).1.as_secs_f64()
         };
-        let (small, large) = (time(4_000), time(64_000));
+        let (small, large) = (taken(4_000), taken(64_000));
         assert!(large < small.max(0.001) * 100., "{pattern:?}: {small} s -> {large} s");
     }
     let t = Text::from("a".repeat(100_000));

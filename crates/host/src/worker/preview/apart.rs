@@ -4,8 +4,9 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::Command;
 use std::thread;
+use std::time::Duration;
 
-use constants::preview::{DIAGRAM_STACK, DIAGRAM_TIMEOUT, MAX_PICTURE_BYTES};
+use constants::preview::{DIAGRAM_STACK, MAX_PICTURE_BYTES};
 use document::{Draw, Fault, Ink, Picture};
 use serde_json::{Value, json};
 use style::Color;
@@ -30,6 +31,8 @@ pub struct Apart<'a> {
     /// 自分の実行ファイル。
     pub program: Option<&'a Path>,
     pub control: &'a Control,
+    /// これより長く掛かる図は諦める。
+    pub limit: Duration,
 }
 
 impl Draw for Apart<'_> {
@@ -48,7 +51,7 @@ impl Draw for Apart<'_> {
         for name in CACHE_VARIABLES {
             command.env_remove(name);
         }
-        let limits = Limits { time: Some(DIAGRAM_TIMEOUT), bytes: MAX_PICTURE_BYTES, ends_when_full: true };
+        let limits = Limits { time: Some(self.limit), bytes: MAX_PICTURE_BYTES, ends_when_full: true };
         let gathered = gather(command, Some(encode(source, ink)), true, &limits, self.control)
             .map_err(|e| failed(&e.to_string()))?;
         let reason = String::from_utf8_lossy(&gathered.output).into_owned();

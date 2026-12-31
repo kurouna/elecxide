@@ -1,11 +1,12 @@
 //! 絵の中の参照の深さ。描く側は再帰でたどるので、終わらないものと深いものは、開く前に断る。
 
 use std::fmt::Write;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use constants::preview::{MAX_DRAWING_ELEMENTS, MAX_DRAWING_LEVELS};
 use document::Picture;
 use proptest::prelude::*;
+use stopwatch::within;
 
 const SHAPE: &str = "<path d='M0 0h8v8'/>";
 
@@ -257,8 +258,8 @@ fn a_drawing_that_multiplies_is_refused() {
 /// 大きなファイルの中身がどう書かれていても、大きさに比例した時間で済む。
 #[test]
 fn large_drawings_are_counted_in_linear_time() {
-    let start = Instant::now();
     let n = 25_000;
+    let is_read = |body: &str| within(Duration::from_secs(5), || is_read(body));
     let numbered = |f: &dyn Fn(usize) -> String| (0..n).map(f).collect::<String>();
     is_read(&numbered(&|i| format!("<g id='a{i}'><use href='#a{}'/></g>", i + 1)));
     is_read(&format!(
@@ -274,7 +275,6 @@ fn large_drawings_are_counted_in_linear_time() {
     is_read(&format!("<style>{}</style>", "/*'(".repeat(n * 10)));
     let nested = numbered(&|i| if i < 200 { format!("<g fill='url(#a{i})'>") } else { "<path/>".into() });
     is_read(&(nested + &"</g>".repeat(200)));
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
 }
 
 proptest! {

@@ -31,6 +31,8 @@ pub struct Patience {
     /// すぐ答えるはずの問いを待つ時間と、読み込めたかを尋ねる間隔。
     pub call: Duration,
     pub poll: Duration,
+    /// 最初の頼みが届くのを待つ時間。
+    pub first: Duration,
     /// 使わないエンジンを、残しておく時間。
     pub idle: Duration,
     /// 訳文をまとめて送る間隔。
@@ -45,6 +47,7 @@ impl Default for Patience {
             per_gigabyte: limits::PER_GIGABYTE,
             call: limits::CALL_TIMEOUT,
             poll: limits::POLL,
+            first: limits::FIRST_ORDER,
             idle: limits::IDLE,
             flush: limits::FLUSH,
         }

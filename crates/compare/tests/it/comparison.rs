@@ -1,8 +1,9 @@
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use compare::{Comparison, Kind, Options, Side};
 use proptest::prelude::*;
+use stopwatch::within;
 use text::Text;
 
 fn compared(old: &str, new: &str) -> Comparison {
@@ -50,9 +51,8 @@ fn many_differences_are_found_quickly() {
             .collect()
     };
     let (old, new) = (text(usize::MAX), text(3));
-    let started = Instant::now();
-    assert_eq!(compared(&old, &new).hunks.len(), 13_333);
-    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    let found = within(Duration::from_secs(5), || compared(&old, &new));
+    assert_eq!(found.hunks.len(), 13_333);
 }
 
 #[test]

@@ -72,9 +72,13 @@ fn it_runs_in_the_folder_and_reads_the_input() {
 fn it_is_ended_when_the_time_runs_out_or_the_user_stops() {
     let dir = temp();
     let started = Instant::now();
-    let slow = RunRequest { seconds: 3, ..request(dir.path(), &endless()) };
-    let ran = run(&slow);
-    assert_eq!((ran.output.trim_end(), ran.end), ("begun", End::TimedOut), "そこまでの出力は残る");
+    // 混んでいると、始まる前に時間が過ぎる。始まるまで延ばす
+    let begun = [3, 12, 48].into_iter().any(|seconds| {
+        let ran = run(&RunRequest { seconds, ..request(dir.path(), &endless()) });
+        assert_eq!(ran.end, End::TimedOut);
+        ran.output.trim_end() == "begun"
+    });
+    assert!(begun, "そこまでの出力は残る");
 
     let control = Control::default();
     let ran = thread::scope(|scope| {

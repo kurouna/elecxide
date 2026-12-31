@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 #[cfg(unix)]
 mod unix;
@@ -65,6 +66,11 @@ pub fn config_dir() -> Option<PathBuf> {
 #[cfg(not(target_os = "macos"))]
 fn folder_named(variable: &str) -> Option<PathBuf> {
     std::env::var_os(variable).map(PathBuf::from).filter(|dir| dir.is_absolute())
+}
+
+/// 今のスレッドが、これまでに CPU を使った時間。待っていた間は増えない。
+pub fn thread_time() -> Option<Duration> {
+    os::thread_time()
 }
 
 /// ウィンドウを出せないときに、使う人に知らせる。読み終えるまで戻らないことがある。

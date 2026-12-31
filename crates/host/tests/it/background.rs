@@ -12,9 +12,10 @@ use host::timers::Timers;
 fn timers_ring_in_order_and_cancelled_ones_stay_silent() {
     let (sender, rung) = channel();
     let timers = Timers::start(move |request| sender.send(request).is_ok());
-    timers.set(Request(1), Duration::from_millis(60));
+    // 混んでいて頼む間が空いても、順が変わらない長さ
+    timers.set(Request(1), Duration::from_millis(600));
     timers.set(Request(2), Duration::from_millis(5));
-    timers.set(Request(3), Duration::from_millis(30));
+    timers.set(Request(3), Duration::from_millis(300));
     timers.cancel(Request(3));
     let next = || rung.recv_timeout(crate::LIMIT).expect("ring");
     assert_eq!([next(), next()], [Request(2), Request(1)]);

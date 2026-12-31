@@ -634,6 +634,8 @@ pub mod translate {
     /// 使えるようになったかを尋ねる間隔と、すぐ答えるはずの問いを待つ時間。
     pub const POLL: Duration = Duration::from_millis(250);
     pub const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+    /// 仕事を始めてから、最初の頼みが届くのを待つ時間。
+    pub const FIRST_ORDER: Duration = Duration::from_secs(5);
     /// 最後の翻訳からこれだけ使わなければ、エンジンを止める。動いている間は、モデルの大きさだけメモリを使う。
     pub const IDLE: Duration = Duration::from_secs(300);
     /// 届いた訳文を、まとめて画面へ送る間隔。

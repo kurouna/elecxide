@@ -1,8 +1,9 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use constants::preview::MAX_DEPTH;
 use document::{Align, Block, Content, Document, Form, Item, LineKind, Rich, Sheet, TableRow, typeset};
 use proptest::prelude::*;
+use stopwatch::within;
 use style::Face;
 
 fn p(text: &str) -> Block {
@@ -115,7 +116,7 @@ fn cells_are_put_on_one_line() {
 /// 仕事の量は、書かれたものの長さに比例する。行と飾りの数を掛けると、裏の仕事が何分も終わらない。
 #[test]
 fn long_code_and_wide_tables_are_set_in_time() {
-    let start = Instant::now();
+    let set = |blocks| within(Duration::from_secs(10), || set(blocks));
     let count = 100_000;
     let spans: Vec<_> = (0..count).map(|n| (n * 2..n * 2 + 1, Face::Keyword)).collect();
     let text = "a\n".repeat(count);
@@ -130,7 +131,6 @@ fn long_code_and_wide_tables_are_set_in_time() {
     let sheet = set(vec![Block::new(0, Content::Table { columns: vec![Align::Left; 20_000], rows })]);
     assert_eq!(sheet.form.looks.len(), 20_001);
     assert!(sheet.text.len() < 100_000);
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
 }
 
 /// 何行にも掛かる飾りは、行ごとに分かれ、重なる順は変わらない。

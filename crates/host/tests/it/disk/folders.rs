@@ -120,3 +120,13 @@ fn what_is_inside_an_unreadable_folder_is_not_known() {
     let expected: Vec<_> = unknown.into_iter().chain([("x.txt", Likeness::Same)]).collect();
     found.iter().flatten().for_each(|found| assert_eq!(marks(found), expected));
 }
+
+/// git のワークツリーでは `.git` がファイルになる。比べないフォルダとは、名前が同じだけで、片方にしか無いのではない。
+#[test]
+fn a_file_named_like_a_skipped_folder_is_not_known() {
+    let (a, b) = (tree(&[(".git", b"gitdir: x")]), tree(&[(".git/config", b"a")]));
+    let expected = [(".git", Likeness::Unknown)];
+    assert_eq!(marks(&compare(a.path(), b.path())), expected);
+    assert_eq!(marks(&compare(b.path(), a.path())), expected);
+    assert_eq!(marks(&compare(a.path(), tree(&[]).path())), [(".git", Likeness::OnlyOld)]);
+}

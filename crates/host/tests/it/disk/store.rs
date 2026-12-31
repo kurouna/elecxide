@@ -28,7 +28,7 @@ fn says(r: &mut Running, words: &str) {
 
 /// 頼んだ書き込みがすべて済んだ後の中身。
 fn kept(r: &mut Running, name: &str) -> String {
-    r.session.shut_down();
+    r.end();
     fs::read_to_string(r.dir.path().join(name)).expect("read")
 }
 
@@ -60,7 +60,7 @@ fn a_config_that_cannot_be_read_is_reported_and_kept() {
     for name in ["config.json", "color-config.json", "keybinds.json"] {
         let mut r = start_with_bytes(&[(name, japanese)]);
         says(&mut r, &format!("{name}: not UTF-8"));
-        r.session.shut_down();
+        r.end();
         assert_eq!(fs::read(r.dir.path().join(name)).expect("read"), japanese);
     }
 

@@ -13,12 +13,13 @@ use host::clipboard::{Board, Clipboard};
 struct Fake {
     text: Mutex<Option<String>>,
     version: AtomicU32,
-    delay: Duration,
     /// この回数だけ、ほかのアプリが開いていて使えない。
     busy: AtomicU32,
     writes: AtomicU32,
     /// 立っている間、応答しない。
     stuck: AtomicBool,
+    /// 番号を尋ねられた回数。
+    asked: AtomicU32,
     /// 裏の仕事が触りに来た回数。
     entered: AtomicU32,
     /// 1 度書けた後、`busy` に入れる数。
@@ -37,8 +38,8 @@ impl Fake {
 
     fn open(&self) -> io::Result<()> {
         self.entered.fetch_add(1, Ordering::SeqCst);
-        thread::sleep(self.delay);
-        while self.stuck.load(Ordering::SeqCst) {
+        let start = Instant::now();
+        while self.stuck.load(Ordering::SeqCst) && start.elapsed() < crate::LIMIT {
             thread::sleep(Duration::from_millis(5));
         }
         let left = self.busy.load(Ordering::SeqCst);
@@ -53,6 +54,7 @@ impl Fake {
 
 impl Board for Fake {
     fn version(&self) -> Option<u32> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
         Some(self.version.load(Ordering::SeqCst))
     }
 
@@ -83,6 +85,21 @@ fn becomes_readable(clipboard: &Clipboard, text: &str) {
     }
 }
 
+/// 裏の仕事が追い付いても、読めるものは無い。
+fn stays_unreadable(clipboard: &Clipboard, fake: &Fake) {
+    let deadline = Instant::now() + crate::LIMIT;
+    loop {
+        let before = fake.asked.load(Ordering::SeqCst);
+        assert_eq!(clipboard.read_others(), None);
+        // 書き終えるまでは、番号を尋ねずに断る。尋ねたなら、書き終えた後の答え
+        if fake.asked.load(Ordering::SeqCst) > before {
+            return;
+        }
+        assert!(Instant::now() < deadline, "書き終えない");
+        thread::yield_now();
+    }
+}
+
 /// 終わりまで待つ。手放すと、頼んだ分を書き終える。
 fn finish(clipboard: Clipboard, fake: &Fake) -> Option<String> {
     drop(clipboard);
@@ -91,14 +108,14 @@ fn finish(clipboard: Clipboard, fake: &Fake) -> Option<String> {
 
 #[test]
 fn writing_does_not_wait_for_a_slow_application() {
-    let fake = Arc::new(Fake { delay: Duration::from_millis(300), ..Fake::default() });
+    let fake = Arc::new(Fake { stuck: true.into(), ..Fake::default() });
     let clipboard = Clipboard::new(fake.clone());
-    let start = Instant::now();
     for i in 0..100 {
         clipboard.write(format!("{i}"));
         assert_eq!(clipboard.read_others(), None, "まだ書いていなくても、自分のものがいちばん新しい");
     }
-    assert!(start.elapsed() < Duration::from_millis(150), "{:?}", start.elapsed());
+    assert_eq!(fake.writes.load(Ordering::SeqCst), 0, "待たされていれば、書けている");
+    fake.stuck.store(false, Ordering::SeqCst);
     assert_eq!(finish(clipboard, &fake).as_deref(), Some("99"), "終わる前に、最後のものを書く");
     assert!(fake.writes.load(Ordering::SeqCst) <= 2, "間のものは書かない");
 }
@@ -110,10 +127,8 @@ fn only_what_others_copied_is_read() {
     let clipboard = Clipboard::new(fake.clone());
     assert_eq!(clipboard.read_others().as_deref(), Some("theirs"));
     clipboard.write("mine".into());
-    while fake.text().as_deref() != Some("mine") {
-        thread::yield_now();
-    }
-    assert_eq!(clipboard.read_others(), None);
+    stays_unreadable(&clipboard, &fake);
+    assert_eq!(fake.text().as_deref(), Some("mine"));
     fake.copied_elsewhere("newer");
     // 書いた直後の後始末と重なっても、次には読める
     becomes_readable(&clipboard, "newer");
@@ -134,7 +149,7 @@ fn a_failed_write_is_still_the_newest() {
     fake.copied_elsewhere("old");
     let clipboard = Clipboard::new(fake.clone());
     clipboard.write("new".into());
-    assert_eq!(clipboard.read_others(), None);
+    stays_unreadable(&clipboard, &fake);
     assert_eq!(finish(clipboard, &fake).as_deref(), Some("old"));
 }
 
@@ -169,7 +184,10 @@ fn a_failed_read_gives_nothing_and_does_not_break_the_next() {
     fake.copied_elsewhere("theirs");
     let clipboard = Clipboard::new(fake.clone());
     assert_eq!(clipboard.read_others(), None);
-    assert_eq!(fake.busy.load(Ordering::SeqCst), 0, "決めた回数だけ試す");
+    // 混んでいると、試し終える前に諦めて戻る。決めた回数で止まることは、減り切ることで分かる
+    while fake.busy.load(Ordering::SeqCst) > 0 {
+        thread::yield_now();
+    }
     assert_eq!(clipboard.read_others().as_deref(), Some("theirs"));
 }
 
@@ -221,9 +239,8 @@ fn an_older_text_of_ours_is_not_taken_for_theirs() {
     while fake.entered.load(Ordering::SeqCst) < 1 + ATTEMPTS {
         thread::yield_now();
     }
-    // 書けなかった後の後始末を待つ
-    thread::sleep(Duration::from_millis(50));
-    assert_eq!((fake.text().as_deref(), clipboard.read_others()), (Some("first"), None));
+    stays_unreadable(&clipboard, &fake);
+    assert_eq!(fake.text().as_deref(), Some("first"));
 }
 
 /// 書いた直後に、ほかのアプリが写した。

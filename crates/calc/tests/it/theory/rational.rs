@@ -1,7 +1,10 @@
 //! 元: elecxzy `utils/calc/rational.test.ts`。
 
+use std::time::Duration;
+
 use calc::{Natural, Rational, rationals};
 use proptest::prelude::*;
+use stopwatch::{time, within};
 
 fn read(text: &str) -> Vec<String> {
     rationals(text).expect(text).iter().map(ToString::to_string).collect()
@@ -131,10 +134,9 @@ fn a_large_selection_ends_soon() {
 #[test]
 fn long_numbers_that_share_no_denominator_end_soon() {
     let text: String = (1..1000).map(|i| format!("1e-{i} ")).collect();
-    let started = std::time::Instant::now();
-    assert_eq!(sum(&text).to_string(), format!("{}/1{}", "1".repeat(999), "0".repeat(999)));
     // 最適化しないビルドでも。桁の上限が 1 万だと、最適化しても 4 秒かかる
-    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+    let found = within(Duration::from_secs(5), || sum(&text).to_string());
+    assert_eq!(found, format!("{}/1{}", "1".repeat(999), "0".repeat(999)));
 }
 
 proptest! {
@@ -178,16 +180,15 @@ proptest! {
 
 #[test]
 fn a_sum_whose_denominator_keeps_growing_is_refused() {
-    let started = std::time::Instant::now();
     let too_long = || Err("the exact sum is too long".into());
-    let all = |text: &str| Rational::sum(&rationals(text).expect("rational"));
+    let all =
+        |text: &str| within(Duration::from_secs(5), || Rational::sum(&rationals(text).expect("rational")));
     // どれも共通の約数が無いので、分母は掛け合わせた長さになる
     let harmonic: String = (1..=20_000).map(|i| format!("1/{i} ")).collect();
     assert_eq!(all(&harmonic), too_long());
     let long: String = (0..200).map(|i| format!("1/1{}{} ", "0".repeat(900), 2 * i + 1)).collect();
     assert_eq!(all(&long), too_long());
     assert!(all(&(1..=500).map(|i| format!("1/{i} ")).collect::<String>()).is_ok());
-    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
 
 #[test]
@@ -204,11 +205,8 @@ fn the_largest_values_stay_finite() {
 fn repeated_denominators_are_added_quickly() {
     let once: String = (1..=2000).map(|i| format!("1/{i} ")).collect();
     let once = rationals(&once).expect("rational");
-    let started = std::time::Instant::now();
-    let single = Rational::sum(&once).expect("sum");
-    let limit = started.elapsed() * 8 + std::time::Duration::from_millis(200);
-    let started = std::time::Instant::now();
-    let many = Rational::sum(&vec![once; 40].concat()).expect("sum");
-    assert!(started.elapsed() < limit, "{:?} > {limit:?}", started.elapsed());
+    let (single, took) = time(|| Rational::sum(&once).expect("sum"));
+    let limit = took * 8 + Duration::from_millis(200);
+    let many = within(limit, || Rational::sum(&vec![once; 40].concat()).expect("sum"));
     assert_eq!(many, Rational::sum(&vec![single; 40]).expect("sum"));
 }

@@ -8,7 +8,7 @@ pub mod tasks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 
 use constants::files::EXIT_TIMEOUT;
@@ -41,10 +41,10 @@ impl Worker {
         }
     }
 
-    /// 頼んだ仕事が終わるのを待つ。応えないディスクでは待ち切らずに諦める。
-    pub fn finish(&mut self) {
+    /// 頼んだ仕事が終わるのを待つ。応えないディスクでは待ち切らずに諦め、`false` を返す。
+    pub fn finish(&mut self) -> bool {
         self.jobs = None;
-        let _ = self.finished.recv_timeout(EXIT_TIMEOUT);
+        self.finished.recv_timeout(EXIT_TIMEOUT) == Err(RecvTimeoutError::Disconnected)
     }
 }
 

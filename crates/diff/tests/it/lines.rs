@@ -1,8 +1,9 @@
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use diff::{Change, lines, lines_shown_as};
 use proptest::prelude::*;
+use stopwatch::within;
 
 use crate::symbols::random;
 use crate::{change, check, least, size};
@@ -214,13 +215,11 @@ fn the_answer_does_not_depend_on_luck() {
 fn large_unlike_files_finish() {
     let (a, b) = (mixed(50_000, 2000, 1), mixed(50_000, 2000, 2));
     let [a, b] = [&a, &b].map(|lines| borrowed(lines));
-    let started = Instant::now();
     let [there, back] = [(&a, &b), (&b, &a)].map(|(a, b)| {
-        let found = lines(a, b);
+        let found = within(Duration::from_secs(15), || lines(a, b));
         assert!(check(a, b, &found));
         size(&found)
     });
-    assert!(started.elapsed() < Duration::from_secs(30), "{:?}", started.elapsed());
     assert!(there < 98_000 && there.abs_diff(back) * 100 < there, "向きで大きくは違わない: {there} {back}");
     let other: Vec<_> = (0..50_000).map(|i| format!("other {i}")).collect();
     assert_eq!(lines(&a, &borrowed(&other)), [change(0..50_000, 0..50_000)]);
