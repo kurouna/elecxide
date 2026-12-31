@@ -114,6 +114,7 @@ pub(crate) struct Features {
     git: git_panel::Git,
     settings_panel: settings_panel::SettingsPanel,
     grep: grep::Grep,
+    exports: preview::Exports,
     /// 前に検索した文字と、正規表現か。
     last_search: (String, bool),
     panels: panel::Panels,

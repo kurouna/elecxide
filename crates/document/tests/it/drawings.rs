@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use document::{
     Block, Content, Document, Draw, Drawings, Fault, Fetch, Figure, Ink, Picture, Rich, Sheet, Tools,
-    typeset_with_drawings,
+    illustrate, typeset_with_drawings,
 };
 use style::Color;
 
@@ -82,4 +82,28 @@ fn a_stopped_reading_forgets_nothing() {
     assert_eq!(widths, [[7., 8.]]);
     let (widths, _) = show(&tools, document("7", "8"), &known, false);
     assert_eq!(widths, [[7., 8.]], "もう 1 度は描かない");
+}
+
+/// 並べずに、木のまま絵を入れる。
+#[test]
+fn a_document_can_be_illustrated_as_it_is() {
+    let seen = Seen::default();
+    let ink = Ink {
+        background: Color::WHITE,
+        foreground: Color(0xff),
+        is_dark: false,
+        font: String::new(),
+        size: 1.,
+    };
+    let mut document = document("2", "3");
+    illustrate(&mut document, &ink, &Tools { draw: &seen, fetch: &seen }, &|| false);
+    let widths: Vec<_> = document
+        .blocks
+        .iter()
+        .map(|block| match &block.content {
+            Content::Picture(picture) => picture.width,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!((widths, seen.0.into_inner()), (vec![2., 3.], vec!["fetch 2".to_owned(), "draw 3".into()]));
 }

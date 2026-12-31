@@ -5,6 +5,7 @@
 mod follow;
 mod html;
 mod links;
+mod paper;
 mod pictures;
 mod rows;
 mod source;

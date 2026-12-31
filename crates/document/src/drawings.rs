@@ -15,6 +15,12 @@ pub struct Tools<'a> {
     pub fetch: &'a dyn Fetch,
 }
 
+/// 文書に、画像と図を入れる。描けなかった所には、理由が入る。
+pub fn illustrate(document: &mut Document, ink: &Ink, tools: &Tools<'_>, is_stopped: &dyn Fn() -> bool) {
+    Figures::default().placed(document, tools.fetch);
+    Diagrams::default().renewed(ink).drawn(document, tools.draw, is_stopped).place(document, tools.draw);
+}
+
 /// 文書を行に並べ、`show` に渡す。描いていない図があれば、先にそのままで 1 度見せ、描き終えてから最後の 1 つを渡す。
 pub fn typeset_with_drawings(
     mut document: Document,

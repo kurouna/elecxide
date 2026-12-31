@@ -5,6 +5,7 @@ mod clipboard;
 mod disk;
 mod figures;
 mod input_method;
+mod paper;
 mod placement;
 mod plugins;
 mod preview;

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use document::{Draw, Fault};
-use editor::{Basis, Format, GrepQuery, Ink, Manuscript, OpenError, Reply, Task};
+use editor::{Basis, Format, GrepQuery, Ink, Manuscript, OpenError, Page, Reply, SaveError, SaveGuard, Task};
 use git::Operation;
 use host::process::control::Control;
 use host::worker::preview::engines::Engines;
@@ -33,6 +33,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         dir: root.clone(),
     };
     let operation = Operation::Commit { message: "x".into() };
+    let layout = paper::Layout { width: 210., height: 297., margin: 15., has_header: false };
     for task in [
         Task::Grep(query),
         Task::Git { root: root.clone(), is_trusted: true, operation },
@@ -44,10 +45,36 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         Task::CompareFolders { old: root.clone(), new: root.clone() },
         typeset_task("# a"),
         Task::Plugin(plugin::Order::Load { dir: root.clone() }),
+        Task::Print(page("a")),
+        Task::ExportPdf { page: page("a"), layout, path: root.join("a.pdf"), guard: SaveGuard::Absent },
         Task::Stat(vec![root]),
     ] {
         assert_eq!(replies(&task), [true], "{task:?}");
     }
+}
+
+fn page(text: &str) -> Page {
+    Page {
+        manuscript: Manuscript::Text(text.into(), Format::Text),
+        title: "a".into(),
+        dir: None,
+        tab_width: 4,
+    }
+}
+
+/// 書いてよいかは、ブラウザを動かす前に確かめる。待たせてから断らない。
+#[test]
+fn an_export_is_refused_before_it_is_made() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("a.pdf");
+    std::fs::write(&path, "mine").expect("write");
+    let layout = paper::Layout { width: 210., height: 297., margin: 15., has_header: false };
+    let task = Task::ExportPdf { page: page("a"), layout, path: path.clone(), guard: SaveGuard::Absent };
+    let said = RefCell::new(None);
+    // 止めてあるので、先に確かめていなければ、答えは「止めた」になる
+    tasks::run(&task, None, &crate::stopped(), |reply, _| _ = said.replace(Some(reply)));
+    assert!(matches!(said.into_inner(), Some(Reply::Saved(Err(SaveError::Conflict)))));
+    assert_eq!(std::fs::read(&path).expect("read"), b"mine");
 }
 
 /// 使う人が選んでいないフォルダは、リンクの先がネットワークの上でないと分かるまで、触らない。

@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_long};
 use std::fs::{self, FileType};
 use std::io::{self, Read};
-use std::os::unix::fs::{MetadataExt, chown};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -41,6 +41,10 @@ pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
 
 /// 書き出したもの (`platform::alarm`) が端末に見える。
 pub(crate) fn alarm(_message: &str) {}
+
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    fs::DirBuilder::new().mode(0o700).create(path)
+}
 
 pub fn is_minimized(_window: &impl HasWindowHandle) -> bool {
     false

@@ -120,6 +120,19 @@ fn quitting_asks_about_changes() {
     assert_eq!(h.disk("test.txt"), "a");
 }
 
+/// 書くのは続け、終えるのだけをやめる。
+#[test]
+fn quitting_can_be_given_up_while_it_waits() {
+    let mut h = Harness::new("a|");
+    h.type_text("b");
+    h.hold = true;
+    h.keys("C-x C-c y C-g");
+    assert_eq!(h.message(), "Canceled");
+    h.reply();
+    assert!(!h.has_quit());
+    assert_eq!(h.disk("test.txt"), "ab");
+}
+
 #[test]
 fn quitting_waits_for_the_save() {
     let mut h = Harness::new("a|");

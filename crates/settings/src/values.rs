@@ -55,6 +55,32 @@ pub enum Crt {
     Off,
 }
 
+/// 紙の大きさ。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaperSize {
+    A3,
+    #[default]
+    A4,
+    A5,
+    Letter,
+    Legal,
+    Tabloid,
+}
+
+impl PaperSize {
+    /// 縦に置いたときの、幅と高さ (mm)。
+    pub fn millimetres(self) -> (f32, f32) {
+        match self {
+            Self::A3 => (297., 420.),
+            Self::A4 => (210., 297.),
+            Self::A5 => (148., 210.),
+            Self::Letter => (215.9, 279.4),
+            Self::Legal => (215.9, 355.6),
+            Self::Tabloid => (279.4, 431.8),
+        }
+    }
+}
+
 /// すべての設定の、今の値。既定値は elecxzy に合わせる。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -124,6 +150,14 @@ pub struct Settings {
     pub current_dir: Option<PathBuf>,
     /// git に設定のコマンドを実行させてよい保管庫。
     pub trusted_repositories: Vec<PathBuf>,
+
+    // PDF
+    pub pdf_page_size: PaperSize,
+    pub pdf_landscape: bool,
+    /// 紙の端から本文までの間 (mm)。
+    pub pdf_margin: usize,
+    /// 上にファイルの名前、下にページの番号を入れる。
+    pub pdf_header_footer: bool,
 
     // 外のプログラム
     /// 1 度だけ動かすコマンドを待つ時間 (秒)。
@@ -205,6 +239,10 @@ impl Default for Settings {
             save_place: true,
             current_dir: None,
             trusted_repositories: Vec::new(),
+            pdf_page_size: PaperSize::A4,
+            pdf_landscape: false,
+            pdf_margin: constants::paper::MARGIN,
+            pdf_header_footer: false,
             shell_timeout: TIMEOUT,
             claude_command: "claude -p".into(),
             antigravity_command: "agy".into(),

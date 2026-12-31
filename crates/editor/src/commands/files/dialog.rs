@@ -1,7 +1,10 @@
 //! OS の画面で選んで、開くか保存する。
 
+use std::path::{Path, PathBuf};
+
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::TEXT;
+use crate::editor::Editor;
 use crate::event::{FileDialog, Reply};
 use crate::model::buffer::BufferId;
 use crate::outside::files::{OpenPlan, OpenUse, Pane, Saves};
@@ -23,15 +26,12 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         |c| {
             let id = c.editor.view().buffer;
             c.editor.check_savable(id)?;
-            let name = c.editor.buffer().path.as_deref().and_then(std::path::Path::file_name);
+            let name = c.editor.buffer().path.as_deref().and_then(Path::file_name);
             let name = name.map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let dir = c.editor.base_dir();
             show(c, FileDialog::Save { dir, name }, Some(id), |e, answer, _| {
-                let saved = e.features.dialog.take().and_then(|(_, saved)| saved);
-                let Some(path) = chosen(e, answer) else { return };
-                let id = saved.filter(|id| e.buffers.get(*id).is_some());
-                let written = id.ok_or("Not saved: the buffer is closed".into());
-                if let Err(reason) = written.and_then(|id| e.save(id, path, Saves::Overwriting)) {
+                let Some((id, path)) = destination(e, answer) else { return };
+                if let Err(reason) = e.save(id, path, Saves::Overwriting) {
                     e.echo(reason);
                 }
             })
@@ -42,7 +42,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 /// 画面を出す。2 つ重ねると、どちらに答えているのか分からなくなる。
 ///
 /// 画面は OS のもので、こちらからは閉じられない。保存するバッファが消えても、答えが届くまでは出ているものとして扱う。
-fn show(
+pub(in crate::commands) fn show(
     c: &mut Context<'_>,
     choice: FileDialog,
     saved: Option<BufferId>,
@@ -55,7 +55,18 @@ fn show(
     Ok(())
 }
 
-fn chosen(e: &mut crate::editor::Editor, answer: Answer) -> Option<std::path::PathBuf> {
+/// 保存する先を尋ねた画面の答え。頼んだときのバッファと、選んだ先。
+pub(in crate::commands) fn destination(e: &mut Editor, answer: Answer) -> Option<(BufferId, PathBuf)> {
+    let saved = e.features.dialog.take().and_then(|(_, saved)| saved);
+    let path = chosen(e, answer)?;
+    let id = saved.filter(|id| e.buffers.get(*id).is_some());
+    if id.is_none() {
+        e.echo("Not saved: the buffer is closed");
+    }
+    Some((id?, path))
+}
+
+fn chosen(e: &mut Editor, answer: Answer) -> Option<PathBuf> {
     let Reply::Chosen(result) = answer.reply else { return None };
     result.unwrap_or_else(|reason| {
         e.echo(format!("Cannot show the file dialog: {reason}"));

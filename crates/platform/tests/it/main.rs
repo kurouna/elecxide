@@ -92,3 +92,22 @@ fn only_an_exact_place_is_shown() {
         assert_eq!(refused.kind(), std::io::ErrorKind::InvalidInput, "{path:?}");
     }
 }
+
+/// PDF を作れるブラウザは、在りかまで分かる。
+#[test]
+fn the_browser_that_makes_a_pdf_is_a_program() {
+    let browser = platform::pdf_browser();
+    assert!(browser.is_some() || !cfg!(windows), "Edge は Windows に初めから入っている");
+    assert!(browser.is_none_or(|program| program.is_absolute() && program.is_file()));
+}
+
+/// ほかの使い手がいる PC でも、中を見られない。
+#[test]
+fn a_private_folder_is_made_only_once() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("a");
+    platform::create_private_dir(&path).expect("a folder");
+    assert!(platform::create_private_dir(&path).is_err());
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::MetadataExt::mode(&path.metadata().expect("metadata")) & 0o777, 0o700);
+}

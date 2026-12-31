@@ -27,6 +27,7 @@ html.workspace = true
 markdown.workspace = true
 mermaid.workspace = true
 notify.workspace = true
+paper.workspace = true
 plamo.workspace = true
 platform.workspace = true
 serde_json.workspace = true

@@ -25,13 +25,10 @@ pub fn show(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: imp
     let as_is = |sheet: Sheet| {
         send(Reply::Typeset { sheet: sheet.into(), drawings: source.drawings.clone() }, true);
     };
-    let mut document = match source.manuscript {
-        Manuscript::Text(text, Format::Markdown) => markdown::parse(text.to_string()),
-        Manuscript::Text(text, Format::Html) => html::parse(text.to_string()),
-        Manuscript::Text(text, Format::Text) => return as_is(Sheet::plain(text.to_string())),
-        Manuscript::Talk(talk) => agent::document(talk, &|text| markdown::parse(text.to_owned())),
+    let document = match read(source.manuscript, control) {
+        Read::Document(document) => document,
+        Read::Plain(text) => return as_is(Sheet::plain(text)),
     };
-    color(&mut document, control);
     // 書きかけの図を、届くたびに描かない
     if matches!(source.manuscript, Manuscript::Talk(talk) if talk.is_busy()) {
         return as_is(typeset(&document));
@@ -41,6 +38,25 @@ pub fn show(source: &Source<'_>, tools: &Tools<'_>, control: &Control, send: imp
         send(Reply::Typeset { sheet: sheet.into(), drawings: Arc::new(drawings) }, is_last);
     };
     typeset_with_drawings(document, source.drawings, source.ink, tools, &is_stopped, &mut answer);
+}
+
+/// 読んだもの。
+pub enum Read {
+    Document(Document),
+    /// 飾りの無い文字。
+    Plain(String),
+}
+
+/// 書式を読み、コードに色を付ける。絵は、まだ入れない。
+pub fn read(manuscript: &Manuscript, control: &Control) -> Read {
+    let mut document = match manuscript {
+        Manuscript::Text(text, Format::Markdown) => markdown::parse(text.to_string()),
+        Manuscript::Text(text, Format::Html) => html::parse(text.to_string()),
+        Manuscript::Text(text, Format::Text) => return Read::Plain(text.to_string()),
+        Manuscript::Talk(talk) => agent::document(talk, &|text| markdown::parse(text.to_owned())),
+    };
+    color(&mut document, control);
+    Read::Document(document)
 }
 
 /// コードに色を付ける。文法の無い言葉は、そのまま出す。

@@ -23,6 +23,19 @@ fn popping_returns_to_earlier_marks() {
     assert_eq!(h.keys("C-u C-Space").message(), "Mark ring empty");
 }
 
+/// 前置引数の要らない名前。1 つのキーに割り当てられる。
+#[test]
+fn popping_has_a_command_of_its_own() {
+    let mut h = Harness::new("|abcdef");
+    h.keys("C-Space C-g C-f C-f C-Space C-g C-e C-Space C-g").command("pop-mark-command");
+    assert_eq!(h.state(), "ab|cdef");
+    h.command("pop-mark-command");
+    assert_eq!(h.state(), "|abcdef");
+    let mut h = Harness::new("|a");
+    h.command("pop-mark-command");
+    assert_eq!(h.message(), "Mark ring empty");
+}
+
 #[test]
 fn exchanging_and_selecting_all() {
     check("a¦bc|d", "C-x C-x", "a|bc¦d");

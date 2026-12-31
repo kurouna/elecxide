@@ -183,6 +183,16 @@ pub fn secret<const N: usize>() -> io::Result<[u8; N]> {
     Ok(bytes)
 }
 
+/// `secret` を 16 進の文字で書いたもの。長さは `N` の 2 倍。
+pub fn secret_text<const N: usize>() -> io::Result<String> {
+    Ok(secret::<N>()?.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// 自分だけが中を見られるフォルダを作る。もうあれば断る。
+pub fn create_private_dir(path: &Path) -> io::Result<()> {
+    os::create_private_dir(path)
+}
+
 /// ごみ箱に入れる。
 pub fn trash(path: &Path) -> io::Result<()> {
     if is_exact(path) {
@@ -200,6 +210,13 @@ pub fn browse_command(path: &Path) -> io::Result<Command> {
     } else {
         Err(io::Error::from(io::ErrorKind::InvalidInput))
     }
+}
+
+/// 画面を出さずに PDF を作れるブラウザ (Edge、Chrome、Chromium)。標準のブラウザとは限らない。
+///
+/// `PATH` に相対パスがあっても、今のフォルダのプログラムは選ばない。
+pub fn pdf_browser() -> Option<PathBuf> {
+    os::pdf_browsers().into_iter().find(|program| program.is_absolute() && program.is_file())
 }
 
 pub fn browse_file(path: &Path) -> io::Result<()> {

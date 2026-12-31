@@ -55,26 +55,39 @@ pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {
 
 /// 途中で落ちても、前の内容か新しい内容のどちらかが必ず残る。
 pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
-    let failed = |e: io::Error| SaveError::Other(e.to_string());
-    let now = match fs::metadata(&request.path) {
+    put(&request.path, request.guard, || {
+        let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
+        codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)
+    })
+}
+
+/// `path` の今の様子。書いてよいと言われたものでなければ `Conflict`。
+pub fn check(path: &Path, guard: SaveGuard) -> Result<Option<Metadata>, SaveError> {
+    let now = match fs::metadata(path) {
         Ok(meta) => Some(meta),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(failed(e)),
+        Err(e) => return Err(SaveError::Other(e.to_string())),
     };
-    let expected = match request.guard {
+    let expected = match guard {
         SaveGuard::Unchanged(seen) => now.as_ref().is_none_or(|m| stamp(m) == seen),
         SaveGuard::Absent => now.is_none(),
         SaveGuard::Overwrite => true,
     };
-    if !expected {
-        return Err(SaveError::Conflict);
-    }
-    let chunks = with_line_ending(request.text.chunks(0..request.text.len()), request.line_ending);
-    let bytes = codec::encode(chunks, &request.encoding).map_err(SaveError::Unencodable)?;
+    if expected { Ok(now) } else { Err(SaveError::Conflict) }
+}
+
+/// 書いてよければ、`make` の作るものを書く。
+pub fn put(
+    path: &Path,
+    guard: SaveGuard,
+    make: impl FnOnce() -> Result<Vec<u8>, SaveError>,
+) -> Result<SavedFile, SaveError> {
+    let now = check(path, guard)?;
+    let bytes = make()?;
     let put = |new: &Path, target: &Path| {
         if now.is_some() { platform::replace_file(new, target) } else { platform::rename(new, target) }
     };
-    let meta = replace(&request.path, &bytes, now.as_ref(), put).map_err(failed)?;
+    let meta = replace(path, &bytes, now.as_ref(), put).map_err(|e| SaveError::Other(e.to_string()))?;
     Ok(SavedFile { stamp: stamp(&meta) })
 }
 

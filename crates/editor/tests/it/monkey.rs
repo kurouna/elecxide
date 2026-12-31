@@ -6,8 +6,8 @@ use agent::{Event, Question, Speaker, ToolChange};
 use compare::Comparison;
 use editor::{
     Action, Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, FileStamp, HostEvent, Input,
-    LoadedFile, MatchedLine, OpenError, Order, Project, Reply, Request, Revision, SearchSummary, Sheet, Side,
-    Task,
+    LoadedFile, MatchedLine, OpenError, Order, Project, Reply, Request, Revision, SaveError, SearchSummary,
+    Sheet, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -222,8 +222,11 @@ fn answer_tasks(h: &mut Harness) {
             Task::Typeset { .. } => [false, true].map(|is_last| {
                 (Reply::Typeset { sheet: Sheet::plain("a\nb").into(), drawings: Arc::default() }, is_last)
             }),
-            Task::Create { .. } | Task::Trash(_) | Task::BrowseFile(_) | Task::Reveal(_) => {
+            Task::Create { .. } | Task::Trash(_) | Task::BrowseFile(_) | Task::Reveal(_) | Task::Print(_) => {
                 [false, true].map(|is_last| (Reply::Done(Err("no".into())), is_last))
+            }
+            Task::ExportPdf { .. } => {
+                [false, true].map(|is_last| (Reply::Saved(Err(SaveError::Conflict)), is_last))
             }
             Task::Run(_) => {
                 let ran = Ran {

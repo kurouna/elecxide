@@ -30,7 +30,7 @@ fn stand_in(dir: &Path, says: &str, code: i32) -> PathBuf {
 }
 
 /// `script` を、そのまま起こせるものにする。
-fn program(dir: &Path, name: &str, script: &str) -> PathBuf {
+pub(crate) fn program(dir: &Path, name: &str, script: &str) -> PathBuf {
     let name = dir.join(format!("{name}.cmd"));
     std::fs::write(&name, script).expect("write");
     #[cfg(unix)]

@@ -35,7 +35,8 @@ fn defaults_are_those_of_elecxzy() {
         "claudeCliCommand": "claude -p", "antigravityCliCommand": "agy",
         "codexCliCommand": "codex exec --skip-git-repo-check -", "aiCliTimeout": 300, "aiCliConfirmChars": 20000,
         "japaneseInputMethod": "os", "japaneseInputContext": true, "mozcHelperPath": "", "mozcProfileDir": "",
-        "theme": "classic"
+        "theme": "classic", "pdfExportPageSize": "A4", "pdfExportLandscape": false, "pdfExportMarginMm": 15,
+        "pdfExportHeaderFooter": false
     }"#;
     let same: Value = serde_json::from_str(same).expect("json");
     for (key, value) in same.as_object().expect("object") {

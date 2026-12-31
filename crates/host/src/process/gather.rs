@@ -19,6 +19,8 @@ pub(crate) struct Limits {
     pub bytes: usize,
     /// 多すぎたら終わらせる。でなければ、残りを捨てて終わるのを待つ。
     pub ends_when_full: bool,
+    /// 終わった後も、裏に残したプログラムを動かしておく。
+    pub keeps_children: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +89,7 @@ pub(crate) fn gather(
             None => break exited.map_or(Finish::TimedOut, |(code, _)| Finish::Exited(code)),
         }
     };
-    if let Finish::Exited(_) = finish {
+    if matches!(finish, Finish::Exited(_)) && limits.keeps_children {
         running.tree.release()
     } else {
         running.tree.kill()
@@ -104,7 +106,7 @@ pub fn run(request: &RunRequest, control: &Control) -> Result<Ran, String> {
         platform::ignore_current_dir(&mut command);
     }
     let time = Some(Duration::from_secs(*seconds as u64));
-    let limits = Limits { time, bytes: OUTPUT_MAX, ends_when_full: false };
+    let limits = Limits { time, bytes: OUTPUT_MAX, ends_when_full: false, keeps_children: true };
     let gathered = gather(command, input.clone(), true, &limits, control)
         .map_err(|e| format!("Cannot run a shell in {}: {e}", dir.display()))?;
     let text = |bytes: &[u8]| {

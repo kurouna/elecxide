@@ -93,7 +93,7 @@ struct Running<'a> {
 /// `dir` で動かす。
 ///
 /// `cmd.exe` は、ネットワークの上に居られないと、黙って Windows のフォルダで動く。そこのファイルを変えさせない。
-fn enter(command: &mut Command, dir: &Path) -> io::Result<()> {
+pub(crate) fn enter(command: &mut Command, dir: &Path) -> io::Result<()> {
     if is_network(dir) {
         return Err(io::Error::other("it is a network folder"));
     }

@@ -15,6 +15,7 @@ use editor::{FileList, Reply, Revision, Task};
 use crate::input_method::lookup::{self, Place};
 use crate::process::{agent, control::Control, gather, live};
 use crate::repository::{self, git_process};
+use crate::worker::paper;
 use crate::worker::preview::apart::Apart;
 use crate::worker::preview::figures::Folder;
 use crate::worker::preview::{self, Source};
@@ -45,6 +46,15 @@ pub fn to_the_end(task: &Task, send: impl Fn(Reply, bool), work: impl FnOnce(&dy
     left.into_iter().for_each(|reply| send(reply, true));
 }
 
+/// 文書に絵を入れる道具。`dir` は、画像を探し始めるフォルダ。
+fn tools<'a>(
+    program: Option<&'a Path>,
+    dir: Option<&'a Path>,
+    control: &'a Control,
+) -> (Apart<'a>, Folder<'a>) {
+    (Apart { program, control, limit: DIAGRAM_TIMEOUT }, Folder(dir))
+}
+
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
 ///
 /// 始まる前に止められていても、最後の返事は返す。途中までの結果や、終わったことを待つ人がいる。
@@ -68,6 +78,19 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::Reveal(path) => {
             let shown = platform::reveal(path).map(|()| path.clone());
             send(Reply::Done(shown.map_err(|e| format!("Cannot show {}: {e}", path.display()))), true);
+        }
+        Task::Print(page) => {
+            let (draw, fetch) = tools(program, page.dir.as_deref(), control);
+            let shown =
+                paper::print(page, &Tools { draw: &draw, fetch: &fetch }, platform::browse_file, control);
+            send(Reply::Done(shown.map_err(|e| format!("Cannot print: {e}"))), true);
+        }
+        Task::ExportPdf { page, layout, path, guard } => {
+            let (draw, fetch) = tools(program, page.dir.as_deref(), control);
+            let tools = Tools { draw: &draw, fetch: &fetch };
+            let browser = platform::pdf_browser();
+            let written = paper::export(page, layout, (path, *guard), &tools, browser.as_deref(), control);
+            send(Reply::Saved(written), true);
         }
         Task::Git { root, is_trusted, operation } => {
             send(Reply::Git(git_process::run(root, *is_trusted, operation, control)), true);
@@ -98,11 +121,8 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         Task::Translator => translation::run(control, send),
         Task::Typeset { manuscript, ink, dir, drawings } => {
             let source = Source { manuscript, ink, drawings };
-            let tools = Tools {
-                draw: &Apart { program, control, limit: DIAGRAM_TIMEOUT },
-                fetch: &Folder(dir.as_deref()),
-            };
-            preview::show(&source, &tools, control, send);
+            let (draw, fetch) = tools(program, dir.as_deref(), control);
+            preview::show(&source, &Tools { draw: &draw, fetch: &fetch }, control, send);
         }
         Task::ListFiles { dir } => {
             let root = repository::root(dir);

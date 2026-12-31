@@ -30,7 +30,7 @@ pub enum Reply {
     Project(Project),
     /// `Task::Stat` の返事。頼んだ順。
     States(Vec<FileState>),
-    /// `Task::Create`、`Task::Trash`、`Task::BrowseFile`、`Task::Reveal` の返事。手を付けたパスか、できなかった理由。
+    /// `Task::Create`、`Task::Trash`、`Task::BrowseFile`、`Task::Reveal`、`Task::Print` の返事。手を付けたパスか、できなかった理由。
     Done(Result<PathBuf, String>),
     /// 標準出力か、1 行で伝える失敗の理由。
     Git(Result<String, String>),
@@ -38,7 +38,7 @@ pub enum Reply {
     Lexicon(Result<Box<lexicon::Answer>, String>),
     /// `Task::Load` の返事。
     Loaded(Result<LoadedFile, OpenError>),
-    /// `Editor::write` で書いた結果。
+    /// `Editor::write` か `Task::ExportPdf` で書いた結果。
     Saved(Result<crate::event::SavedFile, crate::event::SaveError>),
     /// `Task::Reload` の返事。
     Reloaded(Result<LoadedFile<Box<Revision>>, OpenError>),

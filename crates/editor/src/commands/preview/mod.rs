@@ -5,6 +5,7 @@
 
 mod link;
 pub(in crate::commands) mod looks;
+mod paper;
 mod session;
 
 use document::{Form, Format, LineKind};
@@ -22,6 +23,7 @@ use crate::outside::host::Host;
 use link::Target;
 
 pub use link::linked_file;
+pub(crate) use paper::Exports;
 pub(crate) use session::Previews;
 
 pub(super) const LAYER: Layer = Layer("preview");
@@ -45,7 +47,9 @@ const fn actions(format: Format) -> &'static [(&'static str, &'static str)] {
 const NOT_HERE: &str = "Not in a preview";
 const NO_LINK: &str = "No link at the cursor";
 
-pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
+pub(super) const COMMANDS: &[&[CommandSpec]] = &[SHOWING, paper::COMMANDS];
+
+const SHOWING: &[CommandSpec] = &[
     CommandSpec::new(
         "preview-dispatch",
         "Preview the current buffer; in a preview, go back to its source",
@@ -93,7 +97,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[&[
         c.editor.copy_code(id, code, c.host);
         Ok(())
     }),
-]];
+];
 
 fn show(c: &mut Context<'_>, format: Format) -> CommandResult {
     if c.editor.is_preview() {

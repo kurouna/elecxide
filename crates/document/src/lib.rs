@@ -18,7 +18,7 @@ mod typeset;
 
 pub use columns::share;
 pub use diagram::{Diagrams, Draw, Fault, Ink, typeset_with_diagrams};
-pub use drawings::{Drawings, Tools, typeset_with_drawings};
+pub use drawings::{Drawings, Tools, illustrate, typeset_with_drawings};
 pub use figure::{Fetch, Figure, Figures, FileMark, Unseen};
 pub use format::Format;
 pub use model::{Align, Block, Content, Document, Item, Rich, TableRow};

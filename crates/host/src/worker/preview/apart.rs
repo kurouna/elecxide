@@ -51,7 +51,12 @@ impl Draw for Apart<'_> {
         for name in CACHE_VARIABLES {
             command.env_remove(name);
         }
-        let limits = Limits { time: Some(self.limit), bytes: MAX_PICTURE_BYTES, ends_when_full: true };
+        let limits = Limits {
+            time: Some(self.limit),
+            bytes: MAX_PICTURE_BYTES,
+            ends_when_full: true,
+            keeps_children: true,
+        };
         let gathered = gather(command, Some(encode(source, ink)), true, &limits, self.control)
             .map_err(|e| failed(&e.to_string()))?;
         let reason = String::from_utf8_lossy(&gathered.output).into_owned();

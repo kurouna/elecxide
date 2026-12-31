@@ -48,3 +48,9 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
     command.arg(path);
     Ok(command)
 }
+
+pub(crate) fn pdf_browsers() -> Vec<PathBuf> {
+    ["Google Chrome", "Microsoft Edge", "Chromium"]
+        .map(|name| PathBuf::from(format!("/Applications/{name}.app/Contents/MacOS/{name}")))
+        .into()
+}

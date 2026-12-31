@@ -2,13 +2,14 @@ use constants::editing::{
     AUTO_SAVE_MAX, DATETIME_FORMATS, FONT_SIZE_MAX, FONT_SIZE_MIN, KILL_RING_LIMIT, TAB_WIDTH_MAX,
     UNDO_LIMIT, WRAP_COLUMN_MAX,
 };
+use constants::paper::MARGIN_MAX;
 use constants::plugin;
 use constants::shell::{CONFIRM_CHARS_MAX, TIMEOUT_MAX};
 use serde_json::Value;
 use style::Theme;
 
 use crate::field::{Field, Kind};
-use crate::values::{Crt, CursorShape, ImeIndicator, InputMethod, Settings};
+use crate::values::{Crt, CursorShape, ImeIndicator, InputMethod, PaperSize, Settings};
 use Kind::{Choice, Flag, Folders, Fonts, Lines, Number, Path, Suggested, Text};
 
 /// 設定の 1 項目。
@@ -86,6 +87,9 @@ const CRT: Kind = choice!(crt: "auto" => Crt::Auto, "on" => Crt::On, "off" => Cr
 const INPUT_METHOD: Kind = choice!(input_method: "os" => InputMethod::Os, "mozc" => InputMethod::Mozc);
 const IME_INDICATOR: Kind = choice!(ime_indicator:
     "auto" => ImeIndicator::Auto, "on" => ImeIndicator::On, "off" => ImeIndicator::Off);
+const PAPER_SIZE: Kind = choice!(pdf_page_size:
+    "A3" => PaperSize::A3, "A4" => PaperSize::A4, "A5" => PaperSize::A5,
+    "Letter" => PaperSize::Letter, "Legal" => PaperSize::Legal, "Tabloid" => PaperSize::Tabloid);
 
 #[rustfmt::skip]
 pub const SECTIONS: &[Section] = &[
@@ -166,6 +170,16 @@ pub const SECTIONS: &[Section] = &[
             Path(field!(current_dir)), "the folder that buffers without a file work in; default is where the editor was started"),
         setting("gitTrustedRepositories", "git-trusted-repositories", "Trusted Git repositories", &[],
             Folders(field!(trusted_repositories)), "the repositories where Git may run configured programs"),
+    ]},
+    Section { title: "PDF export", settings: &[
+        setting("pdfExportPageSize", "pdf-export-page-size", "Paper size", &[],
+            PAPER_SIZE, "the paper size of an exported PDF"),
+        setting("pdfExportLandscape", "pdf-export-landscape", "Landscape", &["toggle-pdf-export-landscape"],
+            Flag(field!(pdf_landscape)), "whether the paper of an exported PDF lies on its side"),
+        setting("pdfExportMarginMm", "pdf-export-margin", "Margin", &[],
+            Number(field!(pdf_margin), 0, MARGIN_MAX), "how many millimetres are left empty around the text"),
+        setting("pdfExportHeaderFooter", "pdf-export-header-footer", "Header and footer", &["toggle-pdf-export-header-footer"],
+            Flag(field!(pdf_header_footer)), "whether each page has the file name and the page number"),
     ]},
     Section { title: "Shell & AI CLI", settings: &[
         setting("shellCommandTimeout", "shell-command-timeout", "Shell command timeout", &[],

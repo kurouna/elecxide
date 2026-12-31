@@ -27,6 +27,7 @@ host = { path = "crates/host" }
 html = { path = "crates/html" }
 markdown = { path = "crates/markdown" }
 mermaid = { path = "crates/mermaid" }
+paper = { path = "crates/paper" }
 plamo = { path = "crates/plamo" }
 platform = { path = "crates/platform" }
 plugin = { path = "crates/plugin" }

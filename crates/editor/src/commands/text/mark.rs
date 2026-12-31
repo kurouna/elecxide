@@ -3,7 +3,10 @@ use crate::commands::{FIELD, NO_REGION, NONE};
 use transform::expand;
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("set-mark-command", "Set the mark, or pop it with a prefix argument", FIELD, set_mark),
+    CommandSpec::new("set-mark-command", "Set the mark, or pop it with a prefix argument", FIELD, |c| {
+        if c.prefix.is_some() { pop_mark(c) } else { set_mark(c) }
+    }),
+    CommandSpec::new("pop-mark-command", "Go back to where the mark was set before", FIELD, pop_mark),
     CommandSpec::new("exchange-point-and-mark", "Swap point and mark", FIELD, exchange),
     CommandSpec::new("mark-whole-buffer", "Select the whole buffer", FIELD, |c| {
         let mut doc = c.doc();
@@ -27,11 +30,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 ];
 
 fn set_mark(c: &mut Context<'_>) -> CommandResult {
-    let pop = c.prefix.is_some();
     let mut doc = c.doc();
-    if pop {
-        return if doc.pop_mark() { Ok(()) } else { Err("Mark ring empty".into()) };
-    }
     let message = if doc.region().is_some_and(|r| r.is_empty()) {
         doc.clear_mark();
         "Mark deactivated"
@@ -42,6 +41,10 @@ fn set_mark(c: &mut Context<'_>) -> CommandResult {
     };
     c.echo(message);
     Ok(())
+}
+
+fn pop_mark(c: &mut Context<'_>) -> CommandResult {
+    if c.doc().pop_mark() { Ok(()) } else { Err("Mark ring empty".into()) }
 }
 
 /// 選択を広げる、または広げる前に戻す。負の前置引数で逆になる。

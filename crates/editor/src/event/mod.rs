@@ -13,4 +13,4 @@ pub use found::{
 };
 pub use input::{Action, Handled, HostEvent, Input, Pick, Preedit, Sizes};
 pub use reply::Reply;
-pub use task::{GrepQuery, Manuscript, Task};
+pub use task::{GrepQuery, Manuscript, Page, Task};

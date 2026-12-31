@@ -21,7 +21,10 @@ impl Tree {
     pub fn tie(&self, _is_tied: bool) {}
 
     fn signal(&self, signal: &str) -> io::Result<()> {
-        let sent = Command::new("kill").args([signal, "--", &format!("-{}", self.0)]).status()?;
+        let mut command = Command::new("kill");
+        // もう終わっていたときの文句を、編集器を起こした端末に出さない
+        command.args([signal, "--", &format!("-{}", self.0)]).stderr(std::process::Stdio::null());
+        let sent = command.status()?;
         if sent.success() { Ok(()) } else { Err(io::Error::other("Cannot send a signal")) }
     }
 

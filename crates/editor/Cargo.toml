@@ -16,6 +16,7 @@ compare.workspace = true
 git.workspace = true
 lexicon.workspace = true
 migemo.workspace = true
+paper.workspace = true
 bitflags.workspace = true
 constants.workspace = true
 document.workspace = true

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use constants::files::QUESTION_PAUSE;
 
-use super::{Quitting, Renaming, Saves, Saving};
+use super::{Conflict, Quitting, Renaming, Saves, Saving};
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Effect, SaveError, SaveGuard, SaveRequest, SavedFile};
@@ -110,7 +110,8 @@ impl Editor {
             Err(SaveError::Conflict) => {
                 self.files.save_failed();
                 self.files.quiet_at = Some(typed);
-                return self.files.conflicts.push_back((id, path));
+                let overwrite = |e: &mut Self, id, path| e.save(id, path, Saves::Overwriting);
+                return self.ask_to_overwrite(Conflict { buffer: id, path, overwrite });
             }
             Err(SaveError::Unencodable(chars)) => {
                 let encoding = self.buffers.get(id).map_or("", |b| b.encoding.as_str());
@@ -133,6 +134,11 @@ impl Editor {
     pub(crate) fn destination(&self, id: BufferId) -> Option<PathBuf> {
         let saving = self.files.saving.iter().rev().find(|s| s.buffer == id).map(|s| s.path.clone());
         saving.or_else(|| self.buffers.get(id)?.path.clone())
+    }
+
+    /// 上書きしてよいか、手が空いたら尋ねる。
+    pub(crate) fn ask_to_overwrite(&mut self, conflict: Conflict) {
+        self.files.conflicts.push_back(conflict);
     }
 
     /// 上書きしてよいか尋ねる。打っている間は、打ちかけの文字が答えにならないよう、止まるまで待つ。
@@ -161,7 +167,7 @@ impl Editor {
     }
 
     /// 尋ね終えたものを取り出す。続きがあれば、すぐに尋ねてよい。
-    pub(crate) fn take_conflict(&mut self) -> Option<(BufferId, PathBuf)> {
+    pub(crate) fn take_conflict(&mut self) -> Option<Conflict> {
         self.files.quiet_at = Some(self.keyboard.typed);
         self.files.conflicts.pop_front()
     }
@@ -225,6 +231,12 @@ impl Editor {
             // 途中で止めると、保管庫が中途半端に残る
             if self.files.quitting.is_some() {
                 self.echo("Waiting for Git to finish… (M-x git-stop to stop it)");
+            }
+            return;
+        }
+        if self.is_exporting() {
+            if self.files.quitting.is_some() {
+                self.echo("Waiting for the PDF… (C-g to cancel)");
             }
             return;
         }

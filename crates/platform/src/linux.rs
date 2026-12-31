@@ -46,3 +46,15 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
     command.arg(path);
     Ok(command)
 }
+
+pub(crate) fn pdf_browsers() -> Vec<PathBuf> {
+    const PROGRAMS: [&str; 6] = [
+        "google-chrome-stable",
+        "google-chrome",
+        "chromium",
+        "chromium-browser",
+        "microsoft-edge-stable",
+        "microsoft-edge",
+    ];
+    PROGRAMS.iter().filter_map(|program| crate::process::on_path(program.as_ref())).collect()
+}

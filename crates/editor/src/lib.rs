@@ -30,7 +30,7 @@ pub use environment::Environment;
 pub use event::{
     Action, DirEntry, Effect, FileDialog, FileList, FileMatches, FileState, FolderComparison, GrepQuery,
     Handled, HostEvent, Input, Likeness, LoadedFile, Manuscript, MatchedLine, OpenError, Order, Outcome,
-    Pick, Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest,
+    Page, Pick, Preedit, Project, Renamed, Reply, Request, RunRequest, SaveError, SaveGuard, SaveRequest,
     SavedFile, SearchEnd, SearchSummary, Sizes, Store, Symbol, Task,
 };
 pub use extension::Edits;

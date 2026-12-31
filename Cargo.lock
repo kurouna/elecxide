@@ -1558,6 +1558,7 @@ dependencies = [
  "git",
  "lexicon",
  "migemo",
+ "paper",
  "plugin",
  "proptest",
  "serde_json",
@@ -2776,6 +2777,7 @@ dependencies = [
  "mermaid",
  "migemo",
  "notify",
+ "paper",
  "plamo",
  "platform",
  "plugin",
@@ -4277,6 +4279,18 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "paper"
+version = "0.1.0"
+dependencies = [
+ "constants",
+ "document",
+ "markdown",
+ "proptest",
+ "style",
+ "text",
 ]
 
 [[package]]

@@ -85,7 +85,7 @@ fn one(
     if !is_trusted {
         command.env(safety::NO_FETCH.0, safety::NO_FETCH.1);
     }
-    let limits = Limits { time: limit, bytes: OUTPUT_MAX, ends_when_full: true };
+    let limits = Limits { time: limit, bytes: OUTPUT_MAX, ends_when_full: true, keeps_children: true };
     let gathered = gather(command, step.input.clone(), false, &limits, control)
         .map_err(|e| format!("Cannot run git: {e}"))?;
     let code = match gathered.finish {

@@ -413,6 +413,21 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
     Ok(command)
 }
 
+pub(crate) fn pdf_browsers() -> Vec<PathBuf> {
+    /// 入れる所。1 人のために入れたものは、最後のものの下にある。
+    const ROOTS: [&str; 3] = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"];
+    /// Edge は、Windows に初めから入っている。
+    const PROGRAMS: [&str; 2] =
+        [r"Microsoft\Edge\Application\msedge.exe", r"Google\Chrome\Application\chrome.exe"];
+    let roots: Vec<_> = ROOTS.into_iter().filter_map(crate::folder_named).collect();
+    PROGRAMS.iter().flat_map(|program| roots.iter().map(move |root| root.join(program))).collect()
+}
+
+/// 親のフォルダの権利を継ぐ。一時フォルダは、使う人ごとに分かれている。
+pub(crate) fn create_private_dir(path: &Path) -> io::Result<()> {
+    std::fs::create_dir(path)
+}
+
 /// この PC の IPv4 のポート `port` を聞いているのが、プロセス `id` だけか。
 pub fn is_heard_only_by(port: u16, id: u32) -> bool {
     are_all(tcp_table().and_then(|table| of_tcp_table(&table, port)), |owner| *owner == id)

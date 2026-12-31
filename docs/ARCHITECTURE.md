@@ -47,6 +47,7 @@ crates/
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
   markdown/             Markdown を文書の木にする。pulldown-cmark を知るのはここだけ
   html/                 HTML を文書の木にする。外の部品は使わない
+  paper/                文書の木か本文を、紙に出す 1 枚の HTML にする。入出力はしない (5.12)
   agent/                コーディングエージェントとの会話: 中立な言葉、状態、見せ方 (11 章)
   acp/                  Agent Client Protocol。約束を知るのはここだけ
   translate/            翻訳の中立な言葉: 言語、段落への切り分け、頼みと知らせ。どのエンジンかを知らない
@@ -73,9 +74,9 @@ docs/  .github/workflows/
 依存の向き。`constants` と、`style`・`text` への依存の一部は省いた。正しい一覧は `crates/testkit/tests/it/main.rs` の `MAY_USE` で、試験が見張る。
 
 ```
-app → ui-gpui → { host, effects }           host → { editor, settings, compare, git, shell, syntax, platform, document, markdown, html, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
-markdown → html → document → { style, text }    mermaid → document → { style, text }
-editor → { transform, settings, git, compare, shell, calc, document, agent, translate, plugin, lexicon, migemo, workspace }            settings → { style, effects }
+app → ui-gpui → { host, effects }           host → { editor, settings, compare, git, shell, syntax, platform, document, markdown, html, paper, mermaid, agent, acp, plamo, translate, plugin, wasm, lexicon, migemo }
+markdown → html → document → { style, text }    paper → { document, style, text }    mermaid → document → { style, text }
+editor → { transform, settings, git, compare, shell, calc, document, paper, agent, translate, plugin, lexicon, migemo, workspace }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
 syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
 calc → constants    { lexicon, migemo } → text
@@ -431,6 +432,23 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - プレビューの仕事は、書き込み先と、読んでいる元の 2 つのバッファを持つ (`Job::source`)。どちらが消えてもやめる。
 - 書式を足すとき: 木に直すクレートを 1 つと、`document::Format` に 1 つ、`host::worker::preview` に 1 行。
 
+### 5.12 印刷と PDF
+
+紙に組むのはブラウザに任せる。編集器は、外のものを 1 つも読まない HTML を 1 枚作るだけ。
+
+- **`paper::html` が、文書の木 (プレビュー) か本文を HTML にする。** 木を読む所 (`worker::preview::read`) と図を描く所 (`document::illustrate`) は
+  プレビューと同じものを使う。だから、書式や図の種類を足せば、紙にもそのまま出る。
+- **ページは何も取りに行けない。** CSP で外のものを断り、絵は中に埋め込む。元の文書の HTML は木に直したときに消えている。
+  リンクは文書の中、`http(s)`、`mailto` だけを残す。スクリプトは、印刷の画面を開く 1 つだけを、毎回替える合い言葉で許す。
+- **`print-buffer`** は、そのページを既定のブラウザで開く。用紙と余白は、ブラウザの印刷の画面で選ぶ。
+- **`export-buffer-to-pdf`** は、Edge か Chrome を画面なしで動かす (`platform::pdf_browser` が在りかを答える)。使う人のプロファイルには触らず、
+  空のものを毎回作って渡す。できたものが PDF かを確かめてから、保存と同じ道 (`disk::files::put`) で置く。
+- 途中のものは `disk::scratch` の、自分だけが読めるフォルダに置く。PDF のものは終われば消す。印刷のものは、ブラウザがいつ読み終えるか
+  分からないので残す。残ったものは、次にどちらかを使ったときに、1 時間より古ければ消す (`Scratch::new`)。
+- PDF を作っている間は、終えるのを待つ (`quit_when_ready`)。できなければ終えず、わけを見せる。
+- 書く先に既にファイルがあれば、保存と同じ問いを出す。問いが持つのは「何を上書きするか」と「はいのときにすること」(`outside::files::Conflict`) だけで、
+  保存と PDF は互いを知らない。
+
 ## 6. 外の世界
 
 - **外での変更**は、開いているファイルとその保管庫のフォルダを見張り、静まってから 1 度だけ知らせる。何が変わったかは伝えず、受け取った側が
@@ -606,7 +624,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | サイドバー (済) | 行の並びを作る関数 | `PANELS` に 1 行、自分だけの項目があれば `Thing` |
 | 設定 (済) | (表から作る) | `SECTIONS` に 1 行 |
 | Git (済) | 引数と出力の解析 (`git` クレート) | `Operation` に 1 つ |
-| Markdown と HTML のプレビュー (済)、PDF | どちらも同じ「文書の木」に直す | 5.11。`Format` に 1 つと、`host::worker::preview` に 1 行 |
+| Markdown と HTML のプレビュー、印刷と PDF (済) | どちらも同じ「文書の木」に直す。紙には `paper` が HTML にする | 5.11、5.12。`Format` に 1 つと、`host::worker::preview` に 1 行 |
 | 日本語入力 (Mozc、shunti) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
 | 翻訳 (済) | `translate`: 文を片に分け、訳をつなぐ。`plamo`: モデルへの頼み方 | 仕事は `Task::Translator` 1 つ。エンジンを替えるなら `plamo` と `host::translation` を替え、訳せる言語と文体が違えば `translate/language.rs` の表も直す |
 | シェル、AI CLI (済) | `shell`: 出力の取り込み (色の指示、行の書き直し)、見せ方、送る文 | AI の CLI は `AGENTS` に 1 行。`*shell*` は守る範囲のあるバッファ (5.3) で、終わりにいるカーソルが出力に付いて行く (`Buffer::with_output`) |

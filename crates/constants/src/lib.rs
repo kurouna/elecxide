@@ -795,3 +795,31 @@ pub mod translate {
     /// サーバーが返した失敗の理由を見せる文字数。
     pub const REASON_CHARS: usize = 200;
 }
+
+/// 印刷と PDF。
+pub mod paper {
+    use std::time::Duration;
+
+    /// これより大きい本文は、紙に出さない。A4 で 2,000 枚ほどになる。
+    pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+    /// 1 つのページに書き込む絵の、中身の大きさの合計の上限。
+    pub const MAX_PICTURES_BYTES: usize = 64 * 1024 * 1024;
+    /// 紙に使う配色。白い地に、読める濃さの色が付くもの。
+    pub const THEME: &str = "classic";
+    /// 図の書体と文字の大きさ (px)。
+    pub const FONT: &str = "BIZ UDPGothic";
+    pub const FONT_SIZE: f32 = 12.;
+    /// 余白の既定と上限 (mm)。
+    pub const MARGIN: usize = 15;
+    pub const MARGIN_MAX: usize = 50;
+    /// 題とページの番号を入れるときの、上と下の余白の下限 (mm)。
+    pub const HEADER_MARGIN: f32 = 12.;
+    /// ブラウザが PDF を作るのを待つ時間。
+    pub const TIMEOUT: Duration = Duration::from_secs(60);
+    /// 印刷のために開いたページは、ブラウザが読み終える時が分からない。次に使うときに、これより古いものを消す。
+    pub const KEPT: Duration = Duration::from_secs(60 * 60);
+    /// 表の 1 つの列に、折らずに残す幅 (半角の数)。これより短いものは、折らない。
+    pub const COLUMN: usize = 18;
+    /// 表のすべての列を合わせて、折らずに残す幅。余白が標準なら、いちばん狭い紙 (A5 の縦) にも収まる。
+    pub const COLUMNS: usize = 48;
+}

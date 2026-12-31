@@ -145,6 +145,11 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 | プレビューの上付きと下付き | `x^2`、`H_2O` のように印を付ける | 小さな字で上下にずらす | 段の高さが揃う |
 | プレビューの見出しの大きさ | 1 段に収まる大きさまで | 段より大きい | 段の高さが揃い、どの大きさのファイルでも同じ速さで動く |
 | `navigate-url` | 標準のブラウザで開く。`http://` も受ける | 専用の画面の中に見せる。`http://` はこの PC だけ | ブラウザの部品を抱えない。いつものログインと拡張がそのまま効く |
+| PDF と印刷 | PC にある Edge か Chrome が組む (PDF)。印刷は既定のブラウザの印刷の画面に任せる。Edge も Chrome も無ければ、PDF は `print-buffer` から作る | 中の Chromium が組む | ブラウザの部品を抱えない |
+| PDF にする HTML のプレビュー | 見せている組版のまま | スタイルも効く | プレビューと同じ理由。`pdf-export-print-background` は、付ける背景が無いので入れていない |
+| 印刷と PDF にできる大きさ | 8 MB まで | 決まりは無い | 組むのに何十秒も掛かり、応えないように見える |
+| PDF の名前が `.pdf` で終わらないとき | 後ろに `.pdf` を足す (`v1.2` は `v1.2.pdf`) | 最後の `.` から後を `.pdf` に替える (`v1.2` は `v1.pdf`) | 打った名前の一部を消さない |
+| PDF の中の、ほかのファイルへのリンク | 文字だけにする | リンクのまま残す | 渡した先では開けず、この PC のフォルダの名前が残る |
 
 ### 翻訳とプラグイン
 
@@ -167,15 +172,14 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 
 ## まだ無いもの
 
-PDF、UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti、Mozc の設定画面、マクロの演出。
+UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti、Mozc の設定画面、マクロの演出。
 
 elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
 
-- ファイル: `print-buffer` (`C-c p`)
 - 表示: `playback-history`
 
 別の操作でできるので、入れないもの: `show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs`)、`toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin`
-(サイドバーの中の `s` か、ピンのアイコン)、`pop-mark-command` (`C-u C-SPC`)。
+(サイドバーの中の `s` か、ピンのアイコン)、`toggle-pdf-export-print-background` と、その `set-` と `get-` (付ける背景が無い)。
 
 次の言語には色分けとアウトラインが無く、コメントの操作とモードの名前だけがある (elecxzy では色が付く)。
 
@@ -192,4 +196,6 @@ elecxzy のテストケースを採ったファイルは、冒頭に `//! 元: �
 - macOS と Linux (CI の設定だけがある)
 - macOS と Linux で、翻訳が elecdex のエンジンを見つけること (探すのは Windows の置き場所だけ)
 - macOS と Linux では、`shell-command` を待つ間に編集器が落ちると、動いているプログラムが残る
+- Linux の snap で入れたブラウザでの印刷と PDF。snap のプログラムは自分専用の `/tmp` を見るので、渡したページを読めない見込み
+- 印刷を Firefox でしたときの、紙の上下の見出し。一時ファイルの場所が入る見込みで、印刷の画面で切れる
 - 実機の試験は Windows だけにあり、CI では飛ばす

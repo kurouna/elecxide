@@ -112,6 +112,16 @@ struct Quitting {
     discarded: Vec<(BufferId, u64)>,
 }
 
+/// 書く先に、書いてよいと言われていないファイルがあったもの。
+#[derive(Debug)]
+pub(crate) struct Conflict {
+    /// 書こうとした本文。
+    pub buffer: BufferId,
+    pub path: PathBuf,
+    /// 上書きしてよいと答えたときにすること。
+    pub overwrite: fn(&mut Editor, BufferId, PathBuf) -> Result<(), String>,
+}
+
 /// 進行中の読み書き。
 #[derive(Debug, Default)]
 pub(crate) struct Files {
@@ -120,7 +130,7 @@ pub(crate) struct Files {
     /// 名前を変えている途中のファイルかフォルダ。
     renaming: Vec<Renaming>,
     /// ディスク側が変わっていて書けなかった保存。手が空いたら、上書きしてよいか順に尋ねる。
-    conflicts: VecDeque<(BufferId, PathBuf)>,
+    conflicts: VecDeque<Conflict>,
     /// 入力の数がこのままなら、もう尋ねてよい。
     quiet_at: Option<u64>,
     /// 打つのが止まるのを待っている。そのときの入力の数と。
@@ -142,12 +152,12 @@ impl Files {
     }
 
     pub fn conflict(&self) -> Option<&Path> {
-        self.conflicts.front().map(|(_, path)| path.as_path())
+        self.conflicts.front().map(|asked| asked.path.as_path())
     }
 
     /// 無くなるバッファについて尋ねるのをやめる。書いている途中のものは、書き終える。
     pub fn forget(&mut self, id: BufferId) {
-        self.conflicts.retain(|(owner, _)| *owner != id);
+        self.conflicts.retain(|asked| asked.buffer != id);
     }
 
     /// 頼まれた保存ができなかった。それを待っていたことは、もうしない。
@@ -156,8 +166,9 @@ impl Files {
         self.cancel_quit();
     }
 
-    pub fn cancel_quit(&mut self) {
-        self.quitting = None;
+    /// 待ってから終えるつもりだったのをやめる。そのつもりが無ければ `false`。
+    pub fn cancel_quit(&mut self) -> bool {
+        self.quitting.take().is_some()
     }
 }
 
@@ -256,9 +267,9 @@ impl Editor {
         }
         let name = self.buffers.unique_name(&paths::name_of(&path), Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
-            for (_, asked) in self.files.conflicts.iter_mut().filter(|(owner, _)| *owner == id) {
-                if buffer.path.as_ref() == Some(asked) {
-                    asked.clone_from(&path);
+            for asked in self.files.conflicts.iter_mut().filter(|asked| asked.buffer == id) {
+                if buffer.path.as_ref() == Some(&asked.path) {
+                    asked.path.clone_from(&path);
                 }
             }
             buffer.set_path(path);

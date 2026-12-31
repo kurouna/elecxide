@@ -127,6 +127,7 @@ const ASKED: &[(&str, &[&str])] = &[
         &[
             "doubt_changes",
             "end_waiting",
+            "is_exporting",
             "is_macro_waiting",
             "is_saving_workspace",
             "is_writing_git",
@@ -182,7 +183,9 @@ fn features_are_asked_only_what_is_listed() {
 
 #[test]
 fn unsafe_code_lives_in_platform() {
-    only_in(&["platform", "testkit"], "unsafe", |code| words(code).any(|word| word == "unsafe"));
+    // CSP の言葉は、Rust の `unsafe` ではない
+    let is_unsafe = |code: &str| words(&code.replace("'unsafe-inline'", "")).any(|word| word == "unsafe");
+    only_in(&["platform", "testkit"], "unsafe", is_unsafe);
 }
 
 /// 作業ツリーに書いてある先を、触ってよいか確かめずに見ない。
@@ -261,6 +264,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("html", &["constants", "document", "style", "text"]),
     ("markdown", &["constants", "document", "html", "style", "text"]),
     ("mermaid", &["document", "style"]),
+    ("paper", &["constants", "document", "style", "text"]),
     ("agent", &["compare", "constants", "document", "style"]),
     ("acp", &["agent"]),
     ("translate", &["constants"]),
@@ -289,6 +293,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "git",
             "lexicon",
             "migemo",
+            "paper",
             "plugin",
             "settings",
             "shell",
@@ -313,6 +318,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "lexicon",
             "markdown",
             "mermaid",
+            "paper",
             "plamo",
             "migemo",
             "platform",

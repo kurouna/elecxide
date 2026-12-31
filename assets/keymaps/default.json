@@ -50,6 +50,7 @@
     "C-c 2": "set-cursor-vfx-cyber-trace",
     "C-c 3": "set-cursor-vfx-elenyan",
     "C-c v": "preview-dispatch",
+    "C-c p": "print-buffer",
     "C-c w": "toggle-workspace-sidebar",
     "C-c g": "toggle-git-sidebar",
     "C-c i": "toggle-agent-sidebar",

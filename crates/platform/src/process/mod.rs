@@ -8,7 +8,7 @@ mod os;
 mod os;
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
 /// `line` の最初の語のプログラムが、`PATH` にあるか。シェルに組み込みのものは、無いことになる。
@@ -18,19 +18,23 @@ pub fn is_on_path(line: &str) -> bool {
         Some(quoted) => quoted.split('"').next(),
         None => line.split_whitespace().next(),
     };
-    let name = Path::new(name.unwrap_or_default());
-    let is_there = |file: &Path| {
-        os::EXTENSIONS.iter().any(|extension| {
+    on_path(Path::new(name.unwrap_or_default())).is_some()
+}
+
+/// `PATH` にあるプログラム。フォルダまで書いてあれば、そこだけを見る。
+pub(crate) fn on_path(name: &Path) -> Option<PathBuf> {
+    let there = |file: &Path| {
+        os::EXTENSIONS.iter().find_map(|extension| {
             let mut file = file.as_os_str().to_owned();
             file.push(extension);
-            Path::new(&file).is_file()
+            Some(PathBuf::from(file)).filter(|file| file.is_file())
         })
     };
     if name.components().count() != 1 {
-        return is_there(name);
+        return there(name);
     }
     let folders = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&folders).any(|folder| is_there(&folder.join(name)))
+    std::env::split_paths(&folders).find_map(|folder| there(&folder.join(name)))
 }
 
 pub use os::{

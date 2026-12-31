@@ -9,7 +9,10 @@ use document::{Drawings, Format, Ink, Sheet};
 use git::Operation;
 use text::{Pattern, Text};
 
-use crate::event::{FileList, FileState, OpenError, Project, Reply, RunRequest, SearchEnd, SearchSummary};
+use crate::event::{
+    FileList, FileState, OpenError, Project, Reply, RunRequest, SaveError, SaveGuard, SearchEnd,
+    SearchSummary,
+};
 use crate::model::revision::Basis;
 
 /// 裏で行う仕事。
@@ -47,6 +50,15 @@ pub enum Task {
     BrowseFile(PathBuf),
     /// OS のファイルの一覧で見せる。
     Reveal(PathBuf),
+    /// 標準のブラウザに、印刷の画面を出してもらう。
+    Print(Page),
+    /// PDF にして `path` へ書く。
+    ExportPdf {
+        page: Page,
+        layout: paper::Layout,
+        path: PathBuf,
+        guard: SaveGuard,
+    },
     /// git を動かす。`root` は作業ツリーのいちばん上。
     Git {
         root: PathBuf,
@@ -127,9 +139,10 @@ impl Task {
             Self::Grep(_) => {
                 Reply::Searched(SearchSummary { end: SearchEnd::Failed(reason), ..SearchSummary::default() })
             }
-            Self::Create { .. } | Self::Trash(_) | Self::BrowseFile(_) | Self::Reveal(_) => {
+            Self::Create { .. } | Self::Trash(_) | Self::BrowseFile(_) | Self::Reveal(_) | Self::Print(_) => {
                 Reply::Done(Err(reason))
             }
+            Self::ExportPdf { .. } => Reply::Saved(Err(SaveError::Other(reason))),
             Self::Git { .. } => Reply::Git(Err(reason)),
             Self::Lexicon { .. } => Reply::Lexicon(Err(reason)),
             Self::Stat(paths) => Reply::States(vec![FileState::Unknown; paths.len()]),
@@ -151,6 +164,17 @@ pub enum Manuscript {
     Text(Text, Format),
     /// エージェントとの会話。
     Talk(Box<Talk>),
+}
+
+/// 紙に出すもの。
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub manuscript: Manuscript,
+    pub title: String,
+    /// 本文の画像を探し始めるフォルダ。
+    pub dir: Option<PathBuf>,
+    /// タブの幅 (桁)。
+    pub tab_width: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

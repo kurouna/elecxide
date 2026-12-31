@@ -434,5 +434,5 @@ fn free_port() -> io::Result<u16> {
 
 /// この PC のほかのプロセスに、勝手に使わせないための合い言葉。起こすたびに替える。
 fn new_key() -> io::Result<String> {
-    Ok(platform::secret::<24>()?.iter().map(|byte| format!("{byte:02x}")).collect())
+    platform::secret_text::<24>()
 }

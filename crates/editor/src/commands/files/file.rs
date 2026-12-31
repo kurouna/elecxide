@@ -94,10 +94,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[prompt::file(|_| "Write file: ".into())]),
     CommandSpec::new(
         "overwrite-changed-file",
-        "Save over a file that changed on disk",
+        "Write over a file that is already there",
         Traits::INTERNAL,
         |c| match c.editor.take_conflict() {
-            Some((id, path)) if c.arg(0) == "y" => c.editor.save(id, path, Saves::Overwriting),
+            Some(asked) if c.arg(0) == "y" => (asked.overwrite)(c.editor, asked.buffer, asked.path),
             _ => {
                 c.echo("Not saved");
                 Ok(())
