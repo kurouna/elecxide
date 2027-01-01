@@ -10,4 +10,5 @@ pub(crate) mod jobs;
 pub(crate) mod lookup;
 pub(crate) mod memory;
 pub(crate) mod projects;
+pub(crate) mod registers;
 pub(crate) mod session;

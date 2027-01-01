@@ -11,8 +11,10 @@ use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{OpenError, Reply};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::view::View;
 use crate::outside::jobs::Answer;
-use crate::window::layout::{Axis, Content, Layout, Weight, WindowId};
+use crate::window::layout::Layout;
+use crate::window::windows::Configuration;
 
 const SESSION: &str = "session";
 
@@ -22,7 +24,9 @@ pub(crate) struct SavedSession {
     is_kept: bool,
     /// 最後に書き残したもの。
     written: Value,
-    /// 読めなかったファイル。つながっていないだけかもしれないので、次も試す。
+    /// 前に終えたとき、開いていたファイル。
+    files: Vec<PathBuf>,
+    /// そのうち、読めなかったもの。つながっていないだけかもしれないので、次も試す。
     unreached: Vec<String>,
 }
 
@@ -38,11 +42,20 @@ impl Editor {
                 self.add_unread(path);
             }
         }
+        self.session.files = files;
         let mut shown = Vec::new();
-        let Some(layout) = saved.get("layout").and_then(|l| self.parse_layout(l, &mut shown)) else { return };
+        let layout = saved.get("layout").and_then(|layout| {
+            Layout::read(layout, &mut |pane| {
+                let buffer = self.pane_of_last_run(pane)?;
+                let window = self.windows.new_id();
+                shown.push((window, View::new(buffer, &self.buffers[buffer])));
+                Some(window)
+            })
+        });
         let focus = saved.get("focus").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let views = shown.iter().map(|id| (*id, &self.buffers[*id])).collect();
-        self.windows.arrange(&layout, views, focus);
+        let target = shown.get(focus).or(shown.first()).map(|(window, _)| *window);
+        let (Some(layout), Some(target)) = (layout, target) else { return };
+        self.restore_windows(Configuration { layout, target, shown });
         self.buffers.touch(self.windows.target_view().buffer);
         self.session.written = saved.clone();
         // ウィンドウができるのを待たずに読み始める
@@ -63,7 +76,10 @@ impl Editor {
         let mut files: Vec<_> = tabs.filter_map(kept_path).collect();
         files.extend(self.session.unreached.iter().cloned());
         let focus = self.windows.ids().iter().position(|w| *w == self.windows.target());
-        let layout = self.layout_value(self.windows.layout());
+        let layout = self.windows.layout().write(&|id| {
+            let buffer = self.windows.view(id).map(|v| &self.buffers[v.buffer]);
+            Map::from_iter([("file".to_owned(), json!(buffer.and_then(kept_path)))])
+        });
         let session = json!({ "files": files, "layout": layout, "focus": focus });
         if session != self.session.written {
             self.session.written = session.clone();
@@ -71,35 +87,11 @@ impl Editor {
         }
     }
 
-    fn layout_value(&self, layout: &Layout) -> Value {
-        match &layout.content {
-            Content::Window(id) => {
-                let buffer = self.windows.view(*id).map(|v| &self.buffers[v.buffer]);
-                json!({ "weight": layout.weight.get(), "file": buffer.and_then(kept_path) })
-            }
-            Content::Split(axis, children) => {
-                let children: Vec<_> = children.iter().map(|c| self.layout_value(c)).collect();
-                let name = if *axis == Axis::Row { "row" } else { "column" };
-                json!({ "weight": layout.weight.get(), name: children })
-            }
-        }
-    }
-
-    /// ペインの番号は、`shown` の何番目か。
-    fn parse_layout(&mut self, value: &Value, shown: &mut Vec<BufferId>) -> Option<Layout> {
-        let weight = value.get("weight").and_then(Value::as_f64);
-        let weight = weight.map_or(Weight::default(), |weight| Weight::new(weight as f32));
-        for (name, axis) in [("row", Axis::Row), ("column", Axis::Column)] {
-            if let Some(children) = value.get(name).and_then(Value::as_array).filter(|c| c.len() > 1) {
-                let children = children.iter().map(|c| self.parse_layout(c, shown)).collect::<Option<_>>()?;
-                return Some(Layout { weight, content: Content::Split(axis, children) });
-            }
-        }
-        // ネットワークの上のファイルは名前だけを出しておき、使う人が選んだときに読む
-        let file = value.get("file")?.as_str().filter(|path| !paths::is_network(path));
+    /// ペインに見せるバッファ。ネットワークの上のファイルは名前だけを出しておき、使う人が選んだときに読む。
+    fn pane_of_last_run(&mut self, pane: &Value) -> Option<BufferId> {
+        let file = pane.get("file")?.as_str().filter(|path| !paths::is_network(path));
         let file = file.and_then(|path| self.buffer_visiting(Path::new(path)));
-        shown.push(file.unwrap_or_else(|| self.scratch()));
-        Some(Layout { weight, content: Content::Window(WindowId(shown.len() as u32 - 1)) })
+        Some(file.unwrap_or_else(|| self.scratch()))
     }
 
     // --- 名前だけのバッファ ---
@@ -132,8 +124,13 @@ impl Editor {
             Ok(loaded) => self.read_into(id, Some(loaded), false),
             Err(error) => {
                 let path = self.buffers[id].path.clone().unwrap_or_default();
-                if let OpenError::Other(_) = error {
-                    self.session.unreached.push(path.to_string_lossy().into_owned());
+                let shown = path.to_string_lossy().into_owned();
+                let was_open = self.session.files.contains(&path);
+                if was_open
+                    && matches!(error, OpenError::Other(_))
+                    && !self.session.unreached.contains(&shown)
+                {
+                    self.session.unreached.push(shown);
                 }
                 self.remove_buffer(id);
                 self.echo(match error {
@@ -160,7 +157,7 @@ impl Editor {
 }
 
 /// 覚えておくパス。まだ書いていない新しいファイルは、次に開いても何も無い。
-fn kept_path(buffer: &Buffer) -> Option<String> {
+pub(super) fn kept_path(buffer: &Buffer) -> Option<String> {
     let path = buffer.path.as_ref().filter(|_| buffer.stamp.is_some() || buffer.is_unread)?;
     Some(path.to_string_lossy().into_owned())
 }

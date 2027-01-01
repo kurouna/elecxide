@@ -248,6 +248,7 @@ impl Editor {
         let all: Vec<_> = self.buffers.ids().collect();
         self.note_places(&all);
         self.note_session();
+        self.note_registers();
     }
 
     /// 終えずに、ウィンドウだけを隠す。隠れたまま終わらされることもある。

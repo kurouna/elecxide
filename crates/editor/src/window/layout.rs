@@ -103,16 +103,6 @@ impl Layout {
         }
     }
 
-    /// ペインの名前を付け替える。
-    pub(crate) fn renamed(&self, name: &impl Fn(WindowId) -> WindowId) -> Self {
-        self.with(match &self.content {
-            Content::Window(id) => Content::Window(name(*id)),
-            Content::Split(axis, children) => {
-                Content::Split(*axis, children.iter().map(|c| c.renamed(name)).collect())
-            }
-        })
-    }
-
     fn with(&self, content: Content) -> Self {
         Self { weight: self.weight, content }
     }

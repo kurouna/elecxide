@@ -242,6 +242,23 @@ fn a_file_out_of_reach_is_tried_again_next_time() {
     assert_eq!(tabs(&again(&next, &state)), [("b.txt".to_owned(), false), ("a.txt".to_owned(), true)]);
 }
 
+/// つながった後にレジスタから開けたものは、ほかと同じ扱いに戻る。閉じれば、次には出ない。
+#[test]
+fn a_file_reached_through_a_register_is_forgotten_when_closed() {
+    let mut h = Harness::default();
+    h.write("a.txt", "a");
+    h.unreadable.insert(root().join("a.txt"));
+    let place = json!({ "path": full("a.txt"), "line": 0, "column": 0 });
+    let registers = json!({ "registers": { "w": { "layout": place, "focus": 0 } } });
+    h.editor.restore(registers.as_object().expect("object"));
+    start(&mut h, &json!({ "files": [full("a.txt")], "layout": { "file": full("a.txt") } }));
+    h.unreadable.clear();
+    h.keys("C-x r j w");
+    assert_eq!(h.text(), "a");
+    h.keys("C-x k Enter");
+    assert_eq!(quit(&mut h).expect("kept")["files"], json!([]));
+}
+
 fn in_background(has_tray: bool) -> Harness {
     let settings = Settings { close_to_tray: true, ..Settings::default() };
     Harness::with_environment(settings, |env| env.has_tray = has_tray)

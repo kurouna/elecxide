@@ -265,6 +265,7 @@ impl Editor {
             self.cancel_jobs_of(id);
             self.features.release(id);
         }
+        self.registers.renamed();
         let name = self.buffers.unique_name(&paths::name_of(&path), Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
             for asked in self.files.conflicts.iter_mut().filter(|asked| asked.buffer == id) {

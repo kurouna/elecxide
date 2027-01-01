@@ -38,6 +38,7 @@ impl Editor {
                     // ほかのウィンドウに移られると、ボタンを離したことが届かない
                     self.keyboard.grab = None;
                     self.note_session();
+                    self.note_registers();
                 }
             }
             HostEvent::Touched => self.touched(),

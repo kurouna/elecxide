@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use style::Face;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
@@ -8,33 +6,10 @@ use crate::commands::text::kill;
 use crate::commands::text::kill::summary;
 use crate::commands::text::rectangle;
 use crate::commands::{EDITS, INTERNAL, LAYOUT, NO_REGION, NONE, REGION, TEXT};
-use crate::model::buffer::BufferId;
-use crate::model::kill_ring::Kill;
-use crate::model::listing::{Page, Target};
-use crate::model::marks::Marker;
-use crate::window::windows::{Configuration, Edge};
-
-#[derive(Clone, Debug)]
-enum Register {
-    Text(Kill),
-    Point { buffer: BufferId, at: Marker },
-    Windows(Configuration),
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct Registers {
-    all: BTreeMap<char, Register>,
-    /// 中身が変わるたびに増える。
-    version: u64,
-}
-
-impl Registers {
-    /// 消えたバッファの中の位置を忘れる。
-    pub fn forget(&mut self, id: BufferId) {
-        self.version += 1;
-        self.all.retain(|_, r| !matches!(r, Register::Point { buffer, .. } if *buffer == id));
-    }
-}
+use crate::model::listing::{Page, Spot, Target};
+use crate::outside::files::{OpenPlan, OpenUse, Pane};
+use crate::outside::registers::Register;
+use crate::window::windows::Edge;
 
 pub(in crate::commands) const PANEL: PanelSpec = PanelSpec {
     name: "registers",
@@ -42,24 +17,23 @@ pub(in crate::commands) const PANEL: PanelSpec = PanelSpec {
     edge: Edge::Right,
     body: Body::List(ListSpec {
         layer: None,
-        stamp: |e| {
-            // 位置は本文の編集でずれる
-            let edited = e.features.registers.all.values().filter_map(|r| match r {
-                Register::Point { buffer, .. } => Some(e.buffers.get(*buffer)?.log().seq()),
-                _ => None,
-            });
-            std::iter::once(e.features.registers.version).chain(edited).collect()
-        },
+        stamp: |e| e.registers.stamp(&e.buffers),
         build: |e| {
             let mut page = Page::default();
-            for (name, register) in &e.features.registers.all {
+            for (name, register) in e.registers.iter() {
                 let shown = match register {
                     Register::Text(kill) => summary(&kill.text),
-                    Register::Point { buffer, at } => {
+                    Register::Open { buffer, at, .. } => {
                         let buffer = &e.buffers[*buffer];
                         format!("{}:{}", buffer.name, buffer.text().line_of(at.at()) + 1)
                     }
-                    Register::Windows(_) => "Window layout".into(),
+                    Register::Closed(place) => {
+                        format!("{}:{}", place.name(), place.at.line.saturating_add(1))
+                    }
+                    Register::Windows(arrangement) => {
+                        let names: Vec<_> = arrangement.names(&e.buffers).collect();
+                        format!("Window layout ({})", names.join(", "))
+                    }
                 };
                 let target = Target::Run { name: "use-register", arg: name.to_string() };
                 page.line(&format!("{name}  {shown}"), [(0..name.len_utf8(), Face::Keyword)], Some(target));
@@ -86,9 +60,8 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     })
     .args(REGISTER),
     CommandSpec::new("point-to-register", "Store the current position in a register", TEXT, |c| {
-        let doc = c.doc();
-        let point = Register::Point { buffer: doc.view.buffer, at: doc.buffer.marker(doc.view.cursor) };
-        store(c, point)
+        let position = c.editor.position();
+        store(c, position)
     })
     .args(REGISTER),
     CommandSpec::new(
@@ -96,7 +69,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         "Store the window layout in a register",
         NONE,
         |c| {
-            let windows = Register::Windows(c.editor.windows.configuration());
+            let windows = Register::Windows(c.editor.arrangement());
             store(c, windows)
         },
     )
@@ -122,15 +95,15 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 
 fn store(c: &mut Context<'_>, value: Register) -> CommandResult {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.features.registers.version += 1;
-    c.editor.features.registers.all.insert(name, value);
-    c.echo(format!("Saved to register {name}"));
+    let limit = if value.is_kept() { "" } else { " (too large to keep after quitting)" };
+    c.editor.store_register(name, value);
+    c.echo(format!("Saved to register {name}{limit}"));
     Ok(())
 }
 
 fn register(c: &Context<'_>) -> Result<Register, String> {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    c.editor.features.registers.all.get(&name).cloned().ok_or(format!("Register {name} is empty"))
+    c.editor.registers.get(name).cloned().ok_or(format!("Register {name} is empty"))
 }
 
 fn insert(c: &mut Context<'_>) -> CommandResult {
@@ -142,13 +115,18 @@ fn insert(c: &mut Context<'_>) -> CommandResult {
 fn jump(c: &mut Context<'_>) -> CommandResult {
     match register(c)? {
         Register::Text(_) => return Err("Register does not contain a position or a layout".into()),
-        Register::Point { buffer, at } => {
+        Register::Open { buffer, at, .. } => {
             c.editor.show_buffer(buffer);
             let mut doc = c.doc();
             doc.leave_mark();
             doc.set_cursor(at.at());
         }
-        Register::Windows(configuration) => c.editor.restore_windows(configuration),
+        Register::Closed(place) => {
+            let spot = Some(Spot::Line(place.at.line, place.at.col..place.at.col));
+            let usage = OpenUse::Visit { read_only: false, pane: Pane::Here, spot };
+            c.editor.start_opening(OpenPlan { path: place.path.into(), usage });
+        }
+        Register::Windows(arrangement) => c.editor.arrange(arrangement),
     }
     Ok(())
 }

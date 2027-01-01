@@ -30,7 +30,7 @@ mod window;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use self::text::{completion, indent, kill, register};
+use self::text::{completion, indent, kill};
 use files::project;
 use find::{candidates, grep, occur};
 use lists::{apropos, bookmark, buffer_menu};
@@ -124,7 +124,6 @@ pub(crate) struct Features {
     plugins: plugins::Plugins,
     previews: preview::Previews,
     project: project::Project,
-    registers: register::Registers,
     /// `next-error` がたどる一覧。
     results: Option<BufferId>,
     runs: once::Runs,
@@ -151,7 +150,6 @@ impl Features {
 
     /// 消えたバッファについて覚えていたことを捨てる。
     pub fn forget(&mut self, id: BufferId) {
-        self.registers.forget(id);
         self.previews.forget(id);
         self.panels.forget(id);
         self.release(id);

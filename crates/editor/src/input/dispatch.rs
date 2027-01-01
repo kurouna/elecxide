@@ -295,7 +295,8 @@ impl Editor {
         if std::mem::take(&mut self.display.reveal) {
             self.reveal_cursor(self.windows.focus(), host);
         }
-        for window in std::mem::take(&mut self.display.reveals) {
+        let unplaced = self.windows.take_unplaced();
+        for window in std::mem::take(&mut self.display.reveals).into_iter().chain(unplaced) {
             self.reveal_cursor(window, host);
         }
         if let Some((window, lines)) = self.display.shown_lines.take() {

@@ -40,6 +40,21 @@ fn a_file_of_the_last_run_waits_to_be_chosen() {
     }
 }
 
+/// レジスタは、使うまで触らない。使えば、選んだことになる。
+#[test]
+fn a_register_of_the_last_run_waits_to_be_used() {
+    let place = json!({ "path": format!("{SHARE}/a.txt"), "line": 0, "column": 0 });
+    for (register, ask) in [(place.clone(), "Open"), (json!({ "layout": place, "focus": 0 }), "Load")] {
+        let mut h = restored(&json!({ "registers": { "r": register } }));
+        h.keys("C-c r");
+        look_around(&mut h);
+        assert_eq!(h.shares, [""; 0]);
+        h.hold = true;
+        h.keys("C-x r j r");
+        assert!(h.shares.iter().any(|s| s.contains(ask)), "{:?}", h.shares);
+    }
+}
+
 #[test]
 fn an_added_folder_of_the_last_run_waits_to_be_opened() {
     let mut h = restored(&json!({ "workspaceFolders": [SHARE] }));

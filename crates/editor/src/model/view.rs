@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use constants::editing::MARK_RING_MAX;
-use text::{Bias, Patch, Text};
+use text::{Bias, LineCol, Patch, Text};
 use transform::Rectangle;
 
 use crate::model::buffer::{Buffer, BufferId};
@@ -59,6 +59,10 @@ pub struct View {
     pub(crate) added: Added,
     /// 比べている間だけの、行の印。
     pub(crate) line_marks: Option<LineMarks>,
+    /// 読み終わったら行く所。ファイルを読んでいる間だけある。
+    pub(crate) landing: Option<LineCol>,
+    /// カーソルの所は決まったが、画面の上端はまだ。見せるときに決める。
+    pub(crate) is_unplaced: bool,
     /// どの変更まで追い付いたか。
     seen: u64,
 }
@@ -76,8 +80,17 @@ impl View {
             scroll_x: 0.,
             added: Added::default(),
             line_marks: None,
+            landing: None,
+            is_unplaced: false,
             seen: buffer.log().seq(),
         }
+    }
+
+    /// 決めた所から見る。まだ読んでいなければ、読み終わったときに行く。
+    pub(crate) fn starting(id: BufferId, buffer: &Buffer, at: LineCol) -> Self {
+        let mut view = Self { landing: Some(at), ..Self::new(id, buffer) };
+        view.land(buffer);
+        view
     }
 
     /// 選択を外した写し。ペインを分けたときの、新しい側。
@@ -115,8 +128,17 @@ impl View {
         &self.mark_ring
     }
 
+    /// 読み終わっていれば、行く所に着く。
+    fn land(&mut self, buffer: &Buffer) {
+        if let Some(at) = self.landing.take_if(|_| !buffer.is_unread) {
+            (self.cursor, self.seen) = (buffer.text().offset_of(at), buffer.log().seq());
+            self.is_unplaced = true;
+        }
+    }
+
     /// ほかのビューや undo が変えた本文に追い付く。
     pub fn catch_up(&mut self, buffer: &Buffer) {
+        self.land(buffer);
         self.line_marks.iter_mut().for_each(|marks| marks.catch_up(buffer.log()));
         if self.seen == buffer.log().seq() {
             return;

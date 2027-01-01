@@ -4,6 +4,7 @@ use std::path::Path;
 
 use constants::files::{RECENT_MAX, SAVED_PLACES_MAX};
 use serde_json::{Map, Value, json};
+use text::LineCol;
 
 use crate::editor::Editor;
 use crate::environment::paths;
@@ -24,19 +25,31 @@ pub(crate) struct Memory {
     places: Vec<Place>,
 }
 
-/// 行と、行の中のバイト。どちらも 0 から。
+/// ファイルの中の位置。
 #[derive(Clone, Debug)]
-struct Place {
-    path: String,
-    line: usize,
-    column: usize,
+pub(crate) struct Place {
+    pub path: String,
+    pub at: LineCol,
 }
 
 impl Place {
-    fn parse(value: &Value) -> Option<Self> {
+    pub fn name(&self) -> String {
+        paths::name_of(Path::new(&self.path))
+    }
+
+    pub fn read(value: &Value) -> Option<Self> {
         let number = |key| usize::try_from(value.get(key)?.as_u64()?).ok();
         let path = value.get("path")?.as_str()?.to_owned();
-        Some(Self { path, line: number("line")?, column: number("column")? })
+        Some(Self { path, at: LineCol { line: number("line")?, col: number("column")? } })
+    }
+
+    pub fn write(&self) -> Map<String, Value> {
+        let Self { path, at } = self;
+        Map::from_iter([
+            ("path".into(), json!(path)),
+            ("line".into(), json!(at.line)),
+            ("column".into(), json!(at.col)),
+        ])
     }
 }
 
@@ -49,11 +62,12 @@ impl Editor {
             recent: paths(RECENT),
             bookmarks: paths(BOOKMARKS),
             version: self.memory.version + 1,
-            places: list(PLACES).filter_map(Place::parse).collect(),
+            places: list(PLACES).filter_map(Place::read).collect(),
         };
         self.restore_folders(state);
         self.restore_panels(state);
         self.restore_prompts(state);
+        self.restore_registers(state);
     }
 
     pub(crate) fn remember_state(&mut self, key: &'static str, value: Value) {
@@ -99,24 +113,23 @@ impl Editor {
             let before = places.len();
             places.retain(|p| !self.is_same(&p.path, &path));
             changed |= places.len() != before || buffer.last_point > 0;
-            if at.line + at.col > 0 {
+            if at != LineCol::default() {
                 let path = path.to_string_lossy().into_owned();
-                places.insert(0, Place { path, line: at.line, column: at.col });
+                places.insert(0, Place { path, at });
                 places.truncate(SAVED_PLACES_MAX);
             }
             self.memory.places = places;
         }
         if changed {
-            let place = |p: &Place| json!({ "path": p.path, "line": p.line, "column": p.column });
-            let places = self.memory.places.iter().map(place).collect();
+            let places = self.memory.places.iter().map(|p| Value::Object(p.write())).collect();
             self.remember_state(PLACES, Value::Array(places));
         }
     }
 
     /// 前に開いていたときの位置。
-    pub(crate) fn place_in(&self, path: &Path) -> Option<(usize, usize)> {
+    pub(crate) fn place_in(&self, path: &Path) -> Option<LineCol> {
         let places = self.memory.places.iter().filter(|_| self.settings().save_place);
-        places.into_iter().find(|p| self.is_same(&p.path, path)).map(|p| (p.line, p.column))
+        places.into_iter().find(|p| self.is_same(&p.path, path)).map(|p| p.at)
     }
 
     pub(crate) fn is_bookmarked(&self, path: &Path) -> bool {

@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use text::LineEnding;
+use text::{LineCol, LineEnding};
 
 use super::{OpenPlan, OpenUse, Opening, Pane};
 use crate::editor::Editor;
@@ -135,18 +135,16 @@ impl Editor {
     fn land(&mut self, id: BufferId, spot: &Spot) {
         let mut doc = self.pane();
         let text = doc.text();
-        let line = match spot {
-            Spot::At(at) => text.line_range(text.line_of(at.at())),
-            Spot::Line(line, _) => text.line_range((*line).min(text.line_count() - 1)),
-        };
-        let (at, found) = match spot {
-            Spot::At(at) => (at.at(), line),
-            Spot::Line(_, columns) => {
-                let place = |column: usize| text.floor((line.start + column).min(line.end));
-                let found = place(columns.start)..place(columns.end);
-                (found.start, if found.is_empty() { line } else { found })
+        let (line, found) = match spot {
+            Spot::At(at) => (text.line_of(at.at()), at.at()..at.at()),
+            Spot::Line(line, columns) => {
+                let line = (*line).min(text.line_count() - 1);
+                let place = |col| text.offset_of(LineCol { line, col });
+                (line, place(columns.start)..place(columns.end))
             }
         };
+        let at = found.start;
+        let found = if found.is_empty() { text.line_range(line) } else { found };
         doc.leave_mark();
         doc.set_cursor(at);
         let locus = doc.buffer.span(found);
@@ -226,7 +224,6 @@ impl Editor {
 
     /// 読んだファイルのバッファ。名前だけのバッファがあれば、それに入れる。
     pub(crate) fn add_file(&mut self, path: &Path, loaded: Option<LoadedFile>, read_only: bool) -> BufferId {
-        self.note_reached(path);
         let id = self.buffer_visiting(path).unwrap_or_else(|| self.add_unread(path));
         if self.buffers[id].is_unread {
             self.read_into(id, loaded, read_only);
@@ -237,9 +234,13 @@ impl Editor {
     /// 名前だけのバッファに、読んだ内容を入れる。`None` なら、まだ無いファイル。
     pub(crate) fn read_into(&mut self, id: BufferId, loaded: Option<LoadedFile>, read_only: bool) {
         let place = self.buffers.get(id).and_then(|b| self.place_in(b.path.as_deref()?));
+        if let Some(path) = self.buffers.get(id).and_then(|b| b.path.clone()) {
+            self.note_reached(&path);
+        }
         let Some(buffer) = self.buffers.get_mut(id) else { return };
         (buffer.is_unread, buffer.read_only) = (false, read_only);
         let mut message = None;
+        let is_found = loaded.is_some();
         if let Some(loaded) = loaded {
             let is_mixed = LineEnding::is_mixed(&loaded.content);
             buffer.reset(loaded.content, loaded.encoding);
@@ -254,9 +255,11 @@ impl Editor {
         } else {
             message = Some("(New file)".into());
         }
-        if let Some((line, column)) = place.filter(|(line, _)| *line < buffer.text().line_count()) {
-            let line = buffer.text().line_range(line);
-            buffer.last_point = buffer.text().floor((line.start + column).min(line.end));
+        if let Some(at) = place.filter(|at| at.line < buffer.text().line_count()) {
+            buffer.last_point = buffer.text().offset_of(at);
+        }
+        if is_found {
+            self.registers.open(id, buffer, &self.env);
         }
         // 読む前から見えていたペインも、覚えていた位置から始める
         self.display.reveals.extend(self.windows.restart(id, buffer));

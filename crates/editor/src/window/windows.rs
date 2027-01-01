@@ -24,9 +24,9 @@ struct Window {
 /// 画面の構成の写し (winner の履歴)。
 #[derive(Clone, Debug)]
 pub(crate) struct Configuration {
-    layout: Layout,
-    target: WindowId,
-    shown: Vec<(WindowId, View)>,
+    pub layout: Layout,
+    pub target: WindowId,
+    pub shown: Vec<(WindowId, View)>,
 }
 
 impl Configuration {
@@ -254,9 +254,15 @@ impl Windows {
         self.windows.remove(&id);
     }
 
-    fn open(&mut self, view: View) -> WindowId {
+    /// まだ使っていない番号。
+    pub(crate) fn new_id(&mut self) -> WindowId {
         let new = WindowId(self.next_id);
         self.next_id += 1;
+        new
+    }
+
+    fn open(&mut self, view: View) -> WindowId {
+        let new = self.new_id();
         self.windows.insert(new, Window { shown: view.buffer, views: [(view.buffer, view)].into() });
         new
     }
@@ -323,12 +329,22 @@ impl Windows {
         }
     }
 
-    /// バッファを見る位置を、すべて始めからにする。見せているペインを返す。
+    /// 見えているもののうち、画面の上端をまだ決めていないもの。もう 1 度は答えない。
+    pub(crate) fn take_unplaced(&mut self) -> Vec<WindowId> {
+        let mut ids = self.ids();
+        ids.retain(|id| self.view_mut(*id).is_some_and(|view| std::mem::take(&mut view.is_unplaced)));
+        ids
+    }
+
+    /// バッファを見る位置を、すべて始めからにする。読むのを待っていたペインは、行くはずの所から。見せているペインを返す。
     pub(crate) fn restart(&mut self, id: BufferId, buffer: &Buffer) -> Vec<WindowId> {
         let mut shown = Vec::new();
         for (window, w) in &mut self.windows {
             if let Some(view) = w.views.get_mut(&id) {
+                let landing = view.landing;
                 *view = View::new(id, buffer);
+                view.landing = landing;
+                view.catch_up(buffer);
                 shown.extend((w.shown == id).then_some(*window));
             }
         }
@@ -346,16 +362,6 @@ impl Windows {
             }
         }
         shown
-    }
-
-    /// 本文のペインを並べ直す。`layout` の番号は、`shown` の何番目かを表す。
-    pub(crate) fn arrange(&mut self, layout: &Layout, shown: Vec<(BufferId, &Buffer)>, focus: usize) {
-        let old = self.ids();
-        let new: Vec<_> = shown.into_iter().map(|(id, b)| self.open(View::new(id, b))).collect();
-        let Some(target) = new.get(focus).or(new.first()) else { return };
-        self.layout = layout.renamed(&|id| new[id.0 as usize]);
-        self.target = *target;
-        old.iter().for_each(|w| _ = self.windows.remove(w));
     }
 
     pub(crate) fn catch_up(&mut self, buffers: &Buffers) {

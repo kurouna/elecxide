@@ -25,6 +25,7 @@ use crate::outside::host::Host;
 use crate::outside::jobs::Jobs;
 use crate::outside::memory::Memory;
 use crate::outside::projects::Projects;
+use crate::outside::registers::Registers;
 use crate::outside::session::SavedSession;
 use crate::window::layout::WindowId;
 use crate::window::windows::{Configuration, Windows};
@@ -75,6 +76,7 @@ pub struct Editor {
     pub(crate) windows: Windows,
     pub(crate) kill_ring: KillRing,
     pub(crate) memory: Memory,
+    pub(crate) registers: Registers,
 
     pub(crate) mode: Mode,
     pub(crate) prompts: PromptHistory,
@@ -116,6 +118,7 @@ impl Editor {
             env,
             catalog: Catalog::default(),
             memory: Memory::default(),
+            registers: Registers::default(),
             mode: Mode::Edit,
             prompts: PromptHistory::default(),
             keyboard: Keyboard { keymaps, ..Keyboard::default() },
@@ -311,6 +314,15 @@ impl Editor {
         }
     }
 
+    /// 見えているペインのカーソルを、どれもバッファへ残す。同じバッファなら、選んでいるペインのもの。
+    pub(crate) fn remember_points(&mut self) {
+        let target = self.windows.target();
+        for id in self.windows.ids().into_iter().filter(|id| *id != target).chain([target]) {
+            let Some(view) = self.windows.view(id) else { continue };
+            self.buffers.get_mut(view.buffer).into_iter().for_each(|b| b.last_point = view.cursor);
+        }
+    }
+
     /// 次に選ぶ候補になる、最近使った別のバッファ。
     pub(crate) fn other_buffer(&self) -> BufferId {
         let current = self.windows.target_view().buffer;
@@ -332,6 +344,9 @@ impl Editor {
         self.note_places(&[id]);
         self.cancel_jobs_of(id);
         let guests = self.leave_diff_of(id);
+        if let Some(buffer) = self.buffers.get(id) {
+            self.registers.close(id, buffer);
+        }
         self.buffers.remove(id);
         self.features.forget(id);
         self.files.forget(id);
@@ -349,6 +364,7 @@ impl Editor {
     /// 編集に、表示していないものも含めてすべてのビューを追い付かせる。
     pub(crate) fn follow_edits(&mut self) {
         self.windows.catch_up(&self.buffers);
+        self.registers.catch_up(&self.buffers);
         self.buffers.iter_mut().for_each(|(_, buffer)| buffer.settle());
     }
 

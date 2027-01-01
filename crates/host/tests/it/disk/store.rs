@@ -113,6 +113,28 @@ fn state_damaged_while_running_is_put_aside_too() {
     assert!(kept(&mut r, "state.json").contains("a.txt"));
 }
 
+/// 書いて、読んで、使うまで。
+#[test]
+fn registers_reach_the_next_run() {
+    let mut r = start(&[("a.txt", "one\n日本\nthree")], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.keys("C-n C-f C-x r Space p C-Space C-e C-x r s t C-x 2 C-x r w w");
+    assert!(kept(&mut r, "state.json").contains("\"registers\""));
+
+    let Running { dir, .. } = r;
+    let mut r = start_in(dir, &[], Box::new(host::engine_of));
+    r.keys("C-x r i t C-x r j p");
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    let buffer = r.session.editor().buffer();
+    let view = r.session.editor().windows().focused_view();
+    assert_eq!(buffer.text().slice(0..view.cursor()), "one\n日");
+    r.keys("C-x b * s c r a t c h * Enter");
+    assert!(r.text().contains('本'), "{}", r.text());
+    r.keys("C-x r j w");
+    assert_eq!(r.session.editor().windows().ids().len(), 2);
+    assert_eq!(r.session.editor().buffer().name, "a.txt");
+}
+
 /// 設定を別の所で管理して、リンクを置く人がいる。
 #[test]
 fn a_linked_config_stays_a_link() {

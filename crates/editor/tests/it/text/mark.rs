@@ -64,13 +64,7 @@ fn registers() {
     assert_eq!(h.state(), "a|bcab");
     assert_eq!(h.keys("C-x r i z").message(), "Register z is empty");
     assert_eq!(h.keys("C-x r i p").message(), "Register does not contain text");
-}
-
-#[test]
-fn a_layout_in_a_register() {
-    let mut h = Harness::new("|a");
-    h.keys("C-x 3 C-x r w w C-x 1 C-x r j w");
-    assert_eq!(h.frame().windows.len(), 2);
+    assert_eq!(h.keys("C-x r j a").message(), "Register does not contain a position or a layout");
 }
 
 #[test]
