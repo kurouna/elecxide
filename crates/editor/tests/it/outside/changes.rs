@@ -229,9 +229,11 @@ fn a_file_that_became_read_only_is_locked_with_a_word() {
             assert!(h.editor.buffer().read_only);
             assert_eq!(h.message(), format!("Reloaded test.txt read-only: {why}"), "{is_asked}");
             // 変わらなければ、ふつうの知らせ
+            h.keys("C-f");
             h.write("test.txt", "d");
             touch(&mut h);
             assert_eq!((h.text().as_str(), h.editor.buffer().read_only), ("d", true));
+            assert_eq!(h.message(), "Reloaded test.txt: it changed on disk");
         }
     }
 }

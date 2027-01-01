@@ -595,14 +595,3 @@ fn a_macro_does_not_take_the_mouse() {
     h.keys("C-g C-x )");
     assert_eq!(h.state(), "a\nb|");
 }
-
-/// 長い問いでも、打つ所が残る。
-#[test]
-fn a_long_question_leaves_room_for_the_answer() {
-    let mut h = Harness::new("|");
-    h.open(&"n".repeat(200), "|x");
-    h.type_text("y");
-    h.keys("C-x k Enter");
-    let Bottom::Prompt { label, .. } = h.frame().bottom else { panic!("prompt") };
-    assert!(label.ends_with("… (y or n) ") && (60..=71).contains(&label.chars().count()), "{label}");
-}

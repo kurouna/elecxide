@@ -163,19 +163,20 @@ fn indentation(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
-/// 端へ飛び、元の位置をマークに残す。数の引数は、端から何割の行か。
+/// 端へ飛び、元の位置をマークに残す。数の引数は、端から何割の所か。その次の行の頭へ行く。
 fn edge(c: &mut Context<'_>, start: bool) -> CommandResult {
-    let tenths = c.prefix.map(|p| if let Prefix::Number(n) = p { n.clamp(0, 10) as usize } else { 0 });
+    let tenths = c.prefix.and_then(|p| if let Prefix::Number(n) = p { Some(n.clamp(0, 10)) } else { None });
     let mut doc = c.doc();
     doc.leave_mark();
     let text = doc.text();
     let at = match tenths {
-        Some(n) if n > 0 => {
-            let lines = text.line_count() * n / 10;
-            text.line_start(if start { lines } else { text.line_count() - lines }.min(text.line_count() - 1))
+        Some(n) => {
+            let part = text.len() * n as usize / 10;
+            let line = text.line_of(if start { part } else { text.len() - part }) + 1;
+            if line < text.line_count() { text.line_start(line) } else { text.len() }
         }
-        _ if start => 0,
-        _ => text.len(),
+        None if start => 0,
+        None => text.len(),
     };
     doc.set_cursor(at);
     Ok(())

@@ -1,13 +1,13 @@
-//! 元: elecxzy `electron/main/mozcSexp.test.ts`
+//! 元: elecxzy `electron/main/mozcProtocol{,.property,.monkey}.test.ts`
 
 use host::input_method::sexp::{Framer, Sexp};
 use proptest::prelude::*;
 
-/// helper と同じ書き方。
+/// helper と同じ書き方。改行もタブも、そのまま流れてくる。
 fn written(s: &Sexp) -> String {
     match s {
         Sexp::Atom(a) => {
-            let a = a.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\t', "\\t");
+            let a = a.replace('\\', "\\\\").replace('"', "\\\"");
             format!("\"{a}\"")
         }
         Sexp::List(items) => format!("({})", items.iter().map(written).collect::<Vec<_>>().join(" ")),
@@ -28,6 +28,13 @@ fn values_are_found_by_their_names() {
     assert_eq!((s.number("emacs-event-id"), s.number("none")), (Some(7), None));
     assert_eq!(s.get("output").map(|o| o.text("result")), Some("a \"(b)\""));
     assert_eq!(s.list("words").iter().map(Sexp::atom).collect::<Vec<_>>(), ["あ", "x"]);
+}
+
+#[test]
+fn line_ends_are_read_either_way() {
+    for s in ["(\"a\nb\tc\")", r#"("a\nb\tc")"#] {
+        assert_eq!(Sexp::parse(s), Some(Sexp::List(vec![Sexp::Atom("a\nb\tc".into())])), "{s:?}");
+    }
 }
 
 #[test]

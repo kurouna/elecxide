@@ -51,7 +51,7 @@ fn words_and_sentences() {
 fn buffer_edges_leave_a_mark() {
     check("ab|c", "M-<", "|abc");
     check("ab|c", "M-> C-u C-Space", "ab|c");
-    check("|1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "C-u 5 M-<", "1\n2\n3\n4\n5\n|6\n7\n8\n9\n10");
+    check("|1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "C-u 5 M-<", "1\n2\n3\n4\n5\n6\n|7\n8\n9\n10");
 }
 
 #[test]

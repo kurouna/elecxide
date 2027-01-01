@@ -1,6 +1,6 @@
 //! 元: elecxzy `src/utils/outline/braceOutlineParser.languages.test.ts` の表。elecxide だけの行を後ろに足した。
 //!
-//! 表は `declarations.txt` にある。`=== 言語: 何を確かめるか` の後に本文、`---` の後に見出しの木。
+//! 表は `declarations.txt` にある。`=== 言語: 何を確かめるか` の後に本文、`---` の後に見出しの木。見出しの無いことを確かめるなら、`---` で終える。
 
 use proptest::prelude::*;
 
@@ -13,8 +13,8 @@ fn cases() -> impl Iterator<Item = (&'static str, &'static str, &'static str, Ve
     CASES.strip_prefix("=== ").expect("first case").split("\n=== ").map(|case| {
         let (head, rest) = case.split_once('\n').expect("head");
         let (language, title) = head.split_once(": ").expect("language");
-        let (source, wanted) = rest.split_once("\n---\n").expect("outline");
-        (language, title, source, wanted.lines().collect())
+        let (source, wanted) = rest.split_once("\n---").expect("outline");
+        (language, title, source, wanted.lines().skip(1).collect())
     })
 }
 
@@ -46,17 +46,56 @@ fn a_heading_covers_its_body() {
     assert_eq!(of("SCSS", "/* x */ .a { // }\n}\n.b {"), [".a { // }\n}", ".b {"]);
 }
 
+const MARKS: &[&str] =
+    &["{", "{", "}", "}", "(", ")", "[", "]", ";", ":", "=", "\"", "'", "\\", "é", "\n", "\n", " "];
+const SWIFT: &[&str] = &[
+    "class A ",
+    "class A {",
+    "func f",
+    "func f() {",
+    "var x: Int {",
+    "var class ",
+    "init",
+    "init() {",
+    "actor ",
+    "for ",
+    "extension A.B ",
+    "\\(",
+    "/a{/",
+    "#/",
+    "/#",
+    "`a`",
+    "\"\"\"",
+];
+const CSS: &[&str] = &[
+    ".b",
+    ".a {",
+    "a:hover {",
+    "#{",
+    "@{",
+    "url(",
+    "/*",
+    "*/",
+    "//",
+    "@if $a {",
+    "&-x ",
+    "@media (",
+    "b: c ",
+];
+
+fn half_written() -> impl Strategy<Value = (&'static str, String)> {
+    let of = |languages: &'static [&'static str], words: &[&'static str]| {
+        let words: Vec<_> = MARKS.iter().chain(words).chain(words).copied().collect();
+        (prop::sample::select(languages), prop::collection::vec(prop::sample::select(words), 0..40))
+    };
+    prop_oneof![of(&["Swift"], SWIFT), of(&["CSS", "SCSS", "Less"], CSS)]
+        .prop_map(|(language, words)| (language, words.concat()))
+}
+
 proptest! {
     /// 自分で括弧を数える言語では、どんな書きかけでも、見出しは本文の中にあり、親は子を包む。
     #[test]
-    fn half_written_text_has_sound_headings(
-        language in prop::sample::select(vec!["Swift", "CSS", "SCSS", "Less"]),
-        words in prop::collection::vec(prop::sample::select(vec![
-            "class ", "actor ", "func ", "var ", "for ", "prefix", "init", "extension ", "A", "b", ".b", "é", "{", "}", "(", ")", "[", "]", ";", ":",
-            "=", "\"", "'", "\\", "\\(", "#{", "@{", "url(", "/*", "*/", "//", "@if ", "&-x ", "\n", " ", "`",
-        ]), 0..40),
-    ) {
-        let source = words.concat();
+    fn half_written_text_has_sound_headings((language, source) in half_written()) {
         let found = outline(language, &source);
         let mut parents: Vec<&syntax::Symbol> = Vec::new();
         for symbol in &found {

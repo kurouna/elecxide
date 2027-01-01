@@ -871,7 +871,7 @@ class C { ~C() {} public int this[int i] => 1; }
 mod App
   type Make
   class C
-    fn C
+    fn ~C
 === Kotlin: 2 つの constructor と名前の無い companion
 class A {
   constructor(a: Int) {}
@@ -1040,16 +1040,19 @@ struct B {
     var prefix: String { "" }
     var required: Bool { true }
     init?(a: Int) { }
+    init!(b: Int) { }
     subscript(i: Int) -> Int { i }
     deinit { }
 }
 for var x in xs { }
+for var y: Int in ys { }
 ---
 struct A
   fn init
 struct B
   property prefix
   property required
+  fn init
   fn init
   fn subscript
   fn deinit
@@ -1115,7 +1118,7 @@ class A
   fn f
   fn p
   fn r
-  fn operator bool() const
+  fn operator bool
 === Objective-C: 本体の無いメソッド
 @interface A : NSObject
 - (void)run;
@@ -1220,7 +1223,7 @@ class A {
 class A
   fn operator==
   fn operator=
-  fn operator bool() const
+  fn operator bool
   fn f
   fn ~A
 === Swift: かっこの後の正規表現
@@ -1293,10 +1296,85 @@ class A {
   Q_DISABLE_COPY(Foo);
 #ifdef X
   A(int n);
-  void f();
+  operator bool() const;
+  template <class T> void f(T t);
+#else
+  A();
+#if Y
+  ~A();
 #endif
+#endif
+  template <class T> T* p(int);
+  template <class T> T& r();
+  void m() {
+    A a(b);
+#if X
+    A c(d);
+#endif
+  }
+  operator std::function<void(int)>() const noexcept(true);
+  operator T*();
+  operator const T&() { return t; }
 };
+void g() { A a(b); }
 ---
 class A
   fn A
+  fn operator bool
   fn f
+  fn A
+  fn ~A
+  fn p
+  fn r
+  fn m
+  fn operator std::function<void(int)>
+  fn operator T*
+  fn operator const T&
+fn g
+=== Swift: 閉じていないかっこと同じ中身の宣言
+class A {
+    let a = call(
+    init() { }
+    var x: Int { 1 }
+    class B { }
+}
+---
+class A
+  fn init
+  property x
+  class B
+=== Groovy: 引数を省いたコンストラクター
+record P(int x) { P { } }
+---
+struct P
+  fn P
+=== SCSS: 制御の文は並べない
+@while $i > 0 { .a { } }
+@if $a { .b { } } @else { .c { } }
+@each $x in a { .d { } }
+---
+rule .a
+rule .b
+rule .c
+rule .d
+=== TypeScript: 宣言の無い本文
+if (a) { b(() => { }); }
+for (const c of d) { }
+---
+=== Swift: 宣言の無い本文
+if var a = b { }
+call(init: 1)
+---
+=== Haskell: 空白を空けない instance
+instance Show(Maybe a) where
+  show _ = ""
+instance Eq[a] where
+  a == b = True
+---
+impl Show for (Maybe a)
+impl Eq for [a]
+=== C#: 空白を空けた後始末
+class C { ~ C() { } }
+---
+class C
+  fn ~C

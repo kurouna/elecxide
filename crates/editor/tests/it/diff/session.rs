@@ -387,6 +387,9 @@ fn comparing_again_reads_what_was_opened_to_compare() {
     h.write("b.txt", "new 2");
     h.keys("g");
     assert_eq!(texts(&h), ["old", "new 2"]);
+    h.remove("b.txt");
+    h.keys("g");
+    assert_eq!((texts(&h).concat().as_str(), h.message()), ("oldnew 2", "Cannot read the file again"));
     h.keys("Enter").type_text("x");
     h.write("b.txt", "new 3");
     h.command("diff-resume").keys("g");

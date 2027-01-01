@@ -28,10 +28,16 @@ const WRAPPERS: &[&str] = &["export_statement", "ambient_declaration"];
 const BETWEEN_CLAUSES: &[&str] = &["unary_operator"];
 /// 受けた節の外にある本体の節の種類 (`#set!` で付ける)。本体の終わりまでを、その中とみなす。
 const BODY: &str = "body";
+/// 名前を、この欄の前で切る (`#set!` で付ける)。欄は `declarator` をたどって探す。名前だけの節が無い文法のためのもの。
+const UNTIL: &str = "until";
+/// 条件の指示 (`#if`) と型の引数を除いて、この種類の節のすぐ中にあるものだけ (`#set!` で付ける)。
+const WITHIN: &str = "within";
 /// HTML の見出し。中の印 (`<em>` など) を除いた文字が名前になる。
 const HEADING: &str = "heading";
 /// 1 つの名前が 2 つの部分から成るとき (`impl A for B`)、その間に置く語。
 const BETWEEN: &str = " for ";
+/// ほかの語を置くなら、それ (`#set!` で付ける)。
+const JOIN: &str = "join";
 
 pub fn outline(
     query: &Query,
@@ -49,10 +55,12 @@ pub fn outline(
     let (mut symbols, mut headed) = (Vec::<Symbol>::new(), Vec::new());
     let mut clause: Option<(usize, Node<'_>)> = None;
     while let Some(m) = matches.next() {
+        let setting = |key| query.property_settings(m.pattern_index).iter().find(|p| &*p.key == key);
+        let value = |key| setting(key).and_then(|p| p.value.as_deref());
         let (mut names, mut item) = (Vec::new(), None);
         for capture in m.captures() {
             match query.capture_names()[capture.index as usize] {
-                NAME => names.push(capture.node.byte_range()),
+                NAME => names.push(name_range(capture.node, value(UNTIL))),
                 INSIDE => names.extend(inside(capture.node)),
                 word if word.starts_with('_') => {}
                 kind => item = Some((kind, capture.node)),
@@ -63,15 +71,17 @@ pub fn outline(
             headed.extend(heading(node, text));
             continue;
         }
+        if value(WITHIN).is_some_and(|kind| !is_within(node, kind)) {
+            continue;
+        }
         let parts: Vec<_> = names.into_iter().map(|range| text.slice(range)).collect();
-        let name = shown_name(&parts.join(BETWEEN));
+        let name = shown_name(&parts.join(value(JOIN).unwrap_or(BETWEEN)));
         if let Some(at) = HEADINGS.iter().position(|heading| *heading == kind) {
             headed.push((at + 1, node.start_byte(), name));
             continue;
         }
         let Some((kind, face)) = KINDS.iter().find(|(known, _)| *known == kind) else { continue };
-        let setting = |key| query.property_settings(m.pattern_index).iter().find(|p| &*p.key == key);
-        let body = setting(BODY).and_then(|p| body_after(node, p.value.as_deref()?));
+        let body = value(BODY).and_then(|kind| body_after(node, kind));
         let range = node.start_byte()..body.unwrap_or(node).end_byte();
         if setting(CLAUSE).is_some() {
             let same = clause.filter(|(i, last)| {
@@ -102,6 +112,20 @@ fn follows(last: Node<'_>, node: Node<'_>) -> bool {
     let is_passed =
         |next: &Node<'_>| next.kind().ends_with("comment") || BETWEEN_CLAUSES.contains(&next.kind());
     after.find(|next| !is_passed(next)) == Some(node)
+}
+
+fn name_range<'t>(node: Node<'t>, until: Option<&str>) -> Range<usize> {
+    let inner = |node: &Node<'t>| node.child_by_field_name("declarator").or_else(|| node.named_child(0));
+    let end = until.and_then(|field| {
+        std::iter::successors(Some(node), inner).find_map(|n| n.child_by_field_name(field))
+    });
+    node.start_byte()..end.map_or(node.end_byte(), |end| end.start_byte())
+}
+
+fn is_within(node: Node<'_>, kind: &str) -> bool {
+    let is_passed = |kind: &str| kind.starts_with("preproc_") || kind == "template_declaration";
+    let mut outer = std::iter::successors(node.parent(), Node::parent);
+    outer.find(|outer| !is_passed(outer.kind())).is_some_and(|outer| outer.kind() == kind)
 }
 
 /// `node` か、それを包む節の、すぐ後に続く本体。

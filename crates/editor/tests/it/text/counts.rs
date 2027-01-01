@@ -24,14 +24,21 @@ fn a_count_repeats_and_a_negative_one_turns_back() {
         ("1\n2\n3\n|4\n5\n6", "C-u - 2 C-v", "1\n|2\n3\n4\n5\n6"),
         ("1\n2\n3\n|4\n5\n6", "C-u - 2 M-v", "1\n2\n3\n4\n5\n|6"),
         ("1\n2\n3\n4\n5\n6\n7\n8\n9\n|0", "C-u 3 M-<", "1\n2\n3\n|4\n5\n6\n7\n8\n9\n0"),
-        ("|1\n2\n3\n4\n5\n6\n7\n8\n9\n0", "C-u 3 M->", "1\n2\n3\n4\n5\n6\n7\n|8\n9\n0"),
+        ("|1\n2\n3\n4\n5\n6\n7\n8\n9\n0", "C-u 3 M->", "1\n2\n3\n4\n5\n6\n7\n8\n|9\n0"),
+        // 行の長さが違っても、文字の量で数える
+        ("|1\n2\n3\n4\naaaaaaaaaaaaaaaaaaaa\n5", "C-u 5 M-<", "1\n2\n3\n4\naaaaaaaaaaaaaaaaaaaa\n|5"),
+        ("1\n2\n3|", "C-u 0 M-<", "1\n|2\n3"),
+        ("1\n|2\n3", "C-u 0 M->", "1\n2\n3|"),
+        ("1\n2\n|3", "C-u 1 0 M->", "1\n|2\n3"),
+        ("1\n2\n|3", "C-u M-<", "|1\n2\n3"),
         // 消す
         ("ab|cd", "C-u - C-d", "a|cd"),
         ("ab|cd", "C-u - Backspace", "ab|d"),
         ("one two| three", "C-u - M-d", "one | three"),
         ("one |two three", "C-u - M-Backspace", "one | three"),
         ("a\nb\n|c\nd", "C-u - C-k", "a\n|c\nd"),
-        ("a. B. |C.", "C-u - M-k", "a. B. |"),
+        ("a. B. |C.", "C-u - M-k", "a. |C."),
+        ("a. |B. C. D.", "C-u 2 M-k", "a. | D."),
         ("a.b.c|", "C-u - M-z .", "a.b|"),
         // 入れ替える、変える
         ("ab|cdef", "C-u 3 C-t", "acdeb|f"),
@@ -74,7 +81,8 @@ fn undoing_takes_back_one_step_of_a_run() {
         ("|a b c", "M-d M-d C-/", "| b c"),
         ("|abcdef", "C-d C-e Backspace C-/", "bcdef|"),
         ("|abcdef", "C-d C-e Backspace C-/ C-/", "|abcdef"),
-        ("|one two", "M-d C-e C-y M-y C-/", " two|"),
+        ("|one two three", "M-d C-f M-d C-e C-y M-y C-/", "  three|"),
+        ("|one two three", "M-d C-f M-d C-e C-y M-y", "  threeone|"),
         ("a|b", "x y z C-/ C-e M-_", "axyz|b"),
     ] {
         assert_eq!(Harness::new(before).keys(keys).state(), after, "{before:?} {keys}");

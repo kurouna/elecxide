@@ -125,7 +125,7 @@ fn each_language_is_read_in_its_own_way() {
     }
     // HTML の中のスクリプトでは、正規表現とテンプレートの中の括弧を数えない
     for name in ["a.html", "a.vue", "a.svelte"] {
-        for line in ["s.split(/[(]/);", "s = `(${f()}`;", "<br/>"] {
+        for line in ["s.split(/[(]/);", "s = `(${f()}`;", "<br/> f(a); // )"] {
             let mut h = Harness::default();
             h.open(name, &format!("    {line}|"));
             assert_eq!(h.keys("C-j").state(), format!("    {line}\n    |"), "{name}");

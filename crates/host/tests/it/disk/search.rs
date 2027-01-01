@@ -203,7 +203,7 @@ fn what_was_passed_over_is_counted() {
     assert_eq!(summary.unreadable, usize::from(cfg!(windows)));
 }
 
-/// 1 行だけで上限を超えても、その行を見せて終わる。
+/// 1 行だけで上限を超えても、その行を見せて終わる。長い行は、切って見せる。
 #[test]
 fn a_line_with_too_many_matches_stops_the_search() {
     let dir = tree(&[("a", "xy".repeat(MAX_MATCHES + 5).as_bytes()), ("b", b"x")]);

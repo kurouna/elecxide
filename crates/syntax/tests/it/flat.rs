@@ -151,9 +151,13 @@ fn a_regex_is_not_a_division() {
     }
     // Swift では、`/` という名前の関数も作れる
     let strings = |source| words_of("Swift", source, Face::String).concat();
-    for source in
-        ["func /(a: A) { f(a / \"x\") }", "func /(a: A) { f(a/\"x\") }", "x /y) / \"x\"", "#/ \"x\""]
-    {
+    for source in [
+        "func /(a: A) { f(a / \"x\") }",
+        "func /(a: A) { f(a/\"x\") }",
+        "x /y) / \"x\"",
+        "a /b / \"x\"",
+        "#/ \"x\"",
+    ] {
         assert_eq!(strings(source), "\"x\"", "{source}");
     }
     for source in ["f(a/b/c, \"x\")", "f(a/b/(c), \"x\")", "f(a/2, \"x\", 1/2)"] {

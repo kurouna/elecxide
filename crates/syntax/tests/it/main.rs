@@ -1,6 +1,7 @@
 mod component;
 mod declarations;
 mod flat;
+mod generated;
 mod inner;
 mod outline;
 mod samples;

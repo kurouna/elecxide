@@ -131,12 +131,16 @@ fn the_keys_of_a_question_are_always_shown() {
         h.type_text("b");
     }
     for (command, keys) in [
-        ("save-some-buffers", "? (y or n) "),
-        ("save-buffers-kill-emacs", "? (y: save, n: discard, C-g: stay) "),
+        ("save-some-buffers", " (y or n) "),
+        ("save-buffers-kill-emacs", " (y: save, n: discard, C-g: stay) "),
+        ("kill-buffer", " (y or n) "),
     ] {
         h.command(command);
+        if command == "kill-buffer" {
+            h.keys("Enter");
+        }
         let editor::Bottom::Prompt { label, .. } = h.frame().bottom else { panic!("{command}: no question") };
-        assert!(label.ends_with(&keys[1..]) && label.contains('…'), "{command}: {label}");
+        assert!(label.ends_with(keys) && label.contains('…'), "{command}: {label}");
         h.keys("C-g");
     }
 }

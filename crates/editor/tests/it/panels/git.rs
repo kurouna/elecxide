@@ -62,7 +62,9 @@ fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Resul
                 _ => format!("{revision}\n3\n"),
             })
         }
-        Operation::Show { path, .. } => Err(format!("fatal: path '{path}' does not exist in 'HEAD'")),
+        Operation::Show { path, .. } => {
+            Err(format!("fatal: path '{path}' exists on disk, but not in 'HEAD'"))
+        }
         Operation::Files { .. } => {
             r.files += 1;
             let extra: String = (0..r.extra).map(|n| format!("M\0{n}.rs\0")).collect();
@@ -229,6 +231,8 @@ fn a_commit_is_compared_with_the_one_before() {
     let expected =
         [side("one.rs <aaaaaaa^>", "aaaaaaaaaa^\n3\n"), side("one.rs <aaaaaaa>", "aaaaaaaaaa\n3\n")];
     assert_eq!(sides(&h), expected);
+    h.keys("g");
+    assert_eq!(sides(&h), expected, "コミットの中身は、変わらない");
     assert_eq!(h.keys("N").message(), "No more changed files");
 }
 
@@ -467,10 +471,12 @@ fn a_file_not_looked_up_leaves_the_repository() {
     let shown = lines(&h);
     h.keys("C-x o");
     h.hold = true;
-    h.execute("find-file", &["src/two.rs"]);
+    h.execute("find-file", &["lib/two.rs"]);
+    h.reply_once();
+    assert!(h.editor.buffer().name == "two.rs" && !h.held.is_empty(), "開いたが、保管庫はまだ調べている");
     assert_eq!(lines(&h), shown, "同じ保管庫の中なら、調べている間も消えない");
-    h.hold = false;
     h.reply();
+    assert_eq!(lines(&h), shown);
     let far = r"\\server\share\a.txt";
     h.write(far, "a");
     h.execute("find-file", &[far]);
@@ -558,6 +564,37 @@ fn comparing_again_follows_a_commit_of_any_change() {
         h.keys("g");
         assert_eq!((left(&h).as_str(), h.keys("n").message()), ("1\n2\n3\n4", "No differences"), "{status}");
     }
+}
+
+/// 続けて比べ直したら、後の答えだけを使う。待っている間にやめたら、何も開かない。
+#[test]
+fn only_the_last_committed_side_is_used() {
+    let compared = || {
+        let (mut h, repository) = harness(true);
+        go_to(&mut h, "one.rs");
+        h.keys("Enter");
+        (h, repository)
+    };
+    let (mut h, repository) = compared();
+    h.hold = true;
+    h.keys("g");
+    let first = std::mem::take(&mut h.held);
+    assert!(!first.is_empty(), "確かめたことになっていない");
+    h.keys("g");
+    let last = std::mem::replace(&mut h.held, first);
+    repository.borrow_mut().head = Some("late".into());
+    h.reply_once();
+    repository.borrow_mut().head = Some("new".into());
+    h.held = last;
+    h.reply();
+    assert_eq!(sides(&h)[0].1, "new");
+
+    let (mut h, _) = compared();
+    h.hold = true;
+    h.keys("g q");
+    let before = (sides(&h), h.message().to_owned());
+    h.reply();
+    assert_eq!((sides(&h), h.message().to_owned()), before);
 }
 
 /// 別の所で記録した後に比べ直すと、記録してある側も読み直す。

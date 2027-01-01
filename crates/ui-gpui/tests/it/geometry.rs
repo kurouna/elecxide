@@ -393,8 +393,12 @@ fn the_caret_stays_in_sight_on_hanging_blanks() {
             let rect = G.caret(&f, &CELLS).expect("caret").rect;
             assert!(rect.x >= 5. && rect.x + rect.width <= 88., "{shape:?} {byte}: {rect:?}");
             assert_eq!(rect.x == 5. + byte as f32, byte < 80, "{byte}");
+            assert_eq!(G.hit(&f, &CELLS, rect.x + 0.5, rect.y + 9.), Some(Hit::Text(WindowId(7))), "{byte}");
         }
     }
+    // 本文の幅が無くても、行番号の上には出ない
+    f.windows[0].body.width = 10.;
+    assert_eq!(G.caret(&f, &CELLS).expect("caret").rect.x, 5.);
 }
 
 /// サイドバーの題は、中身の上にある。

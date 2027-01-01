@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use constants::display::SUMMARY_CHARS;
 use constants::editing::MAX_YANK_REPEAT;
-use text::{Direction, Pattern, shorten};
+use text::{Direction, Pattern, Text, shorten};
 use transform::insert_rectangle;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Prefix, Source, Traits, repeated};
@@ -175,24 +175,31 @@ fn copy_line(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
-fn kill_words(c: &mut Context<'_>, direction: i64) -> CommandResult {
+/// 数の分だけ、単語や文を消す。負なら後ろ向き。
+fn kill_units(
+    c: &mut Context<'_>,
+    direction: i64,
+    next: impl Fn(&Text, usize) -> usize,
+    prev: impl Fn(&Text, usize) -> usize,
+) -> CommandResult {
     let n = c.count() * direction;
     let doc = c.doc();
     let from = doc.cursor();
     let mut to = from;
     for _ in 0..n.unsigned_abs() {
-        to = if n > 0 { doc.text().next_word_end(to) } else { doc.text().prev_word_start(to) };
+        to = if n > 0 { next(doc.text(), to) } else { prev(doc.text(), to) };
     }
     let side = if n > 0 { KillSide::After } else { KillSide::Before };
     c.kill(from.min(to)..from.max(to), side);
     Ok(())
 }
 
+fn kill_words(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    kill_units(c, direction, Text::next_word_end, Text::prev_word_start)
+}
+
 fn kill_sentence(c: &mut Context<'_>) -> CommandResult {
-    let doc = c.doc();
-    let range = doc.cursor()..doc.text().next_sentence_end(doc.cursor());
-    c.kill(range, KillSide::After);
-    Ok(())
+    kill_units(c, 1, Text::next_sentence_end, Text::prev_sentence_start)
 }
 
 /// `n` 番目の文字まで消す。負なら後ろ向き。`through` は、その文字も含める。

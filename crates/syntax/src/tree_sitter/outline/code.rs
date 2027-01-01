@@ -80,19 +80,15 @@ pub const C: &str = r#"
 /// `C` に足す。クラスの中の宣言は、名前を大文字と `_` だけで書いたマクロ (`Q_DISABLE_COPY(A);`) を除く。
 pub const CPP: &str = r#"
 (function_definition declarator: (reference_declarator (function_declarator declarator: (_) @name))) @fn
-(function_definition declarator: (operator_cast) @name) @fn
+((function_definition declarator: (operator_cast) @name) @fn (#set! until parameters))
 (field_declaration declarator: (function_declarator declarator: [(field_identifier) (operator_name)] @name)) @fn
 (field_declaration declarator: (pointer_declarator declarator: (function_declarator declarator: [(field_identifier) (operator_name)] @name))) @fn
 (field_declaration declarator: (reference_declarator (function_declarator declarator: [(field_identifier) (operator_name)] @name))) @fn
-((field_declaration_list (declaration declarator: (function_declarator declarator: (_) @name)) @fn) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (declaration declarator: (operator_cast) @name) @fn) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_ifdef (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_ifdef (declaration declarator: (operator_cast) @name) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_ifdef (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn))) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_if (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_if (declaration declarator: (operator_cast) @name) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
-((field_declaration_list (preproc_if (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn))) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((declaration declarator: (function_declarator declarator: (_) @name)) @fn
+  (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$") (#set! within field_declaration_list))
+((declaration declarator: (pointer_declarator declarator: (function_declarator declarator: (_) @name))) @fn (#set! within field_declaration_list))
+((declaration declarator: (reference_declarator (function_declarator declarator: (_) @name))) @fn (#set! within field_declaration_list))
+((declaration declarator: (operator_cast) @name) @fn (#set! within field_declaration_list) (#set! until parameters))
 (class_specifier name: (_) @name body: (_)) @class
 (namespace_definition name: (_) @name) @mod
 (alias_declaration name: (_) @name) @type
@@ -117,7 +113,7 @@ pub const CSHARP: &str = r#"
 (record_declaration name: (_) @name) @class
 (enum_declaration name: (_) @name) @enum
 (constructor_declaration name: (_) @name) @fn
-(destructor_declaration name: (_) @name) @fn
+((destructor_declaration "~" @name name: (_) @name) @fn (#set! join ""))
 (method_declaration name: (_) @name) @fn
 (property_declaration name: (_) @name) @property
 "#;

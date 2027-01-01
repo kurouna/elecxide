@@ -229,7 +229,19 @@ fn marks_mean_nothing_without_a_regexp() {
 
 /// 尋ねている間に外から書き換わっても、残りを正しく置き換える。
 #[test]
-fn a_change_from_outside_while_asking() {
+fn a_change_from_outside_moves_what_is_left() {
+    let mut h = Harness::new("x\n|a a a");
+    h.execute("query-replace", &["a", "b"]).keys("n");
+    h.write("test.txt", "long\nlines\na a a");
+    let _ = h.send(editor::Input::Host(editor::HostEvent::Touched));
+    assert_eq!(h.text(), "long\nlines\na a a", "取り込んでいる");
+    h.keys("! C-g");
+    assert_eq!(h.text(), "long\nlines\na b b");
+}
+
+/// 置き換えた後なら、外の変更を取り込まず、問いも続く。
+#[test]
+fn a_change_from_outside_after_a_replacement_is_not_taken_in() {
     let mut h = Harness::new("|a a a");
     h.execute("query-replace", &["a", "b"]).keys("y");
     h.write("test.txt", "a zz a");

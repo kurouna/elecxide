@@ -55,8 +55,11 @@ fn a_config_that_cannot_be_written_is_reported() {
     let mut r = start(&[("config.json", "{}")], &[]);
     let held = fs::File::options().read(true).share_mode(1).open(r.dir.path().join("config.json"));
     let held = held.expect("open");
+    let was_shown = r.session.editor().settings().line_numbers;
     r.run("line-number-mode");
+    let is_shown = |r: &Running| r.session.editor().settings().line_numbers;
     says(&mut r, "config.json: ");
+    assert_ne!(is_shown(&r), was_shown);
     drop(held);
     assert!(!kept(&mut r, "config.json").contains("lineNumberMode"));
 }

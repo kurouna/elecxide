@@ -14,7 +14,12 @@ use tempfile::TempDir;
 use super::without_links;
 
 fn git(dir: &Path, args: &[&str]) {
-    let done = Command::new("git").args(args).current_dir(dir).output().expect("git");
+    let done = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_OPTIONAL_LOCKS")
+        .output()
+        .expect("git");
     assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
 }
 
@@ -413,10 +418,18 @@ fn looking_writes_nothing() {
         .expect("time");
     let index = || fs::read(root.join(".git").join("index")).expect("index");
     let before = index();
+    fs::write(root.join("b.txt"), "new\n").expect("write");
     for is_trusted in [false, true] {
-        for operation in
-            [Operation::Status, Operation::Log { count: 9, has_unsent: false }, diff("a.txt", None, false)]
-        {
+        for operation in [
+            Operation::Status,
+            Operation::Log { count: 9, has_unsent: false },
+            Operation::Files { commit: "HEAD".into() },
+            Operation::Show { revision: "HEAD".into(), path: "a.txt".into() },
+            diff("a.txt", None, false),
+            diff("a.txt", Some("HEAD"), false),
+            diff("b.txt", None, true),
+        ] {
+            assert!(operation.is_read(), "{operation:?}");
             run(root, is_trusted, operation).expect("read");
         }
     }
@@ -459,6 +472,8 @@ fn a_file_missing_from_a_commit_is_told_from_other_failures() {
     }
     let empty = tempfile::tempdir().expect("dir");
     let other = show(empty.path(), "HEAD", "a.txt").expect_err("no repository");
+    assert!(!git::is_missing(&other), "{other}");
+    let other = show(dir.path(), "none", "a.txt").expect_err("no such commit");
     assert!(!git::is_missing(&other), "{other}");
     git(empty.path(), &["init", "-q"]);
     let unborn = show(empty.path(), "HEAD", "a.txt").expect_err("no commit");
