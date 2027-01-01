@@ -187,7 +187,12 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 
 ## まだ無いもの
 
-UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti、Mozc の設定画面、マクロの演出。
+UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti。
+
+作らないと決めたもの:
+
+- マクロの演出 (`set-macro-vfx`、`get-macro-vfx`、`showMacroVfx`)。ほとんど使われない
+- Mozc の設定画面 (`mozc-config`)
 
 別の操作でできるので、入れないもの: `show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs`)、`toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin`
 (サイドバーの中の `s` か、ピンのアイコン)、`toggle-pdf-export-print-background` と、その `set-` と `get-` (付ける背景が無い)。
