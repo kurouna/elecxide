@@ -12,6 +12,7 @@ use crate::display::form::fit_pictures;
 use crate::display::{Inline, Layout, Screen};
 use crate::model::buffer::{Buffer, BufferKind};
 use crate::model::marks::blocks::{BlockRow, Blocks, Side};
+use crate::model::view::View;
 use crate::outside::host::{Measure, TextMeasure, Typeface};
 use crate::window::layout::{Rect, WindowId};
 
@@ -73,8 +74,31 @@ impl Editor {
             Place::Window(window) => window,
             Place::Field => self.windows.focus(),
         };
+        self.layout_of(
+            place,
+            window,
+            self.windows.view(window).unwrap_or(self.windows.focused_view()),
+            measure,
+        )
+    }
+
+    /// 描いているとおりに並べる材料。
+    pub(crate) fn layout_seen<'a>(
+        &self,
+        window: WindowId,
+        measure: &'a dyn TextMeasure,
+    ) -> Option<Layout<'a>> {
+        Some(self.layout_of(Place::Window(window), window, self.seen(window)?, measure))
+    }
+
+    fn layout_of<'a>(
+        &self,
+        place: Place,
+        window: WindowId,
+        view: &View,
+        measure: &'a dyn TextMeasure,
+    ) -> Layout<'a> {
         let body = self.body(window);
-        let view = self.windows.view(window).unwrap_or(self.windows.focused_view());
         let buffer = &self.buffers[view.buffer];
         let field = self.field(measure);
         let typeface = match place {
@@ -123,18 +147,25 @@ impl Editor {
                 (p.line, Side::Below, rows.into())
             }))),
         };
-        Layout { measure, screen, inlines: self.inlines(place), blocks, form: form.cloned(), pictures }
+        Layout {
+            measure,
+            screen,
+            inlines: self.inlines(place, view.cursor),
+            blocks,
+            form: form.cloned(),
+            pictures,
+        }
     }
 
     /// 本文に差し込んで見せる文字。
-    fn inlines(&self, place: Place) -> Vec<Inline> {
+    fn inlines(&self, place: Place, cursor: usize) -> Vec<Inline> {
         let preedit = &self.keyboard.preedit;
         if place != self.input_place() {
             return Vec::new();
         }
         if let Some(rest) = self.suggestion() {
             let spans = vec![(0..rest.len(), Face::Suggestion)];
-            return vec![Inline { at: self.view().cursor, over: 0, text: rest.into(), spans, caret: None }];
+            return vec![Inline { at: cursor, over: 0, text: rest.into(), spans, caret: None }];
         }
         if preedit.text.is_empty() {
             return Vec::new();
@@ -143,7 +174,7 @@ impl Editor {
         let target = preedit.target.clone();
         let caret = target.as_ref().map_or(len, |t| t.start);
         let spans = [(0..len, Face::Preedit)].into_iter().chain(target.map(|t| (t, Face::PreeditTarget)));
-        let at = self.mode.prompt().map_or(self.view().cursor, |mb| mb.view.cursor);
+        let at = self.mode.prompt().map_or(cursor, |mb| mb.view.cursor);
         let over = match &self.keyboard.rewrite {
             Some(rewrite) => self.rewritten(rewrite).map_or(0, |range| range.len()),
             None => 0,

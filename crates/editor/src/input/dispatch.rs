@@ -49,7 +49,7 @@ impl Editor {
             Input::Resize { width, height, line_height, sizes } => {
                 // 離れた所を読んでいるときは、カーソルへ引き戻さない
                 let was_visible =
-                    self.with_rows(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
+                    self.with_seen(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
                 let sizes = Sizes {
                     tabs: sizes.tabs.max(0.),
                     mode_line: sizes.mode_line.max(0.),
@@ -64,12 +64,12 @@ impl Editor {
                 self.display.reveal |= was_visible.unwrap_or(true);
             }
             Input::Scroll { window, rows: n } => {
-                _ = self.with_rows(window, host, |rows, view| {
+                _ = self.with_seen(window, host, |rows, view| {
                     view.top = display::clamp(rows, rows.step(&view.top, n));
                 })
             }
             Input::ScrollTo { window, progress } => {
-                self.with_rows(window, host, |rows, view| display::set_progress(rows, view, progress));
+                self.with_seen(window, host, |rows, view| display::set_progress(rows, view, progress));
             }
             input => handled = self.typed(input, host),
         }
@@ -189,6 +189,10 @@ impl Editor {
     /// 使う人の入力。マクロの再生と違って、記録する。
     fn typed(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         self.keyboard.typed += 1;
+        // 再生を止めるだけの入力は、記録しない。打ち直すときには、もう再生していないこともある
+        if self.interrupts_playback(&input) {
+            return Handled::Yes;
+        }
         self.keyboard.macros.record(input.clone());
         let key = if let Input::Key(chord) = &input { chord.printable() } else { None };
         let handled = self.step(input, host);
@@ -202,6 +206,7 @@ impl Editor {
 
     /// マクロの 1 打。使われなかったキーを文字にするのは、打つときは UI の役目。
     fn replay(&mut self, input: Input, host: &mut dyn Host) {
+        self.stop_playback();
         let key = if let Input::Key(chord) = &input { chord.printable() } else { None };
         if self.step(input, host) == Handled::No
             && let Some(c) = key
@@ -301,7 +306,7 @@ impl Editor {
 
     fn reveal_cursor(&mut self, window: WindowId, host: &mut dyn Host) {
         let taken = self.tail_width(window, host);
-        self.with_rows(window, host, |rows, view| display::reveal_cursor(rows, view, taken));
+        self.with_seen(window, host, |rows, view| display::reveal_cursor(rows, view, taken));
     }
 
     /// ペインの本文を、段の並びとして使う。

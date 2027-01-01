@@ -40,6 +40,7 @@ const KEYS: &[&str] = &[
     "s",
     "C-x r m",
     "M-x g r e p Enter",
+    "M-x p l a y b a c k - h i s t o r y Enter",
     "M-n",
     "}",
     "g",

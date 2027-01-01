@@ -1,3 +1,4 @@
+mod analyst;
 mod arguments;
 mod background;
 mod bundled;

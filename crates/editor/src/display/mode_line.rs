@@ -277,6 +277,7 @@ impl Editor {
         }
     }
 
+    /// 位置は描いているもの (`view` と `rows`) の、ほかはペインのバッファのことを出す。
     pub(super) fn mode_line(
         &self,
         window: WindowId,
@@ -295,7 +296,7 @@ impl Editor {
             };
         }
         let is_active = window == self.windows.target();
-        let text = buffer.text();
+        let text = rows.text;
         let at = text.line_col(view.cursor);
         let column = (at.col <= COLUMN_SCAN_BYTES).then(|| {
             let line = text.slice(view.cursor - at.col..view.cursor);

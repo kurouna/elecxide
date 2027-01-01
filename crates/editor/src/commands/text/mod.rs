@@ -8,6 +8,7 @@ pub(super) mod kill;
 pub(super) mod lines;
 pub(super) mod mark;
 pub(super) mod motion;
+mod playback;
 pub(super) mod rectangle;
 pub(super) mod register;
 pub(super) mod typing;
@@ -23,6 +24,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     lines::COMMANDS,
     mark::COMMANDS,
     motion::COMMANDS,
+    playback::COMMANDS,
     rectangle::COMMANDS,
     register::COMMANDS,
 ];

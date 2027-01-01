@@ -85,6 +85,11 @@ impl View {
         Self { selecting: None, ..self.bare() }
     }
 
+    /// 同じ本文を持つ、写しのバッファを、同じ所から見る。
+    pub(crate) fn onto(&self, copy: BufferId, buffer: &Buffer) -> Self {
+        Self { buffer: copy, seen: buffer.log().seq(), ..self.unselected() }
+    }
+
     /// 機能が足した段と印を除いた写し。足した機能は、写しがあることを知らない。
     pub(crate) fn bare(&self) -> Self {
         Self { added: Added::default(), line_marks: None, mark_ring: self.mark_ring.clone(), ..*self }

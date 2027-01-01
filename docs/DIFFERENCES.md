@@ -23,6 +23,7 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 | 矩形を `C-u 3 C-y` | 横に並べる | 縦に積む | 桁に沿って増える |
 | `M-/` の候補が尽きたとき | 尽きたと知らせて、止まる | 最初の候補へ戻る | Emacs と同じ。同じ語を 2 度見ない |
 | undo の履歴 | 選んだ編集を**終えた**時点へ移る。やり直す方へも進める | 選んだ編集も取り消す | 選んだ行と本文が 1 対 1 で対応する |
+| `playback-history` | 写しを見せる。下の行に `3/42` のように進み具合を出す | 本文そのものを最初まで戻し、やり直していく | 途中の本文が保存されることも、やり直す分を失うことも無い |
 | `replace-string` の後の `C-x C-x` | 始めた所へ戻れる | マークを置かない | Emacs と同じ |
 | `sort-lines`・`delete-duplicate-lines` の後のカーソル | 元の所に残る | 並べ替えた行の終わりへ動く | Emacs と同じ |
 | 矩形を選んで `shell-command-on-region`・AI の CLI・翻訳 | 前の 2 つは選んだ桁の中身だけを送り、入れ替えは断る。翻訳は矩形では使えない | 矩形の外の文字まで送り、入れ替える | 見えている選択と、送るものが同じになる |
@@ -173,10 +174,6 @@ elecxzy を元の仕様とするが、完全な再現は目標にしない。Ema
 ## まだ無いもの
 
 UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti、Mozc の設定画面、マクロの演出。
-
-elecxzy の `COMMANDLIST.md` にあって、まだ無いコマンド:
-
-- 表示: `playback-history`
 
 別の操作でできるので、入れないもの: `show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs`)、`toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin`
 (サイドバーの中の `s` か、ピンのアイコン)、`toggle-pdf-export-print-background` と、その `set-` と `get-` (付ける背景が無い)。

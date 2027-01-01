@@ -295,8 +295,8 @@ impl Editor {
     /// 見えている本文の範囲。色分けを頼む範囲になる。
     pub fn visible_ranges(&self, measure: &dyn TextMeasure) -> Vec<(BufferId, Range<usize>)> {
         let ranges = self.windows.ids().into_iter().filter_map(|id| {
-            let view = self.windows.view(id)?;
-            let layout = self.layout(Place::Window(id), measure);
+            let view = self.seen(id)?;
+            let layout = self.layout_seen(id, measure)?;
             let rows = Rows::new(self.buffers[view.buffer].text(), layout);
             let first = rows.top(&view.top);
             let (last, _) = rows.walk(&first, (rows.screen.rows + rows.screen.edge).ceil() as i64);
@@ -378,11 +378,11 @@ impl Editor {
     }
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
-        let view = self.windows.view(id)?;
+        let view = self.seen(id)?;
         let buffer = &self.buffers[view.buffer];
         let is_active = id == self.windows.focus();
         let place = Place::Window(id);
-        let visual = Rows::new(buffer.text(), self.layout(place, measure));
+        let visual = Rows::new(buffer.text(), self.layout_seen(id, measure)?);
         let marks = self.marks(view, is_active);
         let (rows, places, cursor) = self.visible_rows(&visual, view, &marks, self.cursor_shape(place));
         let labels = self.labels(id, &visual, &places);
@@ -408,7 +408,7 @@ impl Editor {
             codes: self.codes(view.buffer, &places),
             pictures: pictures(&visual, &places),
             labels,
-            mode_line: self.mode_line(id, buffer, view, &visual),
+            mode_line: self.mode_line(id, &self.buffers[self.windows.view(id)?.buffer], view, &visual),
             scroll: display::scroll_state(&visual, view),
         })
     }
@@ -487,8 +487,10 @@ impl Editor {
 
     /// カーソルの段の、右の端に寄せる文字と余白の幅。
     pub(crate) fn tail_width(&self, window: WindowId, measure: &dyn TextMeasure) -> f32 {
-        let Some(view) = self.windows.view(window) else { return 0. };
-        let visual = Rows::new(self.buffers[view.buffer].text(), self.layout(Place::Window(window), measure));
+        let Some((view, layout)) = self.seen(window).zip(self.layout_seen(window, measure)) else {
+            return 0.;
+        };
+        let visual = Rows::new(self.buffers[view.buffer].text(), layout);
         let Some((tail, _)) = self.tail(view.buffer, &visual.row_at(view.cursor)) else { return 0. };
         let room = tail_room(self.body(window), self.right_margin(&*visual.measure));
         visual.measure.width(&tail).min(room) + self.display.viewport.sizes.text_margin
@@ -535,6 +537,9 @@ impl Editor {
                 popup: Box::new(popup),
                 count: mb.count(),
             };
+        }
+        if let (Mode::Playback(playback), Some(message)) = (&self.mode, &self.notes.echo) {
+            return Bottom::Echo(format!("{}  {message}", playback.hint));
         }
         if let Some(message) = &self.notes.echo {
             return Bottom::Echo(message.clone());

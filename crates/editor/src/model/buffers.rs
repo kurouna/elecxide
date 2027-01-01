@@ -33,7 +33,7 @@ impl Buffers {
         id
     }
 
-    /// 使った順にも一覧にも出ないバッファ。サイドバーの中身に使う。
+    /// 使った順にも一覧にも出ないバッファ。サイドバーの中身と、再生のための写しに使う。
     pub fn add_hidden(&mut self, buffer: Buffer) -> BufferId {
         let id = BufferId(self.next);
         self.next += 1;
@@ -72,9 +72,9 @@ impl Buffers {
         self.all.contains_key(&id)
     }
 
-    /// サイドバーの中身は含まない。
+    /// サイドバーの中身や、再生のための写しは含まない。
     pub fn iter(&self) -> impl Iterator<Item = (BufferId, &Buffer)> + Clone {
-        self.all.iter().filter(|(_, b)| b.kind != BufferKind::Panel).map(|(id, b)| (*id, b))
+        self.all.iter().filter(|(_, b)| !b.kind.is_hidden()).map(|(id, b)| (*id, b))
     }
 
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (BufferId, &mut Buffer)> {
@@ -126,7 +126,7 @@ impl Buffers {
     /// 大きな編集でも、今のバッファの直前の 1 回は必ず戻せる。
     pub fn trim_undo(&mut self, max: usize) {
         self.all.values_mut().for_each(|b| b.history.keep(max));
-        let total: usize = self.all.values().map(|b| b.history.bytes()).sum();
+        let total: usize = self.own().map(|b| b.history.bytes()).sum();
         let mut excess = total.saturating_sub(UNDO_MAX_BYTES);
         for (age, id) in self.recent.iter().enumerate().rev() {
             if excess == 0 {
@@ -140,6 +140,11 @@ impl Buffers {
 
     /// 本文の合計。
     pub fn total_bytes(&self) -> usize {
-        self.all.values().map(|b| b.text().len()).sum()
+        self.own().map(|b| b.text().len()).sum()
+    }
+
+    /// 中身を自分で持つもの。再生のための写しは、本文も履歴も元と分け合っている。
+    fn own(&self) -> impl Iterator<Item = &Buffer> {
+        self.all.values().filter(|b| b.kind != BufferKind::Replica)
     }
 }

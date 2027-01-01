@@ -8,6 +8,7 @@ mod lines;
 mod list;
 mod mark;
 mod motion;
+mod playback;
 mod protect;
 mod rectangle;
 mod round_trip;

@@ -131,7 +131,7 @@ impl Editor {
                 marks.pattern = Some(&r.pattern);
                 marks.over.push((r.at.range(), Face::CurrentMatch));
             }
-            Mode::Edit | Mode::Prompt(_) | Mode::Jump(_) | Mode::Transient(_) => {}
+            Mode::Edit | Mode::Prompt(_) | Mode::Jump(_) | Mode::Playback(_) | Mode::Transient(_) => {}
         }
         if self.settings().show_paren && marks.pattern.is_none() {
             match matching_bracket(text, view.cursor) {

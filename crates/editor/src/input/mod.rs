@@ -6,6 +6,7 @@ pub(crate) mod keyboard;
 pub(crate) mod keys;
 pub(crate) mod mode;
 pub(crate) mod mouse;
+pub(crate) mod playback;
 pub(crate) mod prompt;
 pub(crate) mod run;
 pub(crate) mod typing;

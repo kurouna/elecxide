@@ -86,10 +86,15 @@ impl Analyst {
                 visible.entry(id).or_default().push(range);
             }
         }
-        for (id, buffer) in editor.buffers() {
+        if let Some(id) = editor.outlined() {
+            visible.entry(id).or_default();
+        }
+        // 見えているものには、一覧に出ない、履歴の再生のための写しもある
+        for (id, shown) in visible {
+            let Some(buffer) = editor.buffer_of(id) else { continue };
             let (text, seq, language) = (buffer.text(), buffer.log().seq(), buffer.language.name);
             let has_tree = text.len() <= MAX_BYTES && syntax::has_colors(language);
-            let shown = visible.remove(&id).filter(|_| has_tree).unwrap_or_default();
+            let shown = if has_tree { shown } else { Vec::new() };
             let outline = editor.outlined() == Some(id);
             if shown.is_empty() && !outline {
                 continue;

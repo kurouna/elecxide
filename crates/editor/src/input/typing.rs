@@ -21,7 +21,7 @@ impl Editor {
             .map(|mb| mb.spec())
             .is_some_and(|spec| spec.is_latin || matches!(spec.source, Source::Key | Source::Choice(_)));
         self.keyboard.pending.is_empty()
-            && !matches!(self.mode, Mode::Replace(_) | Mode::Jump(_))
+            && !matches!(self.mode, Mode::Replace(_) | Mode::Jump(_) | Mode::Playback(_))
             && self.keyboard.argument.is_none()
             && self.keyboard.quoting.is_none()
             && !takes_keys
@@ -104,8 +104,9 @@ impl Editor {
         self.run(spec, prefix, Vec::new(), host);
     }
 
-    /// 検索や置換の途中なら終えて、本文に戻る。ミニバッファには触らない。
+    /// 検索や置換、再生の途中なら終えて、本文に戻る。ミニバッファには触らない。
     pub(crate) fn finish_mode(&mut self) {
+        self.stop_playback();
         self.finish_search();
         self.finish_replace();
         if self.mode.prompt().is_none() {

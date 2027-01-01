@@ -177,6 +177,17 @@ fn it_is_written_only_when_changed() {
     assert_eq!(kept(&h), None);
 }
 
+/// 履歴を再生している間に離れても、次の起動で開くのは元のファイル。
+#[test]
+fn a_replay_is_not_remembered() {
+    let mut h = Harness::default();
+    start(&mut h, &Value::Null);
+    h.open("a.txt", "|");
+    h.type_text("x").command("playback-history");
+    let _ = h.send(Input::Host(HostEvent::Activated(false)));
+    assert_eq!(kept(&h).expect("session")["layout"]["file"], json!(full("a.txt")));
+}
+
 proptest! {
     #[test]
     fn broken_state_is_harmless(json in "[\\[\\]{}\":,0-9a-z.-]{0,60}", weight in any::<f64>(), focus in any::<i64>()) {

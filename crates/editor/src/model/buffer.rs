@@ -50,6 +50,15 @@ pub enum BufferKind {
     Listing,
     /// サイドバーの中身。バッファの一覧にも、使った順にも、外からも見えない。
     Panel,
+    /// 履歴を再生して見せるための写し。`Panel` と同じく、一覧にも外からも見えない。ペインが見ているバッファになることも無い。
+    Replica,
+}
+
+impl BufferKind {
+    /// 使う人が開いたものではない。
+    pub(crate) fn is_hidden(self) -> bool {
+        matches!(self, Self::Panel | Self::Replica)
+    }
 }
 
 /// 保存した状態。本文が同じでも、書き方が変われば保存し直す必要がある。
@@ -202,6 +211,20 @@ impl Buffer {
             language: Language::of_path(path),
             folder: path.parent().map(Path::to_owned),
             ..Self::new(name, content, UTF8.into(), line_ending)
+        }
+    }
+
+    /// 履歴を再生するための写し。本文も履歴も元と分け合うので、大きくても軽い。見た目に要ることだけを持つ。
+    pub(crate) fn replica(of: &Self) -> Self {
+        Self {
+            kind: BufferKind::Replica,
+            language: of.language,
+            truncate_lines: of.truncate_lines,
+            visual_line: of.visual_line,
+            fonts: of.fonts.clone(),
+            text: of.text.clone(),
+            history: of.history.clone(),
+            ..Self::new(String::new(), String::new(), String::new(), of.line_ending)
         }
     }
 

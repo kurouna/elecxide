@@ -150,7 +150,7 @@ pub(crate) struct Moment {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Version(u64);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct History {
     done: VecDeque<Group>,
     undone: Vec<Group>,

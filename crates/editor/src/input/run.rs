@@ -17,6 +17,7 @@ impl Editor {
         args: Vec<String>,
         host: &mut dyn Host,
     ) {
+        self.stop_playback();
         self.go_on(self.subject_of(spec), spec, prefix, args, host);
     }
 

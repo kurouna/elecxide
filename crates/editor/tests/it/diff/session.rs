@@ -29,6 +29,22 @@ fn files_that_are_the_same_say_so() {
     assert_eq!(h.keys("a").message(), "No difference here; n and p move to one");
 }
 
+/// 片側の履歴を再生しても、比較は続く。後から開いたバッファも閉じない。
+#[test]
+fn replaying_a_side_keeps_the_comparison() {
+    let mut h = compared(OLD, NEW);
+    h.keys("Enter").type_text("n").keys("C-x C-s");
+    let (before, count) = (label(&h), h.editor.buffers().count());
+    let tops = sides(&h).map(|w| w.scroll);
+    h.command("playback-history");
+    h.elapse();
+    assert_eq!((label(&h), h.editor.buffers().count()), (before.clone(), count));
+    h.keys("C-g");
+    assert_eq!((label(&h), sides(&h).map(|w| w.scroll)), (before, tops));
+    h.command("undo");
+    assert_eq!(texts(&h)[1], NEW);
+}
+
 /// 比べる仕事が落ちたら、訳を見せて終える。同じものを頼み直しても、また落ちる。
 #[test]
 fn a_comparison_that_falls_over_is_not_asked_again() {

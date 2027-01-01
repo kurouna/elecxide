@@ -46,6 +46,11 @@ pub mod editing {
     pub const DRAG_SCROLL_TICK: Duration = Duration::from_millis(50);
     /// 打つのがこれだけ止まったら、飛び先のラベルを出す。
     pub const JUMP_PAUSE: Duration = Duration::from_millis(400);
+    /// 履歴を再生する間隔。標準、`C-u`、`C-u C-u`。
+    pub const PLAYBACK: [Duration; 3] =
+        [Duration::from_millis(50), Duration::from_millis(10), Duration::from_millis(1)];
+    /// 履歴を再生する間隔の上限 (ミリ秒)。
+    pub const PLAYBACK_MAX_MILLIS: i64 = 1000;
     /// 1 つのペインに出すラベルの上限。
     pub const JUMP_MAX_PLACES: usize = 500;
     /// 続けて打った文字を 1 回の undo にまとめる上限 (Emacs の自己挿入のまとめ方に近い)。

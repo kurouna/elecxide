@@ -1,5 +1,6 @@
 //! いま何に打っているか。どれか 1 つにしかならないので、キーや文字の行き先が食い違わない。
 
+use crate::input::playback::Playback;
 use crate::input::prompt::minibuffer::Minibuffer;
 use crate::model::layer::Layer;
 use crate::search::isearch::Search;
@@ -26,6 +27,8 @@ pub(crate) enum Mode {
     Replace(Box<QueryReplace>),
     /// ラベルを打って飛ぶ。
     Jump(Box<Jump>),
+    /// 編集の履歴を再生している。
+    Playback(Box<Playback>),
     /// 続けて押すキーだけを先に受け取る。ほかのキーを押せば終わり、そのキーはいつもどおり働く。
     Transient(Transient),
 }
@@ -40,6 +43,8 @@ impl Mode {
             Self::Replace(r) if r.sweep.is_some() => &[Layer::GLOBAL, Layer::REPLACE, Layer::SWEEP],
             Self::Replace(_) => &[Layer::GLOBAL, Layer::REPLACE],
             Self::Jump(_) => &[Layer::JUMP],
+            // キーは、引く前に再生を終える
+            Self::Playback(_) => &[],
             Self::Transient(t) => t.layers,
         }
     }
@@ -49,6 +54,7 @@ impl Mode {
         match self {
             Self::Replace(r) => &r.label,
             Self::Jump(j) => &j.hint,
+            Self::Playback(p) => &p.hint,
             Self::Transient(t) => t.hint,
             _ => "",
         }
@@ -88,6 +94,16 @@ impl Mode {
     pub fn take_search(&mut self) -> Option<Search> {
         match std::mem::take(self) {
             Self::Search(s) => Some(*s),
+            other => {
+                *self = other;
+                None
+            }
+        }
+    }
+
+    pub fn take_playback(&mut self) -> Option<Playback> {
+        match std::mem::take(self) {
+            Self::Playback(p) => Some(*p),
             other => {
                 *self = other;
                 None
