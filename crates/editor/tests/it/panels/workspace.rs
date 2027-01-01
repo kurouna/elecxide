@@ -330,7 +330,7 @@ fn quitting_waits_until_it_is_saved() {
         add(&mut h, "other");
         h.hold = true;
         h.command("save-workspace").command("save-buffers-kill-emacs");
-        assert!(!h.has_quit());
+        assert_eq!((h.has_quit(), h.message()), (false, "Waiting for the workspace file…"));
         (h.hold, h.is_disk_full) = (false, is_disk_full);
         h.reply();
         assert_eq!(h.has_quit(), !is_disk_full, "書けなければ、終えない");
@@ -455,4 +455,34 @@ fn a_list_that_is_gone_is_written_again() {
         assert!(text.contains(rest));
         assert_eq!(lines(&h)[0], "Workspace: all");
     }
+}
+
+/// 起動のときに渡したものは、渡した順に開く。
+#[test]
+fn files_given_together_are_opened_in_order() {
+    let (first, next, text) = (FILE, "next.code-workspace", "app/a.txt");
+    for names in [[text, first, next], [first, text, next], [first, next, text], [first, next, next]] {
+        let mut h = with_file(TWO);
+        h.write(next, "{\"folders\": [{ \"path\": \"other\" }]}");
+        for name in names {
+            h.editor.open(root().join(name));
+        }
+        h.keys("C-l");
+        assert_eq!(lines(&h)[0], "Workspace: next", "{names:?}");
+    }
+}
+
+/// 同じフォルダを 2 度書いてあっても、1 つだけ見せる。
+#[test]
+fn a_folder_written_twice_is_shown_once() {
+    let once = r#"{"folders": [{"path": "../app"}, {"path": "docs"}]}"#;
+    let twice =
+        r#"{"folders": [{"path": "../app"}, {"path": "docs"}, {"path": "./docs"}, {"path": "../app"}]}"#;
+    let shown = [once, twice].map(|content| {
+        let mut h = with_file(content);
+        find(&mut h, FILE);
+        lines(&h)
+    });
+    assert!(shown[0].iter().any(|line| line.contains("docs")), "{shown:?}");
+    assert_eq!(shown[0], shown[1]);
 }

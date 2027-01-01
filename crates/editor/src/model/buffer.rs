@@ -447,6 +447,11 @@ impl Buffer {
         !refused
     }
 
+    /// 断ったことを、まだ知らせていない。
+    pub(crate) fn is_refused(&self) -> bool {
+        self.refused
+    }
+
     /// 前に呼んでから、書き換えを断ったか。
     pub fn take_refusal(&mut self) -> bool {
         std::mem::take(&mut self.refused)

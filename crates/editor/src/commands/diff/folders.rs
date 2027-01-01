@@ -85,6 +85,7 @@ impl Editor {
         let [old, new] = sides.clone();
         let task = Task::CompareFolders { old, new };
         let request = self.start(task, last.map(|f| f.list), |e, answer, _| e.folders_compared(answer));
+        self.waits_for_conversion(request);
         self.features.diff.comparing = Some(Asked { request, sides, from });
         self.echo("Comparing folders…");
         Ok(())

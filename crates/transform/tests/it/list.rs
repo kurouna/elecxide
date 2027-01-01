@@ -85,3 +85,13 @@ proptest! {
         }
     }
 }
+
+/// 位置が文字の途中でも落ちない。
+#[test]
+fn a_position_inside_a_letter_does_no_harm() {
+    let line = "- 日本";
+    for at in 0..=line.len() + 2 {
+        let _ = next_item(line, at);
+    }
+    let _ = next_item("-　", 3);
+}

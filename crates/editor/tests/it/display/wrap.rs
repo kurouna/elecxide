@@ -284,3 +284,22 @@ fn a_frame_measures_each_line_once() {
     let limit = 2 * (shown + 2 * line.len());
     assert!(measure.1.get() <= limit, "{} 回測った。{limit} 回までのはず", measure.1.get());
 }
+
+/// 見えていたカーソルは、幅が変わっても、サイドバーが開いても、見えたまま。
+#[test]
+fn a_new_width_keeps_the_cursor_in_sight() {
+    let text: String = (0..60).map(|i| format!("{i} {}\n", "あいうえお ".repeat(20))).collect();
+    for down in [0, 5, 9] {
+        let mut h = wrapped(&format!("|{text}"));
+        (0..down).for_each(|_| _ = h.keys("C-n C-n"));
+        assert!(window(&h).cursor.is_some());
+        for width in [40., 120., 25., 80.] {
+            let _ = h.send(Input::Resize { width, height: 26., line_height: 1., sizes: SIZES });
+            assert!(window(&h).cursor.is_some(), "{down} {width}");
+        }
+        h.command("toggle-workspace-sidebar");
+        let frame = h.frame();
+        let text = frame.windows.iter().find(|w| !w.is_panel).expect("text");
+        assert!(text.cursor.is_some(), "{down}");
+    }
+}

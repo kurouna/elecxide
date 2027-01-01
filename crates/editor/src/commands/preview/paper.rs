@@ -127,12 +127,17 @@ fn print(c: &mut Context<'_>) -> CommandResult {
         |e, answer, _| {
             e.end_waiting(answer.request);
             match answer.reply {
-                Reply::Done(Err(reason)) => e.echo(reason),
+                Reply::Done(Err(reason)) => {
+                    // 終えるのを待っていたなら、やめる。終えてしまうと、できなかったことが伝わらない
+                    e.files.cancel_quit();
+                    e.echo(reason);
+                }
                 _ => e.echo("Opened in the browser to print"),
             }
         },
         Editor::cancel,
     );
+    e.hold_quit(request, "Waiting for the page to print… (C-g to cancel)");
     // 図が無ければ、すぐに終わる
     e.begin_quick_waiting(request, "Preparing to print".into());
     Ok(())
@@ -151,14 +156,10 @@ impl Editor {
                 e.take_export(request);
             },
         );
+        self.hold_quit(request, "Waiting for the PDF… (C-g to cancel)");
         self.features.exports.0.push(Export { request, buffer: id, path });
         self.begin_waiting(request, label);
         Ok(())
-    }
-
-    /// PDF を作っている。終えてしまうと、頼んだものが黙って無くなる。
-    pub(crate) fn is_exporting(&self) -> bool {
-        !self.features.exports.0.is_empty()
     }
 
     fn take_export(&mut self, request: Request) -> Option<Export> {

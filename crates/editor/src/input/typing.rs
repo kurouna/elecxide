@@ -171,7 +171,10 @@ impl Editor {
             return self.echo(refusal::READ_ONLY);
         }
         match repeated(s, count) {
-            Ok(s) => doc.insert(doc.cursor(), &s),
+            Ok(s) => match doc.selection() {
+                Some(selected) => doc.replace(selected, &s, EditKind::Paste),
+                None => doc.insert(doc.cursor(), &s),
+            },
             Err(message) => self.echo(message),
         }
     }

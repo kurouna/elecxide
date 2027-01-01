@@ -123,11 +123,11 @@ impl Minibuffer {
             return None;
         }
         let mut input = self.input();
-        let Jump { cut, head } = jump(&input, typed.clone(), std::path::is_separator('\\'))?;
-        let cursor = self.view.cursor.saturating_sub(cut) + head.len();
+        let Jump { kept, head } = jump(&input, typed.clone(), std::path::is_separator('\\'))?;
+        let cursor = self.view.cursor.clamp(kept.start, kept.end) - kept.start + head.len();
         let group = self.buffer.history.next_id().saturating_sub(1);
         let mut doc = Doc { buffer: &mut self.buffer, view: &mut self.view };
-        doc.replace_to(0..cut, &head, EditKind::Paste, cursor);
+        doc.replace_to(0..input.len(), &(head + &input[kept]), EditKind::Paste, cursor);
         self.buffer.history.merge_since(group);
         input.truncate(typed.start);
         Some(input)

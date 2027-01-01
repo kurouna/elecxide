@@ -64,6 +64,7 @@ pub fn save(request: &SaveRequest) -> Result<SavedFile, SaveError> {
 /// `path` の今の様子。書いてよいと言われたものでなければ `Conflict`。
 pub fn check(path: &Path, guard: SaveGuard) -> Result<Option<Metadata>, SaveError> {
     let now = match fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => return Err(SaveError::Other("it is a folder".into())),
         Ok(meta) => Some(meta),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => return Err(SaveError::Other(e.to_string())),

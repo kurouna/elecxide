@@ -67,6 +67,8 @@ pub(crate) struct EditorView {
     pub(crate) notches: Notches,
     /// ポインタのある所。
     pub(crate) pointer: (f32, f32),
+    /// ポインタを、押せる所の形で描いた。
+    pub(crate) is_hand: bool,
     pictures: Rasters<Arc<RenderImage>>,
     /// 最小化していないときの、ウィンドウの場所。
     place: WindowBounds,
@@ -182,6 +184,7 @@ impl EditorView {
             tab_scroll: 0.,
             notches: Notches::default(),
             pointer: OUTSIDE,
+            is_hand: false,
             pictures: Rasters::new(SPARE_PIXELS),
             place: window.window_bounds(),
             tray: None,

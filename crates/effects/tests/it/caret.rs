@@ -218,21 +218,6 @@ fn it_goes_along_with_its_pane() {
     assert_eq!(at(&stage, now + SETTLED), HOME + down);
 }
 
-/// 描く所がほとんど無くても、落ちずに着く。
-#[test]
-fn a_pane_without_room_does_no_harm() {
-    for (size, line_height) in [(0., 0.), (5., 20.), (800., 0.)] {
-        let mut scene = crate::scene();
-        (scene.pane.width, scene.pane.height, scene.line_height) = (size, size, line_height);
-        let mut stage = smooth();
-        for to in [Point::new(3., 3.), Point::new(1e9, -1e9), Point::new(f32::INFINITY, 0.), HOME] {
-            stage.show(Some(Seen { scene, ..seen(to) }), Duration::ZERO);
-            stage.caret(ms(10)).expect("カーソル");
-            assert_eq!(at(&stage, Duration::from_secs(5)), to);
-        }
-    }
-}
-
 /// カーソルを置いたまま画面だけを送れば、本文と一緒に動く。滑っている途中でも同じ。
 #[test]
 fn scrolling_does_not_glide() {

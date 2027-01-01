@@ -49,13 +49,16 @@ pub(crate) fn write(
     }
     // 見た目が変わりうる所だけに切り、その番号で考える。1 バイトずつ持つと、大きな文書で本文の何十倍もメモリを使う
     let ends = spans.iter().map(|(at, _)| at).chain(links.iter().map(|(at, _)| at));
-    let mut cuts: Vec<_> = ends.flat_map(|at| [at.start, at.end]).map(|at| at.min(text.len())).collect();
+    // 文字の途中で切れば落ちる。作る側を信じ切らない
+    let mut cuts: Vec<_> =
+        ends.flat_map(|at| [at.start, at.end]).map(|at| text.floor_char_boundary(at)).collect();
     cuts.extend([0, text.len()]);
     cuts.sort_unstable();
     cuts.dedup();
     let whole = |at: &Range<usize>| {
-        let index = |at: usize| cuts.partition_point(|cut| *cut < at.min(text.len()));
-        index(at.start)..index(at.end)
+        let index = |at: usize| cuts.partition_point(|cut| *cut < text.floor_char_boundary(at));
+        let start = index(at.start);
+        start..index(at.end).max(start)
     };
     let pieces = cuts.len() - 1;
     let faces = spans.iter().filter(|(_, face)| *face != Face::Code);

@@ -96,7 +96,13 @@ impl Status {
                     // 写しなら、元のファイルはそのままある
                     let is_copy = rest.split(' ').nth(7).is_some_and(|score| score.starts_with('C'));
                     from = source.filter(|_| !is_copy);
-                    path(8).map(|p| (p, if is_copy { Change::Added } else { Change::Renamed }))
+                    let change = match rest.chars().nth(1) {
+                        // 名前を変えた後で、消した
+                        Some('D') => Change::Deleted,
+                        _ if is_copy => Change::Added,
+                        _ => Change::Renamed,
+                    };
+                    path(8).map(|p| (p, change))
                 }
                 "u" => path(9).map(|p| (p, Change::Conflicted)),
                 "?" => Some((rest.to_owned(), Change::Untracked)),

@@ -170,3 +170,16 @@ fn a_preview_is_never_typed_into() {
     h.keys("q");
     assert_eq!(h.editor.buffer().name, "a.md");
 }
+
+/// 手で送ったプレビューは、窓の大きさが変わっても、そこを見せ続ける。
+#[test]
+fn a_preview_scrolled_by_hand_stays_when_the_window_changes() {
+    let mut h = beside(&long());
+    let id = other(&h).id;
+    let _ = h.send(Input::Scroll { window: id, rows: 40. });
+    let before = other(&h).rows[0].text.clone();
+    for (width, height) in [(90, 20), (140, 30), (120, 20)] {
+        resize(&mut h, width, height);
+        assert_eq!(other(&h).rows[0].text, before, "{width} {height}");
+    }
+}

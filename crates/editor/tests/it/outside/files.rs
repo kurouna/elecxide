@@ -709,3 +709,23 @@ fn what_was_inserted_is_shown() {
     assert!(h.state().starts_with("a|PARTb"), "カーソルも、そこへ移る");
     assert!(sees(&h));
 }
+
+/// 変換中の文字を、問いの答えにしない。
+#[test]
+fn the_question_of_overwriting_waits_for_the_composition() {
+    let mut h = Harness::new("a|");
+    h.type_text("b");
+    h.write("test.txt", "other");
+    h.hold = true;
+    h.keys("C-x C-s");
+    let preedit = |text: &str| Input::Preedit(editor::Preedit { text: text.into(), ..Default::default() });
+    let _ = h.send(preedit("か"));
+    h.reply();
+    h.elapse();
+    h.elapse();
+    assert!(h.editor.prompt().is_none());
+    let _ = h.send(preedit(""));
+    assert!(h.editor.prompt().is_none(), "続きを打つかもしれない");
+    h.elapse();
+    assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("changed on disk")));
+}

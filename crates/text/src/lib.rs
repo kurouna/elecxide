@@ -14,7 +14,7 @@ pub use letters::sentence::sentence_ranges;
 pub use letters::shorten;
 pub use letters::width::{byte_at_column, char_width, column_at_byte, display_width};
 pub use newline::{LineEnding, normalize_newlines};
-pub use search::{Direction, Match, Pattern, PatternError, is_case_sensitive};
+pub use search::{Direction, Match, Pattern, PatternError, literally};
 pub use store::change_log::ChangeLog;
 pub use store::difference::Difference;
 pub use store::patch::{Bias, Change, Patch};

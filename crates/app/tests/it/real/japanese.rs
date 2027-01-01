@@ -36,3 +36,19 @@ fn romaji_finds_kanji() {
     app.keys("Enter").type_text("X");
     assert_eq!(app.saved(), "最初の行\n次は記者Xの話\n");
 }
+
+/// Mozc が落ちても、起こし直せば、また変換できる。
+#[test]
+fn a_mozc_that_died_can_be_started_again() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("mozc-died", MOZC, "");
+    app.keys("C-\\").type_text("kisha").keys("Space Enter");
+    let text = app.saved();
+    assert!(app.actor.kill_children().expect("kill") > 0);
+    app.type_text("a");
+    app.run("mozc-restart");
+    app.keys("C-a C-k C-\\").type_text("kisha").keys("Space Enter");
+    assert_eq!(app.saved(), text);
+}

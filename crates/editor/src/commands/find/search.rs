@@ -1,5 +1,5 @@
 use constants::migemo::PATIENCE;
-use text::{Direction, normalize_newlines};
+use text::{Direction, literally, normalize_newlines};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::{INTERNAL, NONE};
@@ -46,13 +46,13 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let doc = c.doc();
         let start = found.map_or(doc.cursor(), |found| found.end);
         let word = doc.text().slice(start..doc.text().next_word_end(start)).into_owned();
-        c.editor.extend_search(&word);
+        c.editor.add_to_search(&word);
         Ok(())
     }),
     CommandSpec::new("isearch-yank-kill", "Add the last kill to the search string", INTERNAL, |c| {
         c.import_kill();
         let kill = c.editor.kill_ring.current().ok_or("Kill ring is empty")?.text.clone();
-        c.editor.extend_search(&kill);
+        c.editor.add_to_search(&kill);
         Ok(())
     }),
     CommandSpec::new("isearch-exit", "End the search here", INTERNAL, |c| {
@@ -96,6 +96,12 @@ fn repeat(c: &mut Context<'_>, direction: Direction) -> CommandResult {
 }
 
 impl Editor {
+    /// 本文などから取ったものを、その文字のまま探すように足す。
+    fn add_to_search(&mut self, found: &str) {
+        let is_regexp = self.mode.search().is_some_and(|search| search.regexp);
+        self.extend_search(&if is_regexp { literally(found) } else { found.to_owned() });
+    }
+
     pub(crate) fn extend_search(&mut self, more: &str) {
         if let Some(search) = self.mode.search() {
             self.set_query(format!("{}{more}", search.query));

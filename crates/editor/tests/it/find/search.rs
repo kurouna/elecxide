@@ -163,3 +163,15 @@ fn a_regexp_is_searched_backward() {
     h.command("beginning-of-buffer").keys("C-M-r").type_text("b2+");
     assert!(h.message().is_empty() || h.state().starts_with('|'), "前には無い: {}", h.state());
 }
+
+/// 本文やキルリングから足したものは、正規表現でも、その文字のまま探す。
+#[test]
+fn what_is_yanked_into_a_regexp_is_taken_literally() {
+    let mut h = Harness::new("¦a.b(| axb( a.b(");
+    h.keys("M-w C-a");
+    h.keys("C-M-s C-y");
+    assert_eq!(echo(&h), r"Regexp I-search: a\.b\(", "{}", h.state());
+    h.keys("C-s");
+    assert!(h.state().starts_with("a.b( axb( "), "{}", h.state());
+    assert_eq!(h.state(), "a.b( axb( a.b(|");
+}

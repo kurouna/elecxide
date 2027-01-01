@@ -26,6 +26,31 @@ fn decorations_can_overlap() {
     assert_eq!(html, expected);
 }
 
+/// 範囲が本文に合っていなくても、落ちず、文字は 1 つも失わない。
+#[test]
+fn odd_ranges_do_no_harm() {
+    let text = "日本a語";
+    #[expect(clippy::reversed_empty_ranges, reason = "逆さの範囲を渡す")]
+    let odd = [1..2, 4..1, 5..99, 50..60, 0..0, 2..7];
+    for first in &odd {
+        for second in &odd {
+            let spans = vec![(first.clone(), Face::Strong), (second.clone(), Face::Code)];
+            let links = vec![(second.clone(), "https://example.com".to_owned())];
+            let html = paragraph(Rich { spans, links, ..Rich::plain(text) });
+            let mut is_mark = false;
+            let shown: String = html
+                .chars()
+                .filter(|c| {
+                    let was = is_mark;
+                    is_mark = (was || *c == '<') && *c != '>';
+                    !was && !is_mark
+                })
+                .collect();
+            assert_eq!(shown, text, "{html}");
+        }
+    }
+}
+
 /// 途中の飾りで切れない。
 #[test]
 fn a_link_is_one_link() {

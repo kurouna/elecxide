@@ -93,6 +93,10 @@ pub(in crate::commands) fn contents(c: &mut Context<'_>) -> Result<Kill, String>
 pub(in crate::commands) fn kill(c: &mut Context<'_>) -> CommandResult {
     let kill = contents(c)?;
     remove(c)?;
+    if c.doc().buffer.is_refused() {
+        // わけは、コマンドを走らせた所が知らせる
+        return Ok(());
+    }
     c.editor.kill_ring.push(kill);
     c.export_kill();
     c.echo("Killed rectangle");

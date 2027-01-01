@@ -35,7 +35,7 @@ pub fn is_heard_only_by(port: u16, id: u32) -> bool {
 }
 
 /// 設定の場所は、環境ではなく OS が決める。
-pub fn move_settings(_command: &mut Command, _root: &Path) -> bool {
+pub fn move_settings(_command: &mut Command, _root: &Path, _home: &Path) -> bool {
     false
 }
 
@@ -52,7 +52,12 @@ pub(crate) fn browse_command(path: &Path) -> io::Result<Command> {
 }
 
 pub(crate) fn pdf_browsers() -> Vec<PathBuf> {
-    ["Google Chrome", "Microsoft Edge", "Chromium"]
-        .map(|name| PathBuf::from(format!("/Applications/{name}.app/Contents/MacOS/{name}")))
-        .into()
+    // 使う人だけに入れたものは、ホームの下にある
+    let roots =
+        [Some(PathBuf::from("/Applications")), crate::home_dir().map(|home| home.join("Applications"))];
+    let of = |root: PathBuf| {
+        ["Google Chrome", "Microsoft Edge", "Chromium"]
+            .map(|name| root.join(format!("{name}.app/Contents/MacOS/{name}")))
+    };
+    roots.into_iter().flatten().flat_map(of).collect()
 }

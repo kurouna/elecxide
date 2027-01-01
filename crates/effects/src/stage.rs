@@ -204,6 +204,11 @@ impl<K: PartialEq + Copy> Stage<K> {
         Some(Caret { at, is_on: self.blink.is_on(now) })
     }
 
+    /// 図形を描いてよい所。カーソルが見えていなくてもある。
+    pub fn pane(&self) -> Option<Area> {
+        self.seen.as_ref().map(|seen| seen.scene.pane)
+    }
+
     pub fn shapes(&self) -> Vec<Shape> {
         let mut shapes = Vec::new();
         if let (Some(seen), Some(running)) = (&self.seen, &self.running) {

@@ -37,7 +37,9 @@ impl Harness {
                         | Task::Git { .. }
                         | Task::Compare { .. }
                         | Task::CompareFolders { .. }
-                        | Task::Typeset { .. },
+                        | Task::Typeset { .. }
+                        | Task::Create { .. }
+                        | Task::Trash(_),
                     ) if self.hold => self.held.push(effect),
                     Effect::Open { .. }
                     | Effect::Save(..)

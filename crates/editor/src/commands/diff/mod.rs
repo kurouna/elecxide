@@ -104,6 +104,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
                         e.echo(reason);
                     }
                 });
+                c.editor.waits_for_conversion(request);
                 let from = c.editor.windows.target_view().buffer;
                 c.editor.features.diff.asked = Some(Asked { request, sides, from });
                 Ok(())

@@ -6,8 +6,8 @@ use agent::{Event, Question, Speaker, ToolChange};
 use compare::Comparison;
 use editor::{
     Action, Block, BlockRow, BufferKind, Edits, Effect, FileList, FileMatches, FileStamp, HostEvent, Input,
-    LoadedFile, MatchedLine, OpenError, Order, Project, Reply, Request, Revision, SaveError, SearchSummary,
-    Sheet, Side, Task,
+    LoadedFile, MatchedLine, OpenError, Order, Preedit, Project, Reply, Request, Revision, SaveError,
+    SearchSummary, Sheet, Side, Task,
 };
 use proptest::prelude::*;
 use settings::Settings;
@@ -361,6 +361,8 @@ enum Act {
     /// ここから先の保存が、失敗するか。
     FillDisk(bool),
     Outside(usize),
+    /// 変換中の文字が、変わるか消える。
+    Preedit(bool),
 }
 
 /// 選んだものを保存まで進める打ち方。無作為に 1 文字ずつ選んでいては、そこまで届かない。
@@ -390,6 +392,7 @@ fn act() -> impl Strategy<Value = Act> {
         2 => Just(Act::Close),
         1 => any::<bool>().prop_map(Act::FillDisk),
         1 => (0..8usize).prop_map(Act::Outside),
+        2 => any::<bool>().prop_map(Act::Preedit),
     ]
 }
 
@@ -411,6 +414,10 @@ fn perform(h: &mut Harness, act: &Act) {
             return edit_from_outside(h, n);
         }
         Act::Elapse => return h.elapse(),
+        Act::Preedit(is_shown) => {
+            let text = if is_shown { "へんかん" } else { "" }.to_owned();
+            Input::Preedit(Preedit { text, ..Preedit::default() })
+        }
         Act::FillDisk(is_full) => return h.is_disk_full = is_full,
         Act::Click { window, at, extend, clicks } => {
             let (x, y) = within(window, at);

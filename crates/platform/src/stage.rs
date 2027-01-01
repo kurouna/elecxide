@@ -19,17 +19,18 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::Storage::Xps::PrintWindow;
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-    SetInformationJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
 };
 use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, CreateDesktopW, HDESK, SetThreadDesktop,
 };
 use windows_sys::Win32::System::Threading::{
-    AttachThreadInput, CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, OpenThread,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, THREAD_SYNCHRONIZE, WaitForSingleObject,
+    AttachThreadInput, CREATE_SUSPENDED, CreateProcessW, GetCurrentThreadId, GetExitCodeProcess, OpenProcess,
+    OpenThread, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, ResumeThread,
+    STARTUPINFOW, THREAD_SYNCHRONIZE, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     MAPVK_VK_TO_VSC, MapVirtualKeyW, SetKeyboardState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_ESCAPE,
@@ -37,12 +38,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_TAB, VK_UP, VkKeyScanW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, HICON, ICON_SMALL, IDCANCEL, IDI_APPLICATION, IDI_ERROR, IsWindow,
+    EnumWindows, GetClassNameW, GetClientRect, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, HICON, ICON_SMALL, IDCANCEL, IDI_APPLICATION, IDI_ERROR, IsIconic, IsWindow,
     IsWindowVisible, LoadIconW, PW_RENDERFULLCONTENT, PostMessageW, SMTO_ABORTIFHUNG, SW_SHOWNORMAL,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_COMMAND,
-    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETICON, WM_SYSKEYDOWN,
-    WM_SYSKEYUP,
+    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUERYENDSESSION,
+    WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
@@ -173,6 +174,11 @@ pub struct Picture {
     pub pixels: Vec<u32>,
 }
 
+/// 知らせに付ける、ポインタの場所。負の数 (窓の外) の符号が、もう片方に混ざらないようにする。
+fn place(x: i16, y: i16) -> isize {
+    isize::from(x) & 0xffff | isize::from(y) << 16
+}
+
 impl Actor {
     pub fn title(&self) -> String {
         let mut text = [0; 512];
@@ -207,7 +213,7 @@ impl Actor {
         const MOVES: i16 = 200;
         for n in 0..MOVES {
             // 同じ所への動きは、動きと見なされない
-            let at = isize::from(x + n % 2) | isize::from(y) << 16;
+            let at = place(x + n % 2, y);
             // SAFETY: ポインタを渡さない。
             check(unsafe { PostMessageW(self.window, WM_MOUSEMOVE, 0, at) } != 0)?;
         }
@@ -216,7 +222,7 @@ impl Actor {
 
     /// 中身の左上から数えた画素を、左ボタンで 1 度押す。本物のポインタは動かさない。
     pub fn click(&mut self, x: i16, y: i16) -> io::Result<()> {
-        let at = isize::from(x) | isize::from(y) << 16;
+        let at = place(x, y);
         // SAFETY: ポインタを渡さない。
         unsafe {
             check(PostMessageW(self.window, WM_LBUTTONDOWN, LEFT_DOWN, at) != 0)?;
@@ -314,6 +320,83 @@ impl Actor {
         let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
         // SAFETY: ポインタを渡さない。
         check(unsafe { SetWindowPos(self.window, null_mut(), 0, 0, width, height, flags) } != 0)
+    }
+
+    /// 枠を含めた大きさ。
+    pub fn size(&self) -> io::Result<(i32, i32)> {
+        let mut area = RECT::default();
+        // SAFETY: 答えは `area` に書かれる。
+        check(unsafe { GetWindowRect(self.window, &raw mut area) } != 0)?;
+        Ok((area.right - area.left, area.bottom - area.top))
+    }
+
+    pub fn is_minimized(&self) -> bool {
+        // SAFETY: ハンドルだけを渡す。
+        unsafe { IsIconic(self.window) != 0 }
+    }
+
+    /// サインアウトやシャットダウンの前に OS が尋ねることに、終えてよいと答えるか。尋ねるだけで、終えはしない。
+    pub fn may_shut_down(&self) -> io::Result<bool> {
+        let mut answer = 0;
+        // SAFETY: 答えは `answer` に書かれる。
+        let is_answered = unsafe {
+            SendMessageTimeoutW(
+                self.window,
+                WM_QUERYENDSESSION,
+                0,
+                0,
+                SMTO_ABORTIFHUNG,
+                LIMIT.as_millis() as u32,
+                &raw mut answer,
+            )
+        };
+        check(is_answered != 0)?;
+        Ok(answer != 0)
+    }
+
+    /// 起こされたものを、落ちたときのように止める。この画面で起こしたもののほかには触れない。
+    pub fn kill_children(&self) -> io::Result<usize> {
+        #[repr(C)]
+        struct Ids {
+            head: JOBOBJECT_BASIC_PROCESS_ID_LIST,
+            more: [usize; 63],
+        }
+        let empty = JOBOBJECT_BASIC_PROCESS_ID_LIST::default();
+        let mut ids = Ids { head: empty, more: [0; 63] };
+        check(
+            // SAFETY: 種類に合った構造体と、後ろに続く分を含めた大きさ。
+            unsafe {
+                QueryInformationJobObject(
+                    self.job.as_raw_handle(),
+                    JobObjectBasicProcessIdList,
+                    (&raw mut ids).cast(),
+                    size_of_val(&ids) as u32,
+                    null_mut(),
+                )
+            } != 0,
+        )?;
+        let all = ids.head.ProcessIdList.into_iter().chain(ids.more);
+        let children =
+            all.take(ids.head.NumberOfProcessIdsInList as usize).filter(|id| *id != self.id as usize);
+        let mut killed = 0;
+        for id in children {
+            // SAFETY: 番号だけを渡す。無くなっていれば NULL が返る。
+            let process =
+                unsafe { OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, 0, id as u32) };
+            if process.is_null() {
+                continue;
+            }
+            // SAFETY: 今もらった、自分だけのハンドル。
+            let process = unsafe { OwnedHandle::from_raw_handle(process) };
+            let mut is_ours = 0;
+            // SAFETY: 手放すまで生きているハンドル。答えは `is_ours` に書かれる。番号は、終わったものから使い回される。
+            unsafe {
+                IsProcessInJob(process.as_raw_handle(), self.job.as_raw_handle(), &raw mut is_ours);
+                // 一足先に終わっていれば、止められない
+                killed += usize::from(is_ours != 0 && TerminateProcess(process.as_raw_handle(), 1) != 0);
+            }
+        }
+        Ok(killed)
     }
 
     /// 閉じるボタンを押したのと同じ。

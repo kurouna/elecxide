@@ -158,7 +158,7 @@ fn search(c: &mut Context<'_>, query: GrepQuery) {
     page.line(&format!("-*- mode: grep; default-directory: {dir} -*-"), [], None);
     page.line("", [], None);
     let kind = if query.literal { "string" } else { "regexp" };
-    let is_sensitive = text::is_case_sensitive(&query.pattern, query.case_sensitive);
+    let is_sensitive = query.pattern().is_ok_and(|pattern| pattern.is_case_sensitive());
     let case = if is_sensitive { "case sensitive" } else { "ignoring case" };
     let files = if query.files.is_empty() { "*" } else { &query.files };
     let title = format!("grep \"{}\" ({files}, {kind}, {case})", query.pattern);

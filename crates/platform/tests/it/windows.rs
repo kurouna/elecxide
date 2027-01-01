@@ -13,8 +13,9 @@ use windows_sys::Win32::UI::Input::Ime::{IMN_SETOPENSTATUS, ImmAssociateContextE
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_CONVERT, VK_F23, VK_F24, VK_OEM_AUTO, VK_OEM_ENLW};
 use windows_sys::Win32::UI::Shell::NIN_SELECT;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, FindWindowW, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW, SendMessageW,
-    WM_APP, WM_IME_NOTIFY, WM_KEYDOWN, WM_NULL, WM_QUERYENDSESSION, WM_USER,
+    CreateWindowExW, DestroyWindow, FindWindowW, IsWindowVisible, MSG, PM_REMOVE, PeekMessageW,
+    RegisterWindowMessageW, SendMessageW, WM_APP, WM_CLOSE, WM_IME_NOTIFY, WM_KEYDOWN, WM_NULL,
+    WM_QUERYENDSESSION, WM_USER,
 };
 
 struct Hidden(HWND);
@@ -274,12 +275,20 @@ fn on_a_stage(name: &str, act: impl FnOnce() + Send + 'static) {
 /// アイコンの知らせに付ける番号。`platform::tray` と同じもの。
 const TOLD: u32 = WM_APP + 1;
 
-/// 名前で見つけた、見えないウィンドウに尋ねる。
-fn ask(config: &Path, what: u32) {
-    let title = format!("elecxide tray {}\0", config.display()).to_lowercase();
-    let title: Vec<u16> = title.encode_utf16().collect();
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+/// 名前で見つけた、見えないウィンドウに送る。
+fn tell(config: &Path, message: u32, what: isize) {
+    let title = wide(&format!("elecxide tray {}", config.display()).to_lowercase());
     // SAFETY: 題は NUL で終わる。見つからなければ、何も送られない。
-    unsafe { SendMessageW(FindWindowW(std::ptr::null(), title.as_ptr()), TOLD, 0, what as isize) };
+    unsafe { SendMessageW(FindWindowW(std::ptr::null(), title.as_ptr()), message, 0, what) };
+}
+
+/// アイコンにしたことを知らせる。
+fn ask(config: &Path, what: u32) {
+    tell(config, TOLD, what as isize);
 }
 
 fn is_visible(window: &Hidden) -> bool {
@@ -310,6 +319,18 @@ fn the_tray_icon_brings_the_window_back() {
         }
         ask(config, WM_KEYDOWN);
         assert_eq!(told.take(), None);
+
+        // すべてのウィンドウを閉じて回る道具があっても、隠れたものを出せる
+        tell(config, WM_CLOSE, 0);
+        assert!(platform::summon(config));
+        assert_eq!((told.take(), is_visible(&window)), (Some(TrayEvent::Show), true));
+        hide(&tray, &window);
+        // エクスプローラーが起き直った。アイコンを出し直せなければ、隠したままにしない
+        // SAFETY: 名前は NUL で終わり、呼び出しの間だけ読まれる。
+        let restarted = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) };
+        tell(config, restarted, 0);
+        assert_eq!((told.take(), is_visible(&window)), (Some(TrayEvent::Show), true));
+        hide(&tray, &window);
 
         // 同じ設定で、もう 1 つ見えているもの
         let (seen, untold) = (Hidden::new(), Rc::new(Cell::new(None)));

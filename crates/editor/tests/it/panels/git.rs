@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use editor::{Bottom, FileKind, HostEvent, Input, Role, RowItem, WindowFrame};
+use editor::{Bottom, FileKind, HostEvent, Input, Preedit, Role, RowItem, WindowFrame};
 use git::Operation;
 use settings::Settings;
 use testkit::{Harness, root};
@@ -475,6 +475,22 @@ fn taking_back_a_rename_names_both_files() {
     assert_eq!(repository.borrow().written, [forget]);
 }
 
+/// 名前を変えてから消したファイルは、もう無い。元の名前を戻すだけにする。
+#[test]
+fn taking_back_a_renamed_file_that_is_gone_moves_nothing_to_the_trash() {
+    let (mut h, repository) = harness(true);
+    let gone = "2 RD N... 1 1 0 a a R100 new.rs\0old.rs\0";
+    repository.borrow_mut().status = [CLEAN, gone].concat();
+    touch(&mut h);
+    go_to(&mut h, "new.rs");
+    h.keys("x");
+    assert_eq!(bottom(&h), "Put old.rs back? (y or n) ");
+    h.keys("y");
+    let forget = Operation::Forget { path: "new.rs".into(), from: Some("old.rs".into()) };
+    assert_eq!(repository.borrow().written, [forget]);
+    assert_eq!(bottom(&h), "Discarded the changes of new.rs");
+}
+
 /// 差分を待つ間に打ったキーが、見ていたファイルに入らない。
 #[test]
 fn keys_typed_before_a_diff_arrives_stay_out_of_the_text() {
@@ -504,6 +520,17 @@ fn quitting_waits_for_git() {
     assert!(h.has_quit());
     h.command("git-stop");
     assert_eq!(bottom(&h), "Git is not running");
+}
+
+/// 送れなかったのに終えると、送れたと思ったままになる。
+#[test]
+fn a_failure_of_git_is_told_instead_of_quitting() {
+    let (mut h, repository) = harness(true);
+    h.hold = true;
+    h.keys("P C-x C-c");
+    repository.borrow_mut().fails = Some("rejected".into());
+    h.reply();
+    assert_eq!((h.has_quit(), bottom(&h).as_str()), (false, "rejected"));
 }
 
 /// 起動しただけの `*scratch*` からでも、起動したフォルダの保管庫が見える。
@@ -585,4 +612,43 @@ fn notes_have_a_depth() {
     let rows = panel(&h).expect("panel").rows;
     let note = rows.iter().find(|r| r.text.contains("No commits yet")).expect("a note");
     assert!(note.item.is_none() && note.depth == 1);
+}
+
+/// 記録から外した後、ごみ箱へ移し終えるまで待つ。
+#[test]
+fn quitting_waits_for_the_trash() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().status = [CLEAN, "1 A. N... 0 1 1 0 a new.rs\0"].concat();
+    h.write("new.rs", "x");
+    touch(&mut h);
+    go_to(&mut h, "new.rs");
+    h.hold = true;
+    h.keys("x y C-x C-c");
+    h.reply_once();
+    assert_eq!((h.has_quit(), bottom(&h).as_str()), (false, "Waiting for the trash…"));
+    h.reply();
+    assert!(h.has_quit() && !h.files.contains_key(&root().join("new.rs")));
+}
+
+/// 変換している途中には差分が画面を取り上げず、確定か取り消しの後に出る。
+#[test]
+fn a_diff_waits_for_the_end_of_a_conversion() {
+    for keys in ["Enter", "Space"] {
+        let (mut h, _) = harness(false);
+        go_to(&mut h, "one.rs");
+        let texts = |h: &Harness| {
+            let rows = |w: &WindowFrame| w.rows.iter().map(|row| row.text.clone()).collect::<Vec<_>>();
+            h.frame().windows.iter().filter(|w| !w.is_panel).map(rows).collect::<Vec<_>>()
+        };
+        let before = texts(&h);
+        h.hold = true;
+        h.keys(keys);
+        let preedit = |text: &str| Input::Preedit(Preedit { text: text.into(), ..Preedit::default() });
+        let _ = h.send(preedit("にほん"));
+        h.reply();
+        assert_eq!(texts(&h), before, "{keys}");
+        let _ = h.send(preedit(""));
+        h.elapse();
+        assert_ne!(texts(&h), before, "{keys}");
+    }
 }

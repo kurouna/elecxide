@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use editor::{Effect, Input, Outcome};
 use settings::Settings;
-use testkit::Harness;
+use testkit::{Harness, root};
 
 const PLAY: &str = "playback-history";
 
@@ -98,6 +98,17 @@ fn a_plain_key_or_a_click_only_stops_it() {
         h.elapse();
         assert_eq!(h.state(), "ab\nc|", "止めた後は進まない");
     }
+}
+
+/// 落としたファイルは、捨てずに開く。
+#[test]
+fn a_dropped_file_ends_it_and_is_opened() {
+    let mut h = edited();
+    h.write("b.txt", "b");
+    h.command(PLAY);
+    let window = Some(h.window());
+    let _ = h.send(Input::Drop { window, paths: vec![testkit::root().join("b.txt")] });
+    assert_eq!(h.state(), "|b");
 }
 
 /// 修飾キーの付いたキーは、最新の本文に戻ってから働く。
@@ -306,6 +317,21 @@ fn a_failure_meanwhile_is_told_at_the_end() {
     assert!(h.message().starts_with("Not saved"), "{}", h.message());
 }
 
+/// 裏で開いたファイルが同じペインに出たら、そこで終える。次の 1 打は、そのファイルに入る。
+#[test]
+fn a_file_that_takes_its_place_ends_it() {
+    let mut h = edited();
+    h.write("other.txt", "other");
+    h.command(PLAY);
+    assert!(bottom(&h).starts_with("Playback 0/3"));
+    h.editor.open(root().join("other.txt"));
+    h.settle();
+    assert_eq!(shown(&h), "other");
+    assert_eq!(bottom(&h), "Playback stopped", "終わりまで見せてはいない");
+    h.type_text("x");
+    assert_eq!(h.text(), "xother");
+}
+
 /// 止めるだけの入力は記録しない。打ち直すときは時間が進まず、残しておくと、次の 1 打が再生を止めるのに使われる。
 #[test]
 fn a_macro_does_not_lose_a_key() {
@@ -348,4 +374,17 @@ fn edits_from_outside_go_to_the_real_buffer() {
     assert_eq!(shown(&h), "a");
     h.keys("x");
     assert_eq!(h.text(), "# ab\nc");
+}
+
+/// 履歴の上限を減らした後でも、写しは初めから終わりまで進む。
+#[test]
+fn a_small_limit_does_not_shorten_the_playback() {
+    let mut h = edited();
+    h.editor.configure(Settings { max_undo: 1, ..h.editor.settings().clone() });
+    h.command(PLAY);
+    for (n, expected) in ["a", "ab", "ab\n", "ab\nc"].into_iter().enumerate() {
+        assert_eq!(shown(&h), expected);
+        assert!(bottom(&h).contains(&format!("{n}/3")), "{}", bottom(&h));
+        h.elapse();
+    }
 }

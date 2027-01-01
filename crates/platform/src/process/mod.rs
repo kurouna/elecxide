@@ -7,7 +7,7 @@ mod os;
 #[path = "windows.rs"]
 mod os;
 
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -40,6 +40,19 @@ pub(crate) fn on_path(name: &Path) -> Option<PathBuf> {
 pub use os::{
     command_line, hide_console, ignore_current_dir, legacy_encoding, send_interrupt, shell, typed_encoding,
 };
+
+/// 子の出力を聞いている印。手放すと、読む側は終わりに着く。
+///
+/// 子が終わっても、子の起こしたものが出力の口をつかんだまま残ることがある。読むスレッドがそれを待ち続けないように、こちらから閉じる。
+#[derive(Debug)]
+pub struct Listening(#[allow(dead_code, reason = "手放すときに働く")] os::Listening);
+
+/// これから起こす子の出力を読む口。起こした後は `command` を手放す。持っている間は、終わりに着かない。
+pub fn listen(command: &mut Command) -> io::Result<(impl Read + Send + use<>, Listening)> {
+    let (reader, theirs, listening) = os::pipe()?;
+    command.stdout(theirs);
+    Ok((reader, Listening(listening)))
+}
 
 /// 自分の写しをこの引数と子の番号で起こすと、`send_interrupt` だけをして終わる約束。
 pub const INTERRUPT: &str = "--interrupt";

@@ -27,7 +27,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     MF_STRING, MSGFLT_ALLOW, PostMessageW, RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON,
     SMTO_ABORTIFHUNG, SW_HIDE, SW_RESTORE, SW_SHOW, SendMessageTimeoutW, SetForegroundWindow,
     SetMenuDefaultItem, ShowWindow, ShowWindowAsync, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    TrackPopupMenu, WM_APP, WM_CONTEXTMENU, WM_NCDESTROY, WM_NULL, WM_QUERYENDSESSION, WM_USER, WS_POPUP,
+    TrackPopupMenu, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_NCDESTROY, WM_NULL, WM_QUERYENDSESSION, WM_USER,
+    WS_POPUP,
 };
 
 use crate::os::{guard, hwnd};
@@ -253,6 +254,8 @@ unsafe extern "system" fn watch(
             guard(|| is_answered = summoned(own));
             return is_answered;
         }
+        // すべてのウィンドウを閉じて回る道具がある。壊れると、隠れた本文を出す方法が無くなる
+        WM_CLOSE => return 0,
         message if message == restarted() => guard(|| put_again(own)),
         WM_NCDESTROY => {
             // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。

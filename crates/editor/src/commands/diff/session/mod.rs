@@ -160,7 +160,7 @@ impl Editor {
 
     /// ディスクの上の内容を読み、バッファと比べる。
     pub(super) fn load_beside(&mut self, id: BufferId, path: PathBuf) {
-        self.load(id, path, |e, answer, _| {
+        let request = self.load(id, path, |e, answer, _| {
             let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
             if !e.is_still_at(id) {
                 return e.echo(MOVED_ON);
@@ -173,6 +173,9 @@ impl Editor {
             });
             done.unwrap_or_else(|reason| e.echo(reason));
         });
+        if let Some(request) = request {
+            self.waits_for_conversion(request);
+        }
     }
 
     /// 比べるためだけの、書き換えられない写し。`path` は言葉を決めるのに使う。

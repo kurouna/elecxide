@@ -256,3 +256,22 @@ fn a_rectangle_is_sent_as_its_rows_and_never_replaced() {
     h.keys("C-x Space C-f C-f C-n C-u M-|").type_text("sort").keys("Enter");
     assert_eq!((h.message(), count(&h)), ("Not available for a rectangle", 0));
 }
+
+/// 出力が隣に出ても、検索や置き換えは、始めたペインで続く。
+#[test]
+fn output_shown_while_searching_does_not_take_over() {
+    let mut h = Harness::new("|ab\nab\nab");
+    h.execute("shell-command", &["dir"]);
+    h.keys("C-s a b");
+    let here = h.window();
+    fine(&mut h, "one\ntwo\n");
+    assert!(h.editor.is_searching());
+    h.keys("C-s");
+    assert_eq!((h.window(), h.state()), (here, "ab\nab|\nab".into()));
+    h.keys("Enter M-<");
+    h.execute("shell-command", &["dir"]);
+    h.keys("M-% a b Enter x Enter y");
+    fine(&mut h, "three\nfour\n");
+    h.keys("y y");
+    assert_eq!((h.window(), h.text()), (here, "x\nx\nx".into()));
+}

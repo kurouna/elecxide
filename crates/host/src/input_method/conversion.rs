@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::thread::{self, JoinHandle};
 
 use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
-use editor::{Editor, HostEvent, Input, Preedit};
+use editor::{Editor, HostEvent, Input, Pick, Preedit};
 use settings::{InputMethod, Settings};
 
 use crate::input_method::{Composer, Engine, Mozc, Redone, StartEngine};
@@ -126,7 +126,7 @@ impl Conversion {
     }
 
     /// 入力をエンジンに見せる。元の入力も編集器に渡すなら、真も返す。
-    /// `editor` には、文字を受け付けるかと、前の文字だけを尋ねる。
+    /// `editor` には尋ねるだけで、変えない。
     pub fn compose(&mut self, input: &Input, editor: &Editor) -> (Said, bool) {
         let State::Ready(composer) = &mut self.state else { return (Said::default(), true) };
         let routed = match input {
@@ -138,6 +138,10 @@ impl Conversion {
             | Input::Drop { .. }
             | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested) => {
                 composer.commit().map(|inputs| (inputs, true))
+            }
+            // 選んだもので答えるので、変換中の文字は使わない
+            Input::Candidate(Pick::Accept(at)) if editor.can_accept(*at) => {
+                composer.cancel().map(|inputs| (inputs, true))
             }
             _ => return (Said::default(), true),
         };

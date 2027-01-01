@@ -140,7 +140,7 @@ fn walking_through_folders() {
 /// `old` の続きに `typed` を打った後の入力。始め直さなければ `None`。
 fn restarted(old: &str, typed: &str, is_windows: bool) -> Option<String> {
     let new = format!("{old}{typed}");
-    jump(&new, old.len()..new.len(), is_windows).map(|Jump { cut, head }| head + &new[cut..])
+    jump(&new, old.len()..new.len(), is_windows).map(|Jump { kept, head }| head + &new[kept])
 }
 
 /// 入っているフォルダを消さなくても、別の所のパスを打てる。
@@ -149,11 +149,16 @@ fn a_path_starts_over_where_a_root_is_typed() {
     for (old, typed, new) in [
         ("/home/me/", "/", "/"),
         ("/home/me/", "/tmp/big.txt", "/tmp/big.txt"),
-        ("/home/me/", "/a//b", "/b"),
+        // 貼ったものだけで行き先が決まるなら、そのまま
+        ("/home/me/", "/a//b", "/a//b"),
+        ("/home/me/", "~/a//b", "~/a//b"),
+        ("/home/me/", "~//etc", "~//etc"),
+        ("/home/me/", " /a b/c", "/a b/c"),
+        ("/home/me/", "//a//b", "/b"),
+        ("/home/me", "/a//b", "/b"),
         ("/", "/tmp", "/tmp"),
         ("/home/me/", "~/x", "~/x"),
         ("/home/me", "/~/", "~/"),
-        ("/home/me/", "~//etc", "/etc"),
         ("/日本/", "/語", "/語"),
     ] {
         assert_eq!(restarted(old, typed, false).as_deref(), Some(new), "{old} + {typed}");
@@ -171,8 +176,10 @@ fn a_path_starts_over_where_a_root_is_typed() {
         (r"C:\work\", r"D:\a\\b", r"D:\a\\b"),
         (r"C:\work\", r"D:\\a\\b.txt", r"D:\\a\\b.txt"),
         (r"C:\work\", r"  \\host\share\x", r"\\host\share\x"),
-        (r"C:\work\", "\"D:\\x\"", "D:\\x\""),
-        (r"C:\work\", "\"\\\\host\\x\"", "\\\\host\\x\""),
+        (r"C:\work\", "\"D:\\x\"", "D:\\x"),
+        (r"C:\work\", "\"\\\\host\\x\" ", "\\\\host\\x"),
+        ("", "\"D:\\a b\\x\"", "D:\\a b\\x"),
+        (r"C:\work\", r"~\a\\b", r"~\a\\b"),
         ("", r" \\host\share\x", r"\\host\share\x"),
         // ファイル名まで入っている所
         (r"C:\work\a.txt", r"D:\x", r"D:\x"),
@@ -193,6 +200,10 @@ fn an_ordinary_path_goes_on() {
         ("/home/me/", "a/b"),
         ("/home/me/", "~a/"),
         ("/home/me/a~", "/b"),
+        ("/home/me", "/a/b"),
+        ("/home/me/a", "~/b"),
+        ("", "/a//b"),
+        ("/home/me/", "\"/a\""),
         ("/home/me/", "~"),
         ("/a/", "C:/x"),
     ] {
@@ -249,11 +260,11 @@ proptest! {
     }
 
     #[test]
-    fn any_input_is_safe(old in r"[a~:/\\あC]{0,8}", typed in r"[a~:/\\あC]{0,6}") {
+    fn any_input_is_safe(old in r#"[a~:/\\あC" ]{0,8}"#, typed in r#"[a~:/\\あC" ]{0,6}"#) {
         let new = format!("{old}{typed}");
         for is_windows in [false, true] {
-            if let Some(Jump { cut, .. }) = jump(&new, old.len()..new.len(), is_windows) {
-                prop_assert!(new.is_char_boundary(cut), "{new}");
+            if let Some(Jump { kept, .. }) = jump(&new, old.len()..new.len(), is_windows) {
+                prop_assert!(new.get(kept).is_some(), "{new}");
             }
         }
     }
@@ -358,7 +369,7 @@ fn a_quoted_path_is_opened() {
     // 囲んであっても、ほかの PC には触らない
     let mut h = Harness::new("|\"\\\\host\\share\"");
     h.keys("C-k").command("dired").keys("C-y Enter");
-    assert_eq!(input(&h), r#"\\host\share""#);
+    assert_eq!(input(&h), r"\\host\share");
     let editor::Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("prompt") };
     assert_eq!(notice.as_deref(), Some("Network folders are not listed"));
     assert_eq!(h.shares, [""; 0]);

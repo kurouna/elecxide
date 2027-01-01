@@ -3,7 +3,7 @@
 use constants::text::SCAN_WINDOW_BYTES;
 use proptest::prelude::*;
 use stopwatch::time;
-use text::{Pattern, Text, is_case_sensitive};
+use text::{Pattern, Text};
 
 fn lit(q: &str) -> Pattern {
     Pattern::literal(q, false)
@@ -11,13 +11,46 @@ fn lit(q: &str) -> Pattern {
 
 #[test]
 fn upper_case_in_the_query_makes_it_case_sensitive() {
-    assert!(!is_case_sensitive("abc", false));
-    assert!(is_case_sensitive("aBc", false));
-    assert!(is_case_sensitive("abc", true));
     let t = Text::from("foo FOO Foo");
     assert_eq!(lit("foo").find_forward(&t, 1), Some(4..7));
     assert_eq!(lit("Foo").find_forward(&t, 0), Some(8..11));
     assert_eq!(Pattern::literal("foo", true).find_forward(&t, 1), None);
+}
+
+/// 元: elecxzy `src/utils/grep/smartCase.test.ts`
+#[test]
+fn only_letters_to_look_for_count_as_capitals() {
+    let ignores = |query: &str| {
+        let pattern = Pattern::regexp(query, false).unwrap_or_else(|e| panic!("{query}: {e}"));
+        !pattern.is_case_sensitive()
+    };
+    for query in [
+        r"\W+",
+        r"a\Sb",
+        r"\Bx",
+        r"\Ax",
+        r"\P{L}",
+        r"\p{Lu}",
+        r"\pL",
+        r"\x0A",
+        r"\x{1F}",
+        r"\u004A",
+        r"\U0001F600",
+        r"(?<Foo>x)",
+        r"(?P<Foo>x)",
+        r"(?U)x",
+        r"\\d",
+    ] {
+        assert!(ignores(query), "{query}");
+    }
+    for query in [r"\wA", r"\x0aB", r"(?<foo>A)", r"(?U:A)", r"[A-Z]", r"[(?<A]", r"\\D", r"\pLA", r"(?:A)"] {
+        assert!(!ignores(query), "{query}");
+    }
+    assert!(Pattern::literal(r"\W", false).is_case_sensitive(), "文字列なら、そのまま探す");
+    assert_eq!(
+        Pattern::regexp(r"\Wfoo", false).expect("regexp").find_forward(&Text::from("a Foo"), 0),
+        Some(1..5)
+    );
 }
 
 #[test]

@@ -56,6 +56,12 @@ fn a_config_that_cannot_be_read_is_reported_and_kept() {
     says(&mut r, "not saved");
     assert_eq!(kept(&mut r, "config.json"), "{ oops");
 
+    let mut r = start(&[("keybinds.json", "{ \"C-t\": ")], &[]);
+    says(&mut r, "keybinds.json: ");
+    r.keys("a b C-a C-k");
+    assert_eq!(r.text(), "", "標準の割り当ては効く");
+    assert_eq!(kept(&mut r, "keybinds.json"), "{ \"C-t\": ");
+
     let japanese = b"{\"theme\": \"\x93\xFA\x96\x7B\x8C\xEA\"}";
     for name in ["config.json", "color-config.json", "keybinds.json"] {
         let mut r = start_with_bytes(&[(name, japanese)]);

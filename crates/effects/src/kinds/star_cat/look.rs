@@ -156,7 +156,7 @@ impl Body<'_> {
         }
         parts.extend(near);
         // 走ると、耳が後ろに倒れる
-        let lean = -2.6 * self.cat.gait.speed.min(8.) / 8. - 2. * self.cat.flight;
+        let lean = self.ear_lean();
         for ear in [[(-8.6, -3.), (-7.4, -14.2), (-0.6, -7.8)], [(1.2, -7.8), (7.6, -14.2), (8.8, -3.)]] {
             let [a, b, c] = ear;
             let tip = self.on_head(b.0 + lean, b.1 - lean * 0.35);
@@ -165,6 +165,11 @@ impl Body<'_> {
         let head = ellipse(Point::default(), HEAD.x, HEAD.y);
         parts.push(head.iter().map(|p| self.on_head(p.x, p.y)).collect());
         parts
+    }
+
+    /// 走るほど、跳ぶほど、耳が後ろへ寝る。
+    fn ear_lean(&self) -> f32 {
+        -2.6 * self.cat.gait.speed.min(8.) / 8. - 2. * self.cat.flight
     }
 
     fn legs(&self, which: [usize; 2]) -> Vec<Vec<Point>> {
@@ -268,7 +273,7 @@ impl Body<'_> {
         let fade = |color: Color| color.faded(self.strength);
         let ink = fade(mixed(EYE, INK, self.moon));
         for ear in [[(-6.9, -6.), (-6.6, -11.4), (-3., -8.2)], [(3.6, -8.2), (6.8, -11.4), (7.2, -6.)]] {
-            let lean = -2.6 * cat.gait.speed.min(8.) / 8. - 2. * cat.flight;
+            let lean = self.ear_lean();
             let [a, b, c] = ear;
             let tip = self.on_head(b.0 + lean * 0.8, b.1 - lean * 0.3);
             let points = vec![self.on_head(a.0, a.1), tip, self.on_head(c.0, c.1)];

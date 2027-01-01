@@ -2,6 +2,7 @@
 //! 折り方そのものは `transform` で確かめる。
 
 use editor::{Effect, Input, Store};
+use proptest::prelude::*;
 use settings::Settings;
 use testkit::Harness;
 
@@ -71,4 +72,42 @@ fn typing_past_the_column_breaks_the_line() {
     let mut h = with_column(4, true, "|");
     h.keys("M-x").type_text("aaa bbb");
     assert_eq!(h.editor.prompt().map(|p| p.1), Some("aaa bbb".into()));
+}
+
+/// 桁にできないものでは、設定を変えない。
+#[test]
+fn a_column_out_of_range_is_refused() {
+    for (marked, keys) in [("|あい", "C-u C-x f"), ("a|", "C-u 9 9 9 9 C-x f"), ("a|", "C-u - C-x f")] {
+        let mut h = with_column(70, false, marked);
+        h.keys(keys);
+        assert_eq!(h.editor.settings().wrap_column, 70, "{keys}");
+        assert!(h.message().starts_with("Wrap column must be"), "{keys}: {}", h.message());
+    }
+    // 行の初めから数える
+    let mut h = with_column(70, false, "aaaa\nbb|");
+    assert_eq!(h.keys("C-u C-x f").message(), "Wrap column set to 2 (was 70)");
+}
+
+proptest! {
+    /// 何を打っても、空白と改行のほかは失われず、カーソルは打った所に付いて行き、打った行は桁に収まる。
+    #[test]
+    fn filling_while_typing_loses_nothing(
+        column in 4usize..30,
+        before in "[a-c]{1,6}( [a-cあ-う😀]{1,8}){0,6}",
+        after in "([a-c]{1,4} ){0,2}",
+        typed in "([a-dあ-え👨‍👩‍👧]{1,6} ?){1,6}",
+    ) {
+        let mut h = with_column(column, true, &format!("{before}|{after}"));
+        h.type_text(&typed);
+        let solid = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+        let text = h.text();
+        prop_assert_eq!(solid(&text), solid(&format!("{before}{typed}{after}")));
+        let cursor = h.editor.view().cursor();
+        prop_assert_eq!(solid(&text[..cursor]), solid(&format!("{before}{typed}")));
+        for line in text[..cursor].lines().rev().skip(1) {
+            // 空白の無い長い語は、はみ出してよい
+            let is_one_word = !line.trim().contains(' ');
+            prop_assert!(is_one_word || text::display_width(line.trim_end(), 4) <= column, "{line:?} > {column}");
+        }
+    }
 }

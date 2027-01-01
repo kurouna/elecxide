@@ -6,12 +6,12 @@
 mod look;
 mod pose;
 
-use constants::effects::{DOZE_AFTER, TICK};
+use constants::effects::TICK;
 
 use crate::shape::{Point, Shape};
 use crate::stage::Next;
 use crate::tools::dice::Dice;
-use crate::tools::motion::{between, eased};
+use crate::tools::motion::{DOZE_TICKS, between, eased};
 use crate::{Effect, Scene};
 use pose::{Gait, Pose, TAIL};
 
@@ -136,12 +136,8 @@ impl StarCat {
         cat
     }
 
-    fn doze_ticks() -> u32 {
-        (DOZE_AFTER.as_nanos() / TICK.as_nanos()) as u32
-    }
-
     fn sleeps(&self) -> bool {
-        self.rested >= Self::doze_ticks()
+        self.rested >= DOZE_TICKS
     }
 
     /// 立つ高さ。次の行の下、無ければカーソルの行の上。
@@ -449,7 +445,7 @@ impl StarCat {
         }
         // 目を閉じる時、開ける時、眠り込む時の、早いほう
         let blink = if self.blink > BLINK_TICKS { self.blink - BLINK_TICKS } else { self.blink.max(1) };
-        blink.min(Self::doze_ticks() - self.rested)
+        blink.min(DOZE_TICKS - self.rested)
     }
 
     fn is_blinking(&self) -> bool {

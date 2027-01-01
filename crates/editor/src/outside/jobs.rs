@@ -34,6 +34,16 @@ struct Job {
     receiver: Receiver,
     /// 使う人が終わるのを待っている仕事だけが持つ。
     quit: Option<Quit>,
+    /// 途中で終えると、頼んだものが黙って無くなる仕事だけが持つ。終えるのを待つ間に伝えること。
+    holds: Option<&'static str>,
+    /// 返事が画面を組み替える仕事。変換している間は、受け取るのを待つ。
+    takes_screen: bool,
+}
+
+impl Job {
+    fn new(owner: Option<BufferId>, receiver: Receiver) -> Self {
+        Self { owner, source: None, receiver, quit: None, holds: None, takes_screen: false }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +52,10 @@ pub(crate) struct Jobs {
     running: BTreeMap<Request, Job>,
     /// バッファのために裏で読んでいるファイル。終わったものも残る。
     loading: BTreeMap<BufferId, Request>,
+    /// 変換が終わるのを待っている返事。来た順。
+    waiting: Vec<(Request, Reply, bool)>,
+    /// 待たせた返事を受け取る時を知らせるもの。
+    release: Option<Request>,
 }
 
 impl Jobs {
@@ -59,7 +73,7 @@ impl Editor {
     /// 仕事を頼む。返事は、最後の 1 つまで `receiver` に届く。
     pub(crate) fn start(&mut self, task: Task, owner: Option<BufferId>, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner, source: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job::new(owner, receiver));
         self.effects.push(Effect::Start(request, task));
         request
     }
@@ -89,6 +103,49 @@ impl Editor {
         self.jobs.running.entry(request).and_modify(|job| job.quit = quit);
     }
 
+    /// この仕事が終わるまで、エディタを終えない。待つ間は `why` を伝える。
+    pub(crate) fn hold_quit(&mut self, request: Request, why: &'static str) {
+        self.jobs.running.entry(request).and_modify(|job| job.holds = Some(why));
+    }
+
+    /// 返事を受けると画面が替わる。変換している途中なら、終わってからにする。
+    pub(crate) fn waits_for_conversion(&mut self, request: Request) {
+        self.jobs.running.entry(request).and_modify(|job| job.takes_screen = true);
+    }
+
+    fn is_composing(&self) -> bool {
+        !self.keyboard.preedit.text.is_empty()
+    }
+
+    /// 変換が終わっていれば、待たせていた返事を受け取る手はずを整える。
+    ///
+    /// すぐには受け取らない。確定した文字や、確定させた打鍵とクリックは、変換中の文字が消えた後に届く。元の画面で受けさせる。
+    pub(crate) fn release_waiting(&mut self) {
+        let is_coming = self.jobs.release.is_some_and(|request| self.jobs.is_running(request));
+        if self.jobs.waiting.is_empty() || self.is_composing() || is_coming {
+            return;
+        }
+        self.jobs.release = Some(self.wait(Duration::ZERO, |e, _, host| {
+            // また変換を始めていれば、次に終わるまで待つ
+            if !e.is_composing() {
+                for (request, reply, done) in std::mem::take(&mut e.jobs.waiting) {
+                    e.answered(request, reply, done, host);
+                }
+            }
+        }));
+    }
+
+    /// ごみ箱へ移す。頼まれたものを残したまま終えない。
+    pub(crate) fn move_to_trash(&mut self, path: PathBuf, receiver: Receiver) {
+        let request = self.start(Task::Trash(path), None, receiver);
+        self.hold_quit(request, "Waiting for the trash…");
+    }
+
+    /// 終えるのを待つわけ。待たなくてよければ `None`。
+    pub(crate) fn holds_quit(&self) -> Option<&'static str> {
+        self.jobs.running.values().find_map(|job| job.holds)
+    }
+
     pub(crate) fn is_running(&self, request: Request) -> bool {
         self.jobs.running.contains_key(&request)
     }
@@ -114,16 +171,18 @@ impl Editor {
     }
 
     /// バッファのファイルを裏で読む。読んでいる途中なら、重ねては頼まない。
-    pub(crate) fn load(&mut self, id: BufferId, path: PathBuf, receiver: Receiver) {
-        self.read_for(id, Task::Load { path }, receiver);
+    pub(crate) fn load(&mut self, id: BufferId, path: PathBuf, receiver: Receiver) -> Option<Request> {
+        self.read_for(id, Task::Load { path }, receiver)
     }
 
     /// バッファのためにファイルを読む仕事を頼む。
-    pub(crate) fn read_for(&mut self, id: BufferId, task: Task, receiver: Receiver) {
-        if !self.is_loading(id) {
-            let request = self.start(task, Some(id), receiver);
-            self.jobs.loading.insert(id, request);
+    pub(crate) fn read_for(&mut self, id: BufferId, task: Task, receiver: Receiver) -> Option<Request> {
+        if self.is_loading(id) {
+            return None;
         }
+        let request = self.start(task, Some(id), receiver);
+        self.jobs.loading.insert(id, request);
+        Some(request)
     }
 
     /// 裏で読んでいれば、やめる。
@@ -140,7 +199,7 @@ impl Editor {
     /// `after` だけ経ったら `receiver` を呼ぶ。
     pub(crate) fn wait(&mut self, after: Duration, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job::new(None, receiver));
         self.effects.push(Effect::Timer { request, after });
         request
     }
@@ -148,7 +207,7 @@ impl Editor {
     /// どのバッファのものでもないファイルを書く。返事は `Reply::Saved`。
     pub(crate) fn write(&mut self, save: SaveRequest, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job::new(None, receiver));
         self.effects.push(Effect::Save(request, save));
         request
     }
@@ -156,7 +215,7 @@ impl Editor {
     /// OS の画面でファイルを選んでもらう。頼んだバッファが消えても、答えは届く。
     pub(crate) fn choose(&mut self, choice: FileDialog, receiver: Receiver) -> Request {
         let request = self.request();
-        self.jobs.running.insert(request, Job { owner: None, source: None, receiver, quit: None });
+        self.jobs.running.insert(request, Job::new(None, receiver));
         self.effects.push(Effect::Choose(request, choice));
         request
     }
@@ -179,7 +238,12 @@ impl Editor {
     }
 
     pub(crate) fn answered(&mut self, request: Request, reply: Reply, done: bool, host: &mut dyn Host) {
-        let Some(&Job { owner, receiver, .. }) = self.jobs.running.get(&request) else { return };
+        let Some(&Job { owner, receiver, takes_screen, .. }) = self.jobs.running.get(&request) else {
+            return;
+        };
+        if takes_screen && self.is_composing() {
+            return self.jobs.waiting.push((request, reply, done));
+        }
         if done {
             self.jobs.running.remove(&request);
         }

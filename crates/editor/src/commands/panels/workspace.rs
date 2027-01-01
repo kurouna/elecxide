@@ -11,7 +11,7 @@ use workspace::{EXTENSION, Folder};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
 use crate::commands::panels::tree::{FILES, Root};
-use crate::commands::{NONE, TEXT, prompt};
+use crate::commands::{NONE, prompt};
 use crate::editor::Editor;
 use crate::environment::{Environment, paths};
 use crate::event::{LoadedFile, OpenError, Reply, Request, SaveError, SaveGuard, SaveRequest, Task};
@@ -60,7 +60,7 @@ pub(crate) struct Workspace {
 }
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new("open-workspace", "Open a workspace file and show its folders", TEXT, |c| {
+    CommandSpec::new("open-workspace", "Open a workspace file and show its folders", NONE, |c| {
         let after = After::Open(PathBuf::from(c.arg(0)));
         leave(c, 1, after)
     })
@@ -266,6 +266,7 @@ impl Editor {
         let folders = self.workspace_folders();
         let request =
             self.start(Task::Load { path: path.clone() }, None, |e, answer, _| e.write_workspace(answer));
+        self.hold_quit(request, "Waiting for the workspace file…");
         self.features.workspace.writing =
             Some(Writing { request, path, folders, written: Vec::new(), after });
         Ok(())
@@ -279,6 +280,7 @@ impl Editor {
             Err(reason) => return self.workspace_not_saved(&writing.path, &reason),
         };
         let request = self.write(save, |e, answer, _| e.workspace_saved(answer));
+        self.hold_quit(request, "Waiting for the workspace file…");
         self.features.workspace.writing = Some(Writing { request, written, ..writing });
     }
 

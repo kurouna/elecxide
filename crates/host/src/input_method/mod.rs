@@ -213,7 +213,11 @@ impl<E: Engine> Composer<E> {
         }
     }
 
-    fn cancel(&mut self) -> io::Result<Vec<Input>> {
+    /// 変換中の文字を捨てる。
+    pub fn cancel(&mut self) -> io::Result<Vec<Input>> {
+        if !self.is_composing {
+            return Ok(Vec::new());
+        }
         for _ in 0..CANCEL_STEPS {
             let reply = self.send("escape")?;
             if reply.preedit.text.is_empty() {

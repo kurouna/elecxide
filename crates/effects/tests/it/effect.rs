@@ -53,6 +53,63 @@ fn moving_starts_it_and_it_comes_to_rest() {
     }
 }
 
+/// 描く所も行の高さもほとんど無くても、どれも落ちず、止まらず、数にならないものを描かない。
+#[test]
+fn a_pane_without_room_does_no_harm() {
+    for (name, cat) in all().chain([(OFF, 1)]) {
+        for (size, line_height) in [(0., 0.), (5., 20.), (800., 0.), (800., -3.), (800., f32::NAN)] {
+            let mut scene = scene();
+            (scene.pane.width, scene.pane.height, scene.line_height) = (size, size, line_height);
+            let (mut stage, mut now) = (Stage::default(), Duration::ZERO);
+            stage.choose(Choice { name, cat, is_smooth: true });
+            for to in [HOME, Point::new(3., 3.), Point::new(1e9, -1e9), Point::new(f32::INFINITY, 0.), HOME] {
+                stage.show(Some(Seen { scene, ..seen(to) }), now);
+                stage.caret(now).expect("カーソル");
+                for _ in 0..4 {
+                    now = run(&mut stage, now, 5);
+                    let shapes = stage.shapes();
+                    let is_number = points(&shapes).iter().all(|p| p.x.is_finite() && p.y.is_finite());
+                    assert!(is_number, "{name} {cat}: {size} {line_height} {to:?}");
+                    assert!(shapes.len() <= SHAPES_MAX, "{name} {cat}");
+                }
+                now += Duration::from_secs(5);
+                assert_eq!(stage.caret(now).expect("カーソル").at, to);
+            }
+        }
+    }
+}
+
+/// カーソルが画面の外へ送られても、出ているものは消えず、描いてよい所も分かる。
+#[test]
+fn it_goes_on_while_the_caret_is_out_of_sight() {
+    for (name, cat) in all() {
+        let mut stage = stage_with(name, cat);
+        let now = run(&mut stage, Duration::ZERO, 2);
+        stage.show(Some(seen(HOME + Point::new(120., 0.))), now);
+        let now = run(&mut stage, now, 3);
+        let by = Point::new(0., -60.);
+        stage.show(Some(Seen { caret: None, shift: by, ..seen(HOME) }), now);
+        assert!(!stage.shapes().is_empty(), "{name}");
+        assert_eq!(stage.pane(), Some(scene().pane), "{name}");
+    }
+    let mut stage = stage(OFF);
+    stage.show(None, Duration::ZERO);
+    assert_eq!(stage.pane(), None);
+}
+
+/// 途中で PC が眠っても、起きたときに何時間分も動かさない。
+#[test]
+fn a_long_sleep_costs_nothing() {
+    for (name, cat) in all() {
+        let mut stage = stage_with(name, cat);
+        stage.show(Some(seen(HOME + Point::new(120., 0.))), Duration::ZERO);
+        let later = Duration::from_secs(100 * 3600);
+        stopwatch::within(Duration::from_secs(1), || stage.advance(later));
+        let now = run(&mut stage, later, 300);
+        assert!(is_resting(stage.next(now)), "{name}");
+    }
+}
+
 #[test]
 fn staying_put_starts_nothing() {
     for name in brief() {

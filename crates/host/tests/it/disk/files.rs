@@ -49,6 +49,18 @@ fn the_only_copy_left_is_not_removed() {
     assert!(error.contains(&left.display().to_string()), "{error}");
 }
 
+/// フォルダの名前へは書けない。上書きするかを尋ねても、答えようが無い。
+#[test]
+fn a_folder_is_not_a_place_to_write() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("kept.txt"), "kept").expect("write");
+    for guard in [SaveGuard::Absent, SaveGuard::Overwrite] {
+        let refused = save(&request(dir.path(), "x", guard)).err();
+        assert!(matches!(&refused, Some(SaveError::Other(why)) if why.contains("folder")), "{refused:?}");
+    }
+    assert_eq!(fs::read_to_string(dir.path().join("kept.txt")).expect("read"), "kept");
+}
+
 #[test]
 fn a_file_changed_outside_is_not_overwritten() {
     let dir = tempfile::tempdir().expect("dir");

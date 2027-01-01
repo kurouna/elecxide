@@ -3,6 +3,7 @@ mod arguments;
 mod background;
 mod bundled;
 mod clipboard;
+mod composing;
 mod disk;
 mod figures;
 mod input_method;

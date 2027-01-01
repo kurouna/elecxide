@@ -29,9 +29,62 @@ impl std::fmt::Display for PatternError {
 
 impl std::error::Error for PatternError {}
 
-/// 大文字と小文字を区別するか。設定で区別するか、検索する文字に大文字があれば区別する。
-pub fn is_case_sensitive(query: &str, always: bool) -> bool {
-    always || query.contains(|c: char| c.is_ascii_uppercase())
+/// 大文字があるか。あれば、大文字と小文字を区別して探す。
+fn has_capital(query: &str) -> bool {
+    query.contains(|c: char| c.is_ascii_uppercase())
+}
+
+/// 正規表現が探す文字に、大文字があるか。`\W` のような記号や、グループの名前は数えない。
+fn has_capital_to_match(pattern: &str) -> bool {
+    let mut rest = pattern;
+    // `[…]` の中では、`(?` もただの文字
+    let mut depth = 0usize;
+    while let Some(c) = rest.chars().next() {
+        let after = &rest[c.len_utf8()..];
+        rest = match c {
+            '\\' => after_escape(after),
+            '(' if depth == 0 => after_group(after),
+            _ => after,
+        };
+        match c {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            'A'..='Z' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// `\` の後ろの、1 つの記号の終わりから後。
+fn after_escape(rest: &str) -> &str {
+    let mut chars = rest.chars();
+    let digits = match chars.next() {
+        Some('x') => 2,
+        Some('u') => 4,
+        Some('U') => 8,
+        Some('p' | 'P') => 1,
+        _ => return chars.as_str(),
+    };
+    let body = chars.as_str();
+    if let Some(named) = body.strip_prefix('{') {
+        return named.split_once('}').map_or("", |(_, rest)| rest);
+    }
+    body.char_indices().nth(digits).map_or("", |(end, _)| &body[end..])
+}
+
+/// `(` の後ろの、グループの名前や指定の後。
+fn after_group(rest: &str) -> &str {
+    let Some(special) = rest.strip_prefix('?') else { return rest };
+    if special.starts_with(['<', 'P']) {
+        return special.split_once('>').map_or("", |(_, rest)| rest);
+    }
+    special.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-')
+}
+
+/// 正規表現の中で、その文字のまま探すもの。
+pub fn literally(text: &str) -> String {
+    regex::escape(text)
 }
 
 /// 組み立て済みの検索語。
@@ -47,8 +100,9 @@ pub struct Pattern {
 }
 
 impl Pattern {
+    /// 大文字があるか、`always_case_sensitive` なら、大文字と小文字を区別する。
     pub fn literal(query: &str, always_case_sensitive: bool) -> Self {
-        Self::words(&[query], !is_case_sensitive(query, always_case_sensitive))
+        Self::words(&[query], !(always_case_sensitive || has_capital(query)))
     }
 
     /// どれか 1 つの文字列。同じ所から始まるなら、`words` の先のものにする。
@@ -72,7 +126,7 @@ impl Pattern {
     }
 
     pub fn regexp(pattern: &str, always_case_sensitive: bool) -> Result<Self, PatternError> {
-        let ignores_case = !is_case_sensitive(pattern, always_case_sensitive);
+        let ignores_case = !(always_case_sensitive || has_capital_to_match(pattern));
         let build = |pattern: &str| {
             RegexBuilder::new(pattern).case_insensitive(ignores_case).multi_line(true).build()
         };
@@ -83,6 +137,10 @@ impl Pattern {
             Ok(Self { regex, inside: inside.into(), ignores_case, max_len: None })
         };
         make().map_err(|e| PatternError(first_reason(&e)))
+    }
+
+    pub fn is_case_sensitive(&self) -> bool {
+        !self.ignores_case
     }
 
     pub fn is_regexp(&self) -> bool {

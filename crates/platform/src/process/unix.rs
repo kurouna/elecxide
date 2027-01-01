@@ -1,9 +1,29 @@
 use std::io;
+use std::net::Shutdown;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command};
 
 pub(super) const EXTENSIONS: &[&str] = &[""];
+
+#[derive(Debug)]
+pub(super) struct Listening(UnixStream);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        // もう閉じていれば、することが無い
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
+}
+
+/// パイプは、向こうの口がすべて閉じるまで読み終わらない。ソケットなら、こちらから終えられる。
+pub(super) fn pipe() -> io::Result<(UnixStream, OwnedFd, Listening)> {
+    let (mine, theirs) = UnixStream::pair()?;
+    let listening = Listening(mine.try_clone()?);
+    Ok((mine, theirs.into(), listening))
+}
 
 /// 自分だけの組で動かす。組の番号は、子の番号になる。
 pub(super) fn prepare(command: &mut Command) {

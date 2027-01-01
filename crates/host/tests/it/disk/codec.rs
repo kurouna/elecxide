@@ -49,13 +49,34 @@ fn characters_that_cannot_be_written_are_listed() {
 }
 
 proptest! {
-    /// 失敗を知らせずに、元と違うバイト列になることはない。
+    /// 失敗を知らせずに、元と違う文字になることはない。同じ文字を表すバイト列は、標準のものにそろう。
     #[test]
-    fn a_file_is_either_restored_exactly_or_reported(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
+    fn a_file_is_either_restored_or_reported(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
         let d = decode(bytes.clone());
         if !d.lossy {
-            prop_assert_eq!(encode(std::iter::once(&*d.content), &d.encoding), Ok(bytes));
+            let written = encode(std::iter::once(&*d.content), &d.encoding).expect("encodable");
+            if written != bytes {
+                let encoding = encoding_rs::Encoding::for_label(d.encoding.as_bytes()).expect("encoding");
+                let (again, is_broken) = encoding.decode_without_bom_handling(&written);
+                prop_assert_eq!((&*again, is_broken), (&*d.content, false));
+            }
         }
+    }
+
+    /// 正しい UTF-8 は、ほかのものと取り違えない。
+    #[test]
+    fn valid_utf8_is_utf8(text in "[ -~\\n]{0,20}[ぁ-ん亜-腕é-ü😀-😎а-я가-힣]{0,20}[ -~]{0,20}") {
+        prop_assert_eq!(decode(text.clone().into_bytes()), exact(&text, "utf-8"));
+    }
+
+    /// 1 バイト壊れただけで、全体が化けない。
+    #[test]
+    fn one_bad_byte_does_not_change_the_encoding(text in "[ぁ-ん亜-腕]{4,40}", at in any::<prop::sample::Index>(), bad in 0x80u8..) {
+        let places: Vec<_> = text.char_indices().map(|(i, _)| i).collect();
+        let mut bytes = text.into_bytes();
+        bytes.insert(*at.get(&places), bad);
+        let d = decode(bytes);
+        prop_assert_eq!((d.encoding.as_str(), d.lossy), ("utf-8", true));
     }
 
     #[test]
@@ -74,5 +95,102 @@ fn just_enough_plain_letters_for_utf16() {
         let text = "a".repeat(plain) + &"あ".repeat(100 - plain);
         let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
         assert_eq!(decode(bytes).encoding == "utf-16le", expected, "{plain}");
+    }
+}
+
+/// 同じ文字に 2 つのコードがある。読み取り専用にすると、ふつうの日本語の文書が編集できない。
+/// 元: elecxzy `electron/main/decodeFile.test.ts`
+#[test]
+fn doubled_codes_of_shift_jis_are_not_damage() {
+    let doubled = [
+        (b"\xFA\x4A", "Ⅰ"),
+        (b"\x87\x9A", "∵"),
+        (b"\xFA\x54", "￢"),
+        (b"\xEE\xEF", "ⅰ"),
+        (b"\xED\x40", "纊"),
+    ];
+    for (code, letter) in doubled {
+        let text = "これは日本語の文書です。";
+        let bytes = [&encoded(text, "shift_jis")[..], code, b"\r\n"].concat();
+        assert_eq!(decode(bytes), exact(&format!("{text}{letter}\r\n"), "shift_jis"));
+    }
+}
+
+/// 短い文でも、ほかの国のものを日本語と取り違えない。短い韓国語や、ポルトガル語と中欧の言葉の別のように、バイトからは決められない
+/// ものもある。そのときも、同じバイト列に書き戻せる。
+#[test]
+fn short_texts_of_other_languages() {
+    let western = [
+        "over the over quick café vu over",
+        "Größe und Übermaß: Die Straße ist schön.",
+        "Le prix est de 5 € à Paris.",
+        "Le café est très bon, déjà vu à la crème brûlée.",
+        "3 × 4 = 12 und 12 ÷ 3 = 4, Preis 5 ¤.",
+        "Det är en vacker dag på sjön. Vi åker till Åre i år.",
+        "Hun går på arbejde, og han spiser smørrebrød på færgen.",
+        "Þetta er ýmislegt um þjóðina og sögu hennar á Íslandi.",
+        "El niño comió piñata en la mañana. ¿Qué pasó?",
+        "hôtel un fenêtre ça les Noël est ça.",
+        "corazón está de también el la más en.",
+    ];
+    let russian = "Съешь же ещё этих мягких французских булок, да выпей чаю.";
+    let others = [
+        (russian, "windows-1251"),
+        (russian, "koi8-u"),
+        ("Zażółć gęślą jaźń. Wszystkie dzieci poszły dziś do szkoły, żeby się uczyć.", "windows-1250"),
+        ("我们今天去图书馆看书，明天再去公园散步。", "gbk"),
+    ];
+    let mut wrong = Vec::new();
+    for (text, name) in western.map(|text| (text, "windows-1252")).into_iter().chain(others) {
+        let bytes = encoded(text, name);
+        let d = decode(bytes);
+        if (d.content.as_str(), d.lossy) != (text, false) {
+            wrong.push((name, d));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// 途中で切れた UTF-16 を、切れていないものとして見せない。
+#[test]
+fn odd_utf16_is_reported() {
+    let d = decode(b"\xFF\xFEa\0b\0c".to_vec());
+    assert!(d.content.starts_with("ab") && d.lossy);
+    let d = decode(b"\xFF\xFE\0\0a\0".to_vec());
+    assert_eq!((d.content.as_str(), d.lossy), ("\0a", false));
+}
+
+/// 傷んだ日本語を、読める別の言葉とみなさない。化けたまま打てるより、読めて、傷んでいると分かる方がよい。
+#[test]
+fn damaged_japanese_stays_japanese() {
+    let text = "これは日本語の文章です。エラーが出たら、もう一度試してください。\n";
+    for name in ["shift_jis", "euc-jp"] {
+        let whole = encoded(text, name);
+        let ascii = b"2027-01-01 INFO started\n".repeat(12_000);
+        assert!(ascii.len() > 256 * 1024);
+        // 途中で切れたもの、壊れた 1 バイト、外字
+        let cut = whole[..whole.len() - 4].to_vec();
+        let broken = [&whole[..], b"\xFF ok\n"].concat();
+        let own = [&whole[..], if name == "shift_jis" { b"\xF0\x40" } else { b"\xA9\xFE" }, &whole].concat();
+        for (i, bytes) in [cut, broken, own, whole].into_iter().enumerate() {
+            // 判定に使う所が、すべて半角のこともある
+            for head in [&b""[..], &ascii] {
+                let d = decode([head, &bytes].concat());
+                assert_eq!((d.encoding.as_str(), d.lossy), (name, i < 3), "{i} {}", head.len());
+                assert!(d.content.contains("これは日本語"), "{i}");
+            }
+        }
+    }
+}
+
+/// 判定に使う所の切れ目が文字の途中に当たっても、傷んでいるとは見なさない。
+#[test]
+fn the_end_of_the_sample_may_cut_a_letter() {
+    for name in ["shift_jis", "euc-jp"] {
+        for shift in 0..3 {
+            let text = "a".repeat(shift) + &"これは日本語の文章です。".repeat(20_000);
+            let d = decode(encoded(&text, name));
+            assert_eq!((d.encoding.as_str(), d.lossy), (name, false), "{shift}");
+        }
     }
 }

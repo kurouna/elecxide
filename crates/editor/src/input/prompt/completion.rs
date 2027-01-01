@@ -1,6 +1,6 @@
 //! 候補の絞り込み。
 
-use text::{Pattern, is_case_sensitive};
+use text::Pattern;
 
 /// 空白で区切った語をすべて含む候補。最初の語で始まるものを先に並べる。
 pub fn filter<'a>(all: impl IntoIterator<Item = &'a str>, input: &str) -> Vec<&'a str> {
@@ -24,14 +24,13 @@ pub fn recent_first(all: &mut [&str], recent: &[String]) {
     all.sort_by_cached_key(|name| recent.iter().position(|used| used == name).unwrap_or(usize::MAX));
 }
 
-/// 空白で区切った語をすべて含むもの。元の並びのまま。大文字を打ったときだけ、大文字と小文字を区別する。
+/// 空白で区切った語をすべて含むもの。元の並びのまま。大文字のある語だけ、大文字と小文字を区別する。
 pub(crate) fn narrow<'a>(
     all: impl Iterator<Item = &'a str>,
     typed: &str,
     case_sensitive: bool,
 ) -> impl Iterator<Item = &'a str> {
-    let is_sensitive = is_case_sensitive(typed, case_sensitive);
-    let words: Vec<_> = typed.split_whitespace().map(|w| Pattern::literal(w, is_sensitive)).collect();
+    let words: Vec<_> = typed.split_whitespace().map(|w| Pattern::literal(w, case_sensitive)).collect();
     all.filter(move |c| words.iter().all(|w| w.matches_in(c).next().is_some()))
 }
 

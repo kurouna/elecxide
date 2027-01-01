@@ -54,6 +54,10 @@ fn case_matters_only_when_typed() {
     let mut h = Harness::new(SOURCE);
     h.keys("M-s l").type_text("Beta");
     assert_eq!(popup(&h).items, ["4: Beta gamma"]);
+    // 大文字は、打った語にだけ効く
+    let mut h = Harness::new("Foo BAR|\nfoo bar");
+    h.keys("M-s l").type_text("Foo bar");
+    assert_eq!(popup(&h).items, ["1: Foo BAR"]);
 }
 
 #[test]

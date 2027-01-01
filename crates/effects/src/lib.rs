@@ -27,8 +27,10 @@ pub struct Scene {
 
 impl Scene {
     /// 長さの単位。行の高さが [`LINE_HEIGHT`] なら 1。
+    ///
+    /// 0 にはならない。これで割るものや、升目の大きさにするものがある。
     fn unit(&self) -> f32 {
-        self.line_height / LINE_HEIGHT
+        self.line_height.max(1.) / LINE_HEIGHT
     }
 
     fn is_light(&self) -> bool {
@@ -80,7 +82,7 @@ const EFFECTS: &[(&str, Make)] = &[
     ("Kawaii Shower", brief::<kinds::kawaii_shower::KawaiiShower>),
     (ELENYAN, |start| match start.cat {
         STAR_CAT => Box::new(kinds::star_cat::StarCat::new(&start.scene, start.at)),
-        cat => Box::new(kinds::elenyan::Elenyan::new(start.at, cat)),
+        cat => Box::new(kinds::elenyan::Elenyan::new(&start.scene, start.at, cat)),
     }),
 ];
 

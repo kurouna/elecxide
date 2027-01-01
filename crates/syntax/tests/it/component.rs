@@ -81,6 +81,24 @@ fn commands_of_svelte_are_keywords() {
     assert_eq!(keywords, wanted);
 }
 
+/// 語の途中では切らない。
+#[test]
+fn words_are_not_cut_in_the_middle() {
+    let words = |language, source| {
+        let found = seen(language, source).into_iter();
+        found.filter(|(_, face)| *face == Face::Keyword).map(|(w, _)| w).collect::<Vec<_>>()
+    };
+    assert_eq!(words("Svelte", "{#if a}{:else ifx}{/if}"), ["#if", ":else", "/if"]);
+    assert_eq!(words("Svelte", "{#if a}{:else if(x)}{/if}"), ["#if", ":else if", "/if"]);
+    // 何行にもわたる文字列の中の語では分けない
+    assert_eq!(words("Svelte", "{#each f(a, `x`) as b}{/each}"), ["#each", "as", "/each"]);
+    assert_eq!(words("Svelte", "{#each `\n as x` + a as b}{/each}"), ["#each", "as", "/each"]);
+    for language in ["Vue", "Svelte"] {
+        let source = "<script>let a = '</scripture>'; let b = 1</SCRIPT ><i></i>";
+        check(language, source, &[("1", Face::Number), ("i", Face::Tag)]);
+    }
+}
+
 /// 言語は `lang` で決まる。知らない言語には色を付けない。
 #[test]
 fn the_language_of_a_block_is_read_from_its_tag() {
@@ -118,6 +136,22 @@ fn an_open_brace_does_not_reach_the_rest() {
         let source = Text::from(piece.repeat(1024 * 1024 / piece.len()).as_str());
         stopwatch::within(std::time::Duration::from_secs(5), || read("Svelte", &source));
     }
+}
+
+/// 閉じていない所は、終わりまで続くものとして読む。大きくても遅くならない。
+#[test]
+fn unclosed_blocks_reach_the_end() {
+    let limit = std::time::Duration::from_secs(5);
+    for head in ["<script>", "<style>", "<!--", "<template><p class=\"", "{{ "] {
+        for language in ["Vue", "Svelte"] {
+            let source = Text::from(format!("<i></i>{head}{}", "let a = 1;\n".repeat(100_000)).as_str());
+            stopwatch::within(limit, || read(language, &source));
+        }
+    }
+    check("Vue", "<i></i><script>let a = 1", &[("i", Face::Tag), ("let", Face::Keyword)]);
+    // 色を付けるのは、この大きさまで。超えたら、ほかの所だけに付ける
+    let long = format!("<i></i><script>{}</script><b></b>", "let a = 1;\n".repeat(7000));
+    check("Vue", &long, &[("i", Face::Tag), ("b", Face::Tag)]);
 }
 
 proptest! {

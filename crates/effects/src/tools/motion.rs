@@ -1,8 +1,12 @@
 //! 動きと色の、どの演出にも通じる式。
 
+use constants::effects::{DOZE_AFTER, TICK};
 use style::Color;
 
 use crate::shape::Point;
+
+/// 猫が、止まってから眠るまでのコマ。
+pub(crate) const DOZE_TICKS: u32 = (DOZE_AFTER.as_nanos() / TICK.as_nanos()) as u32;
 
 /// 速く出て、ゆっくり着く。
 pub(crate) fn eased(t: f32) -> f32 {

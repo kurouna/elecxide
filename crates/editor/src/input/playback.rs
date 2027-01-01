@@ -69,7 +69,7 @@ impl Editor {
         let Mode::Playback(playback) = &self.mode else { return };
         let (window, every) = (playback.window, playback.every);
         // 写しには、始めたときより先の、やり直せる分も残っている
-        if playback.shown == playback.total || self.playing_in(window).is_none() {
+        if playback.shown == playback.total {
             return self.end_playback("Playback finished");
         }
         // 送って離れた所を見ているなら、引き戻さない
@@ -84,6 +84,15 @@ impl Editor {
         playback.next = next;
         playback.shown += 1;
         playback.tell();
+    }
+
+    /// ほかのものが同じペインに出ていれば、そこで終える。次の 1 打を、もう見えない再生を止めるのに使わない。
+    pub(crate) fn keep_playback(&mut self) {
+        if let Mode::Playback(playback) = &self.mode
+            && self.playing_in(playback.window).is_none()
+        {
+            self.stop_playback();
+        }
     }
 
     /// 再生していれば、途中で終える。見ていた所も選択も、始める前のまま。
@@ -137,13 +146,14 @@ impl Editor {
         let is_command = match input {
             Input::Key(chord) => *chord != QUIT_KEY && (chord.ctrl || chord.alt || chord.command),
             Input::Preedit(preedit) if preedit.text.is_empty() => return false,
+            // 落としたものを捨てない
+            Input::Drop { paths, .. } => !paths.is_empty(),
             Input::Text(_)
             | Input::Preedit(_)
             | Input::Drag { .. }
             | Input::Click { .. }
             | Input::Press { .. }
             | Input::Candidate(_)
-            | Input::Drop { .. }
             | Input::MoveTab { .. } => false,
             // 見ながら、送ったり境目を引いたりできる
             Input::Release

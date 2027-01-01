@@ -180,6 +180,12 @@ impl Editor {
         self.display.reveal = true;
     }
 
+    /// この番号の候補を選べるか。
+    pub fn can_accept(&self, at: usize) -> bool {
+        let is_macro = self.keyboard.macros.is_recording() || self.keyboard.is_running_macro();
+        !is_macro && self.mode.prompt().is_some_and(|mb| at < mb.candidates.len())
+    }
+
     /// 候補をマウスで選ぶ。
     pub(crate) fn pick(&mut self, pick: Pick, host: &mut dyn Host) {
         if self.keyboard.macros.is_recording() || self.keyboard.is_running_macro() {

@@ -1,4 +1,4 @@
-use super::{is_skipped, start, start_in};
+use super::{App, is_skipped, start, start_in};
 
 #[test]
 fn what_is_typed_reaches_the_disk() {
@@ -40,6 +40,7 @@ fn closing_can_leave_it_running() {
     let mut app = start("background", r#", "closeToTray": true"#, "a");
     app.type_text("b");
     app.actor.close().expect("close");
+    app.until("最小化", |app| app.actor.is_minimized());
     app.type_text("c");
     assert_eq!(app.saved(), "bca");
     app.run("save-buffers-kill-emacs");
@@ -70,4 +71,39 @@ fn settings_and_keys_are_read_and_kept() {
     app.until("前の続き", |app| app.actor.title().starts_with("a.txt - "));
     app.keys("C-c z x");
     assert_eq!(app.saved(), "a\nbx");
+}
+
+/// 保存していないものがある間は、シャットダウンで黙って終わらされない。
+#[test]
+fn shutting_down_waits_for_what_is_not_saved() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("shutdown", "", "a");
+    assert!(app.actor.may_shut_down().expect("an answer"));
+    app.type_text("b");
+    app.until("待たせる", |app| !app.actor.may_shut_down().expect("an answer"));
+    assert_eq!(app.saved(), "ba");
+    app.until("終えてよい", |app| app.actor.may_shut_down().expect("an answer"));
+}
+
+/// 次に起こしたときも、同じ大きさで出る。
+#[test]
+fn the_size_of_the_window_is_kept() {
+    if is_skipped() {
+        return;
+    }
+    const SIZE: (i32, i32) = (731, 517);
+    let mut app = start("size", "", "a");
+    app.actor.resize(SIZE.0, SIZE.1).expect("resize");
+    let is_close = |app: &App| {
+        let (width, height) = app.actor.size().expect("size");
+        // 画面の倍率で、1 画素ほど丸められる
+        width.abs_diff(SIZE.0) <= 2 && height.abs_diff(SIZE.1) <= 2
+    };
+    app.until("大きさ", |app| is_close(app));
+    app.keys("C-x C-c");
+    let dir = app.ends();
+    let mut app = start_in("size-again", dir, &["a.txt"]);
+    app.until("元の大きさ", |app| is_close(app));
 }

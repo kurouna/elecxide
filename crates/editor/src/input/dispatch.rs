@@ -270,8 +270,10 @@ impl Editor {
     pub(crate) fn settle(&mut self, host: &mut dyn Host) {
         // 裏からの返事や外からの頼みは、`step` を通らない
         self.tell_refusals();
+        self.release_waiting();
         self.ask_about_conflicts(host);
         self.follow_edits();
+        self.keep_playback();
         // ペインを移っただけのときも、使ったことになる
         self.buffers.touch(self.windows.target_view().buffer);
         // マクロの途中で捨てると、終わってから 1 回にまとめられない

@@ -140,7 +140,7 @@ impl EditorView {
 
     /// ポインタの場所を替え、下にあるもので変わる見た目を直す。場所は、ここだけで替える。
     fn move_pointer(&mut self, to: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
-        let before = (self.pointed_code(), self.is_on_button());
+        let code_before = self.pointed_code();
         let old = std::mem::replace(&mut self.pointer, to);
         // 止まっているポインタの下に一覧が出ただけで選ぶと、打った名前と違うものが確定する
         // 何かを引いている間は、通っても押せない
@@ -153,10 +153,10 @@ impl EditorView {
             let _ = self.input(Input::Candidate(Pick::Point(n)), window, cx);
         }
         let code = self.pointed_code();
-        if code != before.0 {
+        if code != code_before {
             self.show_layers(window, cx);
         }
-        if (code, is_on_button) != before {
+        if code != code_before || is_on_button != self.is_hand {
             cx.notify();
         }
     }
@@ -245,7 +245,7 @@ impl EditorView {
             Some(_) => None,
             None => self.geometry().pointed(&self.frame, x, y),
         };
-        self.cursor.update(cx, |layer, cx| layer.point(pointed, cx));
+        self.cursor.update(cx, |layer, cx| layer.point(pointed, self.drag.is_some(), cx));
     }
 
     /// ポインタが、押せる所にあるか。何かを引いている間は、通っても押せない。
@@ -254,7 +254,8 @@ impl EditorView {
     }
 
     /// ポインタの形が変わる所。後のものほど手前。
-    pub(crate) fn pointers(&self) -> Vec<(Rect, CursorStyle)> {
+    pub(crate) fn pointers(&mut self) -> Vec<(Rect, CursorStyle)> {
+        self.is_hand = self.is_on_button();
         let style = |(rect, pointer)| {
             let style = match pointer {
                 Pointer::Text => CursorStyle::IBeam,
@@ -264,7 +265,7 @@ impl EditorView {
             };
             (rect, style)
         };
-        self.geometry().pointers(&self.frame, self.is_on_button()).into_iter().map(style).collect()
+        self.geometry().pointers(&self.frame, self.is_hand).into_iter().map(style).collect()
     }
 
     fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {

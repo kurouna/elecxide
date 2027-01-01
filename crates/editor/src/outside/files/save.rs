@@ -144,8 +144,8 @@ impl Editor {
     /// 上書きしてよいか尋ねる。打っている間は、打ちかけの文字が答えにならないよう、止まるまで待つ。
     pub(crate) fn ask_about_conflicts(&mut self, host: &mut dyn Host) {
         let k = &self.keyboard;
-        if k.is_held {
-            // 待たされている打鍵は、問いを見ずに打ったもの。届き終えてから、止まるのを待ち直す
+        if k.is_held || !k.preedit.text.is_empty() {
+            // 待たされている打鍵も変換中の文字も、問いを見ずに打ったもの。届き終えてから、止まるのを待ち直す
             self.files.quiet_at = None;
             return;
         }
@@ -224,19 +224,12 @@ impl Editor {
 
     /// 書き終わっていれば終える。待つ間に打った分が残っていれば、終えずに知らせる。
     pub(crate) fn quit_when_ready(&mut self) {
-        if !self.files.saving.is_empty() || !self.files.renaming.is_empty() || self.is_saving_workspace() {
+        if !self.files.saving.is_empty() || !self.files.renaming.is_empty() {
             return;
         }
-        if self.is_writing_git() {
-            // 途中で止めると、保管庫が中途半端に残る
+        if let Some(why) = self.holds_quit() {
             if self.files.quitting.is_some() {
-                self.echo("Waiting for Git to finish… (M-x git-stop to stop it)");
-            }
-            return;
-        }
-        if self.is_exporting() {
-            if self.files.quitting.is_some() {
-                self.echo("Waiting for the PDF… (C-g to cancel)");
+                self.echo(why);
             }
             return;
         }

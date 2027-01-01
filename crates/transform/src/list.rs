@@ -27,7 +27,8 @@ pub fn next_item(line: &str, at: usize) -> Option<NextItem> {
         return None;
     }
     // 中身が無ければ、印の後の空白のどこにいても同じ
-    let is_after_marker = at > line.len() - rest.len() && line[at..].trim().is_empty();
+    let is_after_marker =
+        at > line.len() - rest.len() && line.get(at..).is_some_and(|rest| rest.trim().is_empty());
     if content.is_empty() && is_after_marker {
         return Some(NextItem::End);
     }

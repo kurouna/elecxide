@@ -544,3 +544,45 @@ fn neither_side_is_saved_unless_both_can_be() {
     h.reply();
     assert_eq!(h.disk("a.txt"), OLD);
 }
+
+/// 変換している途中には、どの比べ方も画面を組み替えず、終われば出る。
+#[test]
+fn a_comparison_waits_for_the_end_of_a_conversion() {
+    let asks: [fn(&mut Harness); 3] = [
+        |h| _ = h.command("diff-buffer-with-file"),
+        |h| {
+            _ = h.execute(
+                "diff",
+                &[&root().join("a.txt").to_string_lossy(), &root().join("b.txt").to_string_lossy()],
+            )
+        },
+        |h| {
+            _ = h.execute(
+                "diff",
+                &[&root().join("one").to_string_lossy(), &root().join("two").to_string_lossy()],
+            )
+        },
+    ];
+    for (i, ask) in asks.into_iter().enumerate() {
+        let mut h = Harness::new("|test");
+        for name in ["a.txt", "b.txt", "one/x.txt", "two/y.txt"] {
+            h.write(name, name);
+        }
+        let preedit =
+            |text: &str| editor::Input::Preedit(editor::Preedit { text: text.into(), ..Default::default() });
+        h.hold = true;
+        ask(&mut h);
+        let _ = h.send(preedit("にほん"));
+        h.reply();
+        assert_eq!(names(&h), ["test.txt"], "{i}");
+        assert!(!h.message().contains("Not compared"), "{i}: {}", h.message());
+        // OS の IME は、変換中の文字を消してから、確定した文字を渡す
+        let _ = h.send(preedit(""));
+        h.type_text("日本");
+        assert_eq!(h.text(), "日本test", "{i}: 確定した文字は、元の本文に入る");
+        h.hold = false;
+        h.elapse();
+        h.reply();
+        assert_ne!(names(&h), ["test.txt"], "{i}: {}", h.message());
+    }
+}

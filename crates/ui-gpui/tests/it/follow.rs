@@ -169,3 +169,20 @@ fn scrolling_inside_a_tall_picture_carries_it() {
         assert!((shift.y + rows as f32 * LINE).abs() < 0.01, "{rows}: {shift:?}");
     }
 }
+
+/// カーソルが見えていなくても、どのペインかと、その行の高さは分かる。
+#[test]
+fn a_caret_out_of_sight_still_has_a_pane() {
+    let mut h = harness(100);
+    h.keys("C-x 2");
+    let window = h.window();
+    let _ = h.send(Input::Scroll { window, rows: 30. });
+    let mut frame = h.frame();
+    let w = frame.windows.iter_mut().find(|w| w.is_active).expect("pane");
+    w.rows.clear();
+    let body = w.body;
+    let seen = follow(&frame, &frame);
+    assert_eq!((seen.caret, seen.scene.line_height), (None, LINE));
+    let pane = seen.scene.pane;
+    assert_eq!((pane.x, pane.y, pane.width, pane.height), (body.x, body.y, body.width, body.height));
+}

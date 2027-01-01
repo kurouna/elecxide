@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use editor::{CursorShape, Frame, Rect};
-use effects::{Choice, Next, Stage};
+use effects::{Area, Choice, Next, Stage};
 use gpui::{App, Canvas, ContentMask, Context, IntoElement, Render, Styled, Task, Window, canvas};
 use settings::Settings;
 use style::Part;
@@ -51,6 +51,8 @@ pub(crate) struct CursorLayer {
     /// 今の表示のカーソル。演出の 1 コマごとに測り直さない。
     caret: Option<CaretPlace>,
     pointed: Option<Pointed>,
+    /// `pointed` をつかんで引いている。
+    is_held: bool,
     shows_crt: bool,
     /// 時刻の 0。
     start: Instant,
@@ -67,6 +69,7 @@ impl CursorLayer {
             shown: None,
             caret: None,
             pointed: None,
+            is_held: false,
             shows_crt: false,
             start,
             wake: None,
@@ -98,9 +101,9 @@ impl CursorLayer {
     }
 
     /// ポインタの下のものが変わったときだけ、この層を描き直す。
-    pub fn point(&mut self, pointed: Option<Pointed>, cx: &mut Context<Self>) {
-        if self.pointed != pointed {
-            self.pointed = pointed;
+    pub fn point(&mut self, pointed: Option<Pointed>, is_held: bool, cx: &mut Context<Self>) {
+        if (self.pointed, self.is_held) != (pointed, is_held) {
+            (self.pointed, self.is_held) = (pointed, is_held);
             cx.notify();
         }
     }
@@ -141,7 +144,8 @@ impl Render for CursorLayer {
         self.schedule(next, window, cx);
 
         let place = self.caret;
-        let clip = place.as_ref().map(|place| place.pane);
+        let pane = |Area { x, y, width, height }| Rect { x, y, width, height };
+        let clip = self.stage.pane().map(pane);
         let caret = self.stage.caret(now).zip(place).filter(|(c, _)| c.is_on || !is_active);
         let caret = caret.map(|(caret, place)| {
             let by = caret.at - center(&place);
@@ -149,8 +153,8 @@ impl Render for CursorLayer {
             (rect, place)
         });
         let (shapes, painter) = (self.stage.shapes(), self.painter.clone());
-        // ポインタが出て行ったことは、動いた知らせでは分からない
-        let pointed = self.pointed.filter(|_| window.is_window_hovered());
+        // ポインタが出て行ったことは、動いた知らせでは分からない。つかんでいれば、窓の外へ引いても離れない
+        let pointed = self.pointed.filter(|_| self.is_held || window.is_window_hovered());
         let crt = self.shows_crt.then(|| self.all());
         layer(move |window, cx| {
             pointed.into_iter().for_each(|pointed| painter.pointed(pointed, window));

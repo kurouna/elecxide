@@ -19,9 +19,14 @@ use crate::outside::jobs::Answer;
 use crate::window::layout::{Axis, WindowId};
 
 impl Editor {
-    /// ファイルを開く。もう開いていれば、そのバッファを表示する。
+    /// ファイルを開く。もう開いていれば、そのバッファを表示する。続けて頼めば、頼んだ順に開く。
     pub fn open(&mut self, path: impl Into<PathBuf>) {
-        self.start_opening(OpenPlan::here(path.into()));
+        let plan = OpenPlan::here(path.into());
+        if self.keyboard.steps.is_empty() {
+            self.start_opening(plan);
+        } else {
+            self.keyboard.steps.push_back(Step::Open(plan));
+        }
     }
 
     /// 相対パスの基準。今のファイルのフォルダ、無ければ `current_dir`。

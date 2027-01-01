@@ -125,7 +125,8 @@ impl Buffers {
     ///
     /// 大きな編集でも、今のバッファの直前の 1 回は必ず戻せる。
     pub fn trim_undo(&mut self, max: usize) {
-        self.all.values_mut().for_each(|b| b.history.keep(max));
+        let own = self.all.values_mut().filter(|b| b.kind != BufferKind::Replica);
+        own.for_each(|b| b.history.keep(max));
         let total: usize = self.own().map(|b| b.history.bytes()).sum();
         let mut excess = total.saturating_sub(UNDO_MAX_BYTES);
         for (age, id) in self.recent.iter().enumerate().rev() {

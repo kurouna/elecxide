@@ -134,6 +134,53 @@ fn comments() {
     assert_eq!(h.keys("M-;").message(), "No comment syntax is defined for Text");
 }
 
+fn in_file(name: &str, before: &str, keys: &str) -> String {
+    let mut h = Harness::default();
+    h.open(name, before);
+    h.keys(keys).state()
+}
+
+/// 名前の初めが印と同じでも、印ではない。
+#[test]
+fn a_word_that_starts_like_a_mark_is_not_a_comment() {
+    let batch = |before: &str, keys: &str| in_file("a.bat", before, keys);
+    assert_eq!(batch("REMOTE=a|", "M-;"), "REM REMOTE=a|");
+    assert_eq!(batch("REMOTE=a|", "C-x C-;"), "REM REMOTE=a|".replace('|', "").replacen("REM", "|REM", 1));
+    assert_eq!(batch("¦REM a\nREMOTE=a|", "M-;"), "REM REM a\nREM REMOTE=a|");
+    assert_eq!(batch("¦REM ==\nREM\nREM Build|", "M-;"), "==\n\nBuild|");
+    let mut h = Harness::default();
+    h.open("a.bat", "REMOTE=a|");
+    h.keys("C-Space C-a").command("uncomment-region");
+    assert_eq!(h.text(), "REMOTE=a");
+    // 記号で終わる印は、すぐ後に字が続いてもよい
+    assert_eq!(rust("//a|", "M-;"), "a|");
+    assert_eq!(in_file("a.py", "#a|", "M-;"), "a|");
+}
+
+/// 続けて押すとブロックを進める。空の行は通り過ぎる。
+#[test]
+fn commenting_line_by_line_passes_empty_lines() {
+    assert_eq!(rust("a\n|\nb", "C-x C-;"), "a\n\n|b");
+    assert_eq!(rust("a\n|", "C-x C-; C-x C-;"), "a\n|");
+    assert_eq!(rust("  |\nb", "C-x C-;"), "  \n|b");
+    assert_eq!(
+        rust("a\nb\nc|", "C-u - C-x C-; C-u - C-x C-;"),
+        "a\n|// b\n// c".replace("|// b", "// b").replacen("a", "|a", 1)
+    );
+    assert_eq!(rust("a\nb\nc\nd|", "C-u - 2 C-x C-;"), "a\n|b\n// c\n// d");
+}
+
+/// 行の前後と印の中での、カーソルの行き先。
+#[test]
+fn the_cursor_follows_the_text_when_commenting() {
+    assert_eq!(rust("|  ab", "M-;"), "|  // ab");
+    assert_eq!(rust("  // |ab", "M-;"), "  |ab");
+    assert_eq!(rust("  /|/ ab", "M-;"), "  |ab");
+    assert_eq!(rust("  // ab|", "M-;"), "  ab|");
+    assert_eq!(in_file("a.html", "¦<!-- a -->\n<!-- b -->|", "M-;"), "a\nb|");
+    assert_eq!(in_file("a.html", "<!-- a|", "M-;"), "<!-- <!-- a| -->", "閉じていなければ、コメントではない");
+}
+
 fn with(settings: Settings, before: &str) -> Harness {
     let mut h = Harness::with_settings(settings);
     h.open("t.txt", before);
@@ -178,6 +225,7 @@ fn quoting_inserts_the_key_itself() {
     check("|", "C-q C-a", "\u{1}|");
     check("|", "C-u 3 C-q Tab", "\t\t\t|");
     check("|", "C-q a b", "ab|");
+    check("h¦ell|o", "C-q Tab", "h\t|o");
 }
 
 #[test]

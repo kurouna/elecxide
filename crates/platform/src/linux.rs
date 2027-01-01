@@ -32,10 +32,11 @@ pub fn is_heard_only_by(port: u16, id: u32) -> bool {
     are_all(sockets, |socket| open.contains(&PathBuf::from(format!("socket:[{socket}]"))))
 }
 
-/// 設定をホームの下に置く子に、`root` の下を使わせる。できない OS では `false`。
-pub fn move_settings(command: &mut Command, root: &Path) -> bool {
-    // 設定の場所より、ホームにある昔ながらのフォルダを先に見るものがある
-    command.env("XDG_CONFIG_HOME", root).env("HOME", root);
+/// 設定をホームの下に置く子に、設定の場所として `root` を、ホームとして `home` を使わせる。できない OS では `false`。
+///
+/// 設定の場所より、ホームにある昔ながらのフォルダ (`~/.mozc` など) を先に見るものがある。`home` には、それの無い所を渡す。
+pub fn move_settings(command: &mut Command, root: &Path, home: &Path) -> bool {
+    command.env("XDG_CONFIG_HOME", root).env("HOME", home);
     true
 }
 

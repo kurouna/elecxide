@@ -5,6 +5,36 @@ mod safety;
 use git::{Change, Commit, Head, LineKind, Status, commits, diff_lines, file_changes, gitdir};
 use proptest::prelude::*;
 
+/// 記録が続いても、次のものがずれない。元: elecxzy `src/utils/gitStatus.test.ts`
+#[test]
+fn unusual_records_do_not_shift_the_rest() {
+    let records = [
+        "2 C. N... 1 1 1 a b C100 copy.rs",
+        "one.rs",
+        "2 RD N... 1 1 0 a b R100 gone.rs",
+        "two.rs",
+        "1 broken",
+        "1 .A N... 0 0 1 a b intent.rs",
+        "1 .T N... 1 1 1 a b link",
+        "1 AD N... 0 1 0 a b lost.rs",
+        "2 R. short",
+        "three.rs",
+        "? z.rs",
+    ];
+    let status = Status::parse(&records.join("\0"));
+    let shown: Vec<_> =
+        status.entries.iter().map(|e| (e.path.as_str(), e.change, e.from.as_deref())).collect();
+    let wanted = [
+        ("copy.rs", Change::Added, None),
+        ("gone.rs", Change::Deleted, Some("two.rs")),
+        ("intent.rs", Change::Added, None),
+        ("link", Change::Modified, None),
+        ("lost.rs", Change::Deleted, None),
+        ("z.rs", Change::Untracked, None),
+    ];
+    assert_eq!(shown, wanted);
+}
+
 #[test]
 fn heads() {
     let head = |s: &str| Head::parse(s).map(|h| h.to_string());

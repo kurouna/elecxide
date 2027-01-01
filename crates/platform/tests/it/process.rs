@@ -109,9 +109,49 @@ fn programs_are_looked_for_on_the_path() {
 fn a_child_can_be_given_another_place_for_settings() {
     let mut command = Command::new("none");
     let root = std::path::Path::new("/elecxide/settings");
-    let is_moved = platform::move_settings(&mut command, root);
+    let home = std::path::Path::new("/elecxide/settings/mozc");
+    let is_moved = platform::move_settings(&mut command, root, home);
     assert_eq!(is_moved, cfg!(target_os = "linux"));
-    let given =
-        |name: &str| command.get_envs().any(|(n, value)| n == name && value == Some(root.as_os_str()));
-    assert_eq!((given("XDG_CONFIG_HOME"), given("HOME")), (is_moved, is_moved));
+    let given = |name: &str, place: &std::path::Path| {
+        command.get_envs().any(|(n, value)| n == name && value == Some(place.as_os_str()))
+    };
+    assert_eq!((given("XDG_CONFIG_HOME", root), given("HOME", home)), (is_moved, is_moved));
+}
+
+/// 子が終われば、出力も終わる。
+#[test]
+fn the_output_of_a_child_is_heard_to_its_end() {
+    let mut command = platform::command_line("echo heard");
+    platform::hide_console(&mut command);
+    let (mut reader, _listening) = platform::listen(&mut command).expect("a pipe");
+    let mut child = command.spawn().expect("spawn");
+    drop(command);
+    let mut heard = String::new();
+    reader.read_to_string(&mut heard).expect("read");
+    assert_eq!(heard.trim_end(), "heard");
+    assert!(child.wait().expect("wait").success());
+}
+
+/// 子の起こしたものが口をつかんだまま残っても、聞くのをやめれば、読むスレッドは終わる。
+#[test]
+fn a_reader_does_not_wait_for_what_the_child_left() {
+    if cfg!(windows) {
+        return; // 口をつかんだまま残るのは、Linux の本家の mozc_server だけ
+    }
+    let mut command = Command::new("sh");
+    command.args(["-c", "sleep 20 & echo heard"]);
+    let (mut reader, listening) = platform::listen(&mut command).expect("a pipe");
+    command.spawn().expect("spawn").wait().expect("wait");
+    drop(command);
+    let (sender, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut heard = String::new();
+        let _ = reader.read_to_string(&mut heard);
+        let _ = sender.send(heard);
+    });
+    let soon = std::time::Duration::from_millis(300);
+    assert!(ended.recv_timeout(soon).is_err(), "試験が、残るものを作れていない");
+    // Windows の印は、手放すときに何もしない型なので、`drop` には渡せない
+    let _ = { listening };
+    assert_eq!(ended.recv_timeout(soon * 20).as_deref(), Ok("heard\n"));
 }

@@ -1,6 +1,7 @@
 //! 元: elecxzy `hooks/useLayout.dom.test.ts`、`core/WindowConfigRing.test.ts`
 
 use editor::{Axis, Content, Input, Layout, Rect, WindowId};
+use proptest::prelude::*;
 use settings::Settings;
 use testkit::{Harness, SIZES};
 
@@ -269,4 +270,63 @@ fn an_automatic_split_can_follow_the_longer_edge() {
     assert_eq!(split(false, wide, "list-buffers"), "col(0 1)");
     assert_eq!(split(true, tall, "split-window-right"), "row(0 1)");
     assert_eq!(split(true, wide, "split-window-below"), "col(0 1)");
+}
+
+/// 向きを変えて戻すと、元の形になる。
+#[test]
+fn turning_back_restores_the_shape() {
+    let begun = "C-x 3 C-x 2 C-x o C-x 2";
+    let before = shape(&after(begun));
+    for keys in ["C-x w f C-x w f", "C-x w v C-x w v", "C-x w t C-x w t"] {
+        assert_eq!(shape(&after(&format!("{begun} {keys}"))), before, "{keys}");
+    }
+}
+
+/// 戻した配置では、閉じたペインのカーソルも元の所にある。
+#[test]
+fn undoing_a_close_restores_the_cursor() {
+    let mut h = Harness::new("one\ntwo\nthree|");
+    h.keys("C-x 3 C-a C-p C-x 0");
+    assert_eq!(h.state(), "one\ntwo\nthree|");
+    h.keys("C-c ArrowLeft");
+    assert_eq!(h.state(), "one\n|two\nthree");
+}
+
+proptest! {
+    /// でたらめに並べ替えても、木は壊れず、選んだペインが必ずあり、画面を過不足なく埋める。
+    /// 戻し切ってからやり直すと、同じ配置になる。
+    #[test]
+    fn any_rearrangement_keeps_the_tree_sound(picked in prop::collection::vec(0..14usize, 1..30)) {
+        const KEYS: [&str; 14] = [
+            "C-x 2", "C-x 3", "C-x 0", "C-x 1", "C-x o", "C-x w t", "C-x w f", "C-x w v", "C-x ^", "C-x }",
+            "C-x +", "C-x w r ArrowRight", "C-x w r ArrowLeft", "C-u - C-x o",
+        ];
+        fn is_sound(layout: &Layout) -> bool {
+            match &layout.content {
+                Content::Window(_) => true,
+                Content::Split(_, children) => children.len() > 1 && children.iter().all(is_sound),
+            }
+        }
+        let mut h = Harness::new("a|b");
+        for n in picked {
+            h.keys(KEYS[n]);
+            let windows = h.editor.windows();
+            prop_assert!(is_sound(windows.layout()));
+            prop_assert!(windows.ids().contains(&h.window()));
+            let area = Rect { x: 0., y: 0., width: 400., height: 300. };
+            let covered: f32 = windows.rects(area, 0.).iter().map(|(_, r)| r.width * r.height).sum();
+            prop_assert!((covered - area.width * area.height).abs() < 1., "{covered}");
+        }
+        let last = shape(&h);
+        let mut steps = 0;
+        while h.keys("C-c ArrowLeft").message() != "No further window configuration" {
+            steps += 1;
+            prop_assert!(steps < 100);
+        }
+        prop_assert_eq!(shape(&h), "0");
+        for _ in 0..steps {
+            h.keys("C-c ArrowRight");
+        }
+        prop_assert_eq!(shape(&h), last);
+    }
 }

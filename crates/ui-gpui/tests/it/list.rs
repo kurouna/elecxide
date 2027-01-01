@@ -211,3 +211,29 @@ fn every_icon_can_be_drawn() {
     names.dedup();
     assert_eq!(names.len(), FileKind::ALL.len() + 2, "画素は名前で使い回すので、同じ名前は付けられない");
 }
+
+/// どれだけ狭くても、飾りの大きさは負にならず、一覧より左へ出ない。
+#[test]
+fn a_very_narrow_list_has_sound_places() {
+    let frame = tree(&mut Harness::new("|"));
+    let whole = list(&frame);
+    for width in [0., 1., 5., 20., 40.] {
+        let body = Rect { width, ..whole.body };
+        let w = WindowFrame { rect: Rect { width, ..whole.rect }, body, ..whole.clone() };
+        for (n, row) in w.rows.iter().enumerate() {
+            let mut row = row.clone();
+            row.tail = Some(("1234".into(), Face::Comment));
+            row.item.iter_mut().for_each(|item| item.is_count = true);
+            let places = [Some(G.band(&w, n)), Some(G.pill(&w, n)), G.count_badge(&w, n, &row, &CELLS)];
+            for place in places.into_iter().flatten() {
+                assert!(place.width >= 0. && place.height >= 0. && place.x.is_finite(), "{width}: {place:?}");
+            }
+            assert!(G.guides(&w, &row, &CELLS).iter().all(|x| x.is_finite() && *x >= 0.));
+            let _ = G.file_icon(&w, n, &row, &CELLS);
+        }
+        for x in [0., width / 2., width, 100.] {
+            let frame = Frame { windows: vec![w.clone()], ..frame.clone() };
+            let _ = G.pointed(&frame, x, 30.);
+        }
+    }
+}

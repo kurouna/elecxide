@@ -148,7 +148,15 @@ impl Reader<'_> {
             b"style" => (b"</style", style(lang)),
             _ => return,
         };
-        let body = self.at..find(self.source, self.at, end).unwrap_or(self.source.len());
+        // `</scripture` は終わりではない
+        let mut body = self.at..self.at;
+        loop {
+            body.end = find(self.source, body.end, end).unwrap_or(self.source.len());
+            if !self.source.get(body.end + end.len()).is_some_and(|c| is_name(*c)) {
+                break;
+            }
+            body.end += end.len();
+        }
         self.at = body.end;
         if let Some(language) = language {
             self.push(body, Kind::Code(language));
@@ -201,7 +209,8 @@ impl Reader<'_> {
             b"await" => &[b"then", b"catch"],
             _ => &[],
         };
-        if source.starts_with(b":else if") {
+        let else_if: &[u8] = b":else if";
+        if source.starts_with(else_if) && !source.get(else_if.len()).is_some_and(|c| is_name(*c)) {
             len = b":else if".len();
         }
         let after = inside.start + len;
@@ -236,6 +245,11 @@ fn is_attribute(c: u8) -> bool {
     !c.is_ascii_whitespace() && !b"=<>\"'/{".contains(&c)
 }
 
+/// タグや変数の名前の続きに使える字。
+fn is_name(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'$') || !c.is_ascii()
+}
+
 fn is_directive(name: &[u8]) -> bool {
     matches!(name.first(), Some(b':' | b'@' | b'#')) || name.starts_with(b"v-")
 }
@@ -263,6 +277,15 @@ fn script(lang: Option<&[u8]>) -> Option<&'static str> {
 fn string_end(source: &[u8], at: usize) -> usize {
     let mut i = at + 1;
     while i < source.len() && source[i] != source[at] && source[i] != b'\n' {
+        i += if source[i] == b'\\' { 2 } else { 1 };
+    }
+    i.min(source.len())
+}
+
+/// `at` にある `` ` `` の、閉じる所。何行にもわたる。
+fn template_end(source: &[u8], at: usize) -> usize {
+    let mut i = at + 1;
+    while i < source.len() && source[i] != b'`' {
         i += if source[i] == b'\\' { 2 } else { 1 };
     }
     i.min(source.len())
@@ -361,7 +384,8 @@ fn separator(source: &[u8], from: usize, words: &[&[u8]]) -> Option<Range<usize>
         match source[at] {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b'"' | b'\'' | b'`' => at = string_end(source, at),
+            b'"' | b'\'' => at = string_end(source, at),
+            b'`' => at = template_end(source, at),
             c if c.is_ascii_whitespace() && depth == 0 => {
                 let rest = &source[at + 1..];
                 let is_end = |c: Option<&u8>| c.is_none_or(|c| c.is_ascii_whitespace() || b"{[(".contains(c));

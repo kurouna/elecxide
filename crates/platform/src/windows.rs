@@ -189,7 +189,7 @@ fn with_ime(window: &impl HasWindowHandle, run: impl FnOnce(HIMC)) {
 }
 
 /// 設定の場所は、環境ではなく OS が決める。
-pub fn move_settings(_command: &mut Command, _root: &Path) -> bool {
+pub fn move_settings(_command: &mut Command, _root: &Path, _home: &Path) -> bool {
     false
 }
 

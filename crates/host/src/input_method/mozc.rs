@@ -11,6 +11,7 @@ use constants::input_method::{
     EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, LAST_REPLY, MADE, PROFILE_DIR, STARTUP_TIMEOUT,
 };
 use editor::Preedit;
+use platform::Listening;
 
 use super::lookup::{Converted, Lookup};
 use super::sexp::{Framer, Sexp};
@@ -67,6 +68,8 @@ pub struct Mozc {
     child: Child,
     /// 閉じると helper が終わる。
     stdin: Option<ChildStdin>,
+    /// 返事を読むスレッドを、自分と一緒に終わらせる。mozc_server は、helper から引き継いだ口をつかんだまま残る。
+    _listening: Listening,
     replies: Receiver<Sexp>,
     session: String,
     last_id: u32,
@@ -111,16 +114,17 @@ impl Mozc {
         std::fs::create_dir_all(profile)?;
         let mut command = Command::new(helper);
         command.arg("--suppress_stderr").arg(format!("--profile_dir={}", profile.display()));
-        command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        let (stdout, listening) = platform::listen(&mut command)?;
+        command.stdin(Stdio::piped()).stderr(Stdio::null());
         platform::hide_console(&mut command);
-        // 名前が違えば使われないが、ふだんのものにも触らせない
+        // 名前が違えば使われないが、ふだんのものにも触らせない。`root` は使う人のホームのこともあり、そこの `.mozc` を先に見られてしまう
         let root = profile.parent().filter(|_| is_named(profile)).unwrap_or(profile);
-        let is_moved = platform::move_settings(&mut command, root);
+        let is_moved = platform::move_settings(&mut command, root, profile);
         // mozc_server は残るので、編集器のいたフォルダをつかませない
         command.current_dir(profile);
         let mut child = command.spawn()?;
+        drop(command);
         let (sender, replies) = channel();
-        let stdout = child.stdout.take().ok_or(ErrorKind::BrokenPipe)?;
         thread::spawn(move || {
             let (mut framer, mut frame) = (Framer::default(), Vec::new());
             for byte in BufReader::new(stdout).bytes() {
@@ -136,7 +140,8 @@ impl Mozc {
         });
         let stdin = child.stdin.take();
         let (session, last_id, commands) = (String::new(), 0, Vec::new());
-        let mut mozc = Self { child, stdin, replies, session, last_id, commands, is_moved };
+        let mut mozc =
+            Self { child, stdin, _listening: listening, replies, session, last_id, commands, is_moved };
         let greeting = mozc.receive(STARTUP_TIMEOUT, is_stopped)?;
         mozc.commands = greeting.get("send-command").map(Sexp::atoms).unwrap_or_default();
         mozc.create_session(STARTUP_TIMEOUT, is_stopped)?;

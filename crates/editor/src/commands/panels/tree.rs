@@ -224,7 +224,8 @@ fn create(c: &mut Context<'_>, is_dir: bool) -> CommandResult {
     } else {
         |e, answer, _| e.made_in_tree(answer.reply, true)
     };
-    c.editor.start(Task::Create { path, is_dir }, None, receive);
+    let request = c.editor.start(Task::Create { path, is_dir }, None, receive);
+    c.editor.hold_quit(request, "Waiting for the new file…");
     Ok(())
 }
 
@@ -238,7 +239,7 @@ fn trash(c: &mut Context<'_>) -> CommandResult {
         c.editor.features.panels.set_open(Target::Folder(path.clone()), false);
         c.echo(format!("Removed {} from the file tree", path.display()));
     } else if c.arg(0) == "y" {
-        c.editor.start(Task::Trash(path), None, |e, answer, _| {
+        c.editor.move_to_trash(path, |e, answer, _| {
             if let Reply::Done(Ok(path)) = &answer.reply {
                 e.mark_thrown_away(path);
                 e.echo(format!("Moved {} to the trash", path.display()));
@@ -465,6 +466,7 @@ impl Editor {
     fn touched_tree(&mut self, reply: Reply) {
         self.features.tree.read_again();
         if let Reply::Done(Err(reason)) = reply {
+            self.files.cancel_quit();
             self.echo(reason);
         }
         self.check_files();

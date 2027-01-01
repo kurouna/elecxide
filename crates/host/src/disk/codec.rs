@@ -1,4 +1,4 @@
-//! バイト列と文字列の間の変換。元のバイト列に戻せない読み方をしたら `lossy` で知らせる。
+//! バイト列と文字列の間の変換。元の本文に戻せない読み方をしたら `lossy` で知らせる。
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use constants::files::{MAX_REPORTED, UTF8};
@@ -57,17 +57,50 @@ pub fn decode(bytes: Vec<u8>) -> Decoded {
         return decode_as(&bytes, 0, UTF8);
     }
     let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
-    detector.feed(&bytes[..bytes.len().min(DETECT_BYTES)], true);
-    // 手がかりが少ないときは日本語とみなす
-    let guessed = detector.guess(Some(b"jp"), Utf8Detection::Deny);
-    decode_as(&bytes, 0, &guessed.name().to_ascii_lowercase())
+    // 先頭だけを見るときは、文字の途中で切れていてもよい
+    detector.feed(&bytes[..bytes.len().min(DETECT_BYTES)], bytes.len() <= DETECT_BYTES);
+    let read = |country: Option<&[u8]>| {
+        let guessed = detector.guess(country, Utf8Detection::Deny);
+        decode_as(&bytes, 0, &guessed.name().to_ascii_lowercase())
+    };
+    // 手がかりが少ないときは日本語とみなす。ただし、日本語として読めなければ、ほかのものにする。
+    // ラテン文字は西欧のものとみなす。中欧のもの (windows-1250) とは、文字が少し違うだけで見分けにくい
+    let japanese = read(Some(b"jp"));
+    let is_trusted = |d: &Decoded| !d.lossy && lookup(&d.encoding).is_some_and(|(_, e)| !e.is_single_byte());
+    if is_trusted(&japanese) {
+        return japanese;
+    }
+    // 1 バイトの文字コードは何でも読めてしまうので、読めたことは、合っている証しにならない。
+    // 傷んだものと、見当を付けた所に日本語が無かったものは、全体を読んで確かめる
+    let mut others = ["shift_jis", "euc-jp"].into_iter().map(|name| decode_as(&bytes, 0, name));
+    if let Some(found) = others.find(is_mostly_japanese) {
+        return found;
+    }
+    if !japanese.lossy {
+        return japanese;
+    }
+    Some(read(Some(b"fr"))).filter(|other| !other.lossy).unwrap_or(japanese)
+}
+
+/// 壊れた所があっても、日本語の文か。ほかの言葉の文をむりに読むと、漢字と半角のカナは現れても、全角のかなは続かない。
+fn is_mostly_japanese(read: &Decoded) -> bool {
+    let count = |of: fn(&char) -> bool| read.content.chars().filter(of).count();
+    let kana = count(|c| matches!(c, 'ぁ'..='ヺ'));
+    let (wide, broken) = (count(|c| !c.is_ascii()), count(|c| *c == char::REPLACEMENT_CHARACTER));
+    kana >= 2 && kana >= 2 * broken && kana * 4 >= wide
 }
 
 fn decode_as(bytes: &[u8], skip: usize, name: &str) -> Decoded {
     let encoding = lookup(name).map_or(UTF_8, |(_, e)| e);
     let (content, broken) = encoding.decode_without_bom_handling(&bytes[skip..]);
     let content = content.into_owned();
-    let lossy = broken || encode(std::iter::once(&*content), name).as_deref() != Ok(bytes);
+    // Shift_JIS には、2 つのコードを持つ文字がある。書くと標準の方にそろうが、本文は変わらない
+    let is_kept = |written: Vec<u8>| {
+        written == bytes
+            || written.len() == bytes.len()
+                && encoding.decode_without_bom_handling(&written[skip..]).0 == content
+    };
+    let lossy = broken || !encode(std::iter::once(&*content), name).is_ok_and(is_kept);
     Decoded { content, encoding: name.to_owned(), lossy }
 }
 

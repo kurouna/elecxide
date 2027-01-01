@@ -255,3 +255,35 @@ fn quitting_waits_for_the_pdf() {
     h.keys("C-x C-c");
     assert!(quits(&h), "もう待つものは無い");
 }
+
+/// 印刷も同じ。ブラウザに渡す前に終えると、何も開かない。
+#[test]
+fn quitting_waits_for_the_page_to_print() {
+    let start = || {
+        let mut h = Harness::default();
+        open(&mut h, "a.txt", "a");
+        h.hold = true;
+        h.command("print-buffer");
+        let print = |e: &Effect| match e {
+            Effect::Start(request, Task::Print(_)) => Some(*request),
+            _ => None,
+        };
+        let request = h.effects.iter().find_map(print).expect("print");
+        h.keys("C-x C-c");
+        assert!(!h.has_quit() && h.message().starts_with("Waiting for the page"), "{}", h.message());
+        (h, request)
+    };
+    let (mut h, request) = start();
+    h.answer_to(request, Reply::Done(Ok("a.txt".into())), true);
+    assert!(h.has_quit());
+
+    let (mut h, request) = start();
+    h.answer_to(request, Reply::Done(Err("no browser".into())), true);
+    assert_eq!((h.has_quit(), h.message()), (false, "no browser"));
+
+    let (mut h, _) = start();
+    h.keys("C-g");
+    assert!(!h.has_quit(), "終えるのもやめる");
+    h.keys("C-x C-c");
+    assert!(h.has_quit(), "もう待つものは無い");
+}

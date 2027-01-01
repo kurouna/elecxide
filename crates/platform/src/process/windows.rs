@@ -18,6 +18,15 @@ use windows_sys::Win32::System::Threading::TerminateProcess;
 
 use super::INTERRUPT;
 
+/// 子の起こしたものは、口を引き継がない。子が終われば、読み終わる。
+#[derive(Debug)]
+pub(super) struct Listening;
+
+pub(super) fn pipe() -> io::Result<(io::PipeReader, io::PipeWriter, Listening)> {
+    let (mine, theirs) = io::pipe()?;
+    Ok((mine, theirs, Listening))
+}
+
 /// 名前だけで呼べる種類。
 pub(super) const EXTENSIONS: &[&str] = &["", ".exe", ".cmd", ".bat", ".com"];
 

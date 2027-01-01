@@ -66,3 +66,28 @@ fn commands_and_outside_edits_say_why_nothing_changed() {
     h.keys("C-e").type_text("!");
     assert_eq!(h.state(), "abcd!|");
 }
+
+/// 消えていない文字は、キルリングにも入らない。元: elecxzy の `executeZap`
+#[test]
+fn what_was_not_removed_is_not_killed() {
+    for keys in ["C-k", "C-SPC C-f C-w", "M-d", "C-SPC C-f C-f C-x r k"] {
+        for is_whole in [true, false] {
+            let mut h = Harness::new("kept|\nab cd");
+            h.keys("C-a C-k C-n");
+            let id = h.editor.view().buffer;
+            if is_whole {
+                h.keys("C-x C-q");
+            } else {
+                h.editor.protect(id, 0..h.text().len());
+            }
+            let before = h.text();
+            h.keys(keys);
+            let why = if is_whole { "Buffer is read-only" } else { "Text is read-only" };
+            assert_eq!((h.message(), h.text()), (why, before), "{keys}");
+            h.keys("C-g");
+            h.open("other.txt", "|");
+            h.keys("C-y");
+            assert_eq!(h.text(), "kept", "{keys}");
+        }
+    }
+}

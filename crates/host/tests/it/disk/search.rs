@@ -244,3 +244,38 @@ fn what_the_store_excludes_is_read_only_nearby() {
     assert!(store.path().join("info/exclude").exists(), "触れば読める");
     assert_eq!(listed(store.path()), ["a.txt", "b.txt", "sub/b.txt"]);
 }
+
+/// 初めの部分だけを先に読んで見分ける。その境目で、読み落とさず、二度数えない。
+/// 元: elecxzy `electron/main/grep/grepScan.test.ts`
+#[test]
+fn the_edge_of_the_first_part_is_read_once() {
+    let head = constants::search::BINARY_HEAD_BYTES as usize;
+    let filled = |size: usize| [vec![b'x'; size - 3], b"foo".to_vec()].concat();
+    let mut across = vec![b'x'; head + 50];
+    across[head - 1..head + 2].copy_from_slice(b"foo");
+    let wide: Vec<u8> = "foo bar baz\n".repeat(800).encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let late = [vec![b'x'; head], b"\nfoo\0\0".to_vec()].concat();
+    let files: [(&str, Vec<u8>, usize); 6] = [
+        ("exact", filled(head), 1),
+        ("more", filled(head + 1), 1),
+        ("less", filled(head - 1), 1),
+        ("across", across, 1),
+        ("utf16", wide, 800),
+        ("late", late, 1),
+    ];
+    for (name, bytes, wanted) in files {
+        let dir = tree(&[(name, &bytes)]);
+        let (found, summary) = run(&query(dir.path(), "foo"));
+        assert_eq!((rows(&found).len(), summary.binary), (wanted, 0), "{name}");
+    }
+}
+
+/// 文字として読めてしまう短いバイナリも、一致を出さない。2 つのコードを持つ文字のある文書は読む。
+#[test]
+fn short_binaries_are_skipped_but_doubled_codes_are_not() {
+    let doubled = [&b"\x93\xFA\x96\x7B\x8C\xEA\x82\xCC foo "[..], b"\xFA\x4A\x87\x9A"].concat();
+    let dir = tree(&[("bin", b"\x00\x01foo\xff\xfe\x00"), ("doc.txt", &doubled)]);
+    let (found, summary) = run(&query(dir.path(), "foo"));
+    assert_eq!((found.len(), summary.binary), (1, 1));
+    assert_eq!(found[0].name, "doc.txt");
+}

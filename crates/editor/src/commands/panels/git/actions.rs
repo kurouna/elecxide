@@ -13,7 +13,7 @@ use crate::commands::panels::git::{GIT, GitItem, GitRow};
 use crate::commands::{INTERNAL, NONE, prompt};
 use crate::editor::Editor;
 use crate::environment::paths;
-use crate::event::{Effect, Reply, Request, Task};
+use crate::event::{Effect, Reply, Request};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::layer::Layer;
 use crate::model::listing::Spot;
@@ -51,6 +51,8 @@ pub(crate) struct Running {
     /// 済んだときに伝える文。
     done: String,
     next: Next,
+    /// `git-stop` で止めた。
+    is_stopped: bool,
 }
 
 /// 済んだら続けて行うこと。失敗したら行わない。
@@ -179,6 +181,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
                 Some((_, path, change, _)) if change.is_new() => {
                     format!("Move {path} to the trash? (y or n) ")
                 }
+                Some((.., Change::Deleted, Some(from))) => format!("Put {from} back? (y or n) "),
                 Some((_, path, _, Some(from))) => {
                     format!("Put {from} back and move {path} to the trash? (y or n) ")
                 }
@@ -212,7 +215,8 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .requires(|e| idle(e).map(|_| ()))
     .args(&[TRUST]),
     CommandSpec::new("git-stop", "Stop the Git command that is running", NONE, |c| {
-        let running = c.editor.features.git.running.as_ref().ok_or("Git is not running")?;
+        let running = c.editor.features.git.running.as_mut().ok_or("Git is not running")?;
+        running.is_stopped = true;
         // 途中まで済んでいるかもしれないので、終わりの知らせは受け取る
         c.editor.effects.push(Effect::Cancel(running.request));
         Ok(())
@@ -296,6 +300,10 @@ fn discard(c: &mut Context<'_>) -> CommandResult {
             let forget = Operation::Forget { path, from };
             c.editor.write_git(root, forget, "Discarding", done, Next::Trash(file));
         }
+        Change::Deleted if from.is_some() => {
+            let forget = Operation::Forget { path, from };
+            c.editor.write_git(root, forget, "Discarding", done, Next::Nothing);
+        }
         Change::Modified | Change::Deleted | Change::Conflicted => {
             c.editor.write_git(root, Operation::Restore { path }, "Discarding", done, Next::Nothing);
         }
@@ -367,6 +375,7 @@ impl Editor {
         let file = commit.is_none().then(|| paths::clean(&root.join(&path)));
         let operation = Operation::Diff { commit, path, is_new: change.is_new() };
         let request = self.start_git(&root, operation, |e, answer, _| e.show_diff(answer));
+        self.waits_for_conversion(request);
         self.features.git.diff = Some(Asked { request, title, root, file, stay });
     }
 
@@ -416,8 +425,11 @@ impl Editor {
         next: Next,
     ) {
         let request = self.start_git(root, operation, |e, answer, _| e.git_written(answer.reply));
+        // 途中で止めると、保管庫が中途半端に残る
+        self.hold_quit(request, "Waiting for Git to finish… (M-x git-stop to stop it)");
         let root = root.to_owned();
-        self.features.git.running = Some(Running { request, root, label, done: done.into(), next });
+        self.features.git.running =
+            Some(Running { request, root, label, done: done.into(), next, is_stopped: false });
         self.features.git.version += 1;
         self.echo(format!("{label}…"));
     }
@@ -442,19 +454,28 @@ impl Editor {
                     }
                 }
             }
-            Reply::Git(Err(reason)) => self.echo(reason),
+            Reply::Git(Err(reason)) => {
+                // 終えるのを待っていたなら、やめる。終えてしまうと、できなかったことが伝わらない
+                if !running.is_stopped {
+                    self.files.cancel_quit();
+                }
+                self.echo(reason);
+            }
             _ => {}
         }
     }
 
     fn trash_new_file(&mut self, path: PathBuf) {
-        self.start(Task::Trash(path), None, |e, answer, _| {
+        self.move_to_trash(path, |e, answer, _| {
             match answer.reply {
                 Reply::Done(Ok(path)) => {
                     e.mark_thrown_away(&path);
                     e.echo(format!("Moved {} to the trash", path.display()));
                 }
-                Reply::Done(Err(reason)) => e.echo(reason),
+                Reply::Done(Err(reason)) => {
+                    e.files.cancel_quit();
+                    e.echo(reason);
+                }
                 _ => {}
             }
             e.touched();
@@ -483,10 +504,5 @@ impl Editor {
         if was_writing && self.features.panels.is_shown(&GIT) {
             self.open_panel(&GIT);
         }
-    }
-
-    /// 保管庫を変えている途中か。
-    pub(crate) fn is_writing_git(&self) -> bool {
-        self.features.git.running.is_some()
     }
 }

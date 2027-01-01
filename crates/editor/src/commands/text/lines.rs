@@ -268,7 +268,7 @@ fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
     };
     let edits: Vec<_> = lines
         .clone()
-        .filter(|l| lines.len() == 1 || !is_blank_line(doc.text(), *l))
+        .filter(|l| (lines.len() == 1 && !whole_lines) || !is_blank_line(doc.text(), *l))
         .flat_map(|l| {
             let start = doc.text().line_start(l);
             let line = doc.text().line(l);
@@ -295,9 +295,16 @@ fn indent_len(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
 
+/// 初めの印の後。`REM` のような語の印は、`REMOTE` のような名前の初めとは別のもの。
+fn after_mark<'a>(body: &'a str, mark: &str) -> Option<&'a str> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let rest = body.strip_prefix(mark)?;
+    (!mark.ends_with(is_word) || !rest.starts_with(is_word)).then_some(rest)
+}
+
 fn is_commented(line: &str, (open, close): Marks<'_>) -> bool {
     let body = line.trim();
-    body.starts_with(open) && close.is_none_or(|c| body.ends_with(c))
+    after_mark(body, open).is_some() && close.is_none_or(|c| body.ends_with(c))
 }
 
 fn add_comment(line: &str, (open, close): Marks<'_>) -> Vec<(Range<usize>, String)> {
@@ -310,7 +317,7 @@ fn add_comment(line: &str, (open, close): Marks<'_>) -> Vec<(Range<usize>, Strin
 /// 印と、その内側の空白 1 つを消す。
 fn strip_comment(line: &str, (open, close): Marks<'_>) -> Vec<(Range<usize>, String)> {
     let at = indent_len(line);
-    let Some(body) = line[at..].strip_prefix(open) else { return Vec::new() };
+    let Some(body) = after_mark(&line[at..], open) else { return Vec::new() };
     let body = body.strip_prefix(' ').unwrap_or(body);
     let start = line.len() - body.len();
     let mut edits = vec![(at..start, String::new())];

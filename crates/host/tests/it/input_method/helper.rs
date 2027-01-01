@@ -82,10 +82,11 @@ fn written(dir: &Path, profile: &Path, steps: &[Step]) -> PathBuf {
             Make(file) => format!(": >'{}'\n", profile.join(file).display()),
             MakeAsTold(file) => format!(": >\"${{2#*=}}/{file}\"\n"),
             LeaveOne => "exec 3<&0; sleep 5 <&3 &\n".into(),
-            // 本物と同じに、親のフォルダまでは作らない
-            MakeBySystem(file) => {
-                format!("mkdir \"$XDG_CONFIG_HOME/mozc\"; : >\"$XDG_CONFIG_HOME/mozc/{file}\"\n")
-            }
+            // 本物と同じに、ホームに昔ながらのフォルダがあればそれを使い、親のフォルダまでは作らない
+            MakeBySystem(file) => format!(
+                "place=\"$HOME/.mozc\"; [ -d \"$place\" ] || place=\"$XDG_CONFIG_HOME/mozc\"\n\
+                 mkdir \"$place\"; : >\"$place/{file}\"\n"
+            ),
         }
     };
     let script: String = steps.iter().map(line).collect();
@@ -198,6 +199,13 @@ fn the_environment_names_the_folder_on_linux() {
     let steps = [SHORT, Hear, SESSION, Hear, MakeBySystem(".session.ipc"), KEY];
     let (dir, started) = start_in("mozc", &steps);
     assert!(started.is_ok() && dir.path().join("mozc/.session.ipc").exists(), "{started:?}");
+    // 専用のフォルダの隣に、使う人のふだんのものがある
+    let dir = tempfile::tempdir().expect("dir");
+    let (profile, usual) = (dir.path().join("mozc"), dir.path().join(".mozc"));
+    std::fs::create_dir(&usual).expect("usual");
+    let started = Mozc::start_typing(&written(dir.path(), &profile, &steps), &profile, &|| false);
+    assert!(started.is_ok() && profile.join(".session.ipc").exists(), "{started:?}");
+    assert_eq!(std::fs::read_dir(&usual).expect("usual").count(), 0);
     let (_dir, started) = start_in("mozc", &[SHORT, Hear, SESSION, Hear, KEY]);
     assert!(started.expect_err("refused").to_string().contains("does not keep to the folder"));
 }

@@ -92,6 +92,7 @@ impl Editor {
         let name = label(&path, &format!("{}{parent}", id.get(..SHORT_ID_CHARS).unwrap_or(id)));
         let operation = Operation::Show { revision, path };
         let request = self.start_git(&file.root, operation, |e, answer, _| e.half_shown(answer));
+        self.waits_for_conversion(request);
         Half::Asked(request, name)
     }
 

@@ -241,3 +241,20 @@ fn the_whole_buffer_is_counted_whatever_is_selected() {
     assert_ne!(h.message(), region);
     assert!(h.message().contains("2 lines, 4 words, and 19 characters"), "{}", h.message());
 }
+
+/// 折り返さない長い行は、右の端の外へ引くと、横へ送られる。元: elecxzy `test/e2e/mouse.test.mjs`
+#[test]
+fn dragging_past_the_right_edge_scrolls_sideways() {
+    let mut h = Harness::new(&format!("|{}", "0123456789".repeat(100)));
+    Mouse(&mut h).press(1.0, 0.5, 1);
+    let mut last = 0;
+    for _ in 0..5 {
+        Mouse(&mut h).drag(82., 0.5);
+        h.elapse();
+        let now = h.editor.view().cursor();
+        assert!(now > last, "{last}");
+        last = now;
+    }
+    let w = h.frame().windows.remove(0);
+    assert!(last > 100 && w.cursor.is_some(), "{last}");
+}

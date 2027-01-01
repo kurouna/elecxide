@@ -408,6 +408,11 @@ impl Context<'_> {
 
     /// 本文を変えずに、範囲をキルリングへ入れる。直前もキルならつなぐ。
     pub fn save_kill(&mut self, range: Range<usize>, side: KillSide) {
+        let killed = self.text_to_kill(range);
+        self.keep_kill(killed, side);
+    }
+
+    fn text_to_kill(&mut self, range: Range<usize>) -> String {
         let options = self.editor.settings().clone();
         let text = self.doc().text().clone();
         let mut killed = text.slice(range.clone()).into_owned();
@@ -416,6 +421,10 @@ impl Context<'_> {
             let column = display_width(&before, options.tab_width);
             killed = deindent(&killed, column, options.tab_width);
         }
+        killed
+    }
+
+    fn keep_kill(&mut self, killed: String, side: KillSide) {
         if self.previous.is_some_and(|p| p.traits.contains(Traits::KILLS)) {
             self.editor.kill_ring.append(&killed, side);
         } else {
@@ -447,8 +456,12 @@ impl Context<'_> {
         if range.is_empty() {
             return;
         }
-        self.save_kill(range.clone(), side);
+        let killed = self.text_to_kill(range.clone());
         // キルは続けても 1 回ずつ戻せるようにする
         self.doc().transaction(|doc| doc.delete(range));
+        // 消せなかったものが、消えたものに混ざらないようにする
+        if !self.doc().buffer.is_refused() {
+            self.keep_kill(killed, side);
+        }
     }
 }
