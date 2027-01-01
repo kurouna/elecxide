@@ -1,6 +1,6 @@
 //! `Frame` の移り変わりから、カーソルと演出が知りたいことを取り出す。
 
-use editor::{BufferId, Frame, WindowFrame, WindowId};
+use editor::{BufferId, Frame, Row, WindowFrame, WindowId};
 use effects::{Area, Point, Scene, Seen};
 use style::Color;
 
@@ -37,19 +37,17 @@ fn shift(old: (&WindowFrame, Geometry), new: (&WindowFrame, Geometry)) -> Point 
     let ((was, before), (now, after)) = (old, new);
     let across = (now.rect.x + now.gutter) - (was.rect.x + was.gutter);
     let grown = now.line_count.wrapping_sub(was.line_count);
-    // 画面より上で行が増減したら、見えている行の番号だけが変わる
-    let renumbered = match (was.rows.first(), now.rows.first()) {
-        (Some(a), Some(b))
-            if b.line == a.line.wrapping_add(grown) && (&a.text, a.start) == (&b.text, b.start) =>
-        {
-            grown
-        }
-        _ => 0,
-    };
+    // 画面より上で行が増減したら、見えている行の番号だけが変わる。同じ文字の行は並ぶので、初めの行だけでは決められない。
+    // 空行ばかりの画面を送ったときだけは見分けが付かず、動いていないと見なす
+    let is_renumbered =
+        grown != 0
+            && was.rows.iter().zip(&now.rows).all(|(a, b)| {
+                b.line == a.line.wrapping_add(grown) && (&a.text, a.start) == (&b.text, b.start)
+            });
+    let renumbered = if is_renumbered { grown } else { 0 };
     let kept = was.rows.iter().enumerate().find_map(|(i, row)| {
         let line = row.line.wrapping_add(renumbered);
-        let is_same =
-            |r: &editor::Row| (r.line, r.start, r.is_inserted) == (line, row.start, row.is_inserted);
+        let is_same = |r: &Row| (r.line, r.start, r.is_inserted) == (line, row.start, row.is_inserted);
         let j = now.rows.iter().position(is_same)?;
         Some(after.row_y(now, j) - before.row_y(was, i))
     });

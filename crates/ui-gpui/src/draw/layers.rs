@@ -131,7 +131,12 @@ impl Render for CursorLayer {
         self.stage.advance(now);
         // ほかのウィンドウに移ったら、薄くして止める
         let is_active = window.is_window_active();
-        let next = if is_active { self.stage.next(now) } else { Next::Stop };
+        let next = if is_active {
+            self.stage.next(now)
+        } else {
+            self.stage.rest();
+            Next::Stop
+        };
         self.schedule(next, window, cx);
 
         let place = self.caret;

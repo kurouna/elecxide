@@ -109,6 +109,7 @@ impl<K: PartialEq + Copy> Stage<K> {
             self.blink.rewind(now);
         }
         let is_same = matches!((&self.seen, &seen), (Some(old), Some(new)) if old.key == new.key);
+        let old = self.seen.as_ref().map(|old| (old.scene.pane, old.caret.is_some()));
         self.seen = seen;
         let Some(Seen { scene, caret, shift, .. }) = self.seen else {
             self.running = None;
@@ -117,7 +118,7 @@ impl<K: PartialEq + Copy> Stage<K> {
         if !is_same {
             self.running = None;
             self.place = caret.unwrap_or(self.place);
-            self.glide.begin(self.place, Duration::ZERO);
+            self.rest();
         }
         if self.running.is_none()
             && caret.is_some()
@@ -128,21 +129,32 @@ impl<K: PartialEq + Copy> Stage<K> {
         if !is_same {
             return;
         }
-        let from = self.place + shift;
+        let before = self.place;
+        let from = before + shift;
         self.place = caret.unwrap_or(from);
-        self.glide.shift(shift);
+        let has_moved = (self.place - from).length() > MOVED;
         if let Some(running) = &mut self.running {
             running.effect.scrolled(shift);
-            if (self.place - from).length() > MOVED {
+            if has_moved {
                 running.effect.moved(&scene, from, self.place, &mut self.dice);
                 running.next = Next::Frame;
             }
         }
-        if (self.place - from).length() > MOVED {
-            // 画面の外から滑り込むと長く見えるので、見えている所からだけ滑らせる
-            let is_near = scene.pane.contains(from, 0.);
-            self.glide.begin(if is_near { from } else { self.place }, now);
+        match old {
+            // 見えている所から滑らせる。端で打って本文が送られても、カーソルは画面の上で跳ねない。
+            // ペインごと動いた分は、滑らせない
+            Some((pane, true)) if has_moved => {
+                let carried = Point::new(scene.pane.x - pane.x, scene.pane.y - pane.y);
+                self.glide.push(before + carried - self.place, scene.line_height, now);
+            }
+            Some((_, true)) => {}
+            _ => self.rest(),
         }
+    }
+
+    /// 滑っている途中でも、行き先に置く。もう描き直さないときに呼ぶ。
+    pub fn rest(&mut self) {
+        self.glide = Glide::default();
     }
 
     /// 演出を今の時刻まで進める。
@@ -157,8 +169,9 @@ impl<K: PartialEq + Copy> Stage<K> {
     }
 
     pub fn caret(&self, now: Duration) -> Option<Caret> {
-        let to = self.seen.as_ref()?.caret?;
-        let at = if self.is_smooth { self.glide.at(to, now) } else { to };
+        let Seen { scene, caret, .. } = self.seen.as_ref()?;
+        let to = (*caret)?;
+        let at = if self.is_smooth { in_sight(to + self.glide.offset(now), to, scene) } else { to };
         Some(Caret { at, is_on: self.blink.is_on(now) })
     }
 
@@ -184,3 +197,11 @@ impl<K: PartialEq + Copy> Stage<K> {
 
 /// これより小さなずれは、動いたと見なさない。
 const MOVED: f32 = 0.5;
+
+/// 行き過ぎて、ペインの外へ出ないようにする。行き先そのものは動かさない。
+fn in_sight(at: Point, to: Point, scene: &Scene) -> Point {
+    let (pane, half) = (scene.pane, scene.line_height / 2.);
+    let (left, right) = (pane.x, pane.x + pane.width - half);
+    let (top, bottom) = (pane.y + half, pane.y + pane.height - half);
+    Point::new(at.x.max(left.min(to.x)).min(right.max(to.x)), at.y.max(top.min(to.y)).min(bottom.max(to.y)))
+}

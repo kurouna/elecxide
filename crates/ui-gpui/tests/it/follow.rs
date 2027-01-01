@@ -1,7 +1,9 @@
 //! 表示の移り変わりから、カーソルと演出の動きを求める。
 
+use std::time::Duration;
+
 use editor::{Cells, Edits, Frame, HostEvent, Input, Request, Sizes};
-use effects::{Point, Seen};
+use effects::{OFF, Point, Seen, Stage};
 use style::Color;
 use testkit::Harness;
 use ui_gpui::layout::follow::{Place, Shown, seen};
@@ -83,6 +85,37 @@ fn a_new_line_at_the_bottom_scrolls() {
     let seen = after(&mut h, &["Enter"; 20].join(" "));
     let rows = -seen.shift.y / LINE;
     assert!(rows > 0. && rows <= 20. && rows.fract() == 0., "{rows}");
+}
+
+/// 画面の上の端の 2 行が同じでも、行が画面より上に増えたとは取り違えない。
+#[test]
+fn a_blank_top_line_does_not_hide_a_scroll() {
+    let mut h = harness(100);
+    h.keys(&format!("M-> {}", ["Enter"; 5].join(" ")));
+    let is_blank_on_top = |h: &Harness| h.frame().windows[0].rows[..2].iter().all(|row| row.text.is_empty());
+    while !is_blank_on_top(&h) {
+        h.keys("x Enter");
+    }
+    assert_eq!(after(&mut h, "x Enter").shift, Point::new(0., -LINE));
+}
+
+/// 下の端で改行して本文が送られても、滑らかに動くカーソルは上下に跳ねない。
+#[test]
+fn a_smooth_cursor_stays_on_the_bottom_line() {
+    let mut h = harness(100);
+    h.keys("M->");
+    for n in 0..25 {
+        h.keys("Enter").type_text(&n.to_string());
+    }
+    let mut stage = Stage::default();
+    stage.choose(OFF, true);
+    let before = now(&h);
+    let y = before.caret.expect("見える").y;
+    stage.show(Some(before), Duration::ZERO);
+    let seen = after(&mut h, "Enter");
+    assert_eq!(seen.shift.y, -LINE);
+    stage.show(Some(seen), Duration::ZERO);
+    assert!((0..200).all(|n| stage.caret(Duration::from_millis(n)).expect("見える").at.y == y));
 }
 
 #[test]

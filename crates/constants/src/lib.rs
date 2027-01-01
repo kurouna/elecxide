@@ -400,8 +400,12 @@ pub mod effects {
     pub const BLINK_HALF: Duration = Duration::from_millis(600);
     /// これだけまたたいたら、点いたまま止まる。
     pub const BLINK_COUNT: u32 = 10;
-    /// 滑らかに動くときの、着くまでの長さ。
-    pub const GLIDE: Duration = Duration::from_millis(90);
+    /// 滑らかに動くときの、初めて行き先に届くまでの長さ。この後、少し行き過ぎて戻る。
+    pub const GLIDE: Duration = Duration::from_millis(38);
+    /// 揺れの収まりやすさ。この値で、行き過ぎは動いた長さの 9% になる (elecxzy と同じ)。
+    pub const GLIDE_DAMPING: f32 = 0.884;
+    /// 遠くへ動くときは、行数の対数にこれを掛けた収まりやすさにする。行き過ぎが、どこまで動いても 1 行分くらいで収まる。
+    pub const GLIDE_DAMPING_FAR: f32 = 0.4;
     /// 1 度に出す粒の数。
     pub const PARTICLES_MAX: usize = 250;
     /// これより明るい地では、濃い色の粒にする。

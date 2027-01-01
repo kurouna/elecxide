@@ -1,8 +1,9 @@
 //! カーソルの点滅と、滑らかな移動。
 
+use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
-use constants::effects::{BLINK_COUNT, BLINK_HALF, GLIDE};
+use constants::effects::{BLINK_COUNT, BLINK_HALF, GLIDE, GLIDE_DAMPING, GLIDE_DAMPING_FAR};
 
 use crate::shape::Point;
 use crate::stage::Next;
@@ -36,32 +37,48 @@ impl Blink {
     }
 }
 
-/// 前の位置から今の位置へ、すばやく滑る。
+/// 行き先から見た、カーソルのずれ。すばやく縮み、少し行き過ぎて戻る。
+///
+/// 行き先が変わったら、今のずれに足して始めからにする。勢いまで引き継ぐと、キーを押し続けたときの速さのむらが大きくなる。
 #[derive(Debug, Default)]
 pub(crate) struct Glide {
-    from: Point,
-    start: Duration,
+    /// `since` でのずれ。
+    offset: Point,
+    since: Duration,
+    /// 1 秒に縮む速さ。
+    decay: f32,
+    /// 見て分かるずれが無くなる時。
+    end: Duration,
+}
+
+/// 1 秒に回る角度。4 分の 1 回ると、行き先に届く。
+fn turn() -> f32 {
+    FRAC_PI_2 / GLIDE.as_secs_f32()
 }
 
 impl Glide {
-    pub fn begin(&mut self, from: Point, now: Duration) {
-        (self.from, self.start) = (from, now);
-    }
-
-    pub fn shift(&mut self, by: Point) {
-        self.from = self.from + by;
-    }
-
-    fn progress(&self, now: Duration) -> f32 {
-        (now.saturating_sub(self.start).as_secs_f32() / GLIDE.as_secs_f32()).min(1.)
+    /// 行き先が変わり、ずれが `by` だけ増えた。`line` は行の高さ。
+    pub fn push(&mut self, by: Point, line: f32, now: Duration) {
+        self.offset = self.offset(now) + by;
+        let far = self.offset.length();
+        let lines = (far / line.max(1.)).max(1.);
+        self.decay = turn() * GLIDE_DAMPING.max(GLIDE_DAMPING_FAR * lines.ln());
+        let rest = (far / SEEN).max(1.).ln() / self.decay;
+        (self.since, self.end) = (now, now + Duration::try_from_secs_f32(rest).unwrap_or_default());
     }
 
     pub fn is_moving(&self, now: Duration) -> bool {
-        self.progress(now) < 1.
+        now < self.end
     }
 
-    pub fn at(&self, to: Point, now: Duration) -> Point {
-        let rest = (1. - self.progress(now)).powi(3);
-        to + (self.from - to) * rest
+    pub fn offset(&self, now: Duration) -> Point {
+        if !self.is_moving(now) {
+            return Point::default();
+        }
+        let passed = now.saturating_sub(self.since).as_secs_f32();
+        self.offset * ((turn() * passed).cos() * (-self.decay * passed).exp())
     }
 }
+
+/// これより小さなずれは、見て分からない。
+const SEEN: f32 = 0.25;

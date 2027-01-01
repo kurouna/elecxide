@@ -222,6 +222,17 @@ fn every_effect_has_its_command_and_key() {
 }
 
 #[test]
+fn the_smooth_cursor_is_asked_for_and_told() {
+    let mut h = Harness::new("|");
+    h.command("get-smooth-cursor");
+    assert_eq!(h.message(), "Smooth cursor: off");
+    h.command("set-smooth-cursor").type_text("on").keys("Enter");
+    assert_eq!((h.message(), h.editor.settings().smooth_cursor), ("Smooth cursor: on", true));
+    h.command("get-smooth-cursor");
+    assert_eq!(h.message(), "Smooth cursor: on");
+}
+
+#[test]
 fn the_crt_is_turned_to_the_other_look() {
     let mut h = Harness::new("|");
     let shown = |h: &Harness| h.editor.settings().shows_crt(&h.editor.settings().theme());
