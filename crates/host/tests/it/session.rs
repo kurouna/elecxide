@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use editor::{Action, Bottom, Chord, Handled, HostEvent, Input, Key};
+use editor::{Bottom, Chord, Handled, HostEvent, Input};
 use host::input_method::{Engine, Reply, StartEngine};
 use host::placement::Placement;
 use host::{ChooseEngine, Paths, Request, Session};
@@ -212,7 +212,7 @@ fn with_slow_engine() -> (Running, Sender<()>) {
     (start_with(&[], &[], engine), go)
 }
 
-fn slow_engine() -> (ChooseEngine, Sender<()>) {
+pub(crate) fn slow_engine() -> (ChooseEngine, Sender<()>) {
     let (go, gate) = channel::<()>();
     let start: StartEngine = Box::new(move |_| {
         gate.recv().map_err(io::Error::other)?;
@@ -649,123 +649,6 @@ fn colours_changed_by_the_user_are_used() {
     r.until("知らせ", |s| s.editor().message() == Some("color-config.json: nrod: unknown theme"));
 }
 
-fn content(s: &Session, name: &str) -> String {
-    let found = s.editor().buffers().find(|(_, b)| b.name == name);
-    found.map(|(_, b)| b.text().to_string()).unwrap_or_default()
-}
-
-#[test]
-fn nothing_overtakes_the_keys_held_for_the_engine() {
-    let (engine, go) = slow_engine();
-    let mut r = start_with(&[("a.txt", ""), ("b.txt", "")], &["a.txt", "b.txt"], engine);
-    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
-    r.keys("C-\\ x y");
-    let a = r.session.editor().buffers().find(|(_, b)| b.name == "a.txt").expect("a.txt").0;
-    let tab = Input::Press { window: None, action: Action::Show(a) };
-    let _ = r.session.handle(tab, &mut r.host);
-    r.keys("z");
-    r.run("newline");
-    go.send(()).expect("engine");
-    r.until("起動", Session::is_composer_on);
-    assert_eq!((content(&r.session, "b.txt"), content(&r.session, "a.txt")), ("XY".into(), "Z\n".into()));
-}
-
-/// 待つ間に打った文字にも、Caps Lock は効く。キーとして読むものには効かない。
-#[test]
-fn caps_lock_is_kept_while_a_file_opens() {
-    let (engine, go) = slow_engine();
-    let mut r = start_with(&[("a.txt", "")], &["a.txt"], engine);
-    r.keys("C-\\");
-    let key = |r: &mut Running, c: char| {
-        let _ = r.session.key(Chord::plain(Key::Char(c)), Some(c.to_ascii_uppercase()), &mut r.host);
-    };
-    r.keys("C-\\");
-    key(&mut r, 'a');
-    r.keys("C-x");
-    key(&mut r, 'h');
-    r.keys("C-w");
-    key(&mut r, 'b');
-    go.send(()).expect("engine");
-    r.until("文字", |s| content(s, "a.txt") == "B");
-}
-
-/// OS の IME に任せたキーも同じ。文字になって届いても、コマンドになるキーなら、Caps Lock は効かない。
-#[test]
-fn caps_lock_does_not_change_a_key_that_came_as_text() {
-    let mut r = start(&[("a.txt", "")], &["a.txt"]);
-    let mut key = |c: char, text: &str| {
-        let chord = Chord::plain(Key::Char(c));
-        assert_eq!(r.session.key(chord, Some(c.to_ascii_uppercase()), &mut r.host), Handled::No);
-        let _ = r.session.handle(Input::Text(text.into()), &mut r.host);
-    };
-    key('b', "B");
-    key('k', "か");
-    r.keys("C-x");
-    let _ = r.session.key(Chord::plain(Key::Char('h')), Some('H'), &mut r.host);
-    let _ = r.session.handle(Input::Text("H".into()), &mut r.host);
-    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !content(s, "a.txt").is_empty());
-    assert_eq!(content(&r.session, "a.txt"), "Bか");
-    assert!(r.session.editor().view().is_mark_active(), "`C-x h` で全体を選ぶ");
-}
-
-#[test]
-fn turning_the_input_method_on_while_a_file_opens() {
-    let (engine, go) = slow_engine();
-    let mut r = start_with(&[("a.txt", "")], &["a.txt"], engine);
-    r.keys("a C-\\ q r");
-    go.send(()).expect("engine");
-    r.until("文字", |s| content(s, "a.txt").len() == 3);
-    assert_eq!(content(&r.session, "a.txt"), "aQR");
-    assert!(r.session.is_composer_on());
-
-    let mut r = start_with(&[("a.txt", "")], &["a.txt"], Box::new(|_, _| Ok(None)));
-    r.keys("C-\\");
-    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
-    assert_eq!(r.session.take_requests(), [Request::ToggleOsInputMethod]);
-}
-
-#[test]
-fn typing_ahead_waits_for_the_file() {
-    let mut r = start(&[("a.txt", "a"), ("b.txt", "b")], &["a.txt"]);
-    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
-    r.keys("C-x C-f b . t x t Enter x C-e C-x h");
-    assert_eq!(r.text(), "a", "まだ開いていない間の打鍵は、前のファイルに入れない");
-    r.until("読み込み", |s| !s.editor().is_opening());
-    assert_eq!(r.text(), "xb");
-    assert!(r.session.editor().view().is_mark_active());
-}
-
-#[test]
-fn opening_can_be_cancelled() {
-    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
-    r.keys("x C-g y");
-    assert_eq!((r.session.editor().buffer().name.as_str(), r.text().as_str()), ("*scratch*", "y"));
-}
-
-/// 前のキーがまだ効いていない状態を見て、変換に回してはいけない。
-#[test]
-fn keys_typed_ahead_reach_the_engine_only_as_text() {
-    let mut r = start_with(&[("a.txt", "one")], &[], instant_engine());
-    r.keys("C-\\");
-    r.until("起動", Session::is_composer_on);
-    r.keys("C-x C-f a . t x t Enter C-x h z");
-    r.until("読み込み", |s| s.editor().buffer().name.eq_ignore_ascii_case("a.txt"));
-    assert_eq!(r.text(), "Z", "C-x h は全体の選択。h は文字ではなく、z が全体と入れ替わる");
-}
-
-#[test]
-fn closing_waits_for_the_typed_text_only() {
-    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
-    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    assert_eq!(r.session.take_requests(), [Request::Quit], "打った文字が無ければ、すぐに閉じる");
-
-    let mut r = start(&[("a.txt", "a")], &["a.txt"]);
-    r.keys("x");
-    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    r.until("問い", |s| s.editor().prompt().is_some());
-    assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("xa", 0));
-}
-
 /// 隠しても動いていることは、1 度だけ知らせる。
 #[test]
 fn hiding_is_explained_once() {
@@ -777,62 +660,6 @@ fn hiding_is_explained_once() {
     assert!(r.session.shut_down());
     let mut r = start_in(r.dir, &[], Box::new(host::engine_of));
     assert!(!r.session.should_tell_hidden(), "次に起動しても覚えている");
-}
-
-/// 開き終わらないファイルがあっても、閉じるときの問いには答えられる。
-#[test]
-fn the_question_of_closing_is_answered_while_a_file_is_still_opening() {
-    // `poll` を呼ぶまで、開き終わらない
-    let opening = || {
-        let mut r = start(&[("a.txt", "a"), ("b.txt", "b")], &["a.txt"]);
-        r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
-        r.keys("x C-x C-f C-a C-k");
-        let path = r.dir.path().join("b.txt").display().to_string();
-        let _ = r.session.handle(Input::Text(path), &mut r.host);
-        r.keys("Enter");
-        assert!(r.session.editor().is_opening() && r.session.editor().prompt().is_none());
-        r
-    };
-    let mut r = opening();
-    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    assert!(r.session.editor().prompt().is_some());
-    r.keys("Escape z");
-    assert!(r.session.editor().prompt().is_none(), "やめられる");
-    r.until("読み込み", |s| s.editor().buffer().name == "b.txt");
-    assert_eq!(r.text(), "zb", "問いを閉じた後に打ったものは、開いてから入る");
-
-    let mut r = opening();
-    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    r.keys("n");
-    assert_eq!(r.session.take_requests(), [Request::Quit]);
-
-    // 問いが出る前に打ったものは、答えにならない
-    let mut r = opening();
-    r.keys("n");
-    let _ = r.session.handle(Input::Host(HostEvent::CloseRequested), &mut r.host);
-    r.until("問い", |s| s.editor().prompt().is_some());
-    assert_eq!((r.text().as_str(), r.session.take_requests().len()), ("nb", 0));
-}
-
-/// 待たせている打鍵は、後から出る問いを見ずに打ったもの。上書きの問いは、それを入れ終えて、手が止まってから出す。
-#[test]
-fn keys_typed_ahead_do_not_answer_a_question() {
-    let (engine, go) = slow_engine();
-    let mut r = start_with(&[("a.txt", "one")], &["a.txt"], engine);
-    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
-    let path = r.dir.path().join("a.txt");
-    fs::write(&path, "changed by others").expect("write");
-    r.keys("x C-x C-s C-\\ y");
-    let quiet = Instant::now() + constants::files::QUESTION_PAUSE * 2;
-    while let Some(left) = quiet.checked_duration_since(Instant::now()) {
-        let _ = r.woken.recv_timeout(left);
-        r.session.poll(&mut r.host);
-        assert!(r.session.editor().prompt().is_none(), "待たせている打鍵がある間は、尋ねない");
-    }
-    go.send(()).expect("engine");
-    r.until("問い", |s| s.editor().prompt().is_some());
-    assert_eq!(r.text(), "xYone");
-    assert_eq!(fs::read_to_string(&path).expect("read"), "changed by others");
 }
 
 /// 閉じる直前に覚えたものも、書き終えてから終わる。
@@ -848,12 +675,6 @@ fn the_place_of_the_window_is_kept() {
     assert_eq!(again.session.placement(), Some(&placement));
     let state = fs::read_to_string(again.dir.path().join("state.json")).expect("read");
     assert!(state.contains("/x"), "{state}");
-}
-
-fn instant_engine() -> ChooseEngine {
-    let (engine, go) = slow_engine();
-    go.send(()).expect("go");
-    engine
 }
 
 /// 読む仕事は列をふさがないが、前に頼んだ保存は必ず追い越さない。
@@ -970,4 +791,18 @@ fn the_welcome_page_is_shown_only_when_nothing_is_open() {
     let state = serde_json::json!({ "session": { "files": [file], "layout": { "file": file }, "focus": 0 } });
     let r = start(&[on, ("a.txt", "x"), ("state.json", &state.to_string())], &[]);
     assert!(r.session.editor().buffers().all(|(_, b)| b.name != "*elecxide*"));
+}
+
+/// 端末で書いた `C:a.txt` は、今のフォルダから数えた絶対パスで開く。覚えたものが、次にも使える。
+#[cfg(windows)]
+#[test]
+fn a_drive_without_a_root_is_counted_from_the_current_folder() {
+    let dir = tempfile::tempdir().expect("dir");
+    let drive = dir.path().to_string_lossy()[..2].to_owned();
+    fs::write(dir.path().join("a.txt"), "one").expect("file");
+    let name = drive + "a.txt";
+    let mut r = start_in(dir, &[&name], Box::new(|_, _| Ok(None)));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    assert_eq!(r.text(), "one");
+    assert!(r.session.editor().buffer().path.as_ref().is_some_and(|p| p.is_absolute()));
 }

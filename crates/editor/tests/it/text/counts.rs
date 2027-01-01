@@ -29,6 +29,9 @@ fn a_count_repeats_and_a_negative_one_turns_back() {
         ("|1\n2\n3\n4\naaaaaaaaaaaaaaaaaaaa\n5", "C-u 5 M-<", "1\n2\n3\n4\naaaaaaaaaaaaaaaaaaaa\n|5"),
         ("1\n2\n3|", "C-u 0 M-<", "1\n|2\n3"),
         ("1\n|2\n3", "C-u 0 M->", "1\n2\n3|"),
+        // Emacs も elecxzy も、数があれば、着いた行の次の行の頭へ行く。0 と負の数でも
+        ("1\n2\n|3", "C-u - M-<", "1\n|2\n3"),
+        ("1\n2\n|3", "C-u - M->", "1\n2\n3|"),
         ("1\n2\n|3", "C-u 1 0 M->", "1\n|2\n3"),
         ("1\n2\n|3", "C-u M-<", "|1\n2\n3"),
         // 消す

@@ -1,5 +1,7 @@
 //! 元: elecxzy `src/utils/outline/*.test.ts`
 
+use std::time::Duration;
+
 use proptest::prelude::*;
 use syntax::{Document, Symbol};
 
@@ -36,6 +38,7 @@ fn html_headings() {
     assert_eq!(of("<h1></h1>"), ["h1 (Empty h1)"]);
     assert_eq!(of("<H2>x</H2><h7>no</h7><p>a</p>"), ["h2 x"]);
     assert_eq!(of("<h2><h3>deep</h3></h2>"), ["h2 deep"], "中の見出しは、外の名前になる");
+    assert_eq!(of("<h2><div><h3>a</h3></div><h4>b</h4></h2><h5>c</h5>"), ["h2 ab", "  h5 c"]);
     let hidden =
         "<!-- <h1>old</h1> --><script>\"<h2>x</h2>\"</script><style>/*<h3>y</h3>*/</style><h2>real</h2>";
     assert_eq!(of(hidden), ["h2 real"]);
@@ -56,9 +59,59 @@ fn css_rules() {
     assert_eq!(shown("CSS", source), expected);
 }
 
+/// `/*/` は、まだ閉じていない。
+#[test]
+fn a_comment_does_not_end_where_it_begins() {
+    for language in ["CSS", "SCSS", "Less"] {
+        assert_eq!(shown(language, "/*/ .x {} */ .a {}"), ["rule .a"], "{language}");
+    }
+    assert_eq!(shown("Sass", ".a /*/ .x */\n  b: c"), ["rule .a"]);
+}
+
+/// 日本語の入力のまま打った全角の空白や、改行しない空白があっても、落ちない。
+#[test]
+fn wide_spaces_after_a_name_are_read() {
+    for space in ["\u{3000}", "\u{a0}", "\u{2003}", "\u{feff}", "é", "。"] {
+        for language in ["CSS", "SCSS", "Less"] {
+            let found = shown(language, &format!(".a{space} {{ b: url{space}(c) }} .d {{}}"));
+            assert!(
+                found.len() == 2 && found[0].starts_with("rule .a") && found[1] == "rule .d",
+                "{found:?}"
+            );
+        }
+        let found = shown("Sass", &format!(".a{space}.b\n  c: d{space}\n.e\n  f: g"));
+        assert!(found.len() == 2 && found[0].starts_with("rule .a") && found[1] == "rule .e", "{found:?}");
+    }
+}
+
+/// `url(` と読むのは、名前の初めから `url` のときだけ。中の `{` は、そのときだけ構文ではない。
+#[test]
+fn only_a_whole_word_is_an_address() {
+    for language in ["CSS", "SCSS", "Less"] {
+        for address in ["url(a{b)", "URL(a{b)", "url(  a{b )"] {
+            assert_eq!(
+                shown(language, &format!("a {{ b: {address} }} c {{}}")),
+                ["rule a", "rule c"],
+                "{address}"
+            );
+        }
+        // `curl(a(b))` の `(` は、どれも数える。1 つ余ると、次の規則が引数の中になる
+        for call in ["curl(a(b))", "my_url(a(b))", "my-url(a(b))", "é-url(a(b))", "url2(a(b))"] {
+            let source = format!("{call}\n.c {{ d: e }}");
+            assert_eq!(shown(language, &source).len(), 1, "{language} {call}");
+        }
+        assert_eq!(shown(language, r".a\( { b: c } .d { e: f }"), [r"rule .a\(", "rule .d"], "{language}");
+    }
+    assert_eq!(shown("Sass", "$a: curl(b(\n  c))\n.d\n  e: f"), ["rule .d"]);
+}
+
 /// 場合ごとに分けて書いた関数は 1 つに見せる。引数の数が違っても、続いていれば同じもの。
 #[test]
 fn clauses_of_one_function_are_one_heading() {
+    // 中に別の関数があっても、外側の隣を見失わない
+    let nested = "defmodule A do\n defmacro m(1) do\n  quote do\n   def x(1), do: 1\n   def x(2), do: 2\n  end\n end\n \
+                  defmacro m(2), do: 2\nend";
+    assert_eq!(shown("Elixir", nested), ["mod A", "  macro m", "    fn x"]);
     let source =
         "defmodule A do\n  def f(0), do: 1\n  def f(n), do: n\n  def g, do: 2\n  def f(a, b), do: a\nend\n";
     assert_eq!(shown("Elixir", source), ["mod A", "  fn f", "  fn g", "  fn f"]);
@@ -184,7 +237,82 @@ fn a_cancelled_outline_gives_nothing() {
     assert_eq!(syntax::outline_of_lines("Markdown", &source.as_str().into(), &|| true), None);
 }
 
+/// 閉じ忘れや入れ子がどれだけ続いても、長さに見合った時間で終わる。2 乗なら何秒も掛かる。
+#[test]
+fn broken_text_takes_time_in_proportion() {
+    let (many, deep) = (20_000, 4_000);
+    for (language, open, close, count) in [
+        ("CSS", "(", ";)", many),
+        ("SCSS", "(", ";)", many),
+        ("Less", "(", ";)", many),
+        ("CSS", "@media{", "", many),
+        ("SCSS", "@if{", "}", many),
+        ("SCSS", "a{", "}", many),
+        ("Sass", "(", ")", many),
+        ("Swift", "var ", "", many),
+        ("Swift", "(", "}", many),
+        ("Swift", "{(", "}", many),
+        ("Swift", "class A ", "", many),
+        ("HTML", "<h1>", "</h1>", deep),
+        ("HTML", "<h1>", "", deep),
+    ] {
+        let source = open.repeat(count) + &close.repeat(count);
+        let mut d = Document::new(language).expect("language");
+        assert!(d.update(source.as_str().into(), None, &|| false));
+        let (found, took) = stopwatch::time(|| d.outline(&|| false));
+        assert!(found.is_some() && took < Duration::from_secs(1), "{language} {open:?} {close:?}: {took:?}");
+    }
+    // かっこの中の宣言は、引数の名前かもしれないので、先まで読む
+    let source = format!("({}", "class ".repeat(many));
+    let mut d = Document::new("Swift").expect("language");
+    assert!(d.update(source.as_str().into(), None, &|| false));
+    stopwatch::within(Duration::from_secs(1), || d.outline(&|| false));
+}
+
+/// 深い字下げの中で、かっこの続きの行がどれだけあっても、外側の規則の数を掛けた時間にはならない。
+#[test]
+fn deep_sass_takes_time_in_proportion() {
+    let deep: String = (0..2_000).map(|n| format!("{}.a\n", " ".repeat(n))).collect();
+    let source = deep + &" ".repeat(2_000) + "$a: (\n" + &"1,\n".repeat(100_000) + ")\n";
+    let mut d = Document::new("Sass").expect("language");
+    assert!(d.update(source.as_str().into(), None, &|| false));
+    let found = stopwatch::within(Duration::from_secs(2), || d.outline(&|| false)).expect("outline");
+    assert!(found.len() == 2_000 && found.iter().all(|s| s.range.end == source.trim_end().len()));
+}
+
+/// 改行も `;` も無い長い 1 行でも、途中でやめられる。
+#[test]
+fn one_long_line_can_be_cancelled() {
+    for (language, piece) in
+        [("CSS", "a "), ("CSS", "(;)"), ("SCSS", "(;)"), ("Less", "a "), ("Sass", "a "), ("Swift", "a ")]
+    {
+        let mut d = Document::new(language).expect("language");
+        assert!(d.update(piece.repeat(50_000).as_str().into(), None, &|| false));
+        let asked = std::cell::Cell::new(0);
+        let stop = || asked.replace(asked.get() + 1) > 0;
+        assert_eq!(d.outline(&stop), None, "{language} {piece:?}");
+        assert!(asked.get() < 10, "{language} {piece:?}: {}", asked.get());
+    }
+}
+
 proptest! {
+    /// 何が書いてあっても、落ちずに、本文の中の範囲を返す。
+    #[test]
+    fn any_text_can_be_outlined(pieces in prop::collection::vec(prop_oneof![
+        prop::sample::select(vec![
+            "{", "}", "(", ")", "[", "]", ";", "=", "\"", "'", "`", "\\", "\n", "\n  ", "/*", "*/", "//", "#{", "@{", "url(", "curl(", ".a", "@if ",
+            "class A", "func f", "var x", "def a", "<h1>", "</h1>", "a: ", ",", "\u{3000}", "\u{a0}", "あ", "😀",
+        ]).prop_map(str::to_owned),
+        "\\PC{0,3}",
+    ], 0..30)) {
+        let source = pieces.concat();
+        for name in ["CSS", "SCSS", "Less", "Sass", "Swift", "HTML", "Markdown", "Elixir", "TypeScript"] {
+            for s in outline(name, &source) {
+                prop_assert!(source.get(s.range.clone()).is_some(), "{} {:?}", name, s);
+            }
+        }
+    }
+
     #[test]
     fn headings_are_in_order_and_inside_each_other(lines in prop::collection::vec("(#{0,7} ?[a#]{0,3}|=+|-+|```|~~~|a: b|)", 0..40)) {
         let source = lines.join("\n");

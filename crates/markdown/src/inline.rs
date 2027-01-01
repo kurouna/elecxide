@@ -1,5 +1,7 @@
 //! 1 つの段落か見出しか欄の中の、飾りとリンクのある文字。
 
+use std::collections::HashMap;
+
 use document::{Content, Rich};
 use html::{Open, Phrase, Tag, Token, Tokens, face_of, mark_of};
 use style::Face;
@@ -10,14 +12,15 @@ use crate::address;
 pub struct Inline {
     phrase: Phrase,
     open: Vec<Open>,
-    /// HTML で始めた飾りと、その要素。Markdown の飾りと、入れ子がずれていることがある。
-    tags: Vec<(String, Open)>,
+    /// HTML で始めた飾りと、それが何番目か。要素の名前で引く。Markdown の飾りと、入れ子がずれていることがある。
+    tags: HashMap<String, Vec<(usize, Open)>>,
+    begun: usize,
     ids: Vec<String>,
 }
 
 impl Inline {
     pub fn new(line: usize) -> Self {
-        Self { phrase: Phrase::new(line), open: Vec::new(), tags: Vec::new(), ids: Vec::new() }
+        Self { phrase: Phrase::new(line), open: Vec::new(), tags: HashMap::new(), begun: 0, ids: Vec::new() }
     }
 
     /// 元の本文の行。
@@ -81,8 +84,8 @@ impl Inline {
                 Token::Unfinished(text) => self.text(text),
                 Token::Start(tag) => self.start_tag(&tag),
                 Token::End(name) => {
-                    if let Some(at) = self.tags.iter().rposition(|(open, _)| *open == name) {
-                        self.phrase.end(self.tags.remove(at).1);
+                    if let Some((_, open)) = self.tags.get_mut(&*name).and_then(Vec::pop) {
+                        self.phrase.end(open);
                     }
                 }
                 Token::Raw(_) => {}
@@ -109,7 +112,10 @@ impl Inline {
                 face_of(name).map(|face| self.phrase.begin(face))
             }
         };
-        self.tags.extend(open.map(|open| (tag.name.clone().into_owned(), open)));
+        if let Some(open) = open {
+            self.begun += 1;
+            self.tags.entry(tag.name.clone().into_owned()).or_default().push((self.begun, open));
+        }
     }
 
     /// 文書の中のリンクが指す名前。
@@ -122,7 +128,9 @@ impl Inline {
         while !self.open.is_empty() {
             self.end();
         }
-        self.tags.drain(..).for_each(|(_, open)| self.phrase.end(open));
+        let mut left: Vec<_> = self.tags.drain().flat_map(|(_, open)| open).collect();
+        left.sort_unstable_by_key(|(nth, _)| *nth);
+        left.into_iter().for_each(|(_, open)| self.phrase.end(open));
         self.phrase
     }
 

@@ -109,7 +109,41 @@ fn damaged_utf32_is_reported() {
             let unit = if name.starts_with("utf-32le") { bad.to_le_bytes() } else { bad.to_be_bytes() };
             let broken = decode([&whole[..], &unit].concat());
             assert_eq!((broken.content.as_str(), broken.lossy), ("ab日本\u{FFFD}", true), "{name} {bad:x}");
+            // 半分より多くが傷んでいても、UTF-16 の文として読めたことにしない
+            for (text, count) in [("a", 1), ("a", 9), ("", 1), ("日本", 40)] {
+                let broken = decode([utf32(text, name), unit.repeat(count)].concat());
+                let content = text.to_owned() + &"\u{FFFD}".repeat(count);
+                assert_eq!(
+                    broken,
+                    Decoded { content, encoding: name.into(), lossy: true },
+                    "{bad:x} {count}"
+                );
+            }
         }
+        // 1 バイトか 2 バイトずれたもの
+        for shift in [1, 2] {
+            let bytes = utf32(&"ab日本\n".repeat(20), name);
+            let shifted = [&bytes[..4], &vec![0; shift], &bytes[4..]].concat();
+            assert!(decode(shifted).lossy, "{name} {shift}");
+        }
+    }
+}
+
+/// 中身の無いものと、傷んだ印の文字 (U+FFFD) を初めから書いてあるもの。傷んではいない。
+#[test]
+fn a_bare_mark_and_a_written_replacement_are_not_damage() {
+    let all =
+        constants::files::ENCODINGS.iter().filter(|n| n.starts_with("utf-") && n.ends_with("signature"));
+    for name in all {
+        for text in ["", "\u{FFFD}", "a\u{FFFD}\u{FFFD}"] {
+            assert_eq!(decode(encoded(text, name)), exact(text, name), "{text:?}");
+        }
+    }
+    // BOM が無くても、書き戻せば同じものになる
+    for name in ["utf-32le", "utf-32be"] {
+        let bytes = utf32("ab\0日本", name);
+        let read = decode(bytes.clone());
+        assert!(!read.lossy && encoded(&read.content, &read.encoding) == bytes, "{name}: {read:?}");
     }
 }
 

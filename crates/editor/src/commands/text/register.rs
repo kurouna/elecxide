@@ -95,8 +95,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
 
 fn store(c: &mut Context<'_>, value: Register) -> CommandResult {
     let name = c.arg(0).chars().next().ok_or("Type a register")?;
-    let limit = if value.is_kept() { "" } else { " (too large to keep after quitting)" };
-    c.editor.store_register(name, value);
+    let limit = c.editor.store_register(name, value).map(|why| format!(" ({why})")).unwrap_or_default();
     c.echo(format!("Saved to register {name}{limit}"));
     Ok(())
 }

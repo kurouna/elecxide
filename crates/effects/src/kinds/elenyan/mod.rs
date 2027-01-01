@@ -153,7 +153,7 @@ impl Elenyan {
             // 止まってから、わずかに滑って見えないように
             self.at = self.target;
         }
-        if left.x.abs() > 1.2 {
+        if left.x.abs() > 1.2 * u {
             self.faces_left = left.x < 0.;
         } else if self.at.x > scene.pane.x + scene.pane.width - EDGE * u {
             self.faces_left = true;

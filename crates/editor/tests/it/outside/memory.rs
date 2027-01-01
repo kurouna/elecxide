@@ -46,6 +46,30 @@ fn a_recent_file_is_picked() {
     assert_eq!(h.text(), "2");
 }
 
+/// 手で書き換えたもの。絶対パスでなければ、起動した所によって違うファイルになる。
+#[test]
+fn paths_that_are_not_whole_are_not_taken() {
+    let here = full("one.txt");
+    let broken =
+        ["", "one.txt", "./one.txt", "../one.txt", if cfg!(windows) { "C:one.txt" } else { "~/one.txt" }];
+    let rootless = if cfg!(windows) { &["/one.txt", "\\one.txt"][..] } else { &[] };
+    for path in broken.iter().chain(rootless) {
+        let mut h = Harness::new("|");
+        h.write("one.txt", "1\n2");
+        let places =
+            json!([{ "path": path, "line": 1, "column": 0 }, { "path": here, "line": 1, "column": 0 }]);
+        let paths = json!([path, here]);
+        h.editor.restore(&state(json!({ "recentFiles": paths, "bookmarks": paths, "savedPlaces": places })));
+        h.open("two.txt", "|");
+        assert_eq!(kept(&h, "recentFiles"), json!([full("two.txt"), here]), "{path}");
+        h.command("bookmark-set");
+        assert_eq!(kept(&h, "bookmarks").as_array().map(Vec::len), Some(2), "{path}");
+        h.type_text("a").keys("C-x C-s C-x k Enter");
+        let places = kept(&h, "savedPlaces");
+        assert!(places.as_array().expect("places").iter().all(|p| p["path"] != json!(path)), "{path}");
+    }
+}
+
 #[test]
 fn a_reopened_file_starts_where_it_was_left() {
     let mut h = Harness::new("|");

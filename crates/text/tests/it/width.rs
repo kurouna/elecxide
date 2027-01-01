@@ -81,3 +81,19 @@ fn a_far_column_is_reached_in_time() {
         });
     }
 }
+
+/// 一度に読む量 (4096 バイト) の境を、字やタブがまたいでも、行をまとめて読んだときと同じ所に着く。
+#[test]
+fn a_letter_across_the_end_of_a_read_is_not_lost() {
+    for letter in ["a", "あ", "😀", "\t", "e\u{301}", "👨‍👩‍👧", "🇯🇵"] {
+        for before in 4096 - letter.len() - 1..=4097 {
+            let line = "x".repeat(before) + letter + letter + "yz";
+            let text = text::Text::from(line.as_str());
+            for column in before - 1..before + 12 {
+                let (at, reached) = text.at_column(0, column, TAB);
+                assert_eq!(at, byte_at_column(&line, column, TAB), "{letter:?} {before} {column}");
+                assert_eq!(reached, column_at_byte(&line, at, TAB), "{letter:?} {before} {column}");
+            }
+        }
+    }
+}

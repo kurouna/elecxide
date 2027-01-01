@@ -307,7 +307,7 @@ impl Page {
         Self { is_results: true, ..Self::default() }
     }
 
-    /// 1 行足す。`spans` は行の中の位置。
+    /// 1 行足す。`spans` は行の中の位置。ファイルの名前に改行があっても、後ろの行を崩さないよう、空白で見せる。
     pub fn line(
         &mut self,
         line: &str,
@@ -320,7 +320,7 @@ impl Page {
         let start = self.text.len();
         self.spans.extend(spans.into_iter().map(|(r, face)| (start + r.start..start + r.end, face)));
         self.items.extend(target.map(|target| (self.lines, Item { target, more: None })));
-        self.text.push_str(line);
+        self.text += &line.replace(['\n', '\r'], " ");
         self.lines += 1;
     }
 

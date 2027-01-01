@@ -94,8 +94,9 @@ fn the_row_under_the_pointer_lights_up_until_it_leaves() {
     let mut app = with_tree("pointer");
     app.until("一覧の地", |app| ground_of_the_row(app) == GROUND);
     app.until("光る", |app| {
-        app.actor.point(ON_A_ROW.0, ON_A_ROW.1).expect("point");
-        ground_of_the_row(app) != GROUND
+        // 何度か写す間、動かし続ける
+        let is_lit = || (0..5).any(|_| ground_of_the_row(app) != GROUND);
+        app.actor.while_pointing(ON_A_ROW.0, ON_A_ROW.1, is_lit)
     });
     app.until("戻る", |app| ground_of_the_row(app) == GROUND);
 }

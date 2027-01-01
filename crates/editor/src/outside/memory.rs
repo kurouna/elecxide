@@ -39,7 +39,7 @@ impl Place {
 
     pub fn read(value: &Value) -> Option<Self> {
         let number = |key| usize::try_from(value.get(key)?.as_u64()?).ok();
-        let path = value.get("path")?.as_str()?.to_owned();
+        let path = value.get("path")?.as_str().filter(|path| is_whole(path))?.to_owned();
         Some(Self { path, at: LineCol { line: number("line")?, col: number("column")? } })
     }
 
@@ -53,11 +53,17 @@ impl Place {
     }
 }
 
+/// 覚えるのは、いつも絶対パス。ほかのものは、起動した所によって違うファイルになる。
+fn is_whole(path: &str) -> bool {
+    Path::new(path).is_absolute()
+}
+
 impl Editor {
     /// 前に覚えたことを受け取る。読めない所は、無かったものとする。
     pub fn restore(&mut self, state: &Map<String, Value>) {
         let list = |key| state.get(key).and_then(Value::as_array).into_iter().flatten();
-        let paths = |key| list(key).filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        let paths =
+            |key| list(key).filter_map(Value::as_str).filter(|p| is_whole(p)).map(str::to_owned).collect();
         self.memory = Memory {
             recent: paths(RECENT),
             bookmarks: paths(BOOKMARKS),

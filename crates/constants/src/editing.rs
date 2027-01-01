@@ -21,6 +21,8 @@ pub const UNDO_SUMMARY_BYTES: usize = 1024;
 pub const UNDO_MAX_BYTES: usize = 64 * 1024 * 1024;
 /// 次の起動まで残すレジスタの、1 つの文字の量の上限。`state.json` は、何か覚えるたびに全体を書き直す。
 pub const KEPT_REGISTER_BYTES: usize = 1024 * 1024;
+/// 合わせた量の上限。
+pub const KEPT_REGISTERS_BYTES: usize = 4 * 1024 * 1024;
 pub const MARK_RING_MAX: usize = 16;
 /// 前置引数で繰り返す回数の上限。打ち間違いで固まらないため。
 pub const MAX_REPEAT: i64 = 10_000;

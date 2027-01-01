@@ -7,6 +7,7 @@ use ::tree_sitter::Node;
 use style::Face;
 use text::Text;
 
+use super::Pace;
 use crate::outline::{Symbol, nested, shown_name};
 
 /// 型の宣言の予約語と、見出しの種類。
@@ -29,19 +30,18 @@ const NAMELESS: &[&str] = &["init", "deinit", "subscript"];
 const CONDITIONS: &[&str] = &["if", "guard", "while", "for", "await", "case", ","];
 
 pub fn outline(root: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
-    let mut reader = Reader { text, symbols: Vec::new(), open: Vec::new(), begun: None };
+    let pace = Pace::new(cancelled);
+    let mut reader =
+        Reader { text, pace, symbols: Vec::new(), open: Vec::new(), braces: Vec::new(), begun: None };
     let mut lines = root.walk();
     for line in root.children(&mut lines) {
-        if cancelled() {
-            return None;
-        }
         // 改行の無い終わりの行は、根のすぐ下に並ぶ
         if line.kind() != "line" {
-            reader.line(&std::iter::successors(Some(line), Node::next_sibling).collect::<Vec<_>>());
+            reader.line(&std::iter::successors(Some(line), Node::next_sibling).collect::<Vec<_>>())?;
             break;
         }
         let mut tokens = line.walk();
-        reader.line(&line.children(&mut tokens).collect::<Vec<_>>());
+        reader.line(&line.children(&mut tokens).collect::<Vec<_>>())?;
     }
     // 書きかけで閉じていない中身は、本文の終わりまで
     for symbol in reader.open.iter().filter_map(|(_, symbol)| *symbol) {
@@ -52,17 +52,25 @@ pub fn outline(root: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Opt
 
 struct Reader<'a> {
     text: &'a Text,
+    pace: Pace<'a>,
     symbols: Vec<Symbol>,
     /// 開いているかっこと、それが中身になる宣言 (`symbols` の番号)。
     open: Vec<(char, Option<usize>)>,
+    /// そのうち `{` の番号。
+    braces: Vec<usize>,
     /// 中身の `{` を待っている宣言と、始まったときに開いていたかっこの数。
     begun: Option<(usize, usize)>,
 }
 
 impl<'a> Reader<'a> {
-    fn line(&mut self, tokens: &[Node<'_>]) {
+    /// 取り消されたら `None`。
+    fn line(&mut self, tokens: &[Node<'_>]) -> Option<()> {
+        let bodies = self.bodies(tokens);
         for (i, token) in tokens.iter().enumerate() {
-            if let Some((kind, face, name)) = self.declared(tokens, i) {
+            if self.pace.is_cancelled() {
+                return None;
+            }
+            if let Some((kind, face, name)) = self.declared(tokens, i, bodies[i + 1]) {
                 let has_body = ![ALIAS, ASSOCIATED].contains(&&*self.word(token));
                 self.begun = has_body.then_some((self.symbols.len(), self.open.len()));
                 let range = token.start_byte()..name.end;
@@ -71,10 +79,16 @@ impl<'a> Reader<'a> {
             }
             self.count(token);
         }
+        Some(())
     }
 
-    /// `tokens[i]` から始まる宣言の、種類と色と名前。
-    fn declared(&self, tokens: &[Node<'_>], i: usize) -> Option<(&'static str, Face, Range<usize>)> {
+    /// `tokens[i]` から始まる宣言の、種類と色と名前。`has_body` は、その後に中身があるか。
+    fn declared(
+        &self,
+        tokens: &[Node<'_>],
+        i: usize,
+        has_body: bool,
+    ) -> Option<(&'static str, Face, Range<usize>)> {
         let token = &tokens[i];
         let before = i.checked_sub(1).map(|i| self.word(&tokens[i])).unwrap_or_default();
         if before == "import" {
@@ -101,8 +115,7 @@ impl<'a> Reader<'a> {
             return Some(("fn", Face::Function, after?.byte_range()));
         }
         // 引数の名前には、予約語も使える。閉じ忘れたかっこの後の宣言は、中身があるので見分けられる
-        let is_label =
-            self.open.last().is_some_and(|(open, _)| *open != '{') && !self.has_body(&tokens[i + 1..]);
+        let is_label = self.open.last().is_some_and(|(open, _)| *open != '{') && !has_body;
         if is_label {
             return None;
         }
@@ -111,7 +124,7 @@ impl<'a> Reader<'a> {
             let begins = |next: &Node<'_>| matches!(&*self.word(next), "(" | "{" | "<" | "?" | "!");
             return next.is_some_and(begins).then(|| ("fn", Face::Function, token.byte_range()));
         }
-        if word == "var" && !CONDITIONS.contains(&&*before) && self.has_body(&tokens[i + 1..]) {
+        if word == "var" && !CONDITIONS.contains(&&*before) && has_body {
             // 予約語も名前になるので、型の前の `:` で確かめる
             tokens.get(i + 2).filter(|colon| colon.kind() == ":")?;
             let name = next.filter(|name| matches!(name.kind(), "type" | "identifier" | "keyword"))?;
@@ -131,20 +144,31 @@ impl<'a> Reader<'a> {
         Some((kind, Face::Type, first.start_byte()..end))
     }
 
-    /// 宣言の始まりの後に、中身の `{` があるか。`=` が先にあれば、値を入れた変数。
-    fn has_body(&self, tokens: &[Node<'_>]) -> bool {
-        let mut depth = 0;
-        for token in tokens {
+    /// 語ごとに、そこから後に宣言の中身の `{` があるか。`=` が先にあれば、値を入れた変数。終わりの分だけ、語より 1 つ多い。
+    ///
+    /// 宣言のたびに先まで読むと、長い行では 2 乗の時間が掛かる。
+    fn bodies(&self, tokens: &[Node<'_>]) -> Vec<bool> {
+        // 閉じるかっこの番号。`}` や `;` をまたいだものは、閉じていないものとする
+        let (mut closed, mut open) = (vec![None; tokens.len()], Vec::new());
+        for (i, token) in tokens.iter().enumerate() {
             match token.kind() {
-                "(" | "[" => depth += 1,
-                ")" | "]" if depth > 0 => depth -= 1,
-                ")" | "]" | "}" | ";" => return false,
-                "{" if depth == 0 => return true,
-                "operator" if depth == 0 && self.word(token) == "=" => return false,
+                "(" | "[" => open.push(i),
+                ")" | "]" => open.pop().into_iter().for_each(|from: usize| closed[from] = Some(i)),
+                "}" | ";" => open.clear(),
                 _ => {}
             }
         }
-        false
+        let mut bodies = vec![false; tokens.len() + 1];
+        for (i, token) in tokens.iter().enumerate().rev() {
+            bodies[i] = match token.kind() {
+                "{" => true,
+                ")" | "]" | "}" | ";" => false,
+                "(" | "[" => closed[i].is_some_and(|end| bodies[end + 1]),
+                "operator" if self.word(token) == "=" => false,
+                _ => bodies[i + 1],
+            };
+        }
+        bodies
     }
 
     fn count(&mut self, token: &Node<'_>) {
@@ -154,6 +178,7 @@ impl<'a> Reader<'a> {
             "[" => '[',
             "{" => {
                 let depth = self.open.len();
+                self.braces.push(depth);
                 let body = self.begun.take_if(|(_, began)| *began == depth);
                 self.open.push(('{', body.map(|(symbol, _)| symbol)));
                 return;
@@ -169,7 +194,8 @@ impl<'a> Reader<'a> {
     /// 書きかけで合わないかっこは、`}` が来たら、その中にあったことにして捨てる。
     fn close(&mut self, open: char, end: usize) {
         let at = match open {
-            '{' => self.open.iter().rposition(|(c, _)| *c == '{'),
+            // `{` より内側は捨てるので、残る番号はいつも正しい
+            '{' => self.braces.pop(),
             _ => self.open.len().checked_sub(1).filter(|i| self.open[*i].0 == open),
         };
         let Some(at) = at else { return };

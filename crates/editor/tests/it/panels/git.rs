@@ -308,6 +308,22 @@ fn unsaved_files_are_offered_to_be_saved_before_a_commit() {
     }
 }
 
+/// 尋ねている間に別の保管庫が出ても、保存するかを尋ねるのは、頼んだ保管庫のファイル。
+#[test]
+fn the_files_to_save_are_of_the_repository_that_was_asked_about() {
+    let (mut h, _) = harness(false);
+    h.open("other/b.rs", "|");
+    h.type_text("6");
+    h.command("find-file").type_text(&root().join("src/one.rs").to_string_lossy()).keys("Enter");
+    h.type_text("5").keys("C-c g c");
+    assert!(bottom(&h).starts_with("Trust "), "{}", bottom(&h));
+    h.inner_tree = Some(root().join("other"));
+    h.open("other/c.rs", "|");
+    touch(&mut h);
+    h.keys("y");
+    assert!(bottom(&h).starts_with("Save one.rs, b.rs first"), "{}", bottom(&h));
+}
+
 #[test]
 fn a_failed_commit_keeps_the_message() {
     let (mut h, repository) = harness(true);

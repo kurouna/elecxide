@@ -10,7 +10,7 @@ pub mod swift;
 use std::ops::{ControlFlow, Range};
 
 use ::tree_sitter::{Node, Query, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
-use constants::syntax::MATCH_LIMIT;
+use constants::syntax::{MATCH_LIMIT, STEPS_BETWEEN_CHECKS};
 use style::Face;
 use text::Text;
 
@@ -39,6 +39,24 @@ const BETWEEN: &str = " for ";
 /// ほかの語を置くなら、それ (`#set!` で付ける)。
 const JOIN: &str = "join";
 
+/// 読み進めながら、ときどき取り消しを確かめる。1 行がとても長くても、途中でやめられる。
+struct Pace<'a> {
+    cancelled: &'a dyn Fn() -> bool,
+    steps: usize,
+}
+
+impl<'a> Pace<'a> {
+    fn new(cancelled: &'a dyn Fn() -> bool) -> Self {
+        Self { cancelled, steps: 0 }
+    }
+
+    /// 少し進むたびに呼ぶ。
+    fn is_cancelled(&mut self) -> bool {
+        self.steps += 1;
+        self.steps.is_multiple_of(STEPS_BETWEEN_CHECKS) && (self.cancelled)()
+    }
+}
+
 pub fn outline(
     query: &Query,
     root: Node<'_>,
@@ -53,7 +71,10 @@ pub fn outline(
     cursor.set_match_limit(MATCH_LIMIT);
     let mut matches = cursor.matches_with_options(query, root, Source(text), options);
     let (mut symbols, mut headed) = (Vec::<Symbol>::new(), Vec::new());
-    let mut clause: Option<(usize, Node<'_>)> = None;
+    // 中に別の関数があってもよいよう、外側のものも覚えておく
+    let mut clauses: Vec<(usize, Node<'_>)> = Vec::new();
+    // これまでの見出しの要素の、いちばん後ろの終わり
+    let mut heading_end = 0;
     while let Some(m) = matches.next() {
         let setting = |key| query.property_settings(m.pattern_index).iter().find(|p| &*p.key == key);
         let value = |key| setting(key).and_then(|p| p.value.as_deref());
@@ -68,7 +89,7 @@ pub fn outline(
         }
         let Some((kind, node)) = item else { continue };
         if kind == HEADING {
-            headed.extend(heading(node, text));
+            headed.extend(heading(node, text, &mut heading_end));
             continue;
         }
         if value(WITHIN).is_some_and(|kind| !is_within(node, kind)) {
@@ -84,16 +105,19 @@ pub fn outline(
         let body = value(BODY).and_then(|kind| body_after(node, kind));
         let range = node.start_byte()..body.unwrap_or(node).end_byte();
         if setting(CLAUSE).is_some() {
-            let same = clause.filter(|(i, last)| {
+            // 終わったもののうち、いちばん外側が、隣かもしれないもの
+            let is_over = |(_, last): &mut (usize, Node<'_>)| last.end_byte() <= range.start;
+            let last = std::iter::from_fn(|| clauses.pop_if(is_over)).last();
+            let same = last.filter(|(i, last)| {
                 let last_is = &symbols[*i];
                 last_is.name == name && last_is.kind == *kind && follows(*last, node)
             });
             if let Some((i, _)) = same {
                 symbols[i].range.end = range.end;
-                clause = Some((i, node));
+                clauses.push((i, node));
                 continue;
             }
-            clause = Some((symbols.len(), node));
+            clauses.push((symbols.len(), node));
         }
         symbols.push(Symbol { name, kind, face: *face, range, depth: 0 });
     }
@@ -142,7 +166,9 @@ fn inside(node: Node<'_>) -> Option<Range<usize>> {
 }
 
 /// `<h1>` から `<h6>` と `<title>` の、段・始まり・名前。閉じていないものや、ほかの見出しの中のものは数えない。
-fn heading(element: Node<'_>, text: &Text) -> Option<(usize, usize, String)> {
+///
+/// 要素は前から順に渡す。`last` は、そのうち見出しだったものの、いちばん後ろの終わり。
+fn heading(element: Node<'_>, text: &Text, last: &mut usize) -> Option<(usize, usize, String)> {
     let level = |element: Node<'_>| {
         let tag = element.child(0)?.named_child(0)?;
         let tag = text.slice(tag.byte_range()).to_ascii_lowercase();
@@ -151,7 +177,8 @@ fn heading(element: Node<'_>, text: &Text) -> Option<(usize, usize, String)> {
     };
     let own = level(element)?;
     let end = element.child(element.child_count().checked_sub(1)?)?;
-    let is_inside = std::iter::successors(element.parent(), Node::parent).any(|e| level(e).is_some());
+    let is_inside = element.start_byte() < *last;
+    *last = element.end_byte().max(*last);
     if end.kind() != "end_tag" || is_inside {
         return None;
     }

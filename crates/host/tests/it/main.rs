@@ -16,6 +16,7 @@ mod repository;
 mod session;
 mod tasks;
 mod translation;
+mod waiting;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

@@ -116,9 +116,7 @@ fn show(f: &mut Film, act: &Act) -> io::Result<()> {
     let [end, others @ ..] = PLACES;
     // 支度の間は、前の演出を見せない
     f.quietly("C-c 0")?;
-    while f.title().starts_with('●') {
-        f.quietly("C-/")?;
-    }
+    f.undo_all(0)?;
     f.quietly("C-e")?;
     f.say(act.english, act.japanese)?;
     f.keys(act.keys)?;

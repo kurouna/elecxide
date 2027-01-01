@@ -8,6 +8,7 @@ use ::tree_sitter::Node;
 use style::Face;
 use text::Text;
 
+use super::Pace;
 use crate::outline::{Symbol, nested, shown_name};
 
 /// 名前を持たない、SCSS の制御の文。中の規則は、外側の規則の中とみなす。
@@ -18,6 +19,7 @@ const UNFINISHED: &str = "@if @each @for @while @include @mixin @function @media
 /// Sass の、中身を持たない文。深く字下げした次の行は、文の続き。
 const BODILESS: &[&str] = &["@return", "@use", "@forward", "@import", "@extend", "@debug", "@warn", "@error"];
 const KEYFRAMES: &str = "keyframes";
+const ADDRESS: &str = "url(";
 /// 閉じるかっこを探すバイト数。
 const NEAR_BYTES: usize = 1000;
 
@@ -32,16 +34,19 @@ pub fn scss(_: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Ve
 
 fn outline(source: &str, is_scss: bool, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
     let mut symbols: Vec<Symbol> = Vec::new();
-    // 開いている `{` と、それが中身になる規則
-    let mut open: Vec<Option<usize>> = Vec::new();
-    // 注釈を除いた、`{` の前の文字と、その始まり
-    let (mut before, mut start) = (String::new(), None);
-    let mut at = 0;
+    // 開いている `{` ごとの、それが中身になる規則と、いちばん内側の規則
+    let mut open: Vec<(Option<usize>, Option<usize>)> = Vec::new();
+    // 注釈を除いた、`{` の前の文字と、その中の閉じていない `(` の数と、始まり
+    let (mut before, mut depth, mut start) = (String::new(), 0, None);
+    let (mut at, mut pace) = (0, Pace::new(cancelled));
     while let Some(c) = source[at..].chars().next() {
+        if pace.is_cancelled() {
+            return None;
+        }
         let rest = &source[at..];
         let len = if rest.starts_with("/*") {
             before.push(' ');
-            at += rest.find("*/").map_or(rest.len(), |end| end + 2);
+            at += comment(rest).unwrap_or(rest.len());
             continue;
         } else if is_scss && rest.starts_with("//") {
             at += rest.find('\n').unwrap_or(rest.len());
@@ -50,34 +55,33 @@ fn outline(source: &str, is_scss: bool, cancelled: &dyn Fn() -> bool) -> Option<
             piece(rest, c, is_scss)
         };
         // Less は、引数を `;` でも区切る
-        let is_inside = c == ';' && open_brackets(&before) > 0 && closes(&rest[1..]);
+        let is_inside = c == ';' && depth > 0 && closes(&rest[1..]);
         if !matches!(c, '{' | '}' | ';') || is_inside {
             if !c.is_whitespace() {
                 start.get_or_insert(at);
             }
             before += &rest[..len];
+            depth += bracket(&rest[..len]);
             at += len;
             continue;
-        }
-        if cancelled() {
-            return None;
         }
         // 見せる名前は途中で切れるので、見分けるのには使わない
         let full = std::mem::take(&mut before).split_whitespace().collect::<Vec<_>>().join(" ");
         let (name, from) = (shown_name(&full), start.take());
-        at += len;
+        (at, depth) = (at + len, 0);
         match c {
             '{' => {
-                let outer = open.iter().rev().find_map(|i| *i);
+                let outer = open.last().and_then(|(_, inner)| *inner);
                 let is_rule = is_rule(&full, outer.map(|i| symbols[i].name.as_str()));
-                open.push(from.filter(|_| is_rule).map(|from| {
+                let own = from.filter(|_| is_rule).map(|from| {
                     let range = from..source.len();
                     symbols.push(Symbol { name, kind: "rule", face: Face::Tag, range, depth: 0 });
                     symbols.len() - 1
-                }));
+                });
+                open.push((own, own.or(outer)));
             }
             '}' => {
-                if let Some(Some(i)) = open.pop() {
+                if let Some((Some(i), _)) = open.pop() {
                     symbols[i].range.end = at;
                 }
             }
@@ -94,18 +98,23 @@ pub fn sass(_: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Ve
     // 中にいる行の字下げと、それが規則なら、その番号
     let mut open: Vec<(usize, Option<usize>)> = Vec::new();
     let mut last: Option<Line> = None;
+    // 読み終えた行の終わり。中身は、字下げが戻る手前の行まで
+    let mut ended = 0;
+    let close = |symbols: &mut [Symbol], i: Option<usize>, end| {
+        i.into_iter().for_each(|i| symbols[i].range.end = end);
+    };
     for (i, line) in lines(&source, cancelled)?.into_iter().enumerate() {
         if cancelled() {
             return None;
         }
         let end = line.range.end;
+        let before_it = std::mem::replace(&mut ended, end);
         // 開いたかっこは、字下げによらず、閉じる行まで続く
         let goes_on = |s: &&mut Line| i <= s.closed || (s.is_unfinished() && s.indent <= line.indent);
         if let Some(before) = last.as_mut().filter(goes_on) {
             before.words.push(' ');
             before.words += &line.words;
             before.closed = before.closed.max(line.closed);
-            extend(&mut symbols, &open, end);
             continue;
         }
         if let Some(outer) = last.take().filter(|s| s.indent < line.indent) {
@@ -113,10 +122,12 @@ pub fn sass(_: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Ve
             open.push((outer.indent, rule.is_some().then_some(symbols.len())));
             symbols.extend(rule);
         }
-        while open.pop_if(|(outer, _)| *outer >= line.indent).is_some() {}
-        extend(&mut symbols, &open, end);
+        while let Some((_, rule)) = open.pop_if(|(outer, _)| *outer >= line.indent) {
+            close(&mut symbols, rule, before_it);
+        }
         last = Some(line);
     }
+    open.into_iter().for_each(|(_, rule)| close(&mut symbols, rule, ended));
     Some(nested(symbols))
 }
 
@@ -127,7 +138,7 @@ fn lines(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Line>> {
     let mut open: Vec<usize> = Vec::new();
     // 中にいる注釈の字下げ
     let mut comment = None;
-    let mut at = 0;
+    let (mut at, mut pace) = (0, Pace::new(cancelled));
     for line in source.split_inclusive('\n') {
         let indent = line.len() - line.trim_start().len();
         let start = at + indent;
@@ -136,10 +147,7 @@ fn lines(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Line>> {
         if body.is_empty() || comment.is_some_and(|outer| indent > outer) {
             continue;
         }
-        if cancelled() {
-            return None;
-        }
-        let (words, is_open) = without_comments(body);
+        let (words, is_open) = without_comments(body, &mut pace)?;
         comment = (is_open && words.trim().is_empty()).then_some(indent);
         let words = words.trim();
         if words.is_empty() {
@@ -149,8 +157,12 @@ fn lines(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Line>> {
         lines.push(Line { words: words.to_owned(), indent, range: start..start + body.len(), closed: 0 });
         let mut at = 0;
         while let Some(c) = words[at..].chars().next() {
+            if pace.is_cancelled() {
+                return None;
+            }
             let rest = &words[at..];
-            if matches!(c, '(' | '[') || rest.starts_with("url(") {
+            let len = piece(rest, c, true);
+            if c == '[' || bracket(&rest[..len]) > 0 {
                 open.push(i);
             }
             if matches!(c, ')' | ']')
@@ -158,19 +170,10 @@ fn lines(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Line>> {
             {
                 lines[from].closed = i;
             }
-            at += piece(rest, c, true);
+            at += len;
         }
     }
     Some(lines)
-}
-
-/// 中にいる規則を、`end` まで延ばす。
-fn extend(symbols: &mut [Symbol], open: &[(usize, Option<usize>)], end: usize) {
-    for (_, i) in open {
-        if let Some(i) = i {
-            symbols[*i].range.end = end;
-        }
-    }
 }
 
 /// Sass の行。続きの行をつなぐと、1 つの文になる。
@@ -190,7 +193,7 @@ impl Line {
         self.words.ends_with(',') || (self.words.starts_with('@') && is_cut())
     }
 
-    /// 中身のある文が規則なら、その見出し。終わりは、中身を読みながら延ばす。
+    /// 中身のある文が規則なら、その見出し。終わりは、中身を読み終えてから決める。
     fn rule(&self, symbols: &[Symbol], open: &[(usize, Option<usize>)]) -> Option<Symbol> {
         let full = self.words.split_whitespace().collect::<Vec<_>>().join(" ");
         let outer = open.iter().rev().find_map(|(_, i)| *i).map(|i| symbols[i].name.as_str());
@@ -205,25 +208,33 @@ impl Line {
     }
 }
 
-/// 1 行から注釈を除く。閉じていない注釈で終わるかも返す。
-fn without_comments(line: &str) -> (String, bool) {
+/// 1 行から注釈を除く。閉じていない注釈で終わるかも返す。取り消されたら `None`。
+fn without_comments(line: &str, pace: &mut Pace<'_>) -> Option<(String, bool)> {
     let (mut words, mut at) = (String::new(), 0);
     while let Some(c) = line[at..].chars().next() {
+        if pace.is_cancelled() {
+            return None;
+        }
         let rest = &line[at..];
         if rest.starts_with("//") {
-            return (words, true);
+            return Some((words, true));
         }
         if rest.starts_with("/*") {
-            let Some(end) = rest.find("*/") else { return (words, true) };
+            let Some(len) = comment(rest) else { return Some((words, true)) };
             words.push(' ');
-            at += end + 2;
+            at += len;
             continue;
         }
         let len = piece(rest, c, true);
         words += &rest[..len];
         at += len;
     }
-    (words, false)
+    Some((words, false))
+}
+
+/// `/*` で始まる注釈の長さ。閉じていなければ `None`。
+fn comment(rest: &str) -> Option<usize> {
+    rest[2..].find("*/").map(|end| end + 4)
 }
 
 /// `c` で始まる、ひとまとまりの長さ。中の記号は、構文ではない。
@@ -231,14 +242,30 @@ fn piece(rest: &str, c: char, is_scss: bool) -> usize {
     if is_scss && (rest.starts_with("#{") || rest.starts_with("@{")) {
         return expression(rest);
     }
-    if rest.starts_with("url(") {
-        return address(rest, is_scss);
-    }
     match c {
         '"' | '\'' => string(rest, c),
         '\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+        // 名前は丸ごと読む。`curl(` の途中から `url(` と読まない
+        _ if is_name(c) => match rest.find(|c| !is_name(c)) {
+            Some(len) if len + 1 == ADDRESS.len() && is_address(rest) => address(rest, is_scss),
+            len => len.unwrap_or(rest.len()),
+        },
         _ => c.len_utf8(),
     }
+}
+
+fn is_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii() && !c.is_whitespace()
+}
+
+/// 引用符の無い所番地を書ける、`url(` で始まるか。
+fn is_address(s: &str) -> bool {
+    s.as_bytes().get(..ADDRESS.len()).is_some_and(|head| head.eq_ignore_ascii_case(ADDRESS.as_bytes()))
+}
+
+/// `piece` が `(` を開くなら 1、閉じるなら -1。
+fn bracket(piece: &str) -> i32 {
+    i32::from(piece == "(" || is_address(piece)) - i32::from(piece == ")")
 }
 
 /// 中身のある文が、並べる規則か。`outer` は、外側の規則の名前。
@@ -269,8 +296,9 @@ fn is_value(name: &str) -> bool {
 fn open_brackets(s: &str) -> i32 {
     let (mut at, mut depth) = (0, 0);
     while let Some(c) = s[at..].chars().next() {
-        depth += i32::from(c == '(') - i32::from(c == ')');
-        at += if matches!(c, '"' | '\'') { string(&s[at..], c) } else { c.len_utf8() };
+        let len = piece(&s[at..], c, true);
+        depth += bracket(&s[at..at + len]);
+        at += len;
     }
     depth
 }
@@ -319,11 +347,10 @@ fn string(rest: &str, quote: char) -> usize {
 
 /// `url(` から `)` までの長さ。引用符で囲んでいれば、ふつうの文字列として読めるので、`url(` だけ。
 fn address(rest: &str, is_scss: bool) -> usize {
-    const OPEN: usize = "url(".len();
-    if rest[OPEN..].trim_start().starts_with(['"', '\'']) {
-        return OPEN;
+    let mut at = ADDRESS.len();
+    if rest[at..].trim_start().starts_with(['"', '\'']) {
+        return at;
     }
-    let mut at = OPEN;
     while let Some(c) = rest[at..].chars().next().filter(|c| !matches!(c, ')' | '\n')) {
         let is_expression = is_scss && (rest[at..].starts_with("#{") || rest[at..].starts_with("@{"));
         at += if is_expression { expression(&rest[at..]) } else { c.len_utf8() };

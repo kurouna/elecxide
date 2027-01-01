@@ -2,10 +2,10 @@
 //!
 //! 位置と分け方は、開いているファイルなら本文の編集に付いて動き、閉じたファイルなら行と桁で覚える。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use constants::editing::KEPT_REGISTER_BYTES;
+use constants::editing::{KEPT_REGISTER_BYTES, KEPT_REGISTERS_BYTES};
 use serde_json::{Map, Value, json};
 use text::LineCol;
 
@@ -86,6 +86,8 @@ impl OnDisk {
 #[derive(Debug, Default)]
 pub(crate) struct Registers {
     all: BTreeMap<char, Register>,
+    /// 大きいので、次に起動したときは残らないもの。
+    passing: BTreeSet<char>,
     /// 中身が変わるたびに増える。
     version: u64,
     /// 書き残した位置と分け方。
@@ -101,6 +103,25 @@ impl Registers {
 
     pub fn iter(&self) -> impl Iterator<Item = (char, &Register)> {
         self.all.iter().map(|(name, register)| (*name, register))
+    }
+
+    /// 覚える。次に起動したときに残らないなら、そのわけを返す。
+    fn insert(&mut self, name: char, register: Register) -> Option<&'static str> {
+        let size = register.size();
+        self.all.insert(name, register);
+        self.version += 1;
+        let kept = self.all.iter().filter(|(n, _)| **n != name && !self.passing.contains(n));
+        let limit = match kept.map(|(_, register)| register.size()).sum::<usize>() {
+            _ if size > KEPT_REGISTER_BYTES => Some("too large to keep after quitting"),
+            others if others + size > KEPT_REGISTERS_BYTES => Some("no room to keep it after quitting"),
+            _ => None,
+        };
+        if limit.is_some() {
+            self.passing.insert(name)
+        } else {
+            self.passing.remove(&name)
+        };
+        limit
     }
 
     /// バッファの名前が変わった。
@@ -206,7 +227,7 @@ impl Registers {
     }
 
     fn texts(&self) -> impl Iterator<Item = (String, Value)> {
-        self.iter().filter(|(_, register)| register.is_kept()).filter_map(|(name, register)| {
+        self.iter().filter(|(name, _)| !self.passing.contains(name)).filter_map(|(name, register)| {
             let Register::Text(kill) = register else { return None };
             let mut value = json!({ "text": kill.text });
             if kill.shape == Shape::Rectangle {
@@ -225,9 +246,9 @@ impl Pane {
 }
 
 impl Register {
-    /// 次に起動したときも残る大きさか。
-    pub fn is_kept(&self) -> bool {
-        !matches!(self, Self::Text(kill) if kill.text.len() > KEPT_REGISTER_BYTES)
+    /// 覚えている文字の量。
+    fn size(&self) -> usize {
+        if let Self::Text(kill) = self { kill.text.len() } else { 0 }
     }
 
     fn read(value: &Value, windows: &mut Windows) -> Option<Self> {
@@ -279,24 +300,29 @@ impl Arrangement {
 impl Editor {
     pub(crate) fn restore_registers(&mut self, state: &Map<String, Value>) {
         let saved = state.get(REGISTERS).and_then(Value::as_object).into_iter().flatten();
-        let all = saved.filter_map(|(name, value)| {
+        (self.registers.all, self.registers.passing) = Default::default();
+        for (name, value) in saved {
             let mut name = name.chars();
-            let (Some(name), None) = (name.next(), name.next()) else { return None };
-            Some((name, Register::read(value, &mut self.windows)?))
-        });
-        self.registers.all = all.collect();
+            // 改行などの名前は、打てないうえに、一覧の行を崩す
+            if let (Some(name), None) = (name.next().filter(|c| !c.is_control()), name.next())
+                && let Some(register) = Register::read(value, &mut self.windows)
+            {
+                let _ = self.registers.insert(name, register);
+            }
+        }
         self.registers.version += 1;
         self.registers.written = self.registers.places(&self.buffers);
     }
 
-    pub(crate) fn store_register(&mut self, name: char, register: Register) {
-        self.registers.all.insert(name, register);
-        self.registers.version += 1;
+    /// 覚える。次に起動したときに残らないなら、そのわけを返す。
+    pub(crate) fn store_register(&mut self, name: char, register: Register) -> Option<&'static str> {
+        let limit = self.registers.insert(name, register);
         self.registers.is_stale = true;
         // マクロは何度も繰り返すので、そのたびには書かない
         if !self.keyboard.is_running_macro() {
             self.note_registers();
         }
+        limit
     }
 
     /// 前に書いたものと違っていれば、書き残す。

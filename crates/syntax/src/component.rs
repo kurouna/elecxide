@@ -282,23 +282,14 @@ fn string_end(source: &[u8], at: usize) -> usize {
     i.min(source.len())
 }
 
-/// `at` にある `` ` `` の、閉じる所。何行にもわたる。
-fn template_end(source: &[u8], at: usize) -> usize {
-    let mut i = at + 1;
-    while i < source.len() && source[i] != b'`' {
-        i += if source[i] == b'\\' { 2 } else { 1 };
-    }
-    i.min(source.len())
-}
-
-/// `at` から注釈が始まるなら、その後。
+/// `at` から注釈が始まるなら、その後。`//` の後の改行は、語を分けるので、注釈に入れない。
 fn comment_end(source: &[u8], at: usize) -> Option<usize> {
-    let mark: &[u8] = match source.get(at..at + 2)? {
-        b"//" => b"\n",
-        b"/*" => b"*/",
+    let (mark, kept): (&[u8], usize) = match source.get(at..at + 2)? {
+        b"//" => (b"\n", 0),
+        b"/*" => (b"*/", 2),
         _ => return None,
     };
-    Some(find(source, at + 2, mark).map_or(source.len(), |end| end + mark.len()))
+    Some(find(source, at + 2, mark).map_or(source.len(), |end| end + kept))
 }
 
 /// 式の中には無いもの。文字列の外にあれば、閉じ忘れた式の後ろまで来ている。
@@ -337,56 +328,86 @@ fn regex_end(source: &[u8], at: usize) -> Result<usize, usize> {
     Err(i)
 }
 
-/// `from` の手前で開いた `{` か `{{` の、閉じる所。文字列と注釈と正規表現の中のかっこは数えない。
-fn closing(source: &[u8], from: usize, framework: Framework) -> Option<usize> {
-    let mut open = vec![b'{'];
-    let (mut at, mut no_regex_until) = (from, 0);
-    while let Some(&c) = source.get(at) {
-        let (is_in_template, rest) = (open.last() == Some(&b'`'), &source[at..]);
-        match c {
-            b'\\' => at += 1,
-            b'`' if is_in_template => drop(open.pop()),
-            b'$' if is_in_template && rest.starts_with(b"${") => {
-                open.push(b'{');
-                at += 1;
-            }
-            _ if is_in_template => {}
-            _ if is_markup(rest) => return None,
-            // Vue は、かっこの組を見ずに、初めの `}}` で終える
-            b'{' if framework == Framework::Vue && rest.starts_with(b"{{") => return None,
-            b'}' if framework == Framework::Vue && rest.starts_with(b"}}") => return Some(at),
-            b'`' | b'{' => open.push(c),
-            b'}' if open.len() > 1 => drop(open.pop()),
-            b'}' if framework == Framework::Svelte => return Some(at),
-            b'"' | b'\'' => at = string_end(source, at),
-            b'/' => {
-                if let Some(end) = comment_end(source, at) {
-                    at = end - 1;
-                } else if at >= no_regex_until && may_be_regex(source, from, at) {
-                    match regex_end(source, at) {
-                        Ok(end) => at = end,
-                        Err(end) => no_regex_until = end,
+/// 式を読み進める。文字列と注釈と正規表現は飛ばし、`` `${式}` `` の中の式は読む。
+struct Steps<'a> {
+    source: &'a [u8],
+    from: usize,
+    at: usize,
+    /// 開いているかっこと `` ` ``。
+    open: Vec<u8>,
+    no_regex_until: usize,
+}
+
+impl<'a> Steps<'a> {
+    fn new(source: &'a [u8], from: usize) -> Self {
+        Self { source, from, at: from, open: Vec::new(), no_regex_until: 0 }
+    }
+}
+
+impl Iterator for Steps<'_> {
+    type Item = (usize, u8);
+
+    /// 次の、飛ばさない字と、その場所。かっこを `open` に出し入れするのは、読む側の仕事。
+    fn next(&mut self) -> Option<Self::Item> {
+        while let Some(&c) = self.source.get(self.at) {
+            let (at, is_in_template) = (self.at, self.open.last() == Some(&b'`'));
+            self.at += 1;
+            match c {
+                b'\\' => self.at += 1,
+                b'`' if is_in_template => drop(self.open.pop()),
+                b'$' if is_in_template && self.source.get(self.at) == Some(&b'{') => {
+                    self.open.push(b'{');
+                    self.at += 1;
+                }
+                _ if is_in_template => {}
+                b'`' => self.open.push(c),
+                b'"' | b'\'' => self.at = string_end(self.source, at) + 1,
+                b'/' => {
+                    if let Some(end) = comment_end(self.source, at) {
+                        self.at = end;
+                    } else if at >= self.no_regex_until && may_be_regex(self.source, self.from, at) {
+                        match regex_end(self.source, at) {
+                            Ok(end) => self.at = end + 1,
+                            Err(end) => self.no_regex_until = end,
+                        }
                     }
                 }
+                _ => return Some((at, c)),
             }
+        }
+        None
+    }
+}
+
+/// `from` の手前で開いた `{` か `{{` の、閉じる所。
+fn closing(source: &[u8], from: usize, framework: Framework) -> Option<usize> {
+    let mut steps = Steps::new(source, from);
+    while let Some((at, c)) = steps.next() {
+        let (is_vue, rest) = (framework == Framework::Vue, &source[at..]);
+        match c {
+            _ if is_markup(rest) => return None,
+            // Vue は、かっこの組を見ずに、初めの `}}` で終える
+            b'{' if is_vue && rest.starts_with(b"{{") => return None,
+            b'}' if is_vue && rest.starts_with(b"}}") => return Some(at),
+            b'{' => steps.open.push(c),
+            b'}' if steps.open.pop().is_none() && !is_vue => return Some(at),
             _ => {}
         }
-        at += 1;
     }
     None
 }
 
 /// `from` から後で、かっこにも文字列にも入っていない、初めの `words`。
 fn separator(source: &[u8], from: usize, words: &[&[u8]]) -> Option<Range<usize>> {
-    let mut depth = 0usize;
-    let mut at = from;
-    while !words.is_empty() && at < source.len() {
-        match source[at] {
-            b'(' | b'[' | b'{' => depth += 1,
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
-            b'"' | b'\'' => at = string_end(source, at),
-            b'`' => at = template_end(source, at),
-            c if c.is_ascii_whitespace() && depth == 0 => {
+    if words.is_empty() {
+        return None;
+    }
+    let mut steps = Steps::new(source, from);
+    while let Some((at, c)) = steps.next() {
+        match c {
+            b'(' | b'[' | b'{' => steps.open.push(c),
+            b')' | b']' | b'}' => drop(steps.open.pop()),
+            c if c.is_ascii_whitespace() && steps.open.is_empty() => {
                 let rest = &source[at + 1..];
                 let is_end = |c: Option<&u8>| c.is_none_or(|c| c.is_ascii_whitespace() || b"{[(".contains(c));
                 let is_here = |w: &&&[u8]| rest.starts_with(w) && is_end(rest.get(w.len()));
@@ -396,7 +417,6 @@ fn separator(source: &[u8], from: usize, words: &[&[u8]]) -> Option<Range<usize>
             }
             _ => {}
         }
-        at += 1;
     }
     None
 }

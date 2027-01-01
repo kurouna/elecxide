@@ -93,6 +93,25 @@ fn words_are_not_cut_in_the_middle() {
     // 何行にもわたる文字列の中の語では分けない
     assert_eq!(words("Svelte", "{#each f(a, `x`) as b}{/each}"), ["#each", "as", "/each"]);
     assert_eq!(words("Svelte", "{#each `\n as x` + a as b}{/each}"), ["#each", "as", "/each"]);
+    assert_eq!(words("Svelte", "{#each a // c\nas b}{/each}"), ["#each", "as", "/each"]);
+    // 文字列の中の式の、さらに中の文字列と、注釈と正規表現の中の語は、数えない
+    for list in [
+        "`${`a`} as b`",
+        "`${f({ a: `${1} as c` })} as b`",
+        "a /* as b */",
+        "a.split(/ as /)",
+        "a // as b\n",
+        "a // b\n ",
+        "a /* ( */",
+        "'\\' as b'",
+    ] {
+        let source = format!("{{#each {list} as item}}{{/each}}");
+        let at = source.rfind(" as item").expect("as") + 1;
+        let found = read("Svelte", &source.as_str().into()).faces(0..source.len());
+        let here: Vec<_> =
+            found.iter().filter(|(r, f)| *f == Face::Keyword && &source[r.clone()] == "as").collect();
+        assert!(here.iter().all(|(r, _)| r.start == at) && !here.is_empty(), "{list}: {here:?}");
+    }
     for language in ["Vue", "Svelte"] {
         let source = "<script>let a = '</scripture>'; let b = 1</SCRIPT ><i></i>";
         check(language, source, &[("1", Face::Number), ("i", Face::Tag)]);

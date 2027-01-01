@@ -759,7 +759,25 @@ fn only_pairs_of_cases_are_the_same_name() {
 #[cfg(windows)]
 #[test]
 fn a_name_that_cannot_be_used_is_refused_wherever_it_is_typed() {
-    for name in ["memo:1.txt", "what?.txt", "a*b", "a|b", "a<b", "a\"b", "nul", "COM1", "end."] {
+    for name in [
+        "memo:1.txt",
+        "what?.txt",
+        "a*b",
+        "a|b",
+        "a<b",
+        "a\"b",
+        "nul",
+        "COM1",
+        "end.",
+        "nul.txt",
+        "CON.rs",
+        "com1.log",
+        "lpt9.tar.gz",
+        "nul .txt",
+        "COM¹",
+        "conin$",
+        "CONOUT$",
+    ] {
         for command in ["write-file", "rename-visited-file"] {
             let mut h = Harness::new("a|");
             let files = h.files.len();
@@ -775,9 +793,35 @@ fn a_name_that_cannot_be_used_is_refused_wherever_it_is_typed() {
         assert!(h.message().starts_with("Invalid file name: "), "{name}: {}", h.message());
         assert!(h.editor.buffers().all(|(_, b)| b.name != name), "{name}");
     }
-    for name in ["a b.txt", ".env", "日本.txt", "null.txt", "com10", "a.b.c"] {
+    for name in [
+        "a b.txt",
+        ".env",
+        "日本.txt",
+        "null.txt",
+        "com10",
+        "com0",
+        "com",
+        "a.b.c",
+        "a.nul",
+        ".con",
+        "config.rs",
+        "con-1.txt",
+    ] {
         let mut h = Harness::new("a|");
         h.keys("C-x C-f").type_text(name).keys("Enter");
         assert_eq!(h.editor.buffer().name, name);
+    }
+}
+
+/// 途中のフォルダは、もうあるもの。Windows 11 では、拡張子のある `aux.d` は、ふつうのフォルダ。
+#[cfg(windows)]
+#[test]
+fn a_file_is_made_in_a_folder_that_looks_like_a_device() {
+    for (path, is_made) in
+        [("aux.d/new.txt", true), ("aux/new.txt", false), ("a/con.txt", false), ("a?/b", false)]
+    {
+        let mut h = Harness::new("a|");
+        h.keys("C-x C-w C-a C-k").type_text(path).keys("Enter");
+        assert_eq!(h.files.keys().any(|p| p.ends_with(path)), is_made, "{path}: {}", h.message());
     }
 }

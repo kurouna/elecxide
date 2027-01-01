@@ -9,7 +9,9 @@ fn after_the_gap(app: &App) -> Option<(i16, i16)> {
     let picture = app.actor.picture().expect("picture");
     let rows: Vec<_> = picture.pixels.chunks(picture.width.max(1)).collect();
     let top = rows.iter().position(|row| row.iter().any(|color| *color != GROUND))?;
-    let has_ink = |x: &usize| rows[top..top + TALL].iter().any(|row| row[*x] != GROUND);
+    // 描いている途中の絵では、下の端にだけ何かがあることもある
+    let line = rows.get(top..top + TALL)?;
+    let has_ink = |x: &usize| line.iter().any(|row| row[*x] != GROUND);
     let inked: Vec<usize> = (0..picture.width).filter(has_ink).collect();
     let (_, after) = inked.iter().zip(inked.iter().skip(1)).find(|(a, b)| *b - *a > GAP)?;
     Some((i16::try_from(*after).ok()?, i16::try_from(top + TALL / 2).ok()?))

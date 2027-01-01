@@ -27,7 +27,7 @@ pub(crate) fn resolve(input: &str, base: &Path, env: &Environment) -> PathBuf {
 ///
 /// `C:a` のようにドライブだけを書いたものは、OS に任せるとプログラムを起こしたフォルダから数えられ、行き先が
 /// 起こし方で変わる。同じドライブなら `base` から、違うドライブならその根から数える。
-pub(crate) fn join(base: &Path, path: &Path) -> PathBuf {
+pub fn join(base: &Path, path: &Path) -> PathBuf {
     let mut parts = path.components();
     let Some(Component::Prefix(drive)) = parts.next().filter(|_| !path.has_root()) else {
         return base.join(path);
@@ -67,24 +67,33 @@ pub(crate) fn clean(path: &Path) -> PathBuf {
 /// 打ち込んだ名前の行き先。名前に使えないものは断る。
 ///
 /// Windows では、`memo:1.txt` は `memo` の陰に隠れ、終わりの `.` と空白は落ち、`nul` に書いたものは消える。
+/// Windows 10 までは、`nul.txt` も `nul` と同じ。途中のフォルダは、もうあるものかもしれないので、そこまでは断らない。
 pub(crate) fn named(path: &Path) -> Result<String, String> {
-    const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
     let is_bad = |name: &str| {
-        let lower = name.to_ascii_lowercase();
-        let port = lower.strip_prefix("com").or_else(|| lower.strip_prefix("lpt"));
         name.contains(|c: char| r#"<>:"|?*"#.contains(c) || c.is_control())
             || name.ends_with(['.', ' '])
-            || DEVICES.contains(&&*lower)
-            || port.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+            || is_device(name)
     };
+    let stem = |name: &str| name.split('.').next().unwrap_or_default().trim_end().to_owned();
     let names = path.components().filter_map(|part| match part {
         Component::Normal(name) => Some(name.to_string_lossy()),
         _ => None,
     });
-    match names.filter(|_| is_separator('\\')).find(|name| is_bad(name)) {
+    let names: Vec<_> = names.filter(|_| is_separator('\\')).collect();
+    let bad = names.iter().find(|name| is_bad(name));
+    match bad.or(names.last().filter(|name| is_device(&stem(name)))) {
         Some(name) => Err(format!("Invalid file name: {name}")),
         None => Ok(path.to_string_lossy().into_owned()),
     }
+}
+
+/// Windows が機器に付けている名前か。
+fn is_device(name: &str) -> bool {
+    const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+    const PORTS: [&str; 12] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"];
+    let lower = name.to_ascii_lowercase();
+    let port = lower.strip_prefix("com").or_else(|| lower.strip_prefix("lpt"));
+    DEVICES.contains(&&*lower) || port.is_some_and(|n| PORTS.contains(&n))
 }
 
 pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {

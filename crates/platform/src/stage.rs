@@ -8,8 +8,10 @@ use std::ffi::OsString;
 use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WAIT_OBJECT_0};
@@ -42,8 +44,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, HICON, ICON_SMALL, IDCANCEL, IDI_APPLICATION, IDI_ERROR, IsIconic, IsWindow,
     IsWindowVisible, LoadIconW, PW_RENDERFULLCONTENT, PostMessageW, SMTO_ABORTIFHUNG, SW_SHOWNORMAL,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_COMMAND,
-    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_QUERYENDSESSION,
-    WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WM_QUERYENDSESSION, WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
@@ -218,6 +220,41 @@ impl Actor {
             check(unsafe { PostMessageW(self.window, WM_MOUSEMOVE, 0, at) } != 0)?;
         }
         Ok(())
+    }
+
+    /// `look` の間、ポインタを動かし続け、そのたびに描かせる。
+    ///
+    /// 本物は窓の外にあるので、OS は動くたびに「出て行った」と知らせる。窓は用が無くなってから描くので、`point` だけでは、
+    /// 描く頃にはもう出て行っている。
+    pub fn while_pointing<T>(&self, x: i16, y: i16, look: impl FnOnce() -> T) -> T {
+        const PATIENCE: u32 = 1000;
+        let (window, is_done) = (self.window as usize, AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                // 同じ所への動きは、動きと見なされない
+                for n in (0..2).cycle().take_while(|_| !is_done.load(Ordering::Relaxed)) {
+                    for (message, at) in [(WM_MOUSEMOVE, place(x + n, y)), (WM_PAINT, 0)] {
+                        // SAFETY: ポインタを渡さない。届かなければ、次のものが届く。
+                        unsafe {
+                            let window = window as HWND;
+                            SendMessageTimeoutW(
+                                window,
+                                message,
+                                0,
+                                at,
+                                SMTO_ABORTIFHUNG,
+                                PATIENCE,
+                                null_mut(),
+                            )
+                        };
+                    }
+                }
+            });
+            // `look` が落ちても、動かすのをやめる
+            let seen = std::panic::catch_unwind(AssertUnwindSafe(look));
+            is_done.store(true, Ordering::Relaxed);
+            seen.unwrap_or_else(|why| std::panic::resume_unwind(why))
+        })
     }
 
     /// 中身の左上から数えた画素を、左ボタンで 1 度押す。本物のポインタは動かさない。

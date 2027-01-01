@@ -104,9 +104,9 @@ fn root_of(subject: Option<&Target>) -> Option<&Path> {
     meant.or_else(|| subject.get::<GitRow>().map(|row| &*row.root))
 }
 
-/// 今の保管庫にある、保存していないファイル。
-fn modified_here(e: &Editor) -> Vec<BufferId> {
-    e.repository().map(|(root, _)| e.modified_below(root)).unwrap_or_default()
+/// 頼んだときの保管庫にある、保存していないファイル。
+fn modified_there(ask: &Ask<'_>) -> Vec<BufferId> {
+    root_of(ask.subject).map(|root| ask.editor.modified_below(root)).unwrap_or_default()
 }
 
 fn needs_trust(ask: &Ask<'_>) -> bool {
@@ -151,12 +151,12 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(&[
         TRUST,
         prompt::yes_or_no(|ask| {
-            let names = ask.editor.names(&modified_here(ask.editor));
+            let names = ask.editor.names(&modified_there(ask));
             format!("Save {names} first, so that the commit has the changes? (y or n) ")
         })
         .needed(|ask| {
             let is_refused = ask.args.first().is_some_and(|a| a == "n");
-            !is_refused && !modified_here(ask.editor).is_empty()
+            !is_refused && !modified_there(ask).is_empty()
         }),
     ]),
     CommandSpec::new("git-commit-finish", "Commit with this message", INTERNAL, |c| commit(c, false)),

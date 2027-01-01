@@ -78,7 +78,7 @@ pub struct Session {
     /// キーには、打ったままの文字 (Caps Lock も効いたもの) を添える。
     held: VecDeque<(Input, Option<char>)>,
     /// OS に任せたキー。文字になって後から届く。
-    awaited: Option<Chord>,
+    awaited: Option<Awaited>,
     /// 続いて届く文字の後に出す知らせ。
     late: Option<String>,
     jobs: Worker,
@@ -188,7 +188,7 @@ impl Session {
             tasks: Vec::new(),
         };
         for file in files {
-            session.editor.open(paths.current.join(file));
+            session.editor.open(editor::join(&paths.current, &file));
         }
         for effect in session.editor.take_effects() {
             session.run_effect(effect);
@@ -288,26 +288,65 @@ impl Session {
     }
 
     fn take(&mut self, input: Input, typed: Option<char>, host: &mut dyn Host) -> Handled {
+        let awaited = match &input {
+            Input::Text(s) => self.awaited.take().filter(|awaited| is_typed_by(awaited.chord, s)),
+            // 次のキーか変換が始まったら、前のキーの文字はもう来ない。ほかのものは、間に挟まっただけ
+            Input::Key(_) => {
+                self.awaited = None;
+                None
+            }
+            Input::Preedit(preedit) if !preedit.text.is_empty() => {
+                self.awaited = None;
+                None
+            }
+            _ => None,
+        };
+        if let (Input::Text(s), Some(awaited)) = (&input, awaited) {
+            // 答えにすると、見ていない問いに答えることになる
+            if awaited.is_late && self.editor.question().is_some() {
+                return Handled::Yes;
+            }
+            if !awaited.is_read {
+                let typed = s.chars().next();
+                self.take_awaited(awaited, typed, host);
+                return Handled::Yes;
+            }
+        }
+        let key = match input {
+            Input::Key(chord) if chord.printable().is_some() => Some(chord),
+            _ => None,
+        };
         if !self.is_waiting() || self.may_overtake(&input) {
             let handled = self.process(input, host);
+            if let Some(chord) = key.filter(|_| handled == Handled::No) {
+                self.awaited = Some(Awaited { chord, is_read: true, is_late: false, followers: 0 });
+            }
             self.release(host);
             return handled;
         }
-        let awaited = self.awaited.take();
         match input {
             Input::Key(QUIT_KEY) => self.give_up(host),
             // OS の IME を通った文字が、後から届く
-            Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
-                self.awaited = Some(chord);
+            Input::Key(chord) if self.conversion.is_off() && key.is_some() => {
+                self.awaited = Some(Awaited { chord, is_read: false, is_late: false, followers: 0 });
                 return Handled::No;
-            }
-            // 変換されなかった。キーとして読むときは、Caps Lock の効いていない方
-            Input::Text(s) if let Some(chord) = awaited.filter(|chord| is_typed_by(*chord, &s)) => {
-                self.hold(Input::Key(chord), s.chars().next());
             }
             input => self.hold(input, typed),
         }
         Handled::Yes
+    }
+
+    /// 変換されずに文字が届いたキーを、打った時の順で処理する。キーとして読むときは、Caps Lock の効いていない方。
+    fn take_awaited(&mut self, awaited: Awaited, typed: Option<char>, host: &mut dyn Host) {
+        let key = Input::Key(awaited.chord);
+        if !self.is_waiting() || self.is_answering() {
+            self.type_again(key, typed, host);
+            self.release(host);
+        } else {
+            let at = self.held.len().saturating_sub(awaited.followers);
+            self.held.insert(at, (key, typed));
+            self.editor.note_held(true);
+        }
     }
 
     /// 裏の仕事の返事を取り込む。`wake` の後に呼ぶ。何も届いていなければ偽を返すので、描き直さなくてよい。
@@ -317,7 +356,7 @@ impl Session {
         self.apply(received.unwrap_or_default(), host);
         while let Ok(event) = self.events.try_recv() {
             has_news = true;
-            let _ = self.editor.handle(Input::Host(event), host);
+            let _ = self.hear(Input::Host(event), host);
             self.run_effects(host);
         }
         if has_news {
@@ -352,6 +391,9 @@ impl Session {
 
     fn hold(&mut self, held: Input, typed: Option<char>) {
         self.held.push_back((held, typed));
+        if let Some(awaited) = &mut self.awaited {
+            awaited.followers += 1;
+        }
         self.editor.note_held(true);
     }
 
@@ -400,13 +442,31 @@ impl Session {
         // 知らせは、元の入力と、それに続く文字に消されないよう、後で出す
         let message = said.message.take().or(self.late.take());
         self.apply(said, host);
-        let handled = if pass { self.editor.handle(input, host) } else { Handled::Yes };
+        let handled = match input {
+            _ if !pass => Handled::Yes,
+            input if is_typed(&input) => self.editor.handle(input, host),
+            input => self.hear(input, host),
+        };
         // 使わなかったキーの後には文字が続く。後始末は、その 1 度で済ませる
         if handled == Handled::Yes {
             self.apply(Said { message, ..Said::default() }, host);
             self.finish(host);
         } else {
             self.late = message;
+        }
+        handled
+    }
+
+    /// 打鍵のほかのものを渡す。それで問いが出たら、その前に打ったものは、問いを見ずに打ったものなので、捨てる。
+    fn hear(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        let before = self.editor.question().map(str::to_owned);
+        let handled = self.editor.handle(input, host);
+        if self.editor.question().is_some_and(|now| before.as_deref() != Some(now)) {
+            if let Some(awaited) = &mut self.awaited {
+                awaited.is_late = true;
+            }
+            self.held.retain(|(held, _)| !is_typed(held));
+            self.editor.note_held(!self.held.is_empty());
         }
         handled
     }
@@ -516,6 +576,23 @@ impl Session {
         };
         self.jobs.send(job);
     }
+}
+
+/// OS に任せ、文字になって届くのを待っているキー。
+#[derive(Clone, Copy)]
+struct Awaited {
+    chord: Chord,
+    /// キーとしては、もう読んだ。後は、文字を入れるだけ。
+    is_read: bool,
+    /// 打った後に、打鍵のほかのもので問いが出た。
+    is_late: bool,
+    /// 打った後に、待つ列に入ったものの数。
+    followers: usize,
+}
+
+/// キーボードから来たものか。
+fn is_typed(input: &Input) -> bool {
+    matches!(input, Input::Key(_) | Input::Text(_) | Input::Preedit(_))
 }
 
 /// `text` は、`chord` を打っただけの文字か。大小は Caps Lock で変わる。

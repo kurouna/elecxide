@@ -301,6 +301,8 @@ pub mod syntax {
     pub const UNCLOSED_MAX: usize = 256;
     /// これより大きい本文からは、行だけで分かる見出しも求めない。
     pub const OUTLINE_BYTES: usize = 32 * 1024 * 1024;
+    /// 見出しを探して読み進む間に、取り消しを確かめる間隔。
+    pub const STEPS_BETWEEN_CHECKS: usize = 4096;
     /// 1 つの本文から取る見出しの数と、名前の長さ。
     pub const OUTLINE_MAX: usize = 5000;
     pub const OUTLINE_NAME_CHARS: usize = 100;

@@ -125,8 +125,11 @@ impl App {
         picture.pixels.iter().filter(|color| **color != GROUND && **color != MODE_LINE).count()
     }
 
-    /// 今の本文。保存して、ディスクから読む。
+    /// 今の本文。保存して、ディスクから読む。何か変えた後に呼ぶ。
+    ///
+    /// 打ったものが届く前の画面は、保存し終えたときと見分けられない。変わった印が出るのを、先に待つ。
     fn saved(&mut self) -> String {
+        self.until("本文が変わる", |app| app.actor.title().starts_with('●'));
         self.keys("C-x C-s");
         self.until("保存", |app| !app.actor.title().starts_with('●'));
         self.read("a.txt")

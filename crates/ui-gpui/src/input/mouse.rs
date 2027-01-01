@@ -170,8 +170,11 @@ impl EditorView {
     }
 
     pub(crate) fn mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.drag_to(e.position.x.into(), e.position.y.into(), true, window, cx);
+        let at = (e.position.x.into(), e.position.y.into());
+        self.drag_to(at.0, at.1, true, window, cx);
         self.drag = None;
+        // 引き終えた所がボタンの上なら、動かさなくても手の形にする
+        self.move_pointer(at, window, cx);
         self.show_pointed(cx);
     }
 

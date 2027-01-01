@@ -69,10 +69,7 @@ fn huge(f: &mut Film) -> io::Result<()> {
     f.wait(500)?;
     f.keys("C-/")?;
     // 語ごとに戻る。残すと、閉じるときに尋ねられる
-    while f.title().starts_with('●') {
-        f.quietly("C-/")?;
-        f.wait(120)?;
-    }
+    f.undo_all(120)?;
     f.wait(300)?;
     f.keys("M-<")?;
     f.wait(500)?;

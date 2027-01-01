@@ -34,6 +34,10 @@ fn deep_marks_take_time_in_proportion() {
     {
         is_read_quickly(open, format!("{}x{}", open.repeat(many), close.repeat(many)));
     }
+    // 始まりと終わりの名前が違うもの。閉じる相手を探すたびに、全部を見ない
+    for (open, close) in [("<b>", "</i>"), ("<i><b>", "</i>")] {
+        is_read_quickly(open, format!("{}x{}", open.repeat(4 * many), close.repeat(4 * many)));
+    }
     let same: String = (0..many).map(|i| format!("# a-{i}\n# a\n")).collect();
     is_read_quickly("names", same);
 }

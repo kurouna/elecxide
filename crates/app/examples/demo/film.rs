@@ -203,6 +203,19 @@ impl Film {
         self.quietly("Enter")
     }
 
+    /// 変わった印が消えるまで戻す。戻しきれなければ、そのまま撮って、人が気付く。
+    pub fn undo_all(&mut self, pause: u64) -> io::Result<()> {
+        const UNDO_MAX: usize = 100;
+        for _ in 0..UNDO_MAX {
+            if !self.title().starts_with('●') {
+                break;
+            }
+            self.quietly("C-/")?;
+            self.wait(pause)?;
+        }
+        Ok(())
+    }
+
     pub fn title(&self) -> String {
         self.actor.title()
     }

@@ -49,6 +49,12 @@ impl Form {
         }
     }
 
+    /// どの文字も書ける。傷みなく読めたなら、書き戻すと必ず同じものになる。
+    fn is_unicode(self) -> bool {
+        matches!(self, Self::Utf32(_))
+            || matches!(self, Self::Web(e) if [UTF_8, UTF_16LE, UTF_16BE].contains(&e))
+    }
+
     /// 1 バイトの文字コードは、何でも読めてしまう。
     fn is_single_byte(self) -> bool {
         matches!(self, Self::Web(encoding) if encoding.is_single_byte())
@@ -68,7 +74,9 @@ pub fn decode(bytes: Vec<u8>) -> Decoded {
     let has_bom = BOMS.iter().filter(|(bom, _)| bytes.starts_with(bom));
     let mut read = has_bom.map(|(bom, name)| decode_as(&bytes, bom.len(), name));
     if let Some(first) = read.next() {
-        let other = if is_mostly_broken(&first) { read.find(|other| !other.lossy) } else { None };
+        // 傷んだ UTF-32 を UTF-16 として読むと、NUL だらけの、傷んでいない文に見える
+        let is_text = |other: &Decoded| !other.lossy && !other.content.chars().skip(1).any(|c| c == '\0');
+        let other = if is_mostly_broken(&first) { read.find(is_text) } else { None };
         return other.unwrap_or(first);
     }
     if bytes.contains(&0x1B) && !bytes.iter().any(|b| *b >= 0x80) {
@@ -137,6 +145,10 @@ fn is_mostly_japanese(read: &Decoded) -> bool {
 fn decode_as(bytes: &[u8], skip: usize, name: &str) -> Decoded {
     let form = lookup(name).map_or(Form::Web(UTF_8), |(_, form)| form);
     let (content, broken) = form.read(&bytes[skip..]);
+    if form.is_unicode() {
+        // 確かめるために書き戻すと、大きいファイルでは何倍ものメモリが要る
+        return Decoded { content, encoding: name.to_owned(), lossy: broken };
+    }
     // Shift_JIS には、2 つのコードを持つ文字がある。書くと標準の方にそろうが、本文は変わらない
     let is_kept = |written: Vec<u8>| {
         written == bytes || written.len() == bytes.len() && form.read(&written[skip..]).0 == content

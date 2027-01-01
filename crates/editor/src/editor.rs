@@ -6,6 +6,7 @@ use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use serde_json::Value;
 use settings::{Setting, Settings};
 
+use crate::command::Source;
 use crate::commands::{Catalog, Expansion, Features};
 use crate::environment::Environment;
 use crate::event::{Effect, Sizes, Store};
@@ -248,6 +249,12 @@ impl Editor {
     /// ミニバッファの問いと、打ち込まれた文字。
     pub fn prompt(&self) -> Option<(&str, String)> {
         self.mode.prompt().map(|m| (m.label.as_str(), m.input()))
+    }
+
+    /// 決まった文字のどれかで答える問い。間違えて答えると、取り返しがつかないことがある。
+    pub fn question(&self) -> Option<&str> {
+        let prompt = self.mode.prompt().filter(|m| matches!(m.spec().source, Source::Choice(_)));
+        prompt.map(|m| m.label.as_str())
     }
 
     /// 実行できるコマンド。

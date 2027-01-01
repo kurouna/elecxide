@@ -9,6 +9,7 @@ use settings::Settings;
 use testkit::{Harness, root};
 
 const LIMIT: usize = constants::editing::KEPT_REGISTER_BYTES;
+const ALL: usize = constants::editing::KEPT_REGISTERS_BYTES;
 
 fn full(name: &str) -> String {
     root().join(name).to_string_lossy().into_owned()
@@ -285,6 +286,35 @@ fn a_huge_text_is_not_kept() {
     assert_eq!(kept(&h)["s"]["text"].as_str().map(str::len), Some(LIMIT));
 }
 
+/// 1 つずつは小さくても、合わせた量には上限がある。先に覚えたものは、そのまま残る。
+#[test]
+fn many_large_texts_are_kept_up_to_a_limit() {
+    let mut h = Harness::new("|");
+    h.open("big.txt", &format!("|{}", "x".repeat(LIMIT)));
+    let names: Vec<char> = ('a'..='z').take(ALL / LIMIT).collect();
+    for name in &names {
+        h.keys(&format!("C-x h C-x r s {name}"));
+        assert_eq!(h.message(), format!("Saved to register {name}"));
+    }
+    h.keys("M-< C-Space C-f C-x r s z");
+    assert_eq!(h.message(), "Saved to register z (no room to keep it after quitting)");
+    let of = |h: &Harness| kept(h).as_object().expect("object").keys().cloned().collect::<String>();
+    assert_eq!(of(&h), names.iter().collect::<String>());
+    h.keys("M-> C-x r i z");
+    assert_eq!(h.text().len(), LIMIT + 1, "終えるまでは使える");
+    // 同じ名前に小さいものを入れ直せば、空く
+    h.keys("M-< C-Space C-f C-x r s a M-< C-Space C-f C-x r s z");
+    assert_eq!(h.message(), "Saved to register z");
+    assert!(of(&h).ends_with('z'));
+    // 手で大きくしたファイルも、上限までしか残さない
+    let many: Map<_, _> =
+        ('a'..='z').map(|c| (c.to_string(), json!({ "text": "x".repeat(LIMIT) }))).collect();
+    let mut h = Harness::new("|a");
+    start(&mut h, &Value::Object(many));
+    h.keys("C-Space C-f C-x r s 1");
+    assert_eq!(of(&h), "abcd", "1 は、もう入らない");
+}
+
 /// 別の窓が覚えたものを、触っていない窓が古いもので上書きしない。
 #[test]
 fn nothing_is_written_until_something_changes() {
@@ -327,6 +357,8 @@ fn what_cannot_be_read_is_left_out() {
         &json!({
             "ab": { "text": "x" }, "": { "text": "x" }, "1": 1, "2": {}, "3": { "text": 3 }, "4": place,
             "5": split, "6": { "layout": { "row": [{ "path": 3, "weight": "x" }, gone] }, "focus": 9 }, "7": { "text": "a\r\nb" },
+            "8": { "path": "", "line": 0, "column": 0 }, "9": { "path": "a.txt", "line": 0, "column": 0 },
+            "\n": { "text": "x" }, "\r": { "text": "x" }, "\0": { "text": "x" }, "\u{7f}": { "text": "x" }, "\u{85}": { "text": "x" },
         }),
     );
     let names: Vec<_> = lines(&mut h).iter().map(|l| l.chars().next().expect("name")).collect();
@@ -572,4 +604,15 @@ fn a_scrolled_pane_comes_back_as_it_was() {
     assert_ne!(before, "0");
     h.keys("C-x r w w C-x 1 C-x r j w");
     assert_eq!(first(&h), before);
+}
+
+/// 名前に改行のあるファイル (Linux では作れる) があっても、後ろの行は、自分のものを指す。
+#[test]
+fn a_line_break_in_a_name_does_not_shift_the_panel() {
+    let mut h = Harness::new("|");
+    let place = json!({ "path": full("a\nb\r"), "line": 0, "column": 0 });
+    start(&mut h, &json!({ "p": place, "q": { "text": "x" } }));
+    assert_eq!(lines(&mut h), ["p  a b :1", "q  x"]);
+    h.command("browse-registers").keys("C-n Enter");
+    assert_eq!(h.text(), "x");
 }
