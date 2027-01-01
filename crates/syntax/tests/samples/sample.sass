@@ -1,0 +1,18 @@
+// 注釈
+   続き
+@use "base"
+$wide: 10px !default
+=round($r)
+  border-radius: $r
+%card
+  padding: 1em
+.box
+  color: #fff
+  &:hover
+    width: calc($wide + 2px)
+  .inner
+    +round(2px)
+    @extend %card
+  @if $wide > 5px
+    main p
+      margin: 0

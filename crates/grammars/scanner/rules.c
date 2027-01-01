@@ -120,3 +120,11 @@ static const Rule apache[] = {
     {"'", "'", "%{", '\\', NAME_HOLE | ONE_LINE},
 };
 SCANNER(apache, 0)
+
+static const Rule sass[] = {
+    {"\"", "\"", "#{", '\\', ONE_LINE},
+    {"'", "'", "#{", '\\', ONE_LINE},
+    {"//", "", NULL, 0, COMMENT | INDENTED},
+    {"/*", "*/", NULL, 0, COMMENT | INDENTED},
+};
+SCANNER(sass, 0)

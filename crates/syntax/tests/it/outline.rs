@@ -164,9 +164,13 @@ fn where_things_are() {
 #[test]
 fn a_cancelled_outline_gives_nothing() {
     // 自分で字句を読む言語は、それぞれの所で確かめている
-    for (language, line) in
-        [("Rust", "fn a() {}\n"), ("Swift", "func a() {}\n"), ("CSS", "a {}\n"), ("SCSS", "a {}\n")]
-    {
+    for (language, line) in [
+        ("Rust", "fn a() {}\n"),
+        ("Swift", "func a() {}\n"),
+        ("CSS", "a {}\n"),
+        ("SCSS", "a {}\n"),
+        ("Sass", "a\n b: c\n"),
+    ] {
         let source = line.repeat(50_000);
         let mut d = Document::new(language).expect("language");
         assert!(d.update(source.as_str().into(), None, &|| false));

@@ -108,6 +108,9 @@ fn the_language_of_a_block_is_read_from_its_tag() {
         check(language, ts, &[("interface", Face::Keyword), ("number", Face::Type)]);
         check(language, "<style scoped>a { color: red }</style>", &[("color", Face::Property)]);
         check(language, "<style lang='scss'>$a: 1px;</style>", &[("$a", Face::Variable)]);
+        let sass = "<style lang=\"sass\">\n  .a\n    // x\n      b: y\n    color: $c\n</style><i>";
+        check(language, sass, &[("color", Face::Property), ("$c", Face::Variable), ("i", Face::Tag)]);
+        assert!(seen(language, sass).contains(&("// x\n      b: y".to_owned(), Face::Comment)));
         let found = seen(language, "<style lang=\"stylus\">a\n  color 1px</style>");
         assert!(!found.iter().any(|(word, _)| word.contains("1px")), "{found:?}");
     }

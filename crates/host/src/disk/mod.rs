@@ -10,3 +10,4 @@ pub mod scratch;
 pub mod search;
 pub(crate) mod store;
 pub mod watcher;
+mod wide;

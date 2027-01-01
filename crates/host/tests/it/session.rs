@@ -50,7 +50,8 @@ pub(crate) fn start_with(files: &[(&str, &str)], open: &[&str], engine: ChooseEn
 pub(crate) fn start_in(dir: TempDir, open: &[&str], engine: ChooseEngine) -> Running {
     let root = dir.path().to_owned();
     start_empty(&root.join("config.json"));
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
+    let paths =
+        Paths { config: root.clone(), home: root.clone(), current: root, program: None, helpers: Vec::new() };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
     let session = Session::with_engine(&paths, open.iter().map(PathBuf::from).collect(), wake, engine);
@@ -337,13 +338,17 @@ fn the_engine_follows_the_settings() {
 
     r.run("line-number-mode");
     assert!(r.session.is_composer_on(), "ほかの設定では入れ替えない");
-    r.keys("M-x s e t - m o z c - p r o f i l e - d i r Enter");
-    assert!(log.try_recv().is_err());
-    for c in "/tmp/p".chars() {
-        let _ = r.session.handle(Input::Text(c.into()), &mut r.host);
+    // 初めの `mozc` は、書かなかったときのフォルダと名前が同じでも、別の所
+    let (profile, helper) = ("p r o f i l e - d i r", "h e l p e r - p a t h");
+    for (path, command) in [("mozc", profile), ("/tmp/p", profile), ("/tmp/h", helper)] {
+        r.keys(&format!("M-x s e t - m o z c - {command} Enter"));
+        assert!(log.try_recv().is_err(), "打っている間は替えない");
+        for c in path.chars() {
+            let _ = r.session.handle(Input::Text(c.into()), &mut r.host);
+        }
+        r.keys("Enter");
+        assert_eq!((next(), next()), ("消えた", "始まった"), "{path}: 前のものが終わってから始める");
     }
-    r.keys("Enter");
-    assert_eq!((next(), next()), ("消えた", "始まった"), "前のものが終わってから始める");
 }
 
 /// 打鍵に応えないエンジン。`gate` が開くまで、消え終わらない。
@@ -459,8 +464,13 @@ fn kanji_is_found_with_the_bundled_helper_alone() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("a.txt"), "x 記者").expect("write");
     let root = dir.path().to_owned();
-    let paths =
-        Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: Some(mozc) };
+    let paths = Paths {
+        config: root.clone(),
+        home: root.clone(),
+        current: root,
+        program: None,
+        helpers: vec![(settings::InputMethod::Mozc, mozc)],
+    };
     let (sender, woken) = channel();
     let wake = Arc::new(move || _ = sender.send(()));
     let session = Session::with_engine(&paths, vec!["a.txt".into()], wake, Box::new(host::engine_of));
@@ -515,7 +525,8 @@ fn writing_that_does_not_end_is_waited_for_again() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("a.txt"), "x").expect("write");
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
+    let paths =
+        Paths { config: root.clone(), home: root.clone(), current: root, program: None, helpers: Vec::new() };
     let (sender, woken) = channel();
     let (gate, screen) = (Arc::new(std::sync::Mutex::new(())), std::thread::current().id());
     let shut = gate.clone();
@@ -618,7 +629,8 @@ fn what_was_learned_is_there_next_time() {
     r.end();
 
     let root = r.dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
+    let paths =
+        Paths { config: root.clone(), home: root.clone(), current: root, program: None, helpers: Vec::new() };
     let (sender, woken) = channel();
     r.woken = woken;
     r.session = Session::start(&paths, vec!["a.txt".into()], Arc::new(move || _ = sender.send(())));

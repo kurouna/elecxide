@@ -19,6 +19,7 @@ use ignore::{DirEntry, WalkBuilder};
 use text::{Pattern, normalize_newlines};
 
 use super::ignored::Ignored;
+use super::wide;
 use crate::process::control::Control;
 use crate::{codec, local};
 
@@ -121,7 +122,7 @@ fn look(path: &Path, dir: &Path, pattern: &Pattern) -> Looked {
         }
         let mut bytes = Vec::new();
         Read::by_ref(&mut file).take(BINARY_HEAD_BYTES).read_to_end(&mut bytes)?;
-        if bytes.contains(&0) && !codec::is_utf16(&bytes) {
+        if bytes.contains(&0) && !wide::is_wide(&bytes) {
             return Ok(Err(Looked::Binary));
         }
         let Some(rest) = local::read_within(file, MAX_FILE_BYTES.saturating_sub(bytes.len() as u64))? else {

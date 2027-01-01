@@ -232,7 +232,7 @@ pub const SECTIONS: &[Section] = &[
         setting("mozcProfileDir", "mozc-profile-dir", "Mozc profile folder", &[],
             Path(field!(mozc_profile)), "where Mozc keeps what it has learned"),
         setting("japaneseInputContext", "japanese-input-context", "Convert by context", &["toggle-japanese-input-context"],
-            Flag(field!(input_context)), "whether the text before the cursor helps Mozc choose"),
+            Flag(field!(input_context)), "whether the text before the cursor helps the conversion"),
     ]},
 ];
 

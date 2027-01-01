@@ -98,7 +98,8 @@ fn an_analysis_that_falls_leaves_nobody_waiting() {
     let dir = tempfile::tempdir().expect("dir");
     fs::write(dir.path().join("a.md"), "# One\n").expect("write");
     let root = dir.path().to_owned();
-    let paths = Paths { config: root.clone(), home: root.clone(), current: root, program: None, mozc: None };
+    let paths =
+        Paths { config: root.clone(), home: root.clone(), current: root, program: None, helpers: Vec::new() };
     let (sender, woken) = channel();
     let falls = Arc::new(AtomicBool::new(false));
     let (is_to_fall, just_fell) = (falls.clone(), AtomicBool::new(false));

@@ -23,6 +23,7 @@ pub mod worker;
 pub use arguments::Arguments;
 pub use clock::{now, seed, uptime};
 pub use disk::{codec, files, folders, local, scratch, search, watcher};
-pub use input_method::conversion::{ChooseEngine, engine_of};
+pub use input_method::conversion::ChooseEngine;
+pub use input_method::engines::engine_of;
 pub use input_method::lexicon;
 pub use session::{Paths, Request, Session, Wake};

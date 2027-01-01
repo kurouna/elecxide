@@ -286,6 +286,38 @@ static bool scan_comment(const Syntax *syntax, const Rule *rule, TSLexer *lexer)
     return true;
 }
 
+// 始まりの記号は読んだ。行の頭で始まったのでなければ、その行で終わる。`indent` は、すぐ前の空白の数。
+static bool scan_indented_comment(const Rule *rule, TSLexer *lexer, uint32_t indent) {
+    lexer->result_symbol = BLOCK_COMMENT;
+    uint32_t column = indent + (uint32_t)strlen(rule->open);
+    while (!lexer->eof(lexer) && !is_line_end(lexer)) {
+        if (rule->close[0] && lexer->lookahead == rule->close[0]) {
+            take(lexer);
+            column++;
+            if (lexer->lookahead != rule->close[1]) continue;
+            take(lexer);
+            lexer->mark_end(lexer);
+            return true;
+        }
+        take(lexer);
+        column++;
+    }
+    lexer->mark_end(lexer);
+    // 列を尋ねると、行の頭から数え直されることがある。1 行に 1 度で済むよう、行の終わりで尋ねる
+    bool is_first = is_line_end(lexer) && lexer->get_column(lexer) == column;
+    while (is_first && is_line_end(lexer)) {
+        take(lexer);
+        uint32_t width = 0;
+        for (; is_blank(lexer); width++) take(lexer);
+        // 空の行は、後ろに続きがあるときだけ、注釈に入る
+        if (is_line_end(lexer)) continue;
+        if (lexer->eof(lexer) || width <= indent) break;
+        while (!lexer->eof(lexer) && !is_line_end(lexer)) take(lexer);
+        lexer->mark_end(lexer);
+    }
+    return true;
+}
+
 // `/` は読んだ。割り算と紛らわしいので、空白の後にあり、後ろに空白が無く、その行で閉じるものだけを正規表現とする。
 //
 // `is_regex_strict` なら、空白の後でなくても、閉じた後ろが割り算ではありえない字なら正規表現とする (`f(/a/)`)。
@@ -340,7 +372,10 @@ static bool open_string(Scanner *scanner, TSLexer *lexer, uint16_t rule, uint16_
 }
 
 // 文字列か注釈か正規表現の始まり。記号は、いちばん長く当てはまるものを選ぶ。
-static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, bool is_after_blank) {
+//
+// `blanks` は、すぐ前に読み飛ばした空白の数。
+static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, uint32_t blanks) {
+    bool is_after_blank = blanks > 0;
     bool is_slash = lexer->lookahead == '/';
     uint16_t mark = syntax->has_hashes ? hashes(lexer, UINT8_MAX) : 0;
     if (mark > 0 && syntax->has_regex && lexer->lookahead == '/') return scan_marked_regex(lexer, mark);
@@ -371,6 +406,7 @@ static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, b
     }
     const Rule *rule = &syntax->rules[best];
     if (rule->flags & PLAIN || (mark > 0 && !(rule->flags & HASHES))) return false;
+    if (rule->flags & INDENTED) return scan_indented_comment(rule, lexer, blanks);
     if (rule->flags & COMMENT) return scan_comment(syntax, rule, lexer);
     if (rule->flags & (LABELED | HEREDOC)) {
         // `{%sql id|…|id}`
@@ -387,9 +423,9 @@ static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, b
 
 // 文字列の外か、文字列の中の式。
 static bool scan_code(const Syntax *syntax, Scanner *scanner, TSLexer *lexer) {
-    bool is_after_blank = is_blank(lexer);
-    while (is_blank(lexer)) lexer->advance(lexer, true);
-    if (scanner->depth == 0) return scan_start(syntax, scanner, lexer, is_after_blank);
+    uint32_t blanks = 0;
+    for (; is_blank(lexer); blanks++) lexer->advance(lexer, true);
+    if (scanner->depth == 0) return scan_start(syntax, scanner, lexer, blanks);
     String *string = &scanner->open[scanner->depth - 1];
     const Rule *rule = &syntax->rules[string->rule];
     if (is_line_end(lexer)) return scan_line_end(syntax, scanner, lexer);
@@ -417,7 +453,7 @@ static bool scan_code(const Syntax *syntax, Scanner *scanner, TSLexer *lexer) {
         take(lexer);
         return found(lexer, string->holes == 0 ? INTERPOLATION_END : is_paren ? PAREN_CLOSE : BRACE_CLOSE);
     }
-    return scan_start(syntax, scanner, lexer, is_after_blank);
+    return scan_start(syntax, scanner, lexer, blanks);
 }
 
 void *flat_create(void) { return ts_calloc(1, sizeof(Scanner)); }

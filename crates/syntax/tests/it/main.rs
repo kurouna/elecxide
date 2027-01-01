@@ -5,6 +5,7 @@ mod generated;
 mod inner;
 mod outline;
 mod samples;
+mod sass;
 
 use proptest::prelude::*;
 use style::Face;

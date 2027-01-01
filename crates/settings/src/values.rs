@@ -278,7 +278,7 @@ impl Settings {
 
     /// Mozc の学習とユーザー辞書を置くフォルダ。`config` は、設定のフォルダ。
     pub fn mozc_profile_in(&self, config: &Path) -> PathBuf {
-        self.mozc_profile.clone().unwrap_or_else(|| config.join(constants::input_method::PROFILE_DIR))
+        self.mozc_profile.clone().unwrap_or_else(|| config.join(constants::input_method::MOZC.profile))
     }
 
     /// `config.json` を読む。返すのは、読めなかった項目の説明。その項目は元の値のまま。知らない項目は黙って残す。

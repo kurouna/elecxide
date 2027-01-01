@@ -254,11 +254,11 @@ fn is_directive(name: &[u8]) -> bool {
     matches!(name.first(), Some(b':' | b'@' | b'#')) || name.starts_with(b"v-")
 }
 
-/// 字下げで書くもの (`sass` など) は、どの文法でも読めない。
 fn style(lang: Option<&[u8]>) -> Option<&'static str> {
     match lang {
         None | Some(b"css" | b"postcss") => Some("CSS"),
         Some(b"scss") => Some("SCSS"),
+        Some(b"sass") => Some("Sass"),
         Some(b"less") => Some("Less"),
         Some(_) => None,
     }

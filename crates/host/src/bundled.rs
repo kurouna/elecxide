@@ -2,13 +2,22 @@
 
 use std::path::{Path, PathBuf};
 
-use constants::input_method::{BUNDLED_DIR, HELPER, SOURCE_DIR};
 use constants::license::NOTICES;
+use settings::InputMethod;
 
-/// 実行ファイル `program` と一緒に配られた、変換エンジンの helper。無い OS では `None`。
-pub fn helper(program: &Path) -> Option<PathBuf> {
-    let name = format!("{HELPER}{}", platform::PROGRAM_SUFFIX);
-    find(program, &Path::new(BUNDLED_DIR).join(&name), &Path::new(SOURCE_DIR).join(&name))
+use crate::input_method::engines::KINDS;
+
+/// 変換エンジンと、その helper。
+pub type Helpers = Vec<(InputMethod, PathBuf)>;
+
+/// 実行ファイル `program` と一緒に配られた、変換エンジンの helper。無い OS もある。
+pub fn helpers(program: &Path) -> Helpers {
+    let found = KINDS.iter().filter_map(|kind| {
+        let name = format!("{}{}", kind.bundle.helper, platform::PROGRAM_SUFFIX);
+        let place = |dir: &str| Path::new(dir).join(&name);
+        Some((kind.method, find(program, &place(kind.bundle.beside), &place(kind.bundle.in_source))?))
+    });
+    found.collect()
 }
 
 /// 使っているものの、権利の表記。

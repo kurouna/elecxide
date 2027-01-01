@@ -1,7 +1,7 @@
 //! 編集器と、裏の仕事と、変換エンジンをつなぐ。UI の種類によらない進行の規則はここにだけある。
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
@@ -12,11 +12,14 @@ use editor::{
     Chord, Editor, Effect, Environment, FileDialog, Frame, Handled, Host, HostEvent, Input, Key, Keymaps,
     QUIT_KEY, Reply, Store, TextMeasure,
 };
+use settings::InputMethod;
 use text::LineEnding;
 
 use crate::analyst::Analyst;
+use crate::bundled::Helpers;
 use crate::disk::store;
-use crate::input_method::conversion::{self, ChooseEngine, Conversion, Said};
+use crate::input_method::conversion::{ChooseEngine, Conversion, Said};
+use crate::input_method::engines::engine_of;
 use crate::placement::Placement;
 use crate::process::control::Control;
 use crate::timers::Timers;
@@ -36,8 +39,14 @@ pub struct Paths {
     pub current: PathBuf,
     /// `platform::INTERRUPT` の約束を守る、自分の実行ファイル。無ければ、`Ctrl+C` の代わりに終わらせる。
     pub program: Option<PathBuf>,
-    /// 同梱している Mozc の helper。
-    pub mozc: Option<PathBuf>,
+    /// 同梱している、変換エンジンの helper。
+    pub helpers: Helpers,
+}
+
+impl Paths {
+    pub fn helper(&self, method: InputMethod) -> Option<&Path> {
+        self.helpers.iter().find(|(of, _)| *of == method).map(|(_, path)| path.as_path())
+    }
 }
 
 /// UI にしかできないこと。
@@ -92,7 +101,7 @@ pub struct Session {
 
 impl Session {
     pub fn start(paths: &Paths, files: Vec<PathBuf>, wake: Wake) -> Self {
-        Self::with_engine(paths, files, wake, Box::new(conversion::engine_of))
+        Self::with_engine(paths, files, wake, Box::new(engine_of))
     }
 
     /// 変換エンジンの選び方を差し替えて始める。
@@ -105,7 +114,7 @@ impl Session {
             home: paths.home.clone(),
             current_dir: paths.current.clone(),
             config_dir: paths.config.clone(),
-            mozc: paths.mozc.clone(),
+            mozc: paths.helper(InputMethod::Mozc).map(Path::to_owned),
             notices: paths.program.as_deref().and_then(crate::bundled::notices),
             has_tray: platform::HAS_TRAY,
             line_ending: LineEnding::detect(platform::LINE_ENDING).unwrap_or(LineEnding::Lf),

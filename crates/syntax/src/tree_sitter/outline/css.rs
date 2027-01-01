@@ -1,6 +1,8 @@
-//! CSS と SCSS と Less の見出し。`{` の前の文字が、そのまま名前になる。
+//! CSS と SCSS と Less と Sass の見出し。`{` の前の文字か、深く字下げした行の前の行が、そのまま名前になる。
 //!
 //! SCSS と Less は CSS の文法で読んでいる。`&-item` や `%placeholder` は誤りになるので、木には頼らない。
+
+use std::ops::Range;
 
 use ::tree_sitter::Node;
 use style::Face;
@@ -10,6 +12,11 @@ use crate::outline::{Symbol, nested, shown_name};
 
 /// 名前を持たない、SCSS の制御の文。中の規則は、外側の規則の中とみなす。
 const CONTROLS: &[&str] = &["@if", "@else", "@each", "@for", "@while", "@include"];
+/// Sass の `@` の文が、ここでは終われない語。次の行に続く。
+const UNFINISHED: &str = "@if @each @for @while @include @mixin @function @media if from through to in and or not with \
+                          == != < > <= >= + - * / %";
+/// Sass の、中身を持たない文。深く字下げした次の行は、文の続き。
+const BODILESS: &[&str] = &["@return", "@use", "@forward", "@import", "@extend", "@debug", "@warn", "@error"];
 const KEYFRAMES: &str = "keyframes";
 /// 閉じるかっこを探すバイト数。
 const NEAR_BYTES: usize = 1000;
@@ -39,16 +46,8 @@ fn outline(source: &str, is_scss: bool, cancelled: &dyn Fn() -> bool) -> Option<
         } else if is_scss && rest.starts_with("//") {
             at += rest.find('\n').unwrap_or(rest.len());
             continue;
-        } else if is_scss && (rest.starts_with("#{") || rest.starts_with("@{")) {
-            expression(rest)
-        } else if rest.starts_with("url(") {
-            address(rest, is_scss)
         } else {
-            match c {
-                '"' | '\'' => string(rest, c),
-                '\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
-                _ => c.len_utf8(),
-            }
+            piece(rest, c, is_scss)
         };
         // Less は、引数を `;` でも区切る
         let is_inside = c == ';' && open_brackets(&before) > 0 && closes(&rest[1..]);
@@ -70,9 +69,7 @@ fn outline(source: &str, is_scss: bool, cancelled: &dyn Fn() -> bool) -> Option<
         match c {
             '{' => {
                 let outer = open.iter().rev().find_map(|i| *i);
-                let is_step = is_step(&full) || outer.is_some_and(|i| is_keyframes(&symbols[i].name));
-                let word = full.split([' ', '(']).next().unwrap_or_default();
-                let is_rule = !is_step && !CONTROLS.contains(&word) && !is_value(&full);
+                let is_rule = is_rule(&full, outer.map(|i| symbols[i].name.as_str()));
                 open.push(from.filter(|_| is_rule).map(|from| {
                     let range = from..source.len();
                     symbols.push(Symbol { name, kind: "rule", face: Face::Tag, range, depth: 0 });
@@ -88,6 +85,166 @@ fn outline(source: &str, is_scss: bool, cancelled: &dyn Fn() -> bool) -> Option<
         }
     }
     Some(nested(symbols))
+}
+
+/// 字下げで書く Sass。より深い行が続く行が、規則になる。
+pub fn sass(_: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
+    let source = text.slice(0..text.len());
+    let mut symbols: Vec<Symbol> = Vec::new();
+    // 中にいる行の字下げと、それが規則なら、その番号
+    let mut open: Vec<(usize, Option<usize>)> = Vec::new();
+    let mut last: Option<Line> = None;
+    for (i, line) in lines(&source, cancelled)?.into_iter().enumerate() {
+        if cancelled() {
+            return None;
+        }
+        let end = line.range.end;
+        // 開いたかっこは、字下げによらず、閉じる行まで続く
+        let goes_on = |s: &&mut Line| i <= s.closed || (s.is_unfinished() && s.indent <= line.indent);
+        if let Some(before) = last.as_mut().filter(goes_on) {
+            before.words.push(' ');
+            before.words += &line.words;
+            before.closed = before.closed.max(line.closed);
+            extend(&mut symbols, &open, end);
+            continue;
+        }
+        if let Some(outer) = last.take().filter(|s| s.indent < line.indent) {
+            let rule = outer.rule(&symbols, &open);
+            open.push((outer.indent, rule.is_some().then_some(symbols.len())));
+            symbols.extend(rule);
+        }
+        while open.pop_if(|(outer, _)| *outer >= line.indent).is_some() {}
+        extend(&mut symbols, &open, end);
+        last = Some(line);
+    }
+    Some(nested(symbols))
+}
+
+/// 注釈と空の行を除いた、Sass の行。
+fn lines(source: &str, cancelled: &dyn Fn() -> bool) -> Option<Vec<Line>> {
+    let mut lines: Vec<Line> = Vec::new();
+    // 開いているかっこの、ある行
+    let mut open: Vec<usize> = Vec::new();
+    // 中にいる注釈の字下げ
+    let mut comment = None;
+    let mut at = 0;
+    for line in source.split_inclusive('\n') {
+        let indent = line.len() - line.trim_start().len();
+        let start = at + indent;
+        at += line.len();
+        let body = line.trim();
+        if body.is_empty() || comment.is_some_and(|outer| indent > outer) {
+            continue;
+        }
+        if cancelled() {
+            return None;
+        }
+        let (words, is_open) = without_comments(body);
+        comment = (is_open && words.trim().is_empty()).then_some(indent);
+        let words = words.trim();
+        if words.is_empty() {
+            continue;
+        }
+        let i = lines.len();
+        lines.push(Line { words: words.to_owned(), indent, range: start..start + body.len(), closed: 0 });
+        let mut at = 0;
+        while let Some(c) = words[at..].chars().next() {
+            let rest = &words[at..];
+            if matches!(c, '(' | '[') || rest.starts_with("url(") {
+                open.push(i);
+            }
+            if matches!(c, ')' | ']')
+                && let Some(from) = open.pop().filter(|from| *from < i)
+            {
+                lines[from].closed = i;
+            }
+            at += piece(rest, c, true);
+        }
+    }
+    Some(lines)
+}
+
+/// 中にいる規則を、`end` まで延ばす。
+fn extend(symbols: &mut [Symbol], open: &[(usize, Option<usize>)], end: usize) {
+    for (_, i) in open {
+        if let Some(i) = i {
+            symbols[*i].range.end = end;
+        }
+    }
+}
+
+/// Sass の行。続きの行をつなぐと、1 つの文になる。
+struct Line {
+    words: String,
+    indent: usize,
+    range: Range<usize>,
+    /// 開いたかっこを閉じる行の番号。そこまでは、この文の続き。その行で閉じれば 0。
+    closed: usize,
+}
+
+impl Line {
+    /// 次の行に続くか。
+    fn is_unfinished(&self) -> bool {
+        let last = self.words.rsplit(char::is_whitespace).next().unwrap_or_default();
+        let is_cut = || UNFINISHED.split_whitespace().any(|word| word == last);
+        self.words.ends_with(',') || (self.words.starts_with('@') && is_cut())
+    }
+
+    /// 中身のある文が規則なら、その見出し。終わりは、中身を読みながら延ばす。
+    fn rule(&self, symbols: &[Symbol], open: &[(usize, Option<usize>)]) -> Option<Symbol> {
+        let full = self.words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let outer = open.iter().rev().find_map(|(_, i)| *i).map(|i| symbols[i].name.as_str());
+        // `+box` は `@include`。`+ .b` は、隣を選ぶセレクター
+        let is_include =
+            full.strip_prefix('+').is_some_and(|rest| !rest.starts_with([' ', '.', '#', '&', '[', ':']));
+        let word = full.split([' ', '(']).next().unwrap_or_default();
+        let is_bodiless = BODILESS.contains(&word) || full.starts_with(['$', ')', ']']);
+        let is_rule = !is_include && !is_bodiless && is_rule(&full, outer);
+        let range = self.range.start..self.range.start;
+        is_rule.then(|| Symbol { name: shown_name(&full), kind: "rule", face: Face::Tag, range, depth: 0 })
+    }
+}
+
+/// 1 行から注釈を除く。閉じていない注釈で終わるかも返す。
+fn without_comments(line: &str) -> (String, bool) {
+    let (mut words, mut at) = (String::new(), 0);
+    while let Some(c) = line[at..].chars().next() {
+        let rest = &line[at..];
+        if rest.starts_with("//") {
+            return (words, true);
+        }
+        if rest.starts_with("/*") {
+            let Some(end) = rest.find("*/") else { return (words, true) };
+            words.push(' ');
+            at += end + 2;
+            continue;
+        }
+        let len = piece(rest, c, true);
+        words += &rest[..len];
+        at += len;
+    }
+    (words, false)
+}
+
+/// `c` で始まる、ひとまとまりの長さ。中の記号は、構文ではない。
+fn piece(rest: &str, c: char, is_scss: bool) -> usize {
+    if is_scss && (rest.starts_with("#{") || rest.starts_with("@{")) {
+        return expression(rest);
+    }
+    if rest.starts_with("url(") {
+        return address(rest, is_scss);
+    }
+    match c {
+        '"' | '\'' => string(rest, c),
+        '\\' => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+        _ => c.len_utf8(),
+    }
+}
+
+/// 中身のある文が、並べる規則か。`outer` は、外側の規則の名前。
+fn is_rule(full: &str, outer: Option<&str>) -> bool {
+    let word = full.split([' ', '(']).next().unwrap_or_default();
+    !is_step(full) && !outer.is_some_and(is_keyframes) && !CONTROLS.contains(&word) && !is_value(full)
 }
 
 /// `@keyframes` か、`@-webkit-keyframes` のように作者の名の付いたもの。

@@ -8,11 +8,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use constants::input_method::{
-    EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, LAST_REPLY, MADE, PROFILE_DIR, STARTUP_TIMEOUT,
+    EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, LAST_REPLY, MADE, MOZC, STARTUP_TIMEOUT,
 };
 use editor::Preedit;
 use platform::Listening;
 
+use super::engines::check_place;
 use super::lookup::{Converted, Lookup};
 use super::sexp::{Framer, Sexp};
 use super::{Engine, Reply};
@@ -20,18 +21,6 @@ use super::{Engine, Reply};
 /// Mozc のフォルダとして使ってよいか。
 pub(crate) fn check_profile(profile: &Path) -> io::Result<()> {
     check_place(profile, "the Mozc profile folder")
-}
-
-/// 相対パスだと、たまたま今いるフォルダのものになる。ネットワークの上のものは、触るだけで、相手に認証情報が送られる。
-fn check_place(path: &Path, what: &str) -> io::Result<()> {
-    let wrong = if !path.is_absolute() {
-        "must be absolute"
-    } else if editor::is_network(path) {
-        "must be on this computer"
-    } else {
-        return Ok(());
-    };
-    Err(io::Error::new(ErrorKind::InvalidInput, format!("{what} {wrong}")))
 }
 
 /// helper が `profile` を使っている印があるか。
@@ -60,7 +49,7 @@ fn keeps_to_empty(helper: &Path, profile: &Path, is_stopped: &dyn Fn() -> bool) 
 
 /// 本家の helper が、設定の場所の下で使う名前か。
 fn is_named(profile: &Path) -> bool {
-    profile.file_name().is_some_and(|name| name == PROFILE_DIR)
+    profile.file_name().is_some_and(|name| name == MOZC.profile)
 }
 
 #[derive(Debug)]
@@ -95,7 +84,7 @@ impl Mozc {
                 is_used(profile)
             };
             if !kept && mozc.is_moved {
-                let why = format!("the Mozc profile folder must be named \"{PROFILE_DIR}\" for this helper");
+                let why = format!("the Mozc profile folder must be named {:?} for this helper", MOZC.profile);
                 return Err(io::Error::new(ErrorKind::InvalidInput, why));
             }
             check_kept(kept)?;

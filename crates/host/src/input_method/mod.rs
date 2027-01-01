@@ -1,6 +1,7 @@
 //! 自前の変換エンジンで日本語を打つ。どの打鍵をエンジンに渡すかと、返事を編集器の入力に直すところ。
 
 pub(crate) mod conversion;
+pub(crate) mod engines;
 pub mod lexicon;
 pub mod lookup;
 mod mozc;
@@ -23,7 +24,7 @@ pub struct Reply {
     pub taken_back: Option<usize>,
 }
 
-/// 変換エンジン。キーの名前は mozc_emacs_helper のもの (`space`、`enter`、印字できる文字は番号)。
+/// 変換エンジン。選べるものは [`engines`] の表にある。キーの名前は mozc_emacs_helper のもの (`space`、`enter`、印字できる文字は番号)。
 pub trait Engine {
     /// 知らせに出す名前。
     fn name(&self) -> &'static str;

@@ -1,15 +1,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use host::bundled::{helper, notices};
+use host::bundled::{helpers, notices};
 use host::{Paths, engine_of};
-use settings::{InputMethod, Settings};
+use settings::{InputMethod, Setting, Settings};
 
 fn helper_in(dir: &Path) -> PathBuf {
     fs::create_dir_all(dir).expect("dir");
     let path = dir.join(format!("mozc_emacs_helper{}", platform::PROGRAM_SUFFIX));
     fs::write(&path, "").expect("helper");
     path
+}
+
+/// 見つかった Mozc の helper。
+fn helper(program: &Path) -> Option<PathBuf> {
+    let found = helpers(program);
+    assert!(found.iter().all(|(method, _)| *method == InputMethod::Mozc));
+    found.into_iter().next().map(|(_, path)| path)
 }
 
 #[test]
@@ -60,8 +67,53 @@ fn the_setting_wins_over_the_bundled_helper() {
 fn without_any_helper_the_way_out_is_told() {
     let settings = Settings { input_method: InputMethod::Mozc, ..Settings::default() };
     let here = PathBuf::from("here");
-    let paths = Paths { config: here.clone(), home: here.clone(), current: here, program: None, mozc: None };
+    let paths =
+        Paths { config: here.clone(), home: here.clone(), current: here, program: None, helpers: Vec::new() };
     let told = engine_of(&settings, &paths).err();
     assert_eq!(told.as_deref(), Some("Set mozc-helper-path to use Mozc"));
-    assert!(engine_of(&settings, &Paths { mozc: Some("own".into()), ..paths }).is_ok_and(|e| e.is_some()));
+    assert!(
+        engine_of(&settings, &Paths { helpers: vec![(InputMethod::Mozc, "own".into())], ..paths })
+            .is_ok_and(|e| e.is_some())
+    );
+}
+
+/// 設定で選べるのに表に無いと、選んでも黙って OS の IME のままになる。
+#[test]
+fn every_engine_offered_can_be_started() {
+    let setting = Setting::find("japaneseInputMethod").expect("setting");
+    for name in setting.choices() {
+        let mut settings = Settings::default();
+        setting.set(&mut settings, &name.into()).expect("choice");
+        let here = PathBuf::from("here");
+        let helpers = vec![(settings.input_method, "own".into())];
+        let paths = Paths { config: here.clone(), home: here.clone(), current: here, program: None, helpers };
+        let found = engine_of(&settings, &paths);
+        assert_eq!(found.is_ok_and(|engine| engine.is_some()), name != "os", "{name}");
+    }
+}
+
+/// 相対パスは、書かなかったときのフォルダと名前が同じでも、別の設定。ネットワークの上のものには、触りもしない。
+#[test]
+fn engines_are_not_started_from_unsafe_places() {
+    let here = std::env::temp_dir();
+    let of = |helper: &str, profile: &str| {
+        let settings = Settings {
+            input_method: InputMethod::Mozc,
+            mozc_helper: Some(helper.into()),
+            mozc_profile: Some(profile.into()),
+            ..Settings::default()
+        };
+        let (config, home, current) = (here.clone(), here.clone(), here.clone());
+        let paths = Paths { config, home, current, program: None, helpers: Vec::new() };
+        let start = engine_of(&settings, &paths).expect("engine").expect("start");
+        start(&|| false).err().map(|e| e.to_string())
+    };
+    let own = here.join("none").display().to_string();
+    assert_eq!(of("helper", &own).as_deref(), Some("the Mozc helper must be absolute"));
+    assert_eq!(of(&own, "mozc").as_deref(), Some("the Mozc profile folder must be absolute"));
+    if cfg!(windows) {
+        let away = r"\\localhost\none\mozc";
+        assert_eq!(of(away, &own).as_deref(), Some("the Mozc helper must be on this computer"));
+        assert_eq!(of(&own, away).as_deref(), Some("the Mozc profile folder must be on this computer"));
+    }
 }

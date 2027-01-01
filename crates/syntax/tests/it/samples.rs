@@ -160,6 +160,11 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "trait Shape / >fn area / class Circle / >fn area / object Main / >fn main",
     ),
     (
+        "Sass",
+        "注釈=comment / 続き=comment / @use=keyword / base=string / $wide=variable / 10px=number / !default=keyword / round=function / border-radius=property / %card=tag / box=property / color=property / #fff=string / &=tag / :hover=attribute / calc=function / @extend=keyword / main=tag",
+        "rule =round($r) / rule %card / rule .box / >rule &:hover / >rule .inner / >rule main p",
+    ),
+    (
         "SCSS",
         "注釈=comment / $wide=variable / @mixin=keyword / round=function / border-radius=property / box=property / width=property",
         "rule @mixin round($r) / rule .box / >rule &:hover / >rule .inner",

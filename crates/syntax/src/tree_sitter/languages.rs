@@ -121,6 +121,8 @@ static ENTRIES: &[Entry] = &[
         &[tree_sitter_css::HIGHLIGHTS_QUERY, include_str!("colors/scss.scm")],
     )
     .outline_by(css::scss),
+    Entry::new("Sass", || grammars::SASS.into(), Last, &[FLAT, include_str!("colors/sass.scm")])
+        .outline_by(css::sass),
     Entry::new("Markdown", || tree_sitter_md::LANGUAGE.into(), Last, &[include_str!("colors/markdown.scm")])
         .inner(&[Inner { language: MARKDOWN_INLINE, places: "[(inline) (pipe_table_cell)] @place" }]),
     Entry::new(

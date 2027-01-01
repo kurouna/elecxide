@@ -50,7 +50,82 @@ fn characters_that_cannot_be_written_are_listed() {
 
 const KANJI: &str = "東京大阪漢字版用仕様株式会社注意更新三日本語文章鈴木田中名前設定一覧値地知段置弾断男";
 
+/// UTF-32 の 1 文字は 4 バイト。BOM の有無と、バイトの並びごとに、書く形を別に決めて比べる。
+fn utf32(text: &str, name: &str) -> Vec<u8> {
+    let bom = if name.ends_with("-with-signature") { "\u{FEFF}" } else { "" };
+    let to_bytes = if name.starts_with("utf-32le") { u32::to_le_bytes } else { u32::to_be_bytes };
+    [bom, text].concat().chars().flat_map(|c| to_bytes(c.into())).collect()
+}
+
+const UTF32: [&str; 4] = ["utf-32le", "utf-32be", "utf-32le-with-signature", "utf-32be-with-signature"];
+
+#[test]
+fn utf32_is_read_and_written_as_it_was() {
+    for name in UTF32 {
+        for text in [JAPANESE, "plain\r\n", "日本", "한국어 текст 中文", "a😀b\n", "\ta\n"] {
+            let bytes = utf32(text, name);
+            assert_eq!(encoded(text, name), bytes, "{name} {text:?}");
+            assert_eq!(decode(bytes), exact(text, name), "{name} {text:?}");
+        }
+    }
+}
+
+/// UTF-16 の短い文にも、UTF-32 の 1 文字として読めるものがある。BOM も、初めの 2 バイトは同じ。
+#[test]
+fn utf16_is_not_mistaken_for_utf32() {
+    for text in ["ナ\r", "東\n", "㈱\n"] {
+        let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        assert!(!decode(bytes).encoding.starts_with("utf-32"), "{text:?}");
+    }
+    for text in ["\0abc\r\n", "\0a"] {
+        assert_eq!(decode(encoded(text, "utf-16le-with-signature")), exact(text, "utf-16le-with-signature"));
+    }
+    assert_eq!(decode(vec![0; 8]).encoding, "utf-8", "どちらの並びにも読めるものは、決めない");
+}
+
+/// NUL で埋めた半角の並びや、数を並べたものは、文章ではない。`あ` の 1 文字だけの UTF-32 は `B0` を埋めたものと同じバイト列なので、
+/// BOM が無ければ見分けない。
+#[test]
+fn padded_letters_and_numbers_are_not_utf32() {
+    for padded in ["ab\0\0", "\0\0ab", "en\0\0fr\0\0ja\0\0", "B0\0\0"] {
+        assert!(!decode(padded.into()).encoding.starts_with("utf-32"), "{padded:?}");
+    }
+    for numbers in [[1_u32, 2, 3, 400], [256, 300, 7, 70], [0, 65, 66, 67]] {
+        for bytes in [numbers.map(u32::to_le_bytes), numbers.map(u32::to_be_bytes)] {
+            assert!(!decode(bytes.concat()).encoding.starts_with("utf-32"), "{numbers:?}");
+        }
+    }
+}
+
+/// 読めない所があれば、見せて、そう知らせる。
+#[test]
+fn damaged_utf32_is_reported() {
+    for name in ["utf-32le-with-signature", "utf-32be-with-signature"] {
+        let whole = utf32("ab日本", name);
+        let cut = decode(whole[..whole.len() - 1].to_vec());
+        assert_eq!((cut.content.as_str(), &*cut.encoding, cut.lossy), ("ab日\u{FFFD}", name, true));
+        // 文字の無い番号 (サロゲートと、範囲の外)
+        for bad in [0xD800_u32, 0x11_0000] {
+            let unit = if name.starts_with("utf-32le") { bad.to_le_bytes() } else { bad.to_be_bytes() };
+            let broken = decode([&whole[..], &unit].concat());
+            assert_eq!((broken.content.as_str(), broken.lossy), ("ab日本\u{FFFD}", true), "{name} {bad:x}");
+        }
+    }
+}
+
 proptest! {
+    /// どんな文も、BOM があれば、どの形の Unicode でも元に戻る。BOM の無い UTF-32 も、ふつうの文字が半分あれば見分けられる。
+    #[test]
+    fn unicode_is_restored(text in "[ -~\\n\\tぁ-ん亜-腕é-ü😀-😎]{1,30}", plain in "[ -~ぁ-ん]{30}") {
+        for name in constants::files::ENCODINGS.iter().filter(|n| n.starts_with("utf-") && n.ends_with("signature")) {
+            prop_assert_eq!(decode(encoded(&text, name)), exact(&text, name));
+        }
+        let text = plain + &text;
+        for name in ["utf-32le", "utf-32be"] {
+            prop_assert_eq!(decode(encoded(&text, name)), exact(&text, name));
+        }
+    }
+
     /// よく使う漢字は、英数字とどう並んでいても、日本語の文字コードで読む。EUC-JP では `注data` が `Ãídata` にも
     /// 読めて、決められない。
     #[test]
@@ -102,7 +177,7 @@ proptest! {
 
     #[test]
     fn splitting_the_text_does_not_change_the_result(a in "[ -~ぁ-ん亜-腕]{0,40}", b in "[ -~ぁ-ん亜-腕]{0,40}") {
-        for name in ["shift_jis", "iso-2022-jp", "utf-16le", "utf-8"] {
+        for name in ["shift_jis", "iso-2022-jp", "utf-16le", "utf-32be", "utf-8"] {
             let whole = format!("{a}{b}");
             prop_assert_eq!(encode([&*a, &*b].into_iter(), name), encode(std::iter::once(&*whole), name));
         }

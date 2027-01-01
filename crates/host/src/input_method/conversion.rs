@@ -8,12 +8,11 @@ use std::thread::{self, JoinHandle};
 
 use constants::input_method::{EXIT_TIMEOUT, KEY_TIMEOUT};
 use editor::{Editor, HostEvent, Input, Pick, Preedit};
-use settings::{InputMethod, Settings};
+use settings::Settings;
 
-use crate::input_method::{Composer, Engine, Mozc, Redone, StartEngine};
+use crate::input_method::engines::{self, AnyEngine};
+use crate::input_method::{Composer, Redone, StartEngine};
 use crate::session::{Paths, Wake};
-
-type AnyEngine = Box<dyn Engine + Send>;
 
 /// 設定で選んだエンジンの起動のしかた。使えなければ理由。OS の IME を使うなら `None`。
 pub type ChooseEngine = Box<dyn FnMut(&Settings, &Paths) -> Result<Option<StartEngine>, String>>;
@@ -69,16 +68,6 @@ pub(crate) struct Conversion {
     unsaid: Option<String>,
     paths: Paths,
     wake: Wake,
-}
-
-/// 設定で選んだエンジン。
-pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngine>, String> {
-    if settings.input_method != InputMethod::Mozc {
-        return Ok(None);
-    }
-    let helper = settings.mozc_helper_or(paths.mozc.as_deref()).ok_or("Set mozc-helper-path to use Mozc")?;
-    let profile = settings.mozc_profile_in(&paths.config);
-    Ok(Some(Box::new(move |is_stopped| Ok(Box::new(Mozc::start_typing(&helper, &profile, is_stopped)?)))))
 }
 
 impl Conversion {
@@ -163,7 +152,10 @@ impl Conversion {
     fn rewrite(&mut self, ask: impl FnOnce(&mut Composer<AnyEngine>) -> io::Result<Redone>) -> Said {
         let State::Ready(composer) = &mut self.state else {
             let inputs = vec![Input::Preedit(Preedit::default())];
-            return Said { inputs, ..Said::message("Mozc is not in use (set-japanese-input-method)") };
+            return Said {
+                inputs,
+                ..Said::message("No conversion engine is in use (set-japanese-input-method)")
+            };
         };
         match ask(composer) {
             Ok(Redone { inputs, refusal }) => Said { inputs, message: refusal, ..Said::default() },
@@ -195,8 +187,7 @@ impl Conversion {
         if self.chosen_by == *settings {
             return Said::default();
         }
-        let engine = |s: &Settings| (s.input_method, s.mozc_helper.clone(), s.mozc_profile.clone());
-        let is_same = engine(&self.chosen_by) == engine(settings);
+        let is_same = engines::is_same(&self.chosen_by, settings, &self.paths);
         self.chosen_by = settings.clone();
         if is_same {
             return Said::default();

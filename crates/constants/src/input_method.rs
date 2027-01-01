@@ -6,17 +6,26 @@ use std::time::Duration;
 pub const JAPANESE: &str = "あ";
 pub const LATIN: &str = "A";
 
-/// 変換エンジンの実行ファイル。拡張子は OS ごとに付ける。
-pub const HELPER: &str = "mozc_emacs_helper";
-/// 学習と辞書を置くフォルダの名前。本家の helper は、設定の場所の下の、この名前のものを使う。
-pub const PROFILE_DIR: &str = "mozc";
+/// 一緒に配る変換エンジンの、ファイルとフォルダの名前。
+#[derive(Debug)]
+pub struct Bundle {
+    /// 実行ファイル。拡張子は OS ごとに付ける。
+    pub helper: &'static str,
+    /// 置くフォルダ。配るときは実行ファイルの隣。
+    pub beside: &'static str,
+    /// リポジトリの中では、こちら。
+    pub in_source: &'static str,
+    /// 設定のフォルダの中の、学習と辞書を置くフォルダ。
+    pub profile: &'static str,
+}
+
+/// 本家の helper は、設定の場所の下の `profile` を使う。
+pub const MOZC: Bundle =
+    Bundle { helper: "mozc_emacs_helper", beside: "mozc", in_source: "vendor/mozc", profile: "mozc" };
 /// 言われたフォルダを使っていれば、そこにあるもの。学習と、mozc_server とつなぐ鍵。
 pub const MADE: [&str; 2] = ["segment.db", ".session.ipc"];
 /// 切り替えを頼めない OS で、切り替えようとしたとき。
 pub const OS_KEEPS: &str = "Use the system's own key to switch its input method";
-/// 同梱するフォルダ。配るときは実行ファイルの隣、リポジトリの中では `SOURCE_DIR`。
-pub const BUNDLED_DIR: &str = "mozc";
-pub const SOURCE_DIR: &str = "vendor/mozc";
 
 /// 本家の helper は、mozc_server が起きるのを 20 秒まで待つ。
 pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);

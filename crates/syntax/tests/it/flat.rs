@@ -5,7 +5,8 @@ use style::Face;
 use syntax::Document;
 use text::Text;
 
-const LANGUAGES: [&str; 8] = ["Swift", "Verilog", "F#", "OCaml", "Crystal", "Nim", "CoffeeScript", "Apache"];
+const LANGUAGES: [&str; 9] =
+    ["Swift", "Verilog", "F#", "OCaml", "Crystal", "Nim", "CoffeeScript", "Apache", "Sass"];
 
 fn read(language: &str, source: &Text) -> Document {
     let mut document = Document::new(language).expect("language");
@@ -14,7 +15,7 @@ fn read(language: &str, source: &Text) -> Document {
 }
 
 /// `wanted` の色の語。同じ所に色が重なったら、後のものが手前に見える。
-fn words_of<'a>(language: &str, source: &'a str, wanted: Face) -> Vec<&'a str> {
+pub fn words_of<'a>(language: &str, source: &'a str, wanted: Face) -> Vec<&'a str> {
     let faces = read(language, &source.into()).faces(0..source.len());
     let seen: std::collections::BTreeMap<_, _> =
         faces.into_iter().map(|(range, face)| ((range.start, range.end), face)).collect();
@@ -91,7 +92,7 @@ fn ranges_are_not_decimals() {
 /// 行をまたげない文字列の閉じ忘れは、その行だけで終わる。
 #[test]
 fn an_open_string_ends_with_its_line_where_it_must() {
-    for language in ["Verilog", "Crystal", "Nim", "CoffeeScript", "Apache"] {
+    for language in ["Verilog", "Crystal", "Nim", "CoffeeScript", "Apache", "Sass"] {
         let source = "a \"x\nb \"z\" 1\n";
         assert_eq!(words_of(language, source, Face::Number), ["1"], "{language}");
         assert!(words_of(language, source, Face::String).ends_with(&["\"", "z", "\""]), "{language}");
@@ -213,6 +214,7 @@ fn an_expression_ends_at_its_bracket_whatever_is_in_it() {
         ("Nim", "fmt\"{", "}\""),
         ("CoffeeScript", "\"#{", "}\""),
         ("Apache", "\"%{", "}\""),
+        ("Sass", "\"#{", "}\""),
     ] {
         for inside in ["a", "a-b", "a.b", "a.B", "a + b", "A", "a[b]", "a?", "a!", "@a", ":a", "a:b"] {
             let source = format!("{open}{inside}{close} 7");
@@ -334,5 +336,14 @@ fn piece() -> impl Strategy<Value = &'static str> {
         "task",
         "automatic",
         "func",
+        "\n  ",
+        "\n    ",
+        "&",
+        "=",
+        "+",
+        "%a",
+        "@mixin",
+        "url(",
+        ":hover",
     ])
 }

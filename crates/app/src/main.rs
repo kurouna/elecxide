@@ -40,6 +40,6 @@ fn prepared(args: impl Iterator<Item = OsString>) -> Result<(Paths, Vec<PathBuf>
     let config = config.ok_or("The home folder is unknown: start with --config-dir <folder>")?;
     let home = home.unwrap_or_else(|| config.clone());
     let program = std::env::current_exe().ok();
-    let mozc = program.as_deref().and_then(host::bundled::helper);
-    Ok((Paths { config, home, current, program, mozc }, files))
+    let helpers = program.as_deref().map(host::bundled::helpers).unwrap_or_default();
+    Ok((Paths { config, home, current, program, helpers }, files))
 }

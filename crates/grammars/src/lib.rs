@@ -25,6 +25,7 @@ languages! {
     FSHARP = tree_sitter_flat_fsharp;
     NIM = tree_sitter_flat_nim;
     OCAML = tree_sitter_flat_ocaml;
+    SASS = tree_sitter_flat_sass;
     SWIFT = tree_sitter_flat_swift;
     VERILOG = tree_sitter_flat_verilog;
 }

@@ -275,6 +275,22 @@ fn what_the_store_excludes_is_read_only_nearby() {
     assert_eq!(listed(store.path()), ["a.txt", "b.txt", "sub/b.txt"]);
 }
 
+/// 保存に選べるものは、どれで書いたファイルも探せる。初めの部分だけを見て、バイナリと決めつけない。
+#[test]
+fn every_encoding_offered_is_searched() {
+    for name in constants::files::ENCODINGS {
+        let text = if *name == "windows-1252" { "café foo\n" } else { "これは日本語の foo です\n" };
+        for times in [1, 2000] {
+            let text = text.repeat(times);
+            let bytes = host::codec::encode(std::iter::once(&*text), name).expect("text");
+            let dir = tree(&[("a.txt", &bytes)]);
+            let (found, summary) = run(&query(dir.path(), "foo"));
+            let encodings: Vec<_> = found.iter().map(|f| f.encoding.as_str()).collect();
+            assert_eq!((encodings, rows(&found).len(), summary.binary), (vec![*name], times, 0));
+        }
+    }
+}
+
 /// 初めの部分だけを先に読んで見分ける。その境目で、読み落とさず、二度数えない。
 /// 元: elecxzy `electron/main/grep/grepScan.test.ts`
 #[test]

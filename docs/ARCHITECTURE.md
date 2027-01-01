@@ -42,7 +42,7 @@ crates/
   effects/              カーソルの点滅と演出の動き。渡された時刻から、描く図形を返す
   settings/             全設定の型と、その表
   syntax/               tree-sitter による色分けと、見出しの抜き出し
-  grammars/             字句だけを読む、自作の小さな tree-sitter の文法 (Swift、F# など 8 言語)
+  grammars/             字句だけを読む、自作の小さな tree-sitter の文法 (Swift、F#、Sass など 9 言語)
   shell/                届いた出力を本文に直す計算、結果の見せ方、AI の CLI へ送る文
   compare/              2 つの本文の違い
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
@@ -485,7 +485,7 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   編集器が落ちても、OS が一緒に止める (`Tree::spawn_tied`)。`Effect::Cancel` はエンジンごと、`Order::Translation` の取りやめは翻訳だけを止める。
 - **AI の CLI には、指示も本文も標準入力で渡す。** シェルが読むのは設定の 1 行だけなので、本文に何が書いてあっても実行されない。
 - `Ctrl+C` は、自分の写し (`--interrupt <pid>`) を短く動かして送る。送り手は相手のコンソールに入る必要があり、編集器がすると巻き込まれる。
-- 文字コードの判定は BOM → UTF-8 → UTF-16 → 日本語など (chardetng)。**元のバイト列に戻せない読み方をしたら読み取り専用にする。**
+- 文字コードの判定は BOM → UTF-8 → UTF-32 → UTF-16 → 日本語など (chardetng)。**元のバイト列に戻せない読み方をしたら読み取り専用にする。**
 - **フォルダの中身を調べる頼み (`Task::ListDir`) には、使う人が今選んだものかを添える。** ワークスペースのファイルや前回の状態から来た
   フォルダは、リンクがネットワークへ続いていれば、開くまで調べない。行く先の途中なので開けてやったものと、ひとりでに調べ直すときも同じ。
 - ワークスペースの保存は、最後に読み書きした並び、今の並び、ディスクの今の並びの 3 つを合わせる (`workspace::merge`)。変更があるかも、
@@ -518,8 +518,18 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   OS ごとのキーの名前は `constants::keys`。X11 だけは、gpui が `accepts_text_input` を見ないので、OS の IME を外せない。
 - 変換し直し (`mozc-reconvert`) と確定の取り消しでは、本文を確定まで書き換えない。元の文字は画面で隠すだけなので、やめれば何も残らず、
   undo にも載らない (`input/conversion.rs`)。
+- **変換エンジンの切り替え**: 選べるエンジンは `host/src/input_method/engines.rs` の表の 1 行。起動、切り替え、起動し直し、止まったときに OS の IME へ
+  替えることは、`conversion.rs` がどのエンジンでも同じに行う。今あるのは Mozc だけ。足すときは次の所に手を入れる。
+  1. `constants::input_method` に、一緒に配るファイルとフォルダの名前 (`Bundle`)
+  2. `settings` に `InputMethod` の 1 つと、`japaneseInputMethod` の選べる値、helper と学習のフォルダの項目。表に無い値を足すと試験が落ちる
+  3. `Engine` を実装したモジュールと、`engines.rs` の 1 行。学習のフォルダは、ほかのエンジンと分ける。
+     絶対パスで、ネットワークの上でないことは、起動の前に `engine_of` が確かめる。ほかの所から起動するなら、そこでも `check_place` を通す
+  4. 起動し直すコマンドの名前 (`mozc-restart`) と、止まったときの知らせ (`Conversion::fail`)。どのエンジンにも効くが、名前は Mozc のまま
+  5. 配るファイル (`vendor/`、`scripts/`) とライセンス
+  - ユーザー辞書 (`mozc-user-dict-*`) と、検索のための漢字の候補は、選んだエンジンによらず Mozc のもの。辞書を変えると今のエンジンを起動し直す
+    (`Conversion::reload`) ので、エンジンを足したら、Mozc のときだけにする。
 - Mozc の helper はリポジトリに入れて配る (`vendor/mozc`、Windows だけ)。取ってきて組み立てれば、そのまま使える。探すのは実行ファイルの隣と、
-  `cargo` が組み立てたものならリポジトリの中だけ (`host::bundled::helper`)。`mozcHelperPath` を書けば、そちらを使う。
+  `cargo` が組み立てたものならリポジトリの中だけ (`host::bundled::helpers`)。`mozcHelperPath` を書けば、そちらを使う。
 - ユーザー辞書のファイルは `host::input_method::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
   知らない項目は読んだまま書き戻し、読めないファイルには書かない。前の中身を `user_dictionary.db.bak` に残す。
 - 検索の候補 (migemo) は、**別の helper** を、設定のフォルダに置いた辞書の写しで動かして引く (`host::input_method::lookup`)。入力中の文字にも学習にも
@@ -547,14 +557,14 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - 本文の中の別の言語 (HTML の中の JavaScript、Markdown と AsciiDoc の文の中) は、色を求められた範囲にあるものだけを、その場で解析する。
   だから木を持ち続けず、1 か所が大きすぎれば (`INNER_BYTES`) 付けない。
 - **字句だけの文法** (`crates/grammars`): 公の文法の表が大きすぎる言語と、使える文法の無い言語のためのもの。根は「トークンの並んだ行」の繰り返しで、
-  どの並びも正しいので、書きかけでも誤りの節ができず、表も 1 言語 25〜260 KB で済む。構文は分からないので、アウトラインは、かっこを自分で数えて作る (`outline/swift.rs`)。ほかの言語には無い。
+  どの並びも正しいので、書きかけでも誤りの節ができず、表も 1 言語 25〜260 KB で済む。構文は分からないので、アウトラインは、かっこを自分で数えて作る (`outline/swift.rs`)。字下げで書く Sass は、行の深さから作る (`outline/css.rs`)。ほかの言語には無い。
   - `languages/flat.js` が共通の形で、`<言語>.js` は語の一覧と正規表現だけを渡す。文字列と注釈の書き方は `scanner/rules.c` の表に書き、
     入れ子と、文字列の中の式は `scanner/scanner.c` が読む。直したら `scripts/generate-grammars.sh` で `parsers/` を作り直す。
     そこで使う tree-sitter の道具は、ふだんの `cargo build` には要らない。
   - 隣の語で意味を見分けるものは、問い合わせではなく文法の規則 (`member`、`call`、`definition`) にする。平らな木に `"." . (name)` のような
     親の無い並びを問い合わせると、見えている所だけでなく本文全体をたどる。
   - 書きかけが後ろへ及ばないことを、正確さより先に取る。1 行の文字列は行の終わりで、文字列の中の式も行の終わりで閉じる。
-  - 行でまとめるのは、打つたびの読み直しで、変わっていない行を使い回すため。
+  - 行でまとめるのは、打つたびの読み直しで、変わっていない行を使い回すため。ただし tree-sitter は、名前で始まる行を使い回せない (公の文法でも同じ)。
 - **Vue と Svelte** は HTML の文法で読む。`{#if a < b}` の `<` をタグと読み違えないよう、先に `syntax/src/component.rs` が式の所を字句だけで見つけ、
   HTML の解析器から隠す。式は TypeScript、`<script>` と `<style>` は `lang` の言語として、見えている所だけを読む。
 - Markdown の見出しだけは行から求める。木を作らない大きさの文書でも、アウトラインを使えるようにするため。
@@ -667,7 +677,7 @@ elecxzy の README と COMMANDLIST の機能を、どの口に載せるか。**�
 | 設定 (済) | (表から作る) | `SECTIONS` に 1 行 |
 | Git (済) | 引数と出力の解析 (`git` クレート) | `Operation` に 1 つ |
 | Markdown と HTML のプレビュー、印刷と PDF (済) | どちらも同じ「文書の木」に直す。紙には `paper` が HTML にする | 5.11、5.12。`Format` に 1 つと、`host::worker::preview` に 1 行 |
-| 日本語入力 (Mozc、shunti) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
+| 日本語入力 (Mozc) | 打鍵 → 変換の応答 | `host` の変換エンジンの口 |
 | 翻訳 (済) | `translate`: 文を片に分け、訳をつなぐ。`plamo`: モデルへの頼み方 | 仕事は `Task::Translator` 1 つ。エンジンを替えるなら `plamo` と `host::translation` を替え、訳せる言語と文体が違えば `translate/language.rs` の表も直す |
 | シェル、AI CLI (済) | `shell`: 出力の取り込み (色の指示、行の書き直し)、見せ方、送る文 | AI の CLI は `AGENTS` に 1 行。`*shell*` は守る範囲のあるバッファ (5.3) で、終わりにいるカーソルが出力に付いて行く (`Buffer::with_output`) |
 | 配色 (済) | `assets/themes` に 1 ファイル | `BUILT_IN` に 1 行 |

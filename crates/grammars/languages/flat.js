@@ -18,9 +18,10 @@
  * - `namesKeywords`, `namesOperators`: 予約語や記号も、そのまま定義する名前に使えるか
  * - `hasCalls`: 名前のすぐ後の `(` で、関数を見分けるか
  * - `first`: 行の頭の名前に付ける、別の名前
+ * - `lines`: 行の種類によって読み方を変えるなら、行の中身の規則。`rules` は、そのための規則
  */
 module.exports = ({
-  name, word, type, number, keywords, constants, operators, comment, others = {}, names, definers, skips, namesKeywords, namesOperators, hasCalls = true, first,
+  name, word, type, number, keywords, constants, operators, comment, others = {}, names, definers, skips, namesKeywords, namesOperators, hasCalls = true, first, lines, rules = {},
 }) => {
   const has = {
     member: !!names,
@@ -57,8 +58,10 @@ module.exports = ({
       source: $ => seq(repeat($.line), optional($._tokens)),
       line: $ => seq(optional($._tokens), choice('\n', $._broken_string)),
       // `repeat1` で書くと、行の頭が繰り返しになる。tree-sitter は、その行を使い回せない
-      _tokens: $ => seq(first ? choice($._first, $._token) : $._token, repeat($._token)),
+      _tokens: $ => lines ? lines($) : seq(first ? choice($._first, $._token) : $._token, repeat($._token)),
       ...(first ? { _first: $ => prec(1, alias($.identifier, $[first])) } : {}),
+
+      ...rules,
 
       _token: $ => choice(
         ...Object.keys(only({ member: 0, call: 0, definition: 0, type: 0, line_comment: 0 })).map(rule => $[rule]),
