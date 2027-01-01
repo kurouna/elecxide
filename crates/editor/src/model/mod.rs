@@ -3,6 +3,7 @@
 pub(crate) mod buffer;
 pub(crate) mod buffers;
 pub(crate) mod doc;
+pub(crate) mod file_kind;
 pub(crate) mod kill_ring;
 pub(crate) mod language;
 pub(crate) mod layer;

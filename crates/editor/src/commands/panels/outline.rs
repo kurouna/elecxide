@@ -82,6 +82,7 @@ fn build(e: &mut Editor) -> Page {
             is_open,
             tail: Some(((*kind).to_owned(), Face::Comment)),
             hint: format!("{kind} {name}"),
+            ..More::default()
         };
         page.node(name, [(0..name.len(), *face)], entry.target.clone(), more);
     }

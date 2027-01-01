@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use constants::ui::{
-    BAR_LINE_HEIGHT, BORDER_GRIP, CURSOR_WIDTH, FIELD_LINE_HEIGHT, MIN_THUMB_HEIGHT, MODE_LINE_MARGIN,
-    PADDING, TAB_MARGIN, TAB_MARK_WIDTH, TAB_TITLE_WIDTH, THUMB_INSET,
+    BAR_LINE_HEIGHT, BORDER, BORDER_GRIP, CURSOR_WIDTH, FIELD_LINE_HEIGHT, LIST_THUMB_WIDTH,
+    MIN_THUMB_HEIGHT, MODE_LINE_MARGIN, PADDING, TAB_MARGIN, TAB_MARK_WIDTH, TAB_TITLE_WIDTH, THUMB_INSET,
 };
 use editor::{
     Action, Arrangement, Axis, Border, Bottom, BufferId, CUT, CodeFrame, Cursor, CursorShape, Frame, Measure,
@@ -277,6 +277,11 @@ impl Geometry {
     /// つまみのうち、色を塗る所。押せる所より細くする。
     pub fn drawn_thumb(&self, w: &WindowFrame) -> Option<Rect> {
         let thumb = self.thumb(w)?;
+        if w.is_list {
+            // 選んだ行の地に掛からない太さにする。つかめる幅は変えない
+            let x = thumb.x + thumb.width - LIST_THUMB_WIDTH - BORDER;
+            return Some(Rect { x: x.max(thumb.x), width: LIST_THUMB_WIDTH.min(thumb.width), ..thumb });
+        }
         // 余白が狭くても、半分は残す
         let inset = THUMB_INSET.min(thumb.width / 4.);
         Some(Rect { x: thumb.x + inset, width: thumb.width - inset * 2., ..thumb })
@@ -338,9 +343,14 @@ impl Geometry {
         marks.any(|mark| mark.contains(&x)).then_some(row.line)
     }
 
-    fn row_under<'f>(&self, w: &'f WindowFrame, y: f32) -> Option<&'f Row> {
+    /// 高さ `y` の、見えている段の番号。段があるとは限らない。
+    pub(crate) fn row_at(&self, w: &WindowFrame, y: f32) -> Option<usize> {
         let row = ((y - w.body.y - w.edge) / w.line_height + w.hidden).floor();
-        w.rows.get((row >= 0.).then_some(row as usize)?)
+        (row >= 0.).then_some(row as usize)
+    }
+
+    fn row_under<'f>(&self, w: &'f WindowFrame, y: f32) -> Option<&'f Row> {
+        w.rows.get(self.row_at(w, y)?)
     }
 
     /// 点にある、押せる文字。見えていない所は押せない。

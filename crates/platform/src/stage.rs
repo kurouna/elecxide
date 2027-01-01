@@ -41,7 +41,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, HICON, ICON_SMALL, IDCANCEL, IDI_APPLICATION, IDI_ERROR, IsWindow,
     IsWindowVisible, LoadIconW, PW_RENDERFULLCONTENT, PostMessageW, SMTO_ABORTIFHUNG, SW_SHOWNORMAL,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_COMMAND,
-    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE, WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
@@ -197,6 +197,19 @@ impl Actor {
     pub fn type_text(&mut self, text: &str) -> io::Result<()> {
         let keys = text.chars().map(|c| if c == ' ' { "Space".into() } else { c.to_string() });
         self.press(&keys.collect::<Vec<_>>().join(" "))
+    }
+
+    /// ポインタを、中身の左上から数えた画素のまわりで動かす。本物のポインタは動かさない。
+    /// 本物は窓の外にあるので、読み終えると、OS がすぐに「出て行った」と知らせる。その前に描かせるため、続けて送る。
+    pub fn point(&mut self, x: i16, y: i16) -> io::Result<()> {
+        const MOVES: i16 = 200;
+        for n in 0..MOVES {
+            // 同じ所への動きは、動きと見なされない
+            let at = isize::from(x + n % 2) | isize::from(y) << 16;
+            // SAFETY: ポインタを渡さない。
+            check(unsafe { PostMessageW(self.window, WM_MOUSEMOVE, 0, at) } != 0)?;
+        }
+        Ok(())
     }
 
     fn press_one(&mut self, key: &str) -> io::Result<()> {

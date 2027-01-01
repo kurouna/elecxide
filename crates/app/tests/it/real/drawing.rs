@@ -63,6 +63,52 @@ fn the_bundled_font_is_used_at_first() {
     assert!(standard > consolas + consolas / 20, "{standard} {consolas}");
 }
 
+/// 何もしない 3 秒の間に使ってよい CPU の時間。
+const IDLE: Duration = Duration::from_millis(150);
+
+/// `with_tree` の一覧の中の、選んでいない行の、名前より右。画面の倍率が 2 倍までなら、どれかの行に当たる。
+const ON_A_ROW: (i16, i16) = (150, 160);
+
+/// ファイルツリーを出し、いちばん上の行を選ぶ。
+fn with_tree(name: &str) -> App {
+    let mut app = start(name, "", "text\n");
+    for n in 0..20 {
+        std::fs::write(app.dir.path().join(n.to_string()), "").expect("file");
+    }
+    app.keys("C-c w");
+    app.keys("M-<");
+    app
+}
+
+fn ground_of_the_row(app: &App) -> u32 {
+    let picture = app.actor.picture().expect("picture");
+    picture.pixels[ON_A_ROW.1 as usize * picture.width + ON_A_ROW.0 as usize]
+}
+
+/// ポインタの下の行は薄く光り、出て行けば戻る。動いた知らせは、出て行ったときには来ない。
+#[test]
+fn the_row_under_the_pointer_lights_up_until_it_leaves() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = with_tree("pointer");
+    app.until("一覧の地", |app| ground_of_the_row(app) == GROUND);
+    app.until("光る", |app| {
+        app.actor.point(ON_A_ROW.0, ON_A_ROW.1).expect("point");
+        ground_of_the_row(app) != GROUND
+    });
+    app.until("戻る", |app| ground_of_the_row(app) == GROUND);
+}
+
+/// 落ち着いた後の、3 秒の間に使う CPU の時間。
+fn idle_cost(app: &App) -> Duration {
+    std::thread::sleep(Duration::from_secs(2));
+    let used = || app.actor.usage().expect("usage").1;
+    let before = used();
+    std::thread::sleep(Duration::from_secs(3));
+    used() - before
+}
+
 /// 打っていない間は、カーソルのまたたきのほかに CPU を使わない。
 #[test]
 fn doing_nothing_costs_nothing() {
@@ -71,10 +117,18 @@ fn doing_nothing_costs_nothing() {
     }
     let mut app = start("idle", "", "text\n");
     app.type_text("x");
-    std::thread::sleep(Duration::from_secs(2));
-    let used = |app: &App| app.actor.usage().expect("usage").1;
-    let before = used(&app);
-    std::thread::sleep(Duration::from_secs(3));
-    let spent = used(&app) - before;
-    assert!(spent < Duration::from_millis(150), "3 秒の間に {spent:?}");
+    let spent = idle_cost(&app);
+    assert!(spent < IDLE, "3 秒の間に {spent:?}");
+}
+
+/// サイドバーを出し、ポインタを動かした後も同じ。
+#[test]
+fn a_sidebar_costs_nothing_when_idle() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = with_tree("idle-sidebar");
+    app.actor.point(ON_A_ROW.0, ON_A_ROW.1).expect("point");
+    let spent = idle_cost(&app);
+    assert!(spent < IDLE, "3 秒の間に {spent:?}");
 }

@@ -21,7 +21,8 @@ pub use display::arrange::{Arrangement, Cell};
 pub use display::fold::{CUT, fit};
 pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
-    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, Tab, TabBar, WindowFrame, tail_room,
+    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, RowItem, Tab, TabBar, WindowFrame,
+    tail_room,
 };
 pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
 pub use display::place::Block;
@@ -42,9 +43,11 @@ pub use input::prompt::completion::{
 pub use input::prompt::jump::{Jump, jump};
 pub use model::buffer::{Buffer, BufferId, BufferKind, FileStamp, Outside, SavePoint};
 pub use model::doc::{Doc, Point};
+pub use model::file_kind::FileKind;
 pub use model::kill_ring::{Kill, KillRing, KillSide};
 pub use model::language::Language;
 pub use model::layer::Layer;
+pub use model::listing::{OPEN_MARK, Role};
 pub use model::marks::blocks::{BlockRow, Side};
 pub use model::revision::{Basis, Revision};
 pub use model::undo::EditKind;

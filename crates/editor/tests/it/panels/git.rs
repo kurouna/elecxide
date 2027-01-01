@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use editor::{Bottom, HostEvent, Input, WindowFrame};
+use editor::{Bottom, FileKind, HostEvent, Input, Role, RowItem, WindowFrame};
 use git::Operation;
 use settings::Settings;
 use testkit::{Harness, root};
@@ -558,4 +558,31 @@ fn a_message_saved_as_a_file_meanwhile_is_kept() {
         (buffer_name(&h).as_str(), h.text().as_str(), bottom(&h).as_str()),
         ("notes.txt", "notes!", "Committed")
     );
+}
+
+/// 役割は描く側へ渡すだけで、行の文字は変えない。
+#[test]
+fn rows_tell_their_roles() {
+    let (mut h, _) = harness(true);
+    go_to(&mut h, "Changes");
+    let rows = panel(&h).expect("panel").rows;
+    let item = |start: &str| {
+        let row = rows.iter().find(|r| r.text.trim_start_matches(['▸', '▾', ' ']).starts_with(start));
+        row.expect(start).item.expect("an item")
+    };
+    assert_eq!((item("Changes").role, item("Changes").is_count), (Role::Heading, true));
+    assert_eq!((item("History").role, item("History").is_count), (Role::Heading, false), "数を言わない");
+    assert_eq!(item("one.rs"), RowItem { role: Role::File(FileKind::Code), is_count: false });
+    assert_eq!(rows[0].item.expect("branch").role, Role::Plain);
+}
+
+/// 説明の行も深さを持つので、縦の線が途切れない。
+#[test]
+fn notes_have_a_depth() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().status = "# branch.oid (initial)\0# branch.head main\0".into();
+    touch(&mut h);
+    let rows = panel(&h).expect("panel").rows;
+    let note = rows.iter().find(|r| r.text.contains("No commits yet")).expect("a note");
+    assert!(note.item.is_none() && note.depth == 1);
 }

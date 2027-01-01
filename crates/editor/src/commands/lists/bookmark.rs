@@ -10,8 +10,9 @@ use crate::commands::{INTERNAL, NONE, TEXT};
 use crate::environment::Environment;
 use crate::environment::paths;
 use crate::input::prompt::completion;
+use crate::model::file_kind::FileKind;
 use crate::model::layer::Layer;
-use crate::model::listing::{More, Page, Target};
+use crate::model::listing::{More, Page, Role, Target};
 use crate::outside::files::OpenPlan;
 use crate::window::windows::Edge;
 
@@ -87,7 +88,8 @@ fn files(paths: &[String], none: &str, env: &Environment) -> Page {
     for path in paths.iter().map(PathBuf::from) {
         let name = paths::name_of(&path);
         let text = format!("{name}  {}", paths::short(path.parent().unwrap_or(&path), env));
-        let more = More { hint: paths::abbreviate(&path, env), ..More::default() };
+        let role = Role::File(FileKind::of(&path));
+        let more = More { hint: paths::abbreviate(&path, env), role, ..More::default() };
         let spans = [(name.len()..text.len(), Face::Comment)];
         page.node(&text, spans, Target::File { path, spot: None }, more);
     }

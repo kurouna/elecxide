@@ -3,6 +3,7 @@
 pub mod follow;
 pub mod geometry;
 pub mod glyphs;
+pub mod list;
 pub mod places;
 pub mod popup;
 pub mod rasters;

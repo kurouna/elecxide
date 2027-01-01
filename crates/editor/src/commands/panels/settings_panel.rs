@@ -10,7 +10,7 @@ use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::model::layer::Layer;
-use crate::model::listing::{More, Page, Target, Thing};
+use crate::model::listing::{More, Page, Role, Target, Thing};
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("settings-panel");
@@ -132,7 +132,7 @@ fn build(e: &mut Editor) -> Page {
         let target = Target::Section(section.title);
         // 絞り込んでいる間は、閉じた見出しの下も見せる
         let is_open = !words.is_empty() || e.features.panels.is_open(&target, true);
-        let more = More { is_open: Some(is_open), ..More::default() };
+        let more = More { is_open: Some(is_open), role: Role::Heading, ..More::default() };
         page.node(section.title, [(0..section.title.len(), Face::Heading)], target, more);
         if is_open {
             if !words.is_empty() {
@@ -155,7 +155,7 @@ fn item(e: &Editor, page: &mut Page, setting: &'static Setting) {
     let mut doc = setting.doc.to_owned();
     doc.get_mut(..1).into_iter().for_each(str::make_ascii_uppercase);
     let was = if is_standard { String::new() } else { format!(". Standard: {}", setting.show(&standard)) };
-    let more = More { depth: 1, is_open: None, tail: Some(tail), hint: format!("{doc}{was}") };
+    let more = More { depth: 1, tail: Some(tail), hint: format!("{doc}{was}"), ..More::default() };
     page.node(setting.label, [], Target::own(SettingRow(setting)), more);
 }
 

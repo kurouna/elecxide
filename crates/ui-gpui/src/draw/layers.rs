@@ -16,6 +16,7 @@ use crate::draw::crt;
 use crate::draw::paint::{Painter, bounds, hsla};
 use crate::layout::follow::{Place, Shown, center, seen};
 use crate::layout::geometry::{CaretPlace, Geometry};
+use crate::layout::list::Pointed;
 
 fn layer(paint: impl FnOnce(&mut Window, &mut App) + 'static) -> Canvas<()> {
     canvas(|_, _, _| (), move |_, (), window, cx| paint(window, cx)).absolute().size_full()
@@ -52,6 +53,7 @@ pub(crate) struct CursorLayer {
     shown: Option<(Rc<Frame>, Geometry)>,
     /// 今の表示のカーソル。演出の 1 コマごとに測り直さない。
     caret: Option<CaretPlace>,
+    pointed: Option<Pointed>,
     shows_crt: bool,
     /// 時刻の 0。
     start: Instant,
@@ -67,6 +69,7 @@ impl CursorLayer {
             stage: Stage::default(),
             shown: None,
             caret: None,
+            pointed: None,
             shows_crt: false,
             start,
             wake: None,
@@ -91,6 +94,14 @@ impl CursorLayer {
         self.shows_crt = settings.shows_crt(&painter.theme);
         self.painter = painter;
         cx.notify();
+    }
+
+    /// ポインタの下のものが変わったときだけ、この層を描き直す。
+    pub fn point(&mut self, pointed: Option<Pointed>, cx: &mut Context<Self>) {
+        if self.pointed != pointed {
+            self.pointed = pointed;
+            cx.notify();
+        }
     }
 
     /// 次に描き直す時を決める。
@@ -132,8 +143,11 @@ impl Render for CursorLayer {
             (rect, place)
         });
         let (shapes, painter) = (self.stage.shapes(), self.painter.clone());
+        // ポインタが出て行ったことは、動いた知らせでは分からない
+        let pointed = self.pointed.filter(|_| window.is_window_hovered());
         let crt = self.shows_crt.then(|| self.all());
         layer(move |window, cx| {
+            pointed.into_iter().for_each(|pointed| painter.pointed(pointed, window));
             if let Some((rect, place)) = caret {
                 window.with_content_mask(Some(ContentMask { bounds: bounds(place.clip) }), |window| {
                     painter.cursor(place.shape, rect, is_active, window);

@@ -340,6 +340,23 @@ pub mod ui {
     pub const LIST_FONT_SIZE: f32 = 12.;
     pub const LIST_LINE_HEIGHT: f32 = 22.;
     pub const LIST_MARGIN: f32 = 12.;
+    /// サイドバーの一覧の、選んだ行とポインタのある行の地。左右と上下に空ける幅と、角の丸み。
+    pub const PILL_INSET: f32 = 6.;
+    pub const PILL_GAP: f32 = 1.;
+    pub const PILL_RADIUS: f32 = 5.;
+    /// 文字の色を地に重ねる濃さ。ポインタのある行、見出しの帯、件数を囲む所、打っていない一覧で選んである行の縁。
+    pub const HOVER: f32 = 0.07;
+    pub const SECTION: f32 = 0.06;
+    pub const SHADE: f32 = 0.14;
+    pub const EDGE: f32 = 0.2;
+    /// 件数を囲む所の、文字の両側の余白と高さ。
+    pub const COUNT_PADDING: f32 = 4.;
+    pub const COUNT_HEIGHT: f32 = 15.;
+    /// ファイルの種類の絵の大きさと、名前との間。
+    pub const ICON_SIZE: f32 = 13.;
+    pub const ICON_GAP: f32 = 4.;
+    /// サイドバーの一覧のつまみの太さ。
+    pub const LIST_THUMB_WIDTH: f32 = 4.;
     /// 本文の左の余白と、上下の余白。どちらも字の大きさによらない。
     pub const TEXT_MARGIN: f32 = 5.;
     pub const TEXT_EDGE: f32 = 5.;

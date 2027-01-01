@@ -1,5 +1,6 @@
 //! 表示する内容。画面の作り方 (gpui かどうか) も実際の色も知らない。
 
+mod item;
 mod row;
 
 use std::borrow::Cow;
@@ -11,6 +12,7 @@ use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
 
+pub use self::item::RowItem;
 use self::row::Marks;
 use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
@@ -23,6 +25,7 @@ use crate::editor::Editor;
 use crate::event::{Action, Preedit};
 use crate::input::mode::Mode;
 use crate::model::buffer::{Buffer, BufferId, BufferKind};
+use crate::model::listing::{Item, Listing};
 use crate::model::marks::blocks::Part;
 use crate::model::view::View;
 use crate::outside::host::{Measure, TextMeasure, Typeface};
@@ -115,6 +118,10 @@ pub struct Row {
     pub is_inserted: bool,
     /// 右の端に寄せて出す文字。
     pub tail: Option<(String, Face)>,
+    /// サイドバーの一覧の項目なら、その役割。
+    pub item: Option<RowItem>,
+    /// サイドバーの一覧の中での、0 から始まる深さ。項目でない段にもある。
+    pub depth: usize,
     /// 選択が次の行へ続く。空の行でも選ばれていることが見えるようにする。
     pub region_continues: bool,
     pub arrangement: Arrangement,
@@ -473,7 +480,14 @@ impl Editor {
             next = visual.next(&at);
             let shown = visual.shown(&at, view.cursor);
             let mut row = self.row(visual, &at, &shown, &self.buffers[view.buffer], marks);
-            row.tail = self.tail(view.buffer, &at);
+            if let Some(listing) = self.listing_at(view.buffer, &at) {
+                let item = listing.on_line(at.line());
+                row.tail = item.and_then(Item::tail).cloned();
+                if self.buffers[view.buffer].is_panel_list() {
+                    row.item = item.map(RowItem::of);
+                    row.depth = listing.depth_at(at.line());
+                }
+            }
             if at == at_cursor {
                 row.scroll_x = view.scroll_x;
                 let byte = visual.caret_in(&at, &shown, view.cursor);
@@ -491,14 +505,16 @@ impl Editor {
             return 0.;
         };
         let visual = Rows::new(self.buffers[view.buffer].text(), layout);
-        let Some((tail, _)) = self.tail(view.buffer, &visual.row_at(view.cursor)) else { return 0. };
+        let at = visual.row_at(view.cursor);
+        let item = self.listing_at(view.buffer, &at).and_then(|listing| listing.on_line(at.line()));
+        let Some((tail, _)) = item.and_then(Item::tail) else { return 0. };
         let room = tail_room(self.body(window), self.right_margin(&*visual.measure));
-        visual.measure.width(&tail).min(room) + self.display.viewport.sizes.text_margin
+        visual.measure.width(tail).min(room) + self.display.viewport.sizes.text_margin
     }
 
-    fn tail(&self, id: BufferId, at: &VisualRow) -> Option<(String, Face)> {
-        let listing = self.buffers[id].listing.as_ref().filter(|_| at.is_first())?;
-        listing.item(listing.at_line(at.line())?)?.1.tail().cloned()
+    /// 一覧のバッファで、段から行が始まるなら、その一覧。
+    fn listing_at(&self, id: BufferId, at: &VisualRow) -> Option<&Listing> {
+        self.buffers[id].listing.as_ref().filter(|_| at.is_first())
     }
 
     fn bottom(&self, measure: &dyn TextMeasure) -> Bottom {

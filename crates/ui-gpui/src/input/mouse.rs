@@ -97,6 +97,9 @@ fn is_selected(frame: &Frame, n: usize) -> bool {
     matches!(&frame.bottom, Bottom::Prompt { popup, .. } if popup.selected.is_some_and(|s| popup.first + s == n))
 }
 
+/// 窓の外のポインタ。
+pub(crate) const OUTSIDE: (f32, f32) = (-1., -1.);
+
 /// 右のボタンで貼り付ける。
 const PASTE: &str = "yank";
 
@@ -125,8 +128,20 @@ impl EditorView {
     }
 
     pub(crate) fn mouse_move(&mut self, e: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_pointer((e.position.x.into(), e.position.y.into()), window, cx);
+        // 離したことが届いていなくても、押していなければ、そこで終わり
+        let is_done = !e.dragging();
+        self.drag_to(e.position.x.into(), e.position.y.into(), is_done, window, cx);
+        if is_done {
+            self.drag = None;
+        }
+        self.show_pointed(cx);
+    }
+
+    /// ポインタの場所を替え、下にあるもので変わる見た目を直す。場所は、ここだけで替える。
+    fn move_pointer(&mut self, to: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         let before = (self.pointed_code(), self.is_on_button());
-        let old = std::mem::replace(&mut self.pointer, (e.position.x.into(), e.position.y.into()));
+        let old = std::mem::replace(&mut self.pointer, to);
         // 止まっているポインタの下に一覧が出ただけで選ぶと、打った名前と違うものが確定する
         // 何かを引いている間は、通っても押せない
         let hit = self.hit(self.pointer).filter(|_| self.drag.is_none());
@@ -144,12 +159,6 @@ impl EditorView {
         if (code, is_on_button) != before {
             cx.notify();
         }
-        // 離したことが届いていなくても、押していなければ、そこで終わり
-        let is_done = !e.dragging();
-        self.drag_to(e.position.x.into(), e.position.y.into(), is_done, window, cx);
-        if is_done {
-            self.drag = None;
-        }
     }
 
     /// 引いているものを、点まで動かす。`is_done` は、ボタンを離したとき。
@@ -163,6 +172,7 @@ impl EditorView {
     pub(crate) fn mouse_up(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.drag_to(e.position.x.into(), e.position.y.into(), true, window, cx);
         self.drag = None;
+        self.show_pointed(cx);
     }
 
     pub(crate) fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -219,6 +229,23 @@ impl EditorView {
         let (x, y) = self.pointer;
         let w = self.frame.windows.iter().find(|w| contains(w.body, x, y))?;
         Some((w.id, self.geometry().code_at(w, x, y)?))
+    }
+
+    /// ポインタが窓から出た。Windows では、窓を描き直す知らせだけが来る。
+    pub(crate) fn mouse_exit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.move_pointer(OUTSIDE, window, cx);
+        self.show_pointed(cx);
+    }
+
+    /// サイドバーの、ポインタの下にあるものを目立たせる。
+    pub(crate) fn show_pointed(&self, cx: &mut Context<Self>) {
+        let (x, y) = self.pointer;
+        let pointed = match self.drag {
+            Some(Drag::Thumb { window, .. }) => self.geometry().held(&self.frame, window),
+            Some(_) => None,
+            None => self.geometry().pointed(&self.frame, x, y),
+        };
+        self.cursor.update(cx, |layer, cx| layer.point(pointed, cx));
     }
 
     /// ポインタが、押せる所にあるか。何かを引いている間は、通っても押せない。

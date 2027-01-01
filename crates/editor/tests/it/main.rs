@@ -4,6 +4,7 @@ mod calc;
 mod diff;
 mod display;
 mod extension;
+mod file_kind;
 mod find;
 mod info;
 mod input;

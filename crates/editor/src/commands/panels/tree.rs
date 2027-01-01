@@ -16,8 +16,9 @@ use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{DirEntry, Reply, Task};
 use crate::model::buffer::BufferId;
+use crate::model::file_kind::FileKind;
 use crate::model::layer::Layer;
-use crate::model::listing::{More, Page, Target};
+use crate::model::listing::{More, Page, Role, Target};
 use crate::outside::files::OpenPlan;
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
@@ -294,8 +295,10 @@ impl Builder<'_> {
         let is_chosen = e.features.panels.is_open(&target, false) && !e.features.tree.passed.contains(dir);
         let opens_itself = depth == 0 && !paths::is_network(dir);
         let is_open = e.features.panels.is_open(&target, opens_itself);
-        let face = if depth == 0 { Face::Heading } else { Face::Function };
-        self.node(dir, name, Some(face), target, More { depth, is_open: Some(is_open), ..More::default() });
+        let (face, role) =
+            if depth == 0 { (Face::Heading, Role::Heading) } else { (Face::Function, Role::Plain) };
+        let more = More { depth, is_open: Some(is_open), role, ..More::default() };
+        self.node(dir, name, Some(face), target, more);
         if !is_open {
             return;
         }
@@ -314,7 +317,8 @@ impl Builder<'_> {
         for DirEntry { name, .. } in files {
             let path = dir.join(name);
             let target = Target::File { path: path.clone(), spot: None };
-            self.node(&path, name, None, target, More { depth: depth + 1, ..More::default() });
+            let role = Role::File(FileKind::of(&path));
+            self.node(&path, name, None, target, More { depth: depth + 1, role, ..More::default() });
         }
     }
 

@@ -16,6 +16,7 @@ use gpui::{
 };
 use style::{Color, Face, Part, Style, Theme, segments};
 
+use crate::draw::icons;
 use crate::draw::measure::{Metrics, Shaper, places};
 use crate::layout::geometry::{Geometry, Piece, copy_label, cut_marks, text_y};
 use crate::layout::popup::PopupPlace;
@@ -201,7 +202,9 @@ impl Painter {
         let (digit, margin) = (self.metrics.advance("0"), self.frame.margin);
         for (i, row) in w.rows.iter().enumerate() {
             let y = self.geometry.row_y(w, i);
-            if let Some(tint) = row.tint
+            if w.is_list {
+                self.list_ground(w, i, row, window);
+            } else if let Some(tint) = row.tint
                 && let Some(color) = self.theme.style(tint).background
             {
                 window.paint_quad(fill(bounds(self.line(w.rect.x, y, w.rect.width)), hsla(color)));
@@ -209,7 +212,8 @@ impl Painter {
             if let Some((_, face)) = &row.tail
                 && let Some((x, tail)) = self.geometry.tail(w, row, &self.metrics)
             {
-                let color = self.theme.style(*face).color.unwrap_or(foreground);
+                let is_count = row.item.is_some_and(|item| item.is_count);
+                let color = self.theme.style(*face).color.filter(|_| !is_count).unwrap_or(foreground);
                 self.label(&tail, x, y, color, window, cx);
             }
             let clip @ (text, _) = self.geometry.row_clip(w, row, margin, &self.metrics);
@@ -217,6 +221,9 @@ impl Painter {
                 self.label(CUT, mark.start, y, quiet, window, cx);
             }
             window.with_content_mask(Some(ContentMask { bounds: bounds(text) }), |window| {
+                if w.is_list {
+                    self.list_marks(w, i, row, window, cx);
+                }
                 self.row(row, self.geometry.row_x(w, row), y, foreground, window, cx);
             });
             if let Some((sign, face)) = row.sign {
@@ -262,7 +269,7 @@ impl Painter {
         }
     }
 
-    fn thumb(&self, w: &WindowFrame, window: &mut Window) {
+    pub(super) fn thumb(&self, w: &WindowFrame, window: &mut Window) {
         if let Some(inset) = self.geometry.drawn_thumb(w) {
             let thumb = fill(bounds(inset), hsla(self.theme.color(Part::Scrollbar)));
             window.paint_quad(thumb.corner_radii(px(inset.width / 2.)));
@@ -415,14 +422,21 @@ impl Painter {
 
     /// 絵を、置き場所の真ん中に、幅いっぱいの真四角で描く。
     fn icon(&self, icon: Icon, at: Rect, color: Color, window: &mut Window, cx: &App) {
-        let (name, data): (_, &[u8]) = match icon {
-            Icon::Pin => ("pin", include_bytes!("../../../../assets/icons/pin.svg")),
-            Icon::Pinned => ("pinned", include_bytes!("../../../../assets/icons/pinned.svg")),
-        };
         let place = Rect { y: at.y + ((at.height - at.width) / 2.).round(), height: at.width, ..at };
+        self.drawing(icons::of(icon), place, color, window, cx);
+    }
+
+    /// 描けなくても、押すことはできる。
+    pub(super) fn drawing(
+        &self,
+        (name, data): icons::Drawing,
+        at: Rect,
+        color: Color,
+        window: &mut Window,
+        cx: &App,
+    ) {
         let turned = TransformationMatrix::unit();
-        // 描けなくても、押すことはできる
-        let _ = window.paint_svg(bounds(place), name.into(), Some(data), turned, hsla(color), cx);
+        let _ = window.paint_svg(bounds(at), name.into(), Some(data), turned, hsla(color), cx);
     }
 
     fn tabs(&self, bar: &TabBar, window: &mut Window, cx: &mut App) {

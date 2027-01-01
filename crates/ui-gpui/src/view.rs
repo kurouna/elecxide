@@ -11,8 +11,8 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
     Context, DispatchPhase, Entity, FocusHandle, HitboxBehavior, IntoElement, KeyDownEvent, MouseButton,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderImage, Role, Size, StyleRefinement, Window,
-    WindowBounds, canvas, div, prelude::*, size,
+    MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, RenderImage, Role, Size, StyleRefinement,
+    Window, WindowBounds, canvas, div, prelude::*, size,
 };
 use host::{Request, Session};
 use platform::{Tray, TrayEvent, TrayText};
@@ -25,7 +25,7 @@ use crate::draw::measure::{Metrics, UiHost};
 use crate::draw::paint::{Painter, bounds};
 use crate::draw::pictures;
 use crate::input::keys;
-use crate::input::mouse::Drag;
+use crate::input::mouse::{Drag, OUTSIDE};
 use crate::input::wheel::Notches;
 use crate::layout::geometry::Geometry;
 use crate::layout::rasters::{Rasters, Wanted};
@@ -58,7 +58,7 @@ pub(crate) struct EditorView {
     /// いつも今の状態のもの。状態を変えたら `update` が作り直す。
     pub(crate) frame: Rc<Frame>,
     text: Entity<TextLayer>,
-    cursor: Entity<CursorLayer>,
+    pub(crate) cursor: Entity<CursorLayer>,
     title: String,
     pub(crate) drag: Option<Drag>,
     /// タブの並びを左へずらす幅。
@@ -181,7 +181,7 @@ impl EditorView {
             drag: None,
             tab_scroll: 0.,
             notches: Notches::default(),
-            pointer: (-1., -1.),
+            pointer: OUTSIDE,
             pictures: Rasters::new(SPARE_PIXELS),
             place: window.window_bounds(),
             tray: None,
@@ -320,6 +320,7 @@ impl EditorView {
         };
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));
+        self.show_pointed(cx);
         self.pictures.sweep(&wanted).into_iter().for_each(|image| _ = window.drop_image(image));
     }
 
@@ -443,10 +444,15 @@ impl Render for EditorView {
                             window.set_cursor_style(*style, hitbox);
                         }
                         // `on_mouse_move` と `on_mouse_up` は、ウィンドウの外へ引いたときに呼ばれない
-                        let (moving, released) = (view.clone(), view.clone());
+                        let (moving, released, leaving) = (view.clone(), view.clone(), view.clone());
                         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                             if phase == DispatchPhase::Bubble {
                                 moving.update(cx, |view, cx| view.mouse_move(e, window, cx));
+                            }
+                        });
+                        window.on_mouse_event(move |_: &MouseExitEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Bubble {
+                                leaving.update(cx, |view, cx| view.mouse_exit(window, cx));
                             }
                         });
                         window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {

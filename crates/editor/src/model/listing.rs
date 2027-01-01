@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use crate::command::{CommandResult, Context};
 use crate::model::buffer::BufferId;
+use crate::model::file_kind::FileKind;
 use crate::model::marks::Marker;
 use style::Face;
 
@@ -145,6 +146,17 @@ pub(crate) struct Item {
     more: Option<Box<More>>,
 }
 
+/// 項目の役割。どう見せるかは、描く側が決める。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    #[default]
+    Plain,
+    /// 下の項目をまとめる見出し。
+    Heading,
+    /// 名前で始まる、ファイルの行。
+    File(FileKind),
+}
+
 /// 木や表の形をした一覧の項目が、ほかに持つもの。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct More {
@@ -154,6 +166,9 @@ pub(crate) struct More {
     pub is_open: Option<bool>,
     /// 段の右端に寄せて出す文字。
     pub tail: Option<(String, Face)>,
+    /// `tail` は件数。
+    pub is_count: bool,
+    pub role: Role,
     /// 選んでいる間、エコー行に出す説明。
     pub hint: String,
 }
@@ -177,16 +192,27 @@ impl Item {
         self.more.as_ref()?.tail.as_ref()
     }
 
+    pub fn role(&self) -> Role {
+        self.more.as_ref().map_or(Role::Plain, |m| m.role)
+    }
+
+    /// 右端に寄せた文字は、件数か。
+    pub fn has_count(&self) -> bool {
+        self.more.as_ref().is_some_and(|m| m.is_count && m.tail.is_some())
+    }
+
     pub fn hint(&self) -> Option<&str> {
         self.more.as_ref().map(|m| m.hint.as_str()).filter(|h| !h.is_empty())
     }
 }
 
 /// 深さ 1 つ分の字下げと、開け閉めの印。幅はどれも同じにして、名前をそろえる。
-const INDENT: &str = "  ";
+pub(crate) const INDENT: &str = "  ";
 const OPEN: &str = "▾ ";
+/// 開いている印の、空白を除いた字。
+pub const OPEN_MARK: &str = OPEN.split_at(OPEN.len() - 1).0;
 const CLOSED: &str = "▸ ";
-const LEAF: &str = "  ";
+pub(crate) const LEAF: &str = "  ";
 
 #[derive(Debug)]
 pub(crate) struct Listing {
@@ -194,6 +220,8 @@ pub(crate) struct Listing {
     pub is_results: bool,
     /// 行き先のある行と、その行き先。上から順。
     items: Vec<(usize, Item)>,
+    /// 行き先の無い説明の行と、その深さ。上から順。
+    notes: Vec<(usize, usize)>,
     /// 最後に訪ねた項目。
     pub current: Option<usize>,
 }
@@ -202,6 +230,7 @@ impl Listing {
     /// `line` の行から続く項目を足す。
     pub fn extend(&mut self, line: usize, page: Page) {
         self.items.extend(page.items.into_iter().map(|(l, item)| (line + l, item)));
+        self.notes.extend(page.notes.into_iter().map(|(l, depth)| (line + l, depth)));
     }
 
     pub fn len(&self) -> usize {
@@ -231,6 +260,17 @@ impl Listing {
         self.near(line).ok()
     }
 
+    /// その行の項目。
+    pub fn on_line(&self, line: usize) -> Option<&Item> {
+        Some(self.item(self.at_line(line)?)?.1)
+    }
+
+    /// 行の深さ。項目でない行にもある。
+    pub fn depth_at(&self, line: usize) -> usize {
+        let note = || self.notes.binary_search_by_key(&line, |(l, _)| *l).map_or(0, |i| self.notes[i].1);
+        self.on_line(line).map_or_else(note, Item::depth)
+    }
+
     /// 同じ行き先の行。
     pub fn line_of(&self, target: &Target) -> Option<usize> {
         self.items.iter().find(|(_, item)| item.target == *target).map(|(line, _)| *line)
@@ -249,6 +289,7 @@ pub(crate) struct Page {
     pub spans: Vec<(Range<usize>, Face)>,
     lines: usize,
     items: Vec<(usize, Item)>,
+    notes: Vec<(usize, usize)>,
     is_results: bool,
 }
 
@@ -299,10 +340,16 @@ impl Page {
         }
     }
 
+    /// 行き先の無い、説明の 1 行を足す。
+    pub fn note(&mut self, text: &str, depth: usize) {
+        self.notes.push((self.lines, depth));
+        self.line(text, [(0..text.len(), Face::Comment)], None);
+    }
+
     /// 1 行も無ければ、そのことを書く。
     pub fn or_note(mut self, note: &str) -> Self {
         if self.is_empty() {
-            self.line(note, [(0..note.len(), Face::Comment)], None);
+            self.note(note, 0);
         }
         self
     }
@@ -317,6 +364,10 @@ impl Page {
     }
 
     pub fn finish(self) -> (String, Vec<(Range<usize>, Face)>, Listing) {
-        (self.text, self.spans, Listing { is_results: self.is_results, items: self.items, current: None })
+        (
+            self.text,
+            self.spans,
+            Listing { is_results: self.is_results, items: self.items, notes: self.notes, current: None },
+        )
     }
 }

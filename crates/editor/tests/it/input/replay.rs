@@ -95,6 +95,7 @@ proptest! {
         prop_assume!(replayed.message() == "Keyboard macro defined");
         prop_assert_eq!(replayed.state(), typed.state());
         let before = replayed.text();
+        let name = replayed.editor.buffer().name.clone();
         replayed.keys("C-x e");
         // 失敗したコマンドで再生は止まる (Emacs と同じ)。だから、手で打った途中のどこかと同じならよい
         let mut states = vec![typed.state()];
@@ -105,7 +106,9 @@ proptest! {
         let now = replayed.state();
         prop_assert!(states.contains(&now), "{} / {} / {:?}", now, replayed.message(), states.last());
         replayed.keys("C-g C-g");
-        if replayed.text() != before {
+        // `C-q` が続くキーの頭を食べると、残りが `C-x b` になることがある。undo はバッファごと
+        let is_same_buffer = replayed.editor.buffer().name == name;
+        if is_same_buffer && replayed.text() != before {
             replayed.keys("C-/");
             prop_assert_eq!(replayed.text(), before);
         }

@@ -1,6 +1,8 @@
 //! ファイルツリー。元: elecxzy `hooks/useWorkspaceSidebar*.test.ts`、`components/WorkspaceSidebar*.dom.test.tsx`
 
-use editor::{Bottom, DirEntry, Effect, HostEvent, Input, Reply, Store, Task, WindowFrame};
+use editor::{
+    Bottom, DirEntry, Effect, FileKind, HostEvent, Input, Reply, Role, RowItem, Store, Task, WindowFrame,
+};
 use serde_json::{Value, json};
 use testkit::{Harness, root};
 
@@ -273,4 +275,25 @@ fn a_name_that_cannot_be_given_changes_nothing() {
     h.keys("c").type_text("b.txt").keys("Enter");
     assert!(h.message().contains("already exists"), "{}", h.message());
     assert_eq!(line(&h), here);
+}
+
+#[test]
+fn rows_tell_their_roles() {
+    let mut h = project();
+    h.keys("k Space");
+    let rows = tree(&h).expect("tree").rows;
+    let items: Vec<_> = rows.iter().filter_map(|r| Some((r.item?.role, r.depth))).collect();
+    let (code, document) = (Role::File(FileKind::Code), Role::File(FileKind::Document));
+    let folder = Role::Plain;
+    assert_eq!(
+        items,
+        [(Role::Heading, 0), (folder, 1), (folder, 2), (code, 2), (document, 1), (document, 1)]
+    );
+    // 印の代わりに空けてある所は、いつも名前のすぐ前
+    for row in rows.iter().filter(|r| matches!(r.item, Some(RowItem { role: Role::File(_), .. }))) {
+        let blank = row.blank();
+        assert!(row.text[..blank.end].trim().is_empty() && !row.text[blank.end..].starts_with(' '));
+    }
+    let text = h.frame().windows.into_iter().find(|w| !w.is_panel).expect("text");
+    assert!(text.rows.iter().all(|r| r.item.is_none()), "本文の段に役割は無い");
 }

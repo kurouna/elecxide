@@ -18,8 +18,9 @@ use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Reply, Request, Task};
+use crate::model::file_kind::FileKind;
 use crate::model::layer::Layer;
-use crate::model::listing::{More, Page, Target, Thing};
+use crate::model::listing::{More, Page, Role, Target, Thing};
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
 use crate::window::windows::Edge;
@@ -172,6 +173,7 @@ impl Builder<'_> {
         };
         let upstream = status.upstream.as_ref().map(|u| format!(" → {u}")).unwrap_or_default();
         let more = More {
+            is_count: self.e.features.git.running.is_none() && !state.is_empty(),
             tail: Some((state, Face::Comment)),
             hint: format!("{}  {name}{upstream}", paths::abbreviate(&self.root, &self.e.env)),
             ..More::default()
@@ -183,8 +185,13 @@ impl Builder<'_> {
     fn section(&mut self, title: &str, tail: String, item: GitItem) -> bool {
         let target = self.target(item);
         let is_open = self.e.features.panels.is_open(&target, true);
-        let tail = Some((tail, Face::Comment));
-        let more = More { is_open: Some(is_open), tail, ..More::default() };
+        let more = More {
+            is_open: Some(is_open),
+            is_count: !tail.is_empty(),
+            tail: Some((tail, Face::Comment)),
+            role: Role::Heading,
+            ..More::default()
+        };
         self.page.node(title, [(0..title.len(), Face::Heading)], target, more);
         is_open
     }
@@ -202,7 +209,7 @@ impl Builder<'_> {
             self.file(1, None, &entry.path, entry.change, entry.from.clone());
         }
         if entries.len() > CHANGES_MAX {
-            self.note(&format!("… and {} more", entries.len() - CHANGES_MAX));
+            self.note(&format!("… and {} more", entries.len() - CHANGES_MAX), 1);
         }
     }
 
@@ -211,12 +218,12 @@ impl Builder<'_> {
             return;
         }
         if status.commit.is_none() {
-            return self.note("No commits yet");
+            return self.note("No commits yet", 1);
         }
         self.e.ask_log(&self.root);
         let commits = match self.e.features.git.log.get(&self.root) {
-            None => return self.note("Reading…"),
-            Some(Err(reason)) => return self.note(&reason.clone()),
+            None => return self.note("Reading…", 1),
+            Some(Err(reason)) => return self.note(&reason.clone(), 1),
             Some(Ok(commits)) => commits.clone(),
         };
         for (index, commit) in commits.iter().enumerate() {
@@ -237,6 +244,7 @@ impl Builder<'_> {
                 Face::Comment,
             )),
             hint: format!("{}{refs} {}, {}: {}", commit.short, commit.author, commit.age, commit.subject),
+            ..More::default()
         };
         self.page.node(&commit.subject, [], target, more);
         if !is_open {
@@ -244,8 +252,8 @@ impl Builder<'_> {
         }
         self.e.ask_files(&self.root, &commit.id);
         match self.e.features.git.files.get(&(self.root.clone(), commit.id.clone())).cloned() {
-            None => self.note("Reading…"),
-            Some(Err(reason)) => self.note(&reason),
+            None => self.note("Reading…", 2),
+            Some(Err(reason)) => self.note(&reason, 2),
             Some(Ok(files)) => {
                 for file in files.iter().take(CHANGES_MAX) {
                     self.file(2, Some(commit.id.clone()), &file.path, file.change, file.from.clone());
@@ -268,16 +276,18 @@ impl Builder<'_> {
         let was = from.as_ref().map(|from| format!(" (was {from})")).unwrap_or_default();
         let more = More {
             depth,
-            is_open: None,
             tail: Some((change.letter().into(), face_of(change))),
+            role: Role::File(FileKind::of(Path::new(path))),
             hint: format!("{}: {path}{was}", change.word()),
+            ..More::default()
         };
         let target = self.target(GitItem::File { commit, path: path.into(), change, from });
         self.page.node(&text, [(name.len()..text.len(), Face::Comment)], target, more);
     }
 
-    fn note(&mut self, text: &str) {
-        self.page.line(&format!("    {text}"), [(0..text.len() + 4, Face::Comment)], None);
+    /// 深さ `depth` の項目の代わりに出す説明。
+    fn note(&mut self, text: &str, depth: usize) {
+        self.page.note(&format!("    {text}"), depth);
     }
 }
 
