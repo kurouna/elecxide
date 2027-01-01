@@ -8,7 +8,7 @@ use super::grammar::{
     told,
 };
 use super::inner::Inner;
-use super::outline::{code, data};
+use super::outline::{code, css, data, swift};
 use crate::component::Framework;
 
 const ASCIIDOC_INLINE: &str = "AsciiDoc inline";
@@ -32,7 +32,7 @@ static ENTRIES: &[Entry] = &[
         Last,
         &[tree_sitter_javascript::HIGHLIGHT_QUERY, tree_sitter_javascript::JSX_HIGHLIGHT_QUERY],
     )
-    .outline(&[code::JAVASCRIPT, code::JAVASCRIPT_FIELDS]),
+    .outline(&[code::JAVASCRIPT, code::JAVASCRIPT_ONLY]),
     Entry::new(
         "TypeScript",
         || tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
@@ -106,21 +106,21 @@ static ENTRIES: &[Entry] = &[
     Entry::new("Svelte", || tree_sitter_html::LANGUAGE.into(), Last, HTML).framework(Framework::Svelte),
     Entry::new("XML", || tree_sitter_xml::LANGUAGE_XML.into(), Last, &[tree_sitter_xml::XML_HIGHLIGHT_QUERY]),
     Entry::new("CSS", || tree_sitter_css::LANGUAGE.into(), Last, &[tree_sitter_css::HIGHLIGHTS_QUERY])
-        .outline(&[data::CSS]),
+        .outline_by(css::css),
     Entry::new(
         "SCSS",
         || tree_sitter_css::LANGUAGE.into(),
         Last,
         &[tree_sitter_css::HIGHLIGHTS_QUERY, include_str!("colors/scss.scm")],
     )
-    .outline(&[data::CSS]),
+    .outline_by(css::scss),
     Entry::new(
         "Less",
         || tree_sitter_css::LANGUAGE.into(),
         Last,
         &[tree_sitter_css::HIGHLIGHTS_QUERY, include_str!("colors/scss.scm")],
     )
-    .outline(&[data::CSS]),
+    .outline_by(css::scss),
     Entry::new("Markdown", || tree_sitter_md::LANGUAGE.into(), Last, &[include_str!("colors/markdown.scm")])
         .inner(&[Inner { language: MARKDOWN_INLINE, places: "[(inline) (pipe_table_cell)] @place" }]),
     Entry::new(
@@ -317,7 +317,8 @@ static ENTRIES: &[Entry] = &[
         || grammars::SWIFT.into(),
         Last,
         &[FLAT, FLAT_NAMES, include_str!("colors/swift.scm")],
-    ),
+    )
+    .outline_by(swift::outline),
     Entry::new(
         "Verilog",
         || grammars::VERILOG.into(),

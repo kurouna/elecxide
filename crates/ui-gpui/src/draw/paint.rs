@@ -8,7 +8,7 @@ use constants::style::RECORDING;
 use constants::ui::{BADGE_PADDING, BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, PADDING, QUIET};
 use editor::{
     Bottom, CUT, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar,
-    TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit,
+    TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit, fit_question,
 };
 use gpui::{
     App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
@@ -478,7 +478,7 @@ impl Painter {
         match &self.frame.bottom {
             Bottom::Echo(message) => {
                 let room = all.width - self.frame.bottom_margin * 2.;
-                self.label(&fit(message, room, &self.metrics), start, y, color, window, cx);
+                self.label(&fit_question(message, room, &self.metrics), start, y, color, window, cx);
             }
             Bottom::Prompt { label, input, notice, .. } => {
                 let quiet = color.faded(QUIET);

@@ -19,6 +19,14 @@ pub fn fit<'s>(s: &'s str, room: f32, measure: &dyn TextMeasure) -> Cow<'s, str>
     format!("{}{CUT}", s[..end].trim_end()).into()
 }
 
+/// 問いの文を切る。終わりの、かっこに入った答え方 (`(y or n) `) は残す。
+pub fn fit_question<'s>(s: &'s str, room: f32, measure: &dyn TextMeasure) -> Cow<'s, str> {
+    let keys = s.rfind(" (").filter(|_| s.ends_with(") ")).map(|at| s.split_at(at));
+    let Some((asked, keys)) = keys.filter(|_| measure.width(s) > room) else { return fit(s, room, measure) };
+    let left = room - measure.width(keys);
+    if left < measure.advance(CUT) { fit(s, room, measure) } else { fit(asked, left, measure) + keys }
+}
+
 /// `width` の中で、`limit` 段の間に見せられる長さの上限。どの文字の幅でも、これで足りる。
 pub(crate) fn most_bytes(width: f32, limit: usize, measure: &dyn TextMeasure) -> usize {
     (width / measure.advance("0")).max(1.) as usize * EXPANSION_BYTES * limit

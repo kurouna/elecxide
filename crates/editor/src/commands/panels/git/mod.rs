@@ -4,6 +4,7 @@
 
 pub(in crate::commands) mod actions;
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use constants::git::{CHANGES_MAX, LOG_COUNT};
@@ -113,7 +114,10 @@ pub(in crate::commands) const GIT: PanelSpec = PanelSpec {
             let shown = u64::from(e.windows.target_view().buffer.0);
             let known = [git.status.version, git.log.version, git.files.version, e.projects.version];
             let doubts = [git.status.doubts, git.log.doubts, git.version, shown];
-            [known, doubts].concat()
+            // 保存し直すと、同じバッファでも別の所のファイルになる。`find_repository` の見るものを、すべて入れる
+            let mut place = DefaultHasher::new();
+            (e.dir_shown(), e.shows_file()).hash(&mut place);
+            [&known[..], &doubts, &[place.finish()]].concat()
         },
         build,
         follow: |e, _| e.features.git.at,
@@ -208,8 +212,13 @@ impl Builder<'_> {
             }
             self.file(1, None, &entry.path, entry.change, entry.from.clone());
         }
-        if entries.len() > CHANGES_MAX {
-            self.note(&format!("… and {} more", entries.len() - CHANGES_MAX), 1);
+        self.rest(entries.len(), 1);
+    }
+
+    /// 多すぎて並べなかったファイルの数。
+    fn rest(&mut self, files: usize, depth: usize) {
+        if files > CHANGES_MAX {
+            self.note(&format!("… and {} more", files - CHANGES_MAX), depth);
         }
     }
 
@@ -258,6 +267,7 @@ impl Builder<'_> {
                 for file in files.iter().take(CHANGES_MAX) {
                     self.file(2, Some(commit.id.clone()), &file.path, file.change, file.from.clone());
                 }
+                self.rest(files.len(), 2);
             }
         }
     }
@@ -300,14 +310,25 @@ fn face_of(change: Change) -> Face {
 }
 
 impl Editor {
-    /// 見ているファイルの保管庫。無ければ、前に見ていたもの。
+    /// 見ているファイルの保管庫。ファイルでないものを見ていれば、前に見ていたもの。
+    ///
+    /// 記録したり送ったりする相手になるので、ファイルの保管庫が分からなければ、前のものを使わない。
     fn find_repository(&mut self) -> Option<PathBuf> {
-        let dir = self.dir_shown();
-        let project = self.projects.get(dir).filter(|p| p.git_dir.is_some());
-        let found = project.map(|p| p.root.clone());
-        let git = &mut self.features.git;
-        git.root = found.or(git.root.take());
-        git.root.clone()
+        let dir = self.dir_shown().to_owned();
+        let has_file = self.shows_file();
+        let found = self.projects.get(&*dir).map(|p| p.git_dir.as_ref().map(|_| p.root.clone()));
+        let old = self.features.git.root.take();
+        self.features.git.root = match found {
+            _ if !has_file && old.is_some() => old,
+            Some(root) => root,
+            // 調べている間も、同じ保管庫の中にいることは分かる
+            None => old.filter(|root| paths::below(&dir, root, &self.env).is_some()),
+        };
+        self.features.git.root.clone()
+    }
+
+    fn shows_file(&self) -> bool {
+        self.buffers[self.windows.target_view().buffer].path.is_some()
     }
 
     /// 出ているサイドバーの保管庫と、その様子。
@@ -315,6 +336,14 @@ impl Editor {
         let git = &self.features.git;
         let root = git.root.as_deref()?;
         Some((root, self.status_of(root)))
+    }
+
+    /// 様子が分からない訳。
+    pub(super) fn why_unread(&self, root: &Path) -> String {
+        match self.features.git.status.get(root) {
+            Some(Err(reason)) => reason.clone(),
+            _ => "Still reading the repository".into(),
+        }
     }
 
     /// 調べてあれば、その保管庫の様子。

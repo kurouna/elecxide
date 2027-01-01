@@ -214,3 +214,19 @@ fn an_empty_selection_is_not_an_order_to_kill_a_word() {
         assert_eq!(h.text(), if is_on { "alpha " } else { "alpha beta" });
     }
 }
+
+/// 古いものを貼り付けた後に上限を縮めても、残っているものを指す。
+#[test]
+fn shrinking_the_ring_while_looking_back() {
+    let mut h = Harness::new("¦a|b c d");
+    h.keys("M-w C-e C-Space C-b C-b M-w C-e C-y M-y").execute("set-kill-ring-max", &["1"]);
+    assert_eq!(h.state(), "ab c da|");
+    assert_eq!(h.keys("C-y M-y").state(), "ab c da d|");
+}
+
+/// 大文字と小文字は別の字。元: elecxzy `utils/zapUtils.test.ts`
+#[test]
+fn zapping_tells_the_letter_case() {
+    check("|aXbxc", "M-z x", "|c");
+    check("|axbXc", "M-z X", "|c");
+}

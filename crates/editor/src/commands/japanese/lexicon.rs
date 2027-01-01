@@ -165,14 +165,20 @@ fn refresh(editor: &mut Editor, list: BufferId, page: Page, done: &Done) {
     };
     let was = line_in(editor);
     editor.fill_listing(NAME, LAYER, page);
-    let new = match done {
-        Done::Added { word, .. } | Done::Replaced { new: word, .. } => Some(word),
-        _ => None,
+    // 同じ語が、ほかの辞書にもあることがある
+    let (new, dictionary) = match done {
+        Done::Added { word, .. } => (Some(word), None),
+        Done::Replaced { old, new, .. } => (Some(new), Some(&old.dictionary)),
+        _ => (None, None),
     };
     let buffer = &editor.buffers[list];
     let listing = buffer.listing.as_ref();
     let lines = (0..listing.map_or(0, |l| l.len())).filter_map(|i| listing?.get(i));
-    let mut lines = lines.filter(|(_, target)| target.get::<Entry>().map(|e| &e.word) == new);
+    let mut lines = lines.filter(|(_, target)| {
+        let entry = target.get::<Entry>();
+        entry.map(|e| &e.word) == new
+            && dictionary.is_none_or(|name| entry.is_some_and(|e| e.dictionary == *name))
+    });
     let last = buffer.text().line_count() - 1;
     let line = new.and_then(|_| lines.next()).map(|(line, _)| line).or(was).unwrap_or(0).min(last);
     editor.point_to(list, line);

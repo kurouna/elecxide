@@ -3,6 +3,7 @@
 mod helper;
 mod lexicon;
 mod lookup;
+mod sexp;
 
 use std::cell::RefCell;
 use std::io;

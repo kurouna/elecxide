@@ -604,5 +604,5 @@ fn a_long_question_leaves_room_for_the_answer() {
     h.type_text("y");
     h.keys("C-x k Enter");
     let Bottom::Prompt { label, .. } = h.frame().bottom else { panic!("prompt") };
-    assert!(label.ends_with('…') && (60..=71).contains(&label.chars().count()), "{label}");
+    assert!(label.ends_with("… (y or n) ") && (60..=71).contains(&label.chars().count()), "{label}");
 }

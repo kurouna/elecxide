@@ -8,7 +8,8 @@ use std::time::Duration;
 use editor::{Cells, DateTime, Host, Sizes, TextMeasure, Typeface};
 
 /// 試験の時計。
-const NOW: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
+const NOW: DateTime =
+    DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7, millisecond: 0 };
 
 pub struct FakeHost {
     pub clipboard: Option<String>,

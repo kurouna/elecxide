@@ -90,9 +90,10 @@ impl Search {
     /// 検索する文字が変わった。今の一致の始まりから探し直すので、続けて打つ間は同じ所にとどまれる。
     pub fn set_query(&mut self, buffer: &mut Buffer, query: String) {
         let shrunk = !query.starts_with(&self.query) || self.at.is_none();
+        // 正規表現は、`ab` に `|cd` を足すと、手前にも合うことがある
         let from = self
             .at()
-            .filter(|_| !shrunk)
+            .filter(|_| !shrunk && !self.regexp)
             .map_or(self.base.as_ref().unwrap_or(&self.origin).at(), |m| m.start);
         self.query = query;
         if shrunk {

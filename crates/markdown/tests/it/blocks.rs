@@ -24,6 +24,7 @@ fn common_blocks_are_read() {
         ("\n\n\n", ""),
         ("-\n- b\n", "ul(li() li(p(b)))"),
         ("---\ntitle: x\n---\n\n# A\n", "code:yaml(title: x) h1(A)"),
+        ("---\ntitle: x\n...\n\n# A\n", "code:yaml(title: x) h1(A)"),
         ("> [!WARNING]\n> text\n", "quote(p(Warning) p(text))"),
     ] {
         assert_eq!(shape(source), expected, "{source:?}");

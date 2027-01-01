@@ -1,5 +1,6 @@
 //! ファイル名と、コマンドで決まるモード。
 
+use editor::Language;
 use testkit::Harness;
 
 fn mode_of(name: &str) -> &'static str {
@@ -22,6 +23,23 @@ fn a_file_name_decides_the_mode() {
         ("nginx.conf", "Nginx"),
         ("a.conf", "Conf"),
         (".vimrc", "Vim"),
+        ("a.mjs", "JavaScript"),
+        ("a.cts", "TypeScript"),
+        ("a.pyi", "Python"),
+        ("a.gemspec", "Ruby"),
+        ("a.csproj", "XML"),
+        ("a.webmanifest", "JSON"),
+        ("a.hxx", "C++"),
+        ("a.zsh", "Shell"),
+        ("a.phtml", "PHP"),
+        ("a.cljc", "Clojure"),
+        ("a.tese", "GLSL"),
+        ("a.svh", "Verilog"),
+        ("Containerfile", "Dockerfile"),
+        ("GNUmakefile", "Makefile"),
+        (".gvimrc", "Vim"),
+        (".editorconfig", "INI"),
+        (".env", "Conf"),
         ("notes.txt", "Text"),
         ("unknown", "Text"),
     ] {
@@ -58,4 +76,29 @@ fn every_mode_of_the_list_can_be_called() {
     }
     // 別名は `coffee` と `coffeescript` のように、同じモードになる
     assert!(reached.len() + 8 > names.split_whitespace().count(), "{reached:?}");
+}
+
+/// 注釈の記号は、選んだ行に付けて、そのまま外せる。
+#[test]
+fn every_language_takes_its_comments_off_again() {
+    for language in Language::all() {
+        let mut h = Harness::new("¦a\n  b|\n");
+        h.command(&format!("{}-mode", mode_name(language)));
+        let has_marks = language.line_comment.is_some() || language.block_comment.is_some();
+        h.command("comment-dwim");
+        assert_eq!(h.text() != "a\n  b\n", has_marks, "{}: {}", language.name, h.text());
+        h.command("mark-whole-buffer").command("comment-dwim");
+        assert_eq!(h.text(), "a\n  b\n", "{}", language.name);
+    }
+}
+
+/// 言語のモードにするコマンドの、`-mode` の前。
+fn mode_name(language: &Language) -> String {
+    let h = Harness::default();
+    let names = h.editor.commands().iter().filter_map(|c| c.name.strip_suffix("-mode").map(str::to_owned));
+    let is_right = |name: &String| {
+        let mut h = Harness::new("|");
+        h.command(&format!("{name}-mode")).message() == format!("Mode: {}", language.name)
+    };
+    names.collect::<Vec<_>>().into_iter().find(is_right).unwrap_or_else(|| panic!("{}", language.name))
 }

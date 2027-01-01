@@ -2,10 +2,16 @@
 
 use std::ops::Range;
 
-use text::{Match, Pattern, Text};
+use constants::search::ASKED_CHARS;
+use text::{Match, Pattern, Text, shorten};
 
 use crate::model::marks::Span;
 use crate::search::sweep::Sweep;
+
+/// 問いに出す、置き換える前か後の文字。1 行に収め、長ければ切る。
+pub(crate) fn asked_name(s: &str) -> String {
+    if s.is_empty() { "(nothing)".into() } else { shorten(&s.replace('\n', "\\n"), ASKED_CHARS) }
+}
 
 /// 置き換える文字。正規表現では `\1` や `\&` を一致した文字に開く。
 #[derive(Clone, Debug)]

@@ -71,6 +71,7 @@ fn the_caret_is_where_the_text_is() {
             arrangement: &Arrangement::default(),
             byte: 3,
             x: 5.,
+            limit: None,
             y: 5.,
             height: 10.,
             typeface: Typeface::Text(&[]),
@@ -93,6 +94,7 @@ fn the_caret_is_where_the_text_is() {
             arrangement: &Arrangement::default(),
             byte: 1,
             x: 9.,
+            limit: None,
             y: 102.,
             height: FIELD_LINE_HEIGHT,
             typeface: Typeface::Field,
@@ -379,6 +381,22 @@ fn the_caret_stays_inside_its_pane() {
     assert_eq!(G.caret(&f, &CELLS), None);
 }
 
+/// 元: elecxzy `utils/wrap/wrapCoords.test.ts` 「ぶら下げた空白の上の座標」
+#[test]
+fn the_caret_stays_in_sight_on_hanging_blanks() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    (w.is_wrapped, w.rows) = (true, vec![Row { text: "a".to_owned() + &" ".repeat(200), ..Row::default() }]);
+    for shape in [CursorShape::Bar, CursorShape::Block] {
+        for byte in [0, 50, 90, 201] {
+            f.windows[0].cursor = Some(Cursor { row: 0, byte, shape });
+            let rect = G.caret(&f, &CELLS).expect("caret").rect;
+            assert!(rect.x >= 5. && rect.x + rect.width <= 88., "{shape:?} {byte}: {rect:?}");
+            assert_eq!(rect.x == 5. + byte as f32, byte < 80, "{byte}");
+        }
+    }
+}
+
 /// サイドバーの題は、中身の上にある。
 #[test]
 fn a_title_above_moves_everything_below_it() {
@@ -466,6 +484,7 @@ fn a_block_covers_a_whole_letter() {
             arrangement: &Arrangement::default(),
             byte: 0,
             x: 0.,
+            limit: None,
             y: 0.,
             height: 10.,
             typeface: Typeface::Text(&[]),
@@ -484,6 +503,7 @@ fn a_cursor_on_a_letter_without_width_is_seen() {
             arrangement: &Arrangement::default(),
             byte: 0,
             x: 0.,
+            limit: None,
             y: 0.,
             height: 10.,
             typeface: Typeface::Text(&[]),

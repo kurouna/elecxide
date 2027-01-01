@@ -1,4 +1,5 @@
 mod completion;
+mod counts;
 mod edit;
 mod every;
 mod fill;

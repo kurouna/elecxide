@@ -287,18 +287,49 @@ static bool scan_comment(const Syntax *syntax, const Rule *rule, TSLexer *lexer)
 }
 
 // `/` は読んだ。割り算と紛らわしいので、空白の後にあり、後ろに空白が無く、その行で閉じるものだけを正規表現とする。
-static bool scan_regex(TSLexer *lexer) {
+//
+// `is_regex_strict` なら、空白の後でなくても、閉じた後ろが割り算ではありえない字なら正規表現とする (`f(/a/)`)。
+static bool scan_regex(const Syntax *syntax, TSLexer *lexer, bool is_after_blank) {
     if (is_blank(lexer) || lexer->lookahead == '=' || lexer->lookahead == '/') return false;
+    int32_t depth = 0, braces = 0;
+    bool ends_blank = false;
     for (bool is_in_class = false; is_in_class || lexer->lookahead != '/'; take(lexer)) {
+        ends_blank = is_blank(lexer);
         bool is_escaped = lexer->lookahead == '\\';
         if (is_escaped) take(lexer);
         if (lexer->eof(lexer) || is_line_end(lexer)) return false;
         if (!is_escaped && lexer->lookahead == '[') is_in_class = true;
         if (!is_escaped && lexer->lookahead == ']') is_in_class = false;
+        if (!is_escaped && !is_in_class && lexer->lookahead == '(') depth++;
+        if (!is_escaped && !is_in_class && lexer->lookahead == ')' && --depth < 0 && syntax->is_regex_strict) return false;
+        // `func /(a: A) { a.x/2 }` の本体を、飲み込まない
+        if (!is_escaped && !is_in_class) braces += (lexer->lookahead == '{') - (lexer->lookahead == '}');
     }
+    if (syntax->is_regex_strict && (ends_blank || depth != 0 || braces != 0)) return false;
     take(lexer);
-    while (is_name(lexer)) take(lexer);
+    // Swift には、後ろに付ける字が無い
+    while (!syntax->is_regex_strict && is_name(lexer)) take(lexer);
+    if (!is_after_blank && lexer->lookahead != ')' && lexer->lookahead != ',' && lexer->lookahead != ']') return false;
     return found(lexer, REGEX);
+}
+
+// `#/…/#` の `/` から。割り算と紛れない。閉じる側の `#` の数は、開く側と同じ。
+// すぐに改行すれば、何行でも続く。
+static bool scan_marked_regex(TSLexer *lexer, uint16_t mark) {
+    take(lexer);
+    bool is_long = is_line_end(lexer);
+    while (!lexer->eof(lexer) && (is_long || !is_line_end(lexer))) {
+        if (lexer->lookahead == '\\') {
+            take(lexer);
+            if (!is_long && is_line_end(lexer)) return false;
+        } else if (lexer->lookahead == '/') {
+            take(lexer);
+            if (hashes(lexer, mark) == mark) return found(lexer, REGEX);
+            continue;
+        }
+        take(lexer);
+    }
+    return false;
 }
 
 static bool open_string(Scanner *scanner, TSLexer *lexer, uint16_t rule, uint16_t mark) {
@@ -312,6 +343,7 @@ static bool open_string(Scanner *scanner, TSLexer *lexer, uint16_t rule, uint16_
 static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, bool is_after_blank) {
     bool is_slash = lexer->lookahead == '/';
     uint16_t mark = syntax->has_hashes ? hashes(lexer, UINT8_MAX) : 0;
+    if (mark > 0 && syntax->has_regex && lexer->lookahead == '/') return scan_marked_regex(lexer, mark);
     // まだ当てはまりうる規則を、1 ビットずつで持つ
     uint32_t live = (uint32_t)((1ull << syntax->count) - 1), len = 0;
     int best = -1;
@@ -332,9 +364,10 @@ static bool scan_start(const Syntax *syntax, Scanner *scanner, TSLexer *lexer, b
         }
     }
     if (best < 0) {
-        if (!is_slash || !syntax->has_regex || !is_after_blank || len > 1) return false;
+        if (!is_slash || !syntax->has_regex || len > 1) return false;
+        if (!is_after_blank && !syntax->is_regex_strict) return false;
         if (len == 0) take(lexer);
-        return scan_regex(lexer);
+        return scan_regex(syntax, lexer, is_after_blank);
     }
     const Rule *rule = &syntax->rules[best];
     if (rule->flags & PLAIN || (mark > 0 && !(rule->flags & HASHES))) return false;

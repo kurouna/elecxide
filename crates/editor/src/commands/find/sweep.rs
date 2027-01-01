@@ -20,7 +20,7 @@ use crate::model::marks::Span;
 use crate::model::marks::found::locate;
 use crate::model::undo::EditKind;
 use crate::outside::files::{OpenPlan, OpenUse};
-use crate::search::replace::{Asked, QueryReplace, Template, matches_in_line};
+use crate::search::replace::{Asked, QueryReplace, Template, asked_name, matches_in_line};
 use crate::search::sweep::Sweep;
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
@@ -189,8 +189,7 @@ impl Editor {
         self.display.reveal = true;
         let (at, asked) = hit;
         let name = sweep.file.as_ref().map(|(_, name)| name.as_str()).unwrap_or_default();
-        let shown = |s: &str| if s.is_empty() { "(nothing)".into() } else { s.replace('\n', "\\n") };
-        let (was, with) = (shown(&asked.was), shown(&asked.with));
+        let (was, with) = (asked_name(&asked.was), asked_name(&asked.with));
         let label = format!("Query replacing {was} with {with} in {name}: (y, n, !, Y, N, ., q) ");
         let (pattern, template) = (sweep.pattern.clone(), sweep.template.clone());
         let session = QueryReplace { pattern, template, label, at, asked, done: 0, sweep: Some(sweep) };

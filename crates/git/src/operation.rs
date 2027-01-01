@@ -180,3 +180,10 @@ pub fn reason(stderr: &str) -> String {
     let told = lines().find(|l| marks.iter().any(|m| l.starts_with(m)));
     told.or(lines().next()).unwrap_or("git failed without saying why").to_owned()
 }
+
+/// `Operation::Show` の断られた訳が、そのコミットにそのファイルが無いことか。コミットがまだ 1 つも無いときも。
+pub fn is_missing(reason: &str) -> bool {
+    ["does not exist in '", "but not in '", "invalid object name 'HEAD'"]
+        .iter()
+        .any(|why| reason.contains(why))
+}

@@ -27,6 +27,26 @@ pub(in crate::commands) struct ChangedFile {
     pub from: Option<String>,
 }
 
+impl ChangedFile {
+    /// 変わる前の、コミットとその中のパス。足したものには無い。
+    fn before(&self) -> Option<(String, String)> {
+        let revision = self.commit.as_ref().map_or("HEAD".to_owned(), |commit| format!("{commit}^"));
+        (!self.change.is_new()).then(|| (revision, self.from.clone().unwrap_or_else(|| self.path.clone())))
+    }
+
+    /// 比べた後に変わりうる、記録してある側の読み方。コミットの中身は変わらない。
+    ///
+    /// 比べている間に記録したかもしれないので、今の名前で尋ね、無ければ、比べ始めたときの名前で尋ねる。
+    pub(super) fn committed(&self) -> Option<(Operation, Option<Operation>)> {
+        if self.commit.is_some() {
+            return None;
+        }
+        let now = Operation::Show { revision: "HEAD".into(), path: self.path.clone() };
+        let old = self.before().map(|(revision, path)| Operation::Show { revision, path });
+        Some((now, old))
+    }
+}
+
 /// 比べる片側。
 #[derive(Debug)]
 enum Half {
@@ -48,12 +68,7 @@ pub(super) struct Waiting {
 impl Editor {
     /// 変わったファイルの前と後を比べる。
     pub(in crate::commands) fn compare_change(&mut self, file: ChangedFile) {
-        let is_new = file.change.is_new();
-        let (before, after) = match &file.commit {
-            Some(commit) => (format!("{commit}^"), Some(commit.clone())),
-            None => ("HEAD".to_owned(), None),
-        };
-        let old = (!is_new).then(|| (before, file.from.clone().unwrap_or_else(|| file.path.clone())));
+        let (old, after) = (file.before(), file.commit.clone());
         let is_gone = file.change == Change::Deleted;
         let halves = [
             self.ask_half(&file, old),

@@ -43,6 +43,8 @@ fn blank_lines() {
     check("a\n|\nb", "C-x C-o", "a\n|b");
     check("a|\n\n\nb", "C-x C-o", "a|\nb");
     check("a|\nb", "C-x C-o", "a|\nb");
+    check("|\n\n\na", "C-x C-o", "|\na");
+    check("a\n\n|\n", "C-x C-o", "a\n|\n");
 }
 
 #[test]
@@ -79,9 +81,11 @@ fn joining() {
 
 #[test]
 fn duplicating() {
-    check("a|b\nc", "C-c l", "ab\na|b\nc");
-    check("¦ab|c", "C-c l", "abab|c");
-    check("a|b", "C-u 2 C-c l", "ab\nab\na|b");
+    // カーソルは元の所に残る
+    check("a|b\nc", "C-c l", "a|b\nab\nc");
+    check("¦ab|c", "C-c l", "ab|abc");
+    check("|ab¦c", "C-c l", "|ababc");
+    check("a|b", "C-u 2 C-c l", "a|b\nab\nab");
 }
 
 #[test]

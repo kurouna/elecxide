@@ -17,14 +17,6 @@ pub const TOML: &str = r#"
 (table_array_element . (_) @name) @key
 "#;
 
-pub const CSS: &str = r#"
-(rule_set (block) @until) @rule
-(media_statement (block) @until) @rule
-(supports_statement (block) @until) @rule
-(keyframes_statement (keyframe_block_list) @until) @rule
-(at_rule (block) @until) @rule
-"#;
-
 pub const HTML: &str = r#"
 (element) @heading
 "#;

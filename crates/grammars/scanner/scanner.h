@@ -52,6 +52,8 @@ typedef struct {
     // 32 まで。
     uint32_t count;
     bool has_regex;
+    // 正規表現は空白で終わらず、かっこが釣り合う。そうでない `/` は演算子
+    bool is_regex_strict;
     bool has_hashes;
 } Syntax;
 

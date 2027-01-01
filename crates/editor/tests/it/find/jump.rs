@@ -35,6 +35,18 @@ fn more_characters_label_word_starts() {
     assert_eq!(at, [0, 9, 21]);
 }
 
+/// 選ぶ間に別のバッファが出たペインには、前の本文のラベルを付けない。
+#[test]
+fn labels_are_not_shown_on_another_text() {
+    let mut h = Harness::new("aaaa\naaaa|");
+    h.write("other.txt", "bbbb\nbbbb");
+    h.hold = true;
+    h.execute("find-file", &["other.txt"]).keys("C-'").type_text("a").elapse();
+    assert_eq!(labels(&h).len(), 8);
+    h.reply();
+    assert_eq!((h.frame().windows[0].rows[0].text.as_str(), labels(&h)), ("bbbb", vec![]));
+}
+
 #[test]
 fn enter_does_not_wait() {
     let mut h = Harness::new("ab ab|");

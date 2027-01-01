@@ -1,0 +1,1302 @@
+=== TypeScript: クラス・メソッド・アロー・型エイリアス
+export type Mode = "a" | "b";
+
+export class Server {
+    constructor(private port: number) {
+    }
+
+    private async load(): Promise<void> {
+    }
+}
+
+export const isOpen = (m: Mode) => m === "a";
+---
+type Mode
+class Server
+  fn constructor
+  fn load
+fn isOpen
+=== JavaScript: 関数・クラス・呼び出しの除外
+function boot() {
+    useEffect(() => {
+    }, []);
+}
+class Widget {
+    render() {
+    }
+}
+---
+fn boot
+class Widget
+  fn render
+=== TSX: TSX: JSX の中の関数は並べず、宣言だけを並べる
+import React, { useState } from 'react';
+
+export interface CardProps {
+    title: string;
+}
+
+export const Card: React.FC<CardProps> = ({ title }) => {
+    const [open, setOpen] = useState(false);
+    const handleClick = (e: React.MouseEvent) => {
+        setOpen(!open);
+    };
+    return (
+        <>
+            <div className="card" onClick={() => {
+                handleClick();
+            }}>
+                {items.map((item) => (
+                    <span key={item.id}>{item.name}</span>
+                ))}
+            </div>
+        </>
+    );
+};
+
+export function List<T>({ rows }: { rows: T[] }) {
+    return <ul>{rows.map((r) => <li>{String(r)}</li>)}</ul>;
+}
+
+export default class Panel extends React.Component<CardProps> {
+    private ref = React.createRef<HTMLDivElement>();
+    render() {
+        return <div ref={this.ref} />;
+    }
+}
+---
+interface CardProps
+fn Card
+  fn handleClick
+fn List
+class Panel
+  fn render
+=== Go: 関数・レシーバ付きメソッド・型
+package main
+
+type Server struct {
+    Addr string
+}
+
+func (s *Server) Handle(w http.ResponseWriter, r *http.Request) {
+    if r == nil {
+        return
+    }
+}
+
+func New() *Server {
+    return &Server{}
+}
+---
+struct Server
+fn Handle
+fn New
+=== Go: interface の宣言
+type Reader interface {
+    Read(p []byte) (n int, err error)
+}
+---
+interface Reader
+=== Go: 素の変数宣言と制御構文は並べない
+var count = 1
+const name = "x"
+func run() {
+    for i := 0; i < 3; i++ {
+    }
+    switch x {
+    }
+    select {
+    }
+}
+---
+const name
+fn run
+=== Rust: struct と impl の中の fn
+pub struct Server {
+    addr: String,
+}
+
+impl Server {
+    pub fn new() -> Self {
+        Self { addr: String::new() }
+    }
+}
+---
+struct Server
+impl Server
+  fn new
+=== Rust: trait 実装は対象の型で並ぶ
+impl<T> Display for Wrapper<T> {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        Ok(())
+    }
+}
+---
+impl Display for Wrapper<T>
+  fn fmt
+=== Rust: trait / enum / mod
+pub trait Handler {
+    fn handle(&self);
+}
+pub enum State {
+    Idle,
+}
+mod inner {
+    pub fn helper() {
+    }
+}
+---
+trait Handler
+  fn handle
+enum State
+mod inner
+  fn helper
+=== Rust: 制御構文は並べない
+fn run(x: Option<i32>) {
+    match x {
+        Some(v) => {
+        }
+        None => {}
+    }
+    loop {
+    }
+    while let Some(y) = it.next() {
+    }
+}
+---
+fn run
+=== Java: クラスとメソッドとコンストラクタ
+@Entity public class Server extends Base {
+    private final int port;
+
+    public Server(int port) {
+        this.port = port;
+    }
+
+    @Override
+    public List<String> names() {
+        return List.of();
+    }
+
+    public static void main(String[] args) {
+    }
+}
+---
+class Server
+  fn Server
+  fn names
+  fn main
+=== Java: interface / enum / record
+public interface Handler {
+    void handle();
+}
+enum State {
+    IDLE
+}
+record Point(int x, int y) {
+}
+---
+interface Handler
+  fn handle
+enum State
+class Point
+=== Java: 制御構文・ラムダ・匿名クラスは並べない
+class A {
+    void run(List<String> xs) {
+        if (xs != null) {
+        }
+        for (String s : xs) {
+        }
+        synchronized (this) {
+        }
+        xs.forEach(s -> {
+        });
+        execute(s -> {
+        });
+    }
+}
+---
+class A
+  fn run
+=== Kotlin: class / fun / object
+class Server(private val port: Int) {
+    fun start() {
+    }
+
+    private suspend fun load(): String {
+        return ""
+    }
+}
+
+object Registry {
+    fun get() {
+    }
+}
+---
+class Server
+  fn start
+  fn load
+object Registry
+  fn get
+=== Kotlin: 拡張関数と data class
+data class Point(val x: Int, val y: Int)
+
+fun Point.norm(): Int {
+    return x + y
+}
+---
+class Point
+fn norm
+=== Kotlin: when とラムダは並べない
+fun run(x: Int) {
+    when (x) {
+        1 -> {
+        }
+    }
+    list.forEach {
+    }
+}
+---
+fn run
+=== Java: 総称メソッド・default メソッド・throws・static 初期化子
+public interface Mapper {
+    default void run() {
+    }
+    static <T> List<T> map(List<T> xs) {
+        return xs;
+    }
+}
+class B {
+    static {
+    }
+    public void load() throws IOException {
+    }
+}
+---
+interface Mapper
+  fn run
+  fn map
+class B
+  fn load
+=== Kotlin: 副コンストラクタ・companion・型引数付きレシーバ・式本体
+class Box<T>(val v: T) {
+    constructor(v: T, tag: String) : this(v) {
+    }
+    init {
+    }
+    val lazyV by lazy {
+        v
+    }
+    override fun toString(): String = "box"
+    companion object Factory {
+        fun <T> List<T>.firstBox(): Box<T> = Box(first())
+        @JvmStatic fun create(): Box<Int> = Box(0)
+    }
+}
+class Plain {
+    companion object {
+        const val MAX = 1
+        fun of(): Plain = Plain()
+    }
+}
+---
+class Box
+  fn constructor
+  fn toString
+  object Factory
+    fn firstBox
+    fn create
+class Plain
+  object companion
+    fn of
+=== Dart: class と型前置のメソッド
+class MyWidget extends StatelessWidget {
+  const MyWidget({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container();
+  }
+
+  Future<void> load() async {
+  }
+}
+
+void main() {
+}
+---
+class MyWidget
+  fn MyWidget
+  fn build
+  fn load
+fn main
+=== Dart: mixin / extension / enum
+mixin Logging {
+  void log() {
+  }
+}
+extension StringX on String {
+  int get length2 {
+    return 0;
+  }
+}
+enum Color {
+  red,
+}
+---
+trait Logging
+  fn log
+impl StringX
+  fn length2
+enum Color
+=== Dart: コールバック呼び出しは並べない
+class A extends State {
+  void tap() {
+    setState(() {
+      count++;
+    });
+    items.forEach((e) {
+    });
+  }
+}
+---
+class A
+  fn tap
+=== Dart: null 許容型・式本体・factory・getter の式本体
+class User {
+  final String? nick;
+  User(this.nick);
+  factory User.fromJson(Map<String, dynamic> j) {
+    return User(j["nick"]);
+  }
+  String? display() {
+    return nick;
+  }
+  Widget build(BuildContext c) => Text(nick ?? "");
+  static String get kind => "user";
+  Future<int> count() async => 1;
+}
+---
+class User
+  fn User
+  fn fromJson
+  fn display
+  fn build
+  fn kind
+  fn count
+=== Dart: 複数行の呼び出し・例外節・矢印付きコールバックは並べない
+class P extends State {
+  void go(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (c) {
+        return Next();
+      }),
+    );
+    try {
+    } on FormatException catch (e) {
+    }
+    setState(() => count++);
+    items.where((e) => e.ok).forEach((e) {
+    });
+    showDialog(context: context, builder: (c) {
+    });
+  }
+}
+---
+class P
+  fn go
+=== Dart: sealed / mixin class / typedef / 抽象メソッド
+sealed class Shape {}
+mixin class Named {
+  String name() {
+    return "";
+  }
+}
+typedef Handler = void Function(int);
+abstract class Repo {
+  Future<void> save();
+}
+---
+class Shape
+class Named
+  fn name
+type Handler
+class Repo
+  fn save
+=== C#: namespace / class / コンストラクタ / メソッド / 属性付き
+using System;
+
+namespace App.Core {
+    public sealed class Server : IDisposable {
+        private readonly int _port;
+
+        public Server(int port) {
+            _port = port;
+        }
+
+        public async Task<List<string>> NamesAsync() {
+            return new List<string>();
+        }
+
+        [Obsolete] public void Dispose() {
+        }
+
+        public T Get<T>() where T : new() {
+            return new T();
+        }
+    }
+}
+---
+mod App.Core
+  class Server
+    fn Server
+    fn NamesAsync
+    fn Dispose
+    fn Get
+=== C#: struct / interface / enum / record / ファイルスコープ namespace
+namespace App.Model;
+
+[Serializable] public struct Point : IShape { public int X; }
+public interface IHandler {
+    void Handle();
+}
+public enum State { Idle, Busy }
+public record Person(string Name, int Age);
+public record class Employee(string Name) : Person(Name, 0) {
+}
+---
+mod App.Model
+  struct Point
+  interface IHandler
+    fn Handle
+  enum State
+  class Person
+  class Employee
+=== C#: プロパティ・式本体・イベント・switch 式
+class B {
+    public int Count { get; set; }
+    public string Title { get => _t; set => _t = value; }
+    public event EventHandler Changed;
+    public override string ToString() => "b";
+    public int X {
+        get { return _x; }
+    }
+    string Kind(int n) => n switch {
+        0 => "zero",
+        _ => "many",
+    };
+}
+---
+class B
+  property Count
+  property Title
+  fn ToString
+  property X
+  fn Kind
+=== C#: 制御構文・lock・using・foreach・ラムダは並べない
+class A {
+    void Run(List<int> xs) {
+        if (xs != null) {
+        }
+        foreach (var x in xs) {
+        }
+        lock (_gate) {
+        }
+        using (var s = new MemoryStream()) {
+        }
+        xs.ForEach(x => {
+        });
+        Task.Run(() => {
+        });
+        Register(x => {
+        });
+        try {
+        } catch (Exception e) when (e is IOException) {
+        }
+        return count switch {
+            0 => 1,
+            _ => 2,
+        };
+    }
+}
+---
+class A
+  fn Run
+=== Swift: class / init / deinit / func / 計算プロパティ / subscript
+import Foundation
+
+public final class Server: NSObject, Codable {
+    private let port: Int
+    static let shared = Server(port: 80)
+
+    required init?(port: Int) {
+        self.port = port
+    }
+    deinit {
+    }
+    @objc func start() throws {
+    }
+    private static func load(from url: URL) async throws -> Data {
+        return Data()
+    }
+    var isOpen: Bool {
+        return true
+    }
+    subscript(i: Int) -> Int {
+        return i
+    }
+    class func make() -> Server { Server(port: 1)! }
+}
+---
+class Server
+  fn init
+  fn deinit
+  fn start
+  fn load
+  property isOpen
+  fn subscript
+  fn make
+=== Swift: struct / enum / protocol / extension / actor / typealias
+struct Point { var x = 0 }
+enum State: Int, Codable {
+    case idle, busy
+    func next() -> State { return .busy }
+}
+protocol Handler: AnyObject {
+    func handle()
+}
+extension Array where Element == Int {
+    var total: Int { return 0 }
+}
+actor Counter {
+    func inc() {}
+}
+typealias Completion = (Bool) -> Void
+---
+struct Point
+enum State
+  fn next
+interface Handler
+  fn handle
+impl Array
+  property total
+class Counter
+  fn inc
+type Completion
+=== Swift: 制御構文・クロージャ・guard・defer は並べない
+func run(xs: [Int]) {
+    if xs.isEmpty {
+    }
+    for x in xs where x > 0 {
+    }
+    guard let f = xs.first else {
+        return
+    }
+    switch xs.count {
+    case 0: break
+    default: break
+    }
+    xs.forEach { x in
+    }
+    let c = { (a: Int) -> Int in
+        return a
+    }
+    do {
+    } catch {
+    }
+    defer {
+    }
+    while true {
+    }
+}
+---
+fn run
+=== CSS: セレクタ・at 規則・keyframes
+:root {
+  --main: #333;
+}
+body, h1 {
+  margin: 0;
+}
+.card > .title:hover {
+  color: red;
+}
+@media (max-width: 600px) {
+  .card {
+    display: none;
+  }
+}
+@keyframes spin {
+  from { transform: rotate(0); }
+  to { transform: rotate(360deg); }
+}
+---
+rule :root
+rule body, h1
+rule .card > .title:hover
+rule @media (max-width: 600px)
+  rule .card
+rule @keyframes spin
+=== SCSS: 入れ子・&・mixin・function・コメント・制御
+$gap: 8px;
+// .ghost {
+/* .ghost2 { */
+@mixin flex($dir) {
+  display: flex;
+}
+@function double($n) {
+  @return $n * 2;
+}
+.nav {
+  content: "{";
+  &:hover {
+    color: red;
+  }
+  &-item {
+    @include flex(row);
+    @if $gap > 0 {
+      margin: $gap;
+    }
+    @each $k in a, b {
+    }
+  }
+}
+%placeholder {
+  color: blue;
+}
+---
+rule @mixin flex($dir)
+rule @function double($n)
+rule .nav
+  rule &:hover
+  rule &-item
+rule %placeholder
+=== Less: mixin 呼び出し・guard・変数
+@primary: #333;
+.rounded(@r: 4px) {
+  border-radius: @r;
+}
+.btn {
+  .rounded();
+  &-lg when (@mode = dark) {
+    color: @primary;
+  }
+}
+---
+rule .rounded(@r: 4px)
+rule .btn
+  rule &-lg when (@mode = dark)
+=== C#: 式本体プロパティ・operator・総称型フィールド・delegate・where 節
+class C {
+    public IEnumerable<int> All => _all;
+    public static implicit operator int(C c) => 0;
+    private static readonly Dictionary<int, string> Map = new() {
+        [1] = "a",
+    };
+    public static T Or<T>(this T? v, T d) where T : struct => v ?? d;
+    public T Get<T>() {
+        return default;
+    }
+}
+public delegate void Handler(object s);
+---
+class C
+  property All
+  fn Or
+  fn Get
+type Handler
+=== SCSS: セレクタの補間・1 行に 2 規則
+@each $name, $glyph in $icons {
+  .icon-#{$name}:before { content: $glyph; }
+}
+html { margin: 0 } body { padding: 0 }
+---
+rule .icon-#{$name}:before
+rule html
+rule body
+=== PHP: namespace ブロック・class・コンストラクタ・属性付き・参照返し
+<?php
+namespace App\Http {
+    #[Route("/x")]
+    final class UserController extends Controller {
+        public function __construct(private Repo $repo) {
+        }
+        #[Get("/")] public static function index(): array {
+            return [];
+        }
+        protected function &ref() {
+        }
+    }
+}
+---
+mod App\Http
+  class UserController
+    fn __construct
+    fn index
+    fn ref
+=== PHP: ファイルスコープ namespace・interface・trait・enum・抽象メソッド・関数
+<?php
+declare(strict_types=1);
+namespace App\Models;
+use App\Contracts\HasName;
+interface Handler {
+    public function handle(): void;
+}
+trait Loggable {
+    public function log(string $m): void {
+    }
+}
+enum Suit: string {
+    case Hearts = 'H';
+    public function label(): string {
+        return '';
+    }
+}
+abstract class Base {
+    abstract protected function run(): void;
+}
+function helper(int $x): int {
+    return $x;
+}
+---
+mod App\Models
+interface Handler
+  fn handle
+trait Loggable
+  fn log
+enum Suit
+  fn label
+class Base
+  fn run
+fn helper
+=== PHP: クロージャ・アロー関数・無名クラス・match・制御構文・# コメントは並べない
+<?php
+class Svc {
+    public function run(array $xs): void {
+        # legacy comment {
+        if ($xs === []) {
+        }
+        foreach ($xs as $x) {
+        }
+        $f = function () use ($xs) {
+        };
+        $g = static function () {
+        };
+        $h = fn($x) => $x * 2;
+        $obj = new class extends Base {
+        };
+        return new class extends Base {
+        };
+        $v = match ($xs) {
+            [] => 0,
+            default => 1,
+        };
+        try {
+        } catch (Throwable $e) {
+        }
+    }
+}
+function after() {
+}
+---
+class Svc
+  fn run
+fn after
+=== TypeScript: 中身の無い関数、引数の型ごとの宣言、値がクラスやオブジェクトの変数
+export function f(a: 1): 1;
+export function f(a: 2): 2;
+export function f(a) {}
+declare function g(): void;
+abstract class A { abstract m(): void }
+const B = class { n() {} };
+export const c = { k() {} } as const;
+const d = { x: 1 }, n = 1;
+function z() { const e = { x: 1 } }
+declare class D { p(): void }
+---
+fn f
+fn g
+class A
+  fn m
+class B
+  fn n
+const c
+  fn k
+const d
+fn z
+class D
+  fn p
+=== JavaScript: 値がクラスやオブジェクトの変数
+const A = class {
+  m() {}
+};
+module.exports = { a: 1 };
+const options = {
+  run() {}
+};
+function* g() {}
+const h = function* () {};
+---
+class A
+  fn m
+const options
+  fn run
+fn g
+fn h
+=== Dart: 拡張型・setter・名前付きのコンストラクタ
+extension type Id(int value) {
+  Id.zero() : value = 0;
+}
+extension on String {}
+class A {
+  const A.of(this.x);
+  set size(int n) {}
+  factory A.other() = B;
+  external int f();
+}
+---
+type Id
+  fn zero
+class A
+  fn of
+  fn size
+  fn other
+  fn f
+=== C#: 総称型の delegate・後始末・ファイルスコープ
+namespace App;
+delegate T Make<T>();
+class C { ~C() {} public int this[int i] => 1; }
+---
+mod App
+  type Make
+  class C
+    fn C
+=== Kotlin: 2 つの constructor と名前の無い companion
+class A {
+  constructor(a: Int) {}
+  constructor(b: String) : this(1)
+  companion object { fun f() {} }
+}
+---
+class A
+  fn constructor
+  fn constructor
+  object companion
+    fn f
+=== Swift: 宣言に見えるもの
+import class Foo.Bar
+import func Foo.baz
+extension Foo.Bar: P where T: Q {
+    static func == (a: Self, b: Self) -> Bool { true }
+    init<T>(_ run: () -> Void = { }) { run() }
+    class var shared: Foo { Foo() }
+    var later = { 1 }()
+    var stored: Int = 0 {
+        didSet { print("\(stored) }") }
+    }
+    private(set) var items: [Int] {
+        get { [1] }
+    }
+}
+protocol P { associatedtype T; var x: Int { get }; func f(); init() }
+func outer() {
+    if var a = b { self.init(a) }
+    func inner() { }
+    let actor = Foo.init { "}" } // }
+    var n: Int
+    while n > 0 { }
+}
+enum E { case `class`, other }
+typealias A<T> = [T]
+func last() {
+---
+impl Foo.Bar
+  fn ==
+  fn init
+  property shared
+  property items
+interface P
+  type T
+  property x
+  fn f
+  fn init
+fn outer
+  fn inner
+enum E
+type A
+fn last
+=== CSS: 注釈・文字列・アドレスの中の括弧
+/* a { */ .a /* b */ .b { content: "{"; background: url(data:x;y{z}) }
+@font-face { font-family: x }
+@layer base, theme;
+@layer base { html { color: red } }
+.b\{c { x: y }
+@-webkit-keyframes k { from { a: b } to { a: b } }
+.last {
+---
+rule .a .b
+rule @font-face
+rule @layer base
+  rule html
+rule .b\{c
+rule @-webkit-keyframes k
+rule .last
+=== SCSS: 注釈と制御と値のまとまり
+.a { // .ghost {
+  background: url(//example.com/a.png);
+  font: { family: x; }
+  @include wide { .in { a: b } }
+  @if $a { } @else { .c { a: b } }
+  &:not(.b):hover, > li { a: b }
+}
+$map: (a: 1);
+.z { a: b }
+---
+rule .a
+  rule .in
+  rule .c
+  rule &:not(.b):hover, > li
+rule .z
+=== Less: 名前の中の式
+.@{name}-x { a: b }
+#ns { .m() { c: d } }
+---
+rule .@{name}-x
+rule #ns
+  rule .m()
+=== TypeScript: 別々の所にある同じ名前の関数は、別のもの
+function C() {
+  useEffect(() => { async function load() {} }, []);
+  useEffect(() => { async function load() {} }, [a]);
+}
+function f() { function f() {} function g() {} }
+---
+fn C
+  fn load
+  fn load
+fn f
+  fn f
+  fn g
+=== TypeScript: 引数の型ごとの宣言は、注釈をはさんでも `export` でも 1 つ
+export function f(a: string): void;
+// 数のとき
+export function f(a: number): void;
+export function f(a: any) { function g() {} }
+function h(): void;
+function h() {}
+---
+fn f
+  fn g
+fn h
+=== JavaScript: 呼び出しで包んだ関数は、外側に書いたものだけ
+export const Card = React.memo((p) => { const inner = wrap(() => 1); });
+const useStore = create((set) => ({ a: 1 }));
+const n = f(1);
+---
+fn Card
+fn useStore
+=== Dart: 関数の中の関数は、その中
+void main() { void helper() { int deep() => 1; } }
+class A {
+  int get n { int f() => 1; return f(); }
+  void g() { void h() {} }
+  void i();
+}
+---
+fn main
+  fn helper
+    fn deep
+class A
+  fn n
+    fn f
+  fn g
+    fn h
+  fn i
+=== Swift: 大文字で始まる関数
+@ViewBuilder func Header() -> some View { }
+func GET(_ p: String) { }
+func make() -> Int { 1 }
+---
+fn Header
+fn GET
+fn make
+=== Swift: 引数の名前は、宣言ではない
+@attached(member, names: named(init), named(x))
+macro M() = #externalMacro(module: "a", type: "b")
+let a = make(init: 0)
+func invite(actor user: User, class cls: AnyClass) { func inner() {} }
+func each(
+    protocol p: Protocol
+) { func deep() {} }
+---
+fn invite
+  fn inner
+fn each
+  fn deep
+=== Swift: 予約語の名前のプロパティと、値の無い変数
+struct A { var x: Int; init(x: Int) { self.x = x } }
+struct B {
+    var prefix: String { "" }
+    var required: Bool { true }
+    init?(a: Int) { }
+    subscript(i: Int) -> Int { i }
+    deinit { }
+}
+for var x in xs { }
+---
+struct A
+  fn init
+struct B
+  property prefix
+  property required
+  fn init
+  fn subscript
+  fn deinit
+=== Swift: 記号の名前の後の型引数
+func ==<T>(a: T, b: T) -> Bool { true }
+func <(a: A, b: A) -> Bool { true }
+---
+fn ==
+fn <
+=== Swift: 閉じていないかっこの後の宣言
+func f() {
+    call(
+}
+class A: B {
+    func g() { }
+}
+---
+fn f
+class A
+  fn g
+=== SCSS: かっこの中の式
+.a { background: url(#{asset-path("x.png")}); .b { } }
+.c { width: #{map.get((a: "}"), a)}; .d { } }
+---
+rule .a
+  rule .b
+rule .c
+  rule .d
+=== SCSS: 書きかけの式は、その行まで
+.a {
+  width: #{$x
+}
+.b { }
+---
+rule .a
+rule .b
+=== SCSS: 値のある入れ子と、動きの段
+.a { margin: auto { bottom: 1px } a:hover { } }
+@keyframes x { @for $i from 1 through 3 { #{$i * 10%} { top: 0 } } }
+@include keyframes(y) { 0%, 5.5% { top: 0 } to { top: 1px } }
+---
+rule .a
+  rule a:hover
+rule @keyframes x
+=== Less: 規則を渡す呼び出しは、規則ではない
+.desktop({ color: red });
+.a { }
+---
+rule .a
+=== C++: 本体の無いメソッドと、型への変換
+class A {
+  A(int n);
+  void f() const;
+  int* p();
+  A& r();
+  int (*callback)(int);
+  int n;
+  operator bool() const { return true; }
+};
+---
+class A
+  fn A
+  fn f
+  fn p
+  fn r
+  fn operator bool() const
+=== Objective-C: 本体の無いメソッド
+@interface A : NSObject
+- (void)run;
++ (A *)make:(int)n;
+@end
+---
+interface A
+  fn run
+  fn make
+=== Lua: 変数や表に入れた関数
+M.f = function() end
+local g = function() local h = function() end end
+return { setup = function() end, n = 1 }
+---
+fn M.f
+fn g
+  fn h
+fn setup
+=== Java: 引数を省いたコンストラクター
+record P(int x) { P { } }
+---
+class P
+  fn P
+=== Haskell: 型の別名とインスタンス
+type Name = String
+instance Show Tree where
+  show _ = ""
+---
+type Name
+impl Show for Tree
+=== Julia: 1 行の関数
+f(x) = x + 1
+g(x::T) where T = x
+a = f(1)
+---
+fn f
+fn g
+=== PowerShell: 列挙
+enum Color { Red }
+---
+enum Color
+=== SQL: 手続き・引き金・型・貯めるビュー
+CREATE MATERIALIZED VIEW v AS SELECT 1;
+CREATE TYPE mood AS ENUM ('a', 'b');
+CREATE TRIGGER t BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION f();
+---
+view v
+type mood
+fn t
+=== VHDL: パッケージ
+package P is
+end package;
+package body P is
+end package body;
+---
+mod P
+impl P
+=== Swift: 正規表現の中のかっこ
+let a = text.firstMatch(of: /[^{]+/)
+let b = #/\{ a/b "/#
+let c = d / e
+func f(x: Int) { let g = x /2; }
+func g() { }
+---
+fn f
+fn g
+=== SQL: 手続き
+CREATE PROCEDURE p() LANGUAGE SQL AS $$ SELECT 1; $$;
+---
+fn p
+=== TypeScript: 型だけのファイル
+export declare function f(a: string): void;
+export declare function f(a: number): void;
+export declare abstract class A { p(): void; abstract q(): void }
+---
+fn f
+class A
+  fn p
+  fn q
+=== Elixir: 場合ごとに印を付けた関数は、1 つ
+defmodule A do
+  @impl true
+  def handle("a", s), do: s
+  @impl true
+  def handle("b", s), do: s
+  @doc "x"
+  def other(s), do: s
+end
+---
+mod A
+  fn handle
+  fn other
+=== C++: 本体の無い演算子と、型の引数のあるメソッド
+class A {
+  bool operator==(const A& a) const;
+  A& operator=(const A& a);
+  operator bool() const;
+  template <class T> void f(T t);
+  ~A();
+};
+---
+class A
+  fn operator==
+  fn operator=
+  fn operator bool() const
+  fn f
+  fn ~A
+=== Swift: かっこの後の正規表現
+class A {
+    func f() { if s.contains(/"/) { } }
+    func g() { s.replacing(/\{/, with: "") }
+    func h() { let r = #/
+        \{ "
+    /# }
+}
+---
+class A
+  fn f
+  fn g
+  fn h
+=== Less: 規則を渡す呼び出しと、規則を入れた変数
+each(@list, { .a { } });
+.m(@r: { });
+@detached: { .b { } };
+.c:not([x="("]) { }
+---
+rule .a
+rule .b
+rule .c:not([x="("])
+=== SCSS: 式で作った名前の入れ子
+.a { border-#{$side}: { width: 1px } .b { } }
+---
+rule .a
+  rule .b
+=== CSS: 長い名前
+@media only screen and (min-device-width: 768px) and (max-device-width: 1024px) and (orientation: landscape) { .a { } }
+.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.ba:hover .c { }
+---
+rule @media only screen and (min-device-width: 768px) and (max-device-width: 1024px) and (orientation: la
+  rule .a
+rule .b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.b.ba:
+=== Less: `;` で区切る引数
+.mixin(@color; @padding: 2px) { .a { } }
+.b { width: calc(1px;
+}
+.c:not(.d) { }
+---
+rule .mixin(@color; @padding: 2px)
+  rule .a
+rule .b
+rule .c:not(.d)
+=== Swift: 1 行で書いた割り算の定義
+extension V {
+    static func /(l: V, r: V) -> CGFloat { l.x/r.x }
+    func g() { let a = /\d{3}/ }
+}
+---
+impl V
+  fn /
+  fn g
+=== TypeScript: 2 重の型の注釈と、囲みの中の型だけのクラス
+export const r = { a: 1 } as const satisfies T;
+declare module "x" { export class A { m(): void } }
+declare namespace N { class B { n(): void } }
+---
+const r
+mod "x"
+  class A
+    fn m
+mod N
+  class B
+    fn n
+=== C++: 条件の中の、本体の無いメソッドとマクロ
+class A {
+  Q_DISABLE_COPY(Foo);
+#ifdef X
+  A(int n);
+  void f();
+#endif
+};
+---
+class A
+  fn A
+  fn f

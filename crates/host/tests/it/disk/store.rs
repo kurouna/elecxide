@@ -47,6 +47,20 @@ fn files_written_by_other_tools_are_read() {
     }
 }
 
+/// 設定を書けなければ、そう言う。替えた設定は、この間だけ効く。
+#[cfg(windows)]
+#[test]
+fn a_config_that_cannot_be_written_is_reported() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut r = start(&[("config.json", "{}")], &[]);
+    let held = fs::File::options().read(true).share_mode(1).open(r.dir.path().join("config.json"));
+    let held = held.expect("open");
+    r.run("line-number-mode");
+    says(&mut r, "config.json: ");
+    drop(held);
+    assert!(!kept(&mut r, "config.json").contains("lineNumberMode"));
+}
+
 /// 利用者の書いたものは、直せるように残す。読めなかったことは、黙っていない。
 #[test]
 fn a_config_that_cannot_be_read_is_reported_and_kept() {

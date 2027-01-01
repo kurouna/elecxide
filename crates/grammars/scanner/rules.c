@@ -26,7 +26,7 @@ static const Rule swift[] = {
     {"\"\"\"", "\"\"\"", "\\(", '\\', HASHES},
     {"/*", "*/", NULL, 0, COMMENT | NESTED},
 };
-SCANNER(swift, .has_hashes = true)
+SCANNER(swift, .has_hashes = true, .has_regex = true, .is_regex_strict = true)
 
 static const Rule verilog[] = {
     {"\"", "\"", NULL, '\\', ONE_LINE},

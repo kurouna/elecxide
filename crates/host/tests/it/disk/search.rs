@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use constants::search::MAX_MATCHES;
+use constants::search::{MAX_FILE_BYTES, MAX_MATCHES};
 use editor::{FileMatches, GrepQuery, SearchEnd, SearchSummary};
 use host::process::control::Control;
 use host::repository::root;
@@ -180,6 +180,36 @@ fn too_many_matches_stop_the_search() {
     let (files, summary) = run(&query(dir.path(), "x"));
     assert_eq!((summary.matches, summary.end), (MAX_MATCHES, SearchEnd::Limit));
     assert_eq!((files.len(), files[0].lines.len()), (1, MAX_MATCHES));
+}
+
+/// 見なかったものは、黙っていない。
+#[test]
+fn what_was_passed_over_is_counted() {
+    let dir = tree(&[("a", b"x"), ("b", b"x\0\0\x01y"), ("big", b"x"), ("sub/c", b"x"), ("held", b"x")]);
+    let big = fs::File::options().write(true).open(dir.path().join("big")).expect("open");
+    big.set_len(MAX_FILE_BYTES + 1).expect("length");
+    let has_link = crate::link_file(&dir.path().join("link"), &dir.path().join("a"));
+    // ほかのプログラムが、ひとり占めしている
+    #[cfg(windows)]
+    let _held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::File::options().read(true).share_mode(0).open(dir.path().join("held")).expect("open")
+    };
+    #[cfg(not(windows))]
+    fs::remove_file(dir.path().join("held")).expect("remove");
+    let (files, summary) = run(&query(dir.path(), "x"));
+    assert_eq!(rows(&files), ["a:1:x", "sub/c:1:x"]);
+    assert_eq!((summary.binary, summary.too_large, summary.links), (1, 1, usize::from(has_link)));
+    assert_eq!(summary.unreadable, usize::from(cfg!(windows)));
+}
+
+/// 1 行だけで上限を超えても、その行を見せて終わる。
+#[test]
+fn a_line_with_too_many_matches_stops_the_search() {
+    let dir = tree(&[("a", "xy".repeat(MAX_MATCHES + 5).as_bytes()), ("b", b"x")]);
+    let (files, summary) = run(&query(dir.path(), "x"));
+    assert_eq!((files.len(), files[0].lines.len(), summary.end), (1, 1, SearchEnd::Limit));
+    assert!(files[0].lines[0].is_cut);
 }
 
 #[test]

@@ -188,6 +188,25 @@ fn the_clock_moves_only_while_shown() {
     assert_eq!((mode_line(&h).clock, timers(&h)), (None, 0));
 }
 
+/// 秒まで出すとき、1 秒ずつ待つと、遅れがたまって 1 秒飛ぶ。
+#[test]
+fn the_clock_wakes_at_the_turn_of_the_second() {
+    let mut h = Harness::new("|");
+    h.host.now.millisecond = 300;
+    let wait = |h: &Harness| {
+        let timer =
+            |e: &Effect| if let Effect::Timer { after, .. } = e { Some(after.as_millis()) } else { None };
+        h.effects.iter().find_map(timer)
+    };
+    h.command("display-datetime-mode");
+    assert_eq!(wait(&h), Some(52_700));
+    h.execute("set-display-datetime-format", &["HH:mm:ss"]);
+    h.command("display-datetime-mode").command("display-datetime-mode");
+    h.effects.retain(|e| !matches!(e, Effect::Timer { .. }));
+    h.command("display-datetime-mode").command("display-datetime-mode");
+    assert_eq!(wait(&h), Some(700));
+}
+
 #[test]
 fn the_input_method() {
     let mut h = Harness::new("|");

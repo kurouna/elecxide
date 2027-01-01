@@ -139,14 +139,30 @@ fn comments_and_raw_strings_of_nim() {
 /// `/` は、割り算と紛らわしくないときだけ正規表現と読む。
 #[test]
 fn a_regex_is_not_a_division() {
-    for language in ["Crystal", "CoffeeScript"] {
+    for language in ["Crystal", "CoffeeScript", "Swift"] {
         let of = |source, face| words_of(language, source, face);
-        assert_eq!(of(r#"a = /[/"]\/x/i 1"#, Face::String), [r#"/[/"]\/x/i"#], "{language}");
+        // Swift では、後ろに字を付けられない
+        let wanted = if language == "Swift" { r#"/[/"]\/x/"# } else { r#"/[/"]\/x/i"# };
+        assert_eq!(of(r#"a = /[/"]\/x/i 1"#, Face::String), [wanted], "{language}");
         assert_eq!(of(r#"a = /\["/ 1"#, Face::Number), ["1"], "{language}");
         for source in ["a / 1 / b", "a/1/b", "a /= 1 / b", "a /1"] {
             assert_eq!(of(source, Face::Number), ["1"], "{language} {source}");
         }
     }
+    // Swift では、`/` という名前の関数も作れる
+    let strings = |source| words_of("Swift", source, Face::String).concat();
+    for source in
+        ["func /(a: A) { f(a / \"x\") }", "func /(a: A) { f(a/\"x\") }", "x /y) / \"x\"", "#/ \"x\""]
+    {
+        assert_eq!(strings(source), "\"x\"", "{source}");
+    }
+    for source in ["f(a/b/c, \"x\")", "f(a/b/(c), \"x\")", "f(a/2, \"x\", 1/2)"] {
+        assert_eq!(strings(source), "\"x\"", "{source}");
+    }
+    assert_eq!(strings("f(/\"/) { g(/\\{/, [/[)]/]) }"), "/\"//\\{//[)]/");
+    assert_eq!(strings("a = #/\n \\{ \" # x\n/# 1"), "#/\n \\{ \" # x\n/#");
+    assert_eq!(strings("a = ##/b/# \\/ \"/## 1"), "##/b/# \\/ \"/##");
+    assert_eq!(strings("a = #/b\\/# c/# \"x\""), "#/b\\/# c/#\"x\"");
     let source = "### \" ### 1\n#### 2\n3 /// a \" #{4} /// 5 '''\n6''' 7";
     assert_eq!(words_of("CoffeeScript", source, Face::Number), ["1", "3", "4", "5", "7"]);
 }

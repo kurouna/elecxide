@@ -113,6 +113,24 @@ fn matches_are_listed_as_they_come() {
     assert!(h.text().ends_with("\n\nGrep finished with 3 matches found (2 files, 1 binary file skipped)"));
 }
 
+/// 探さなかったものと、途中でやめたことを、最後の行で言う。
+#[test]
+fn what_was_passed_over_is_told() {
+    let summary =
+        |end| SearchSummary { end, matches: 1, files: 1, binary: 2, too_large: 3, links: 1, unreadable: 4 };
+    let passed = " (1 file, 2 binary files skipped, 3 too large, 1 link not followed, 4 unreadable)";
+    for (end, told) in [
+        (SearchEnd::Finished, "Grep finished with 1 match found"),
+        (SearchEnd::Limit, "Grep stopped at the limit with 1 match"),
+        (SearchEnd::Failed("bad".into()), "Grep exited abnormally: bad"),
+    ] {
+        let (mut h, request) = searched();
+        event(&mut h, reply(request, true, Reply::Searched(summary(end))));
+        assert_eq!(h.message(), told);
+        assert!(h.text().ends_with(&format!("{told}{passed}")), "{}", h.text());
+    }
+}
+
 #[test]
 fn enter_opens_the_file_at_the_match() {
     let (mut h, _) = searched();

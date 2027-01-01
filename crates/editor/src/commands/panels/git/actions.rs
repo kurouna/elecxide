@@ -249,11 +249,12 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("diff-previous-hunk", "Move to the previous change", INTERNAL, |c| step_hunk(c, -1)),
 ];
 
+const NO_REPOSITORY: &str = "Not in a Git repository";
 const NO_BRANCH: &str = "Not on a branch";
 const NO_CHANGE: &str = "No changed file on this line";
 
 fn in_repository(e: &Editor) -> CommandResult {
-    e.repository().map(|_| ()).ok_or("Not in a Git repository".into())
+    e.repository().map(|_| ()).ok_or(NO_REPOSITORY.into())
 }
 
 /// 保管庫の様子が分かっていて、ほかの操作も走っていない。
@@ -262,8 +263,8 @@ fn idle(e: &Editor) -> Result<(&Path, &Status), String> {
     if let Some(running) = &e.features.git.running {
         return Err(format!("{}…", running.label));
     }
-    let known = e.repository().and_then(|(root, status)| Some((root, status?)));
-    known.ok_or("Cannot read this repository".into())
+    let (root, status) = e.repository().ok_or(NO_REPOSITORY)?;
+    Ok((root, status.ok_or_else(|| e.why_unread(root))?))
 }
 
 /// まだ記録していない変更の行なら、その行と、パスと種類と、変える前の名前。

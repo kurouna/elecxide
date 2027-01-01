@@ -395,3 +395,23 @@ proptest! {
         prop_assert_eq!(shape(&h), last);
     }
 }
+
+/// 戻した後に新しく分ければ、やり直す先は無い。
+#[test]
+fn a_new_layout_forgets_what_was_undone() {
+    let mut h = after("C-x 2 C-x 3 C-c ArrowLeft C-x 3 C-c ArrowRight");
+    assert_eq!(h.message(), "No further window configuration to redo");
+    h.keys("C-x 0");
+    assert_eq!(h.frame().windows.iter().filter(|w| w.is_active).count(), 1);
+}
+
+/// 閉じたら、並びで次のペインへ移る。
+#[test]
+fn closing_moves_to_the_next_pane() {
+    let mut h = after("C-x 2 C-x 3");
+    let ids = |h: &Harness| h.frame().windows.iter().map(|w| (w.id, w.is_active)).collect::<Vec<_>>();
+    let before = ids(&h);
+    assert!(before[0].1);
+    h.keys("C-x 0");
+    assert_eq!(ids(&h), [(before[1].0, true), (before[2].0, false)]);
+}

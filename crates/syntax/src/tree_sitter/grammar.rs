@@ -2,11 +2,14 @@
 
 use std::sync::OnceLock;
 
-use ::tree_sitter::{Language, Query, QueryError};
+use ::tree_sitter::{Language, Node, Query, QueryError};
 use style::Face;
+use text::Text;
 
 use super::inner::Inner;
+use super::outline;
 use crate::component::Framework;
+use crate::outline::Symbol;
 
 /// 言語の表の 1 行。
 #[derive(Clone, Copy)]
@@ -16,11 +19,23 @@ pub struct Entry {
     language: fn() -> Language,
     precedence: Precedence,
     colors: &'static [&'static str],
-    outline: &'static [&'static str],
+    outline: Outline,
     inner: &'static [Inner],
     framework: Option<Framework>,
     /// ほかの言語の中にだけ現れる。
     pub is_part: bool,
+}
+
+/// 構文木を読んで、見出しを求める。途中でやめたら `None`。
+pub type Outliner = fn(Node<'_>, &Text, &dyn Fn() -> bool) -> Option<Vec<Symbol>>;
+
+/// 見出しの求め方。
+#[derive(Clone, Copy)]
+enum Outline {
+    None,
+    Query(&'static [&'static str]),
+    /// 字句だけの文法。木が平らなので、問い合わせでは中と外が分からない。
+    Tokens(Outliner),
 }
 
 /// 同じ語に 2 つ以上の定義が当たるとき、どちらを使うか。文法の作者によって書き方が違う。
@@ -37,11 +52,24 @@ impl Entry {
         precedence: Precedence,
         colors: &'static [&'static str],
     ) -> Self {
-        Self { name, language, precedence, colors, outline: &[], inner: &[], framework: None, is_part: false }
+        Self {
+            name,
+            language,
+            precedence,
+            colors,
+            outline: Outline::None,
+            inner: &[],
+            framework: None,
+            is_part: false,
+        }
     }
 
     pub const fn outline(self, outline: &'static [&'static str]) -> Self {
-        Self { outline, ..self }
+        Self { outline: Outline::Query(outline), ..self }
+    }
+
+    pub const fn outline_by(self, outliner: Outliner) -> Self {
+        Self { outline: Outline::Tokens(outliner), ..self }
     }
 
     pub const fn inner(self, inner: &'static [Inner]) -> Self {
@@ -58,7 +86,7 @@ impl Entry {
     }
 
     pub const fn has_outline(&self) -> bool {
-        !self.outline.is_empty()
+        !matches!(self.outline, Outline::None)
     }
 }
 
@@ -71,7 +99,9 @@ pub struct Grammar {
     /// 中の別の言語と、その所を受ける問い合わせ。
     pub inner: Vec<(&'static Inner, Query)>,
     pub framework: Option<Framework>,
-    outline: (&'static [&'static str], OnceLock<Option<Query>>),
+    outline: Outline,
+    /// 見出しを出さない人も多いので、使うときに作る。
+    outline_query: OnceLock<Option<Query>>,
 }
 
 impl Grammar {
@@ -81,18 +111,22 @@ impl Grammar {
         let faces = query.capture_names().iter().map(|name| face(name)).collect();
         let inner = entry.inner.iter().map(|i| Ok((i, Query::new(&language, i.places)?)));
         let inner = inner.collect::<Result<_, QueryError>>()?;
-        let outline = (entry.outline, OnceLock::new());
-        let (precedence, framework) = (entry.precedence, entry.framework);
-        Ok(Self { language, query, faces, precedence, inner, framework, outline })
+        let Entry { precedence, framework, outline, .. } = *entry;
+        let outline_query = OnceLock::new();
+        Ok(Self { language, query, faces, precedence, inner, framework, outline, outline_query })
     }
 
-    /// 見出しの問い合わせ。見出しを出さない人も多いので、使うときに作る。
-    pub fn outline(&self) -> Option<&Query> {
-        let (queries, made) = &self.outline;
-        if queries.is_empty() {
-            return None;
+    /// 本文全体の見出し。`cancelled` が真を返したら途中でやめて `None`。
+    pub fn outline(&self, root: Node<'_>, text: &Text, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
+        match self.outline {
+            Outline::None => None,
+            Outline::Tokens(outliner) => outliner(root, text, cancelled),
+            Outline::Query(queries) => {
+                let made =
+                    self.outline_query.get_or_init(|| told(Query::new(&self.language, &queries.concat())));
+                outline::outline(made.as_ref()?, root, text, cancelled)
+            }
         }
-        made.get_or_init(|| told(Query::new(&self.language, &queries.concat()))).as_ref()
     }
 }
 

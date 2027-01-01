@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use syntax::{Document, Symbol};
 
-fn outline(language: &str, source: &str) -> Vec<Symbol> {
+pub fn outline(language: &str, source: &str) -> Vec<Symbol> {
     let text = source.into();
     if let Some(found) = syntax::outline_of_lines(language, &text, &|| false) {
         return found;
@@ -14,7 +14,7 @@ fn outline(language: &str, source: &str) -> Vec<Symbol> {
 }
 
 /// 深さの分だけ字下げした、種類と名前。
-fn shown(language: &str, source: &str) -> Vec<String> {
+pub fn shown(language: &str, source: &str) -> Vec<String> {
     let line = |s: &Symbol| format!("{}{} {}", "  ".repeat(s.depth), s.kind, s.name);
     outline(language, source).iter().map(line).collect()
 }
@@ -163,10 +163,20 @@ fn where_things_are() {
 
 #[test]
 fn a_cancelled_outline_gives_nothing() {
-    let source = "fn a() {}\n".repeat(50_000);
-    let mut d = Document::new("Rust").expect("language");
-    assert!(d.update(source.as_str().into(), None, &|| false));
-    assert_eq!(d.outline(&|| true), None);
+    // 自分で字句を読む言語は、それぞれの所で確かめている
+    for (language, line) in
+        [("Rust", "fn a() {}\n"), ("Swift", "func a() {}\n"), ("CSS", "a {}\n"), ("SCSS", "a {}\n")]
+    {
+        let source = line.repeat(50_000);
+        let mut d = Document::new(language).expect("language");
+        assert!(d.update(source.as_str().into(), None, &|| false));
+        // 読み始めてから取り消しても、終わりまで読まない
+        let asked = std::cell::Cell::new(0);
+        let stop = || asked.replace(asked.get() + 1) > 0;
+        assert_eq!(d.outline(&stop), None, "{language}");
+        assert!(asked.get() < 10, "{language}: {}", asked.get());
+    }
+    let source = "# a\n".repeat(50_000);
     assert_eq!(syntax::outline_of_lines("Markdown", &source.as_str().into(), &|| true), None);
 }
 

@@ -123,8 +123,9 @@ impl Editor {
     }
 
     fn take_in(&mut self, id: BufferId, loaded: LoadedFile<Box<Revision>>) {
-        self.replace_with(id, loaded);
-        if self.notes.echo.is_none() {
+        if let Some(locked) = self.replace_with(id, loaded) {
+            self.echo(locked);
+        } else if self.notes.echo.is_none() {
             let name = self.buffers[id].name.clone();
             self.echo(format!("Reloaded {name}: it changed on disk"));
         }

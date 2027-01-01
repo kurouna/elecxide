@@ -52,6 +52,22 @@ fn a_colour_can_be_laid_over_another() {
     assert_eq!(white.under(black.faded(0.4)), Color(0x9999_99FF));
 }
 
+/// 色の違い (CIE76)。元: elecxzy `components/diff/diffPalette.test.ts`
+fn difference(a: Color, b: Color) -> f32 {
+    let lab = |color: Color| {
+        let [r, g, b] = [24, 16, 8].map(|shift| {
+            let v = (color.0 >> shift & 0xFF) as f32 / 255.;
+            if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        });
+        let bend = |t: f32| if t > 0.008_856 { t.cbrt() } else { 7.787 * t + 16. / 116. };
+        let x = bend((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.950_47);
+        let y = bend(r * 0.2126 + g * 0.7152 + b * 0.0722);
+        let z = bend((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.088_83);
+        [116. * y - 16., 500. * (x - y), 200. * (y - z)]
+    };
+    lab(a).into_iter().zip(lab(b)).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt()
+}
+
 #[test]
 fn built_in_themes_are_complete_and_readable() {
     let names: Vec<_> = Theme::names().collect();
@@ -94,9 +110,16 @@ fn built_in_themes_are_complete_and_readable() {
         for face in [Face::AddedLine, Face::RemovedLine, Face::ModifiedLine, Face::ModifiedText] {
             let under = theme.style(face).background.unwrap_or_else(|| panic!("{name}: {}", face.name()));
             let contrast = color(Part::Foreground).contrast(under);
-            assert!(contrast >= 4., "{name}: {} {contrast}", face.name());
-            assert!(under.contrast(color(Part::Background)) >= 1.05, "{name}: {}", face.name());
+            assert!(contrast >= 4.5, "{name}: {} {contrast}", face.name());
         }
+        // 明るさだけでは、黄色の地が見分けられるか分からない
+        let ground = |face| theme.style(face).background.expect("ground");
+        for face in [Face::AddedLine, Face::RemovedLine, Face::ModifiedLine] {
+            let found = difference(ground(face), color(Part::Background));
+            assert!(found >= 18., "{name}: {} {found}", face.name());
+        }
+        let found = difference(ground(Face::ModifiedText), ground(Face::ModifiedLine));
+        assert!(found >= 8., "{name}: {found}");
         // `apply` が捨てる前の色を見る
         for (face, style) in spec["faces"].as_object().into_iter().flatten() {
             let own = style["color"].as_str().filter(|_| style["background"].is_null());

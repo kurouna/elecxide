@@ -1,4 +1,5 @@
 mod component;
+mod declarations;
 mod flat;
 mod inner;
 mod outline;

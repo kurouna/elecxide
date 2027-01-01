@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use constants::style::{
-    ADDED, CHANGED_LINE, CHANGED_TEXT, CODE_GROUND, FILLER, LINE, MIN_CONTRAST, MODIFIED, REMOVED,
+    ADDED, ADDED_LINE, CODE_GROUND, CRT_LINE, FILLER, LINE, MIN_CONTRAST, MODIFIED, MODIFIED_LINE,
+    MODIFIED_TEXT, REMOVED, REMOVED_LINE,
 };
 use serde_json::Value;
 
@@ -124,19 +125,20 @@ impl Theme {
             true => Style::default(),
             false => Style { color: Some(change(colors)), ..Style::default() },
         };
-        let ground = |colors, depth: f32| {
-            let over = if self.is_crt { self.color(Part::Foreground) } else { change(colors) };
-            let background = self.color(Part::Background).under(over.faded(depth));
-            Style { background: Some(background), ..Style::default() }
+        let line = |colors| {
+            let over =
+                if self.is_crt { self.color(Part::Foreground).faded(CRT_LINE) } else { change(colors) };
+            self.color(Part::Background).under(over)
         };
+        let ground = |color| Style { background: Some(color), ..Style::default() };
         match face {
             Face::Added => text(ADDED),
             Face::Removed | Face::Notice => text(REMOVED),
             Face::Modified => text(MODIFIED),
-            Face::AddedLine => ground(ADDED, CHANGED_LINE[nth]),
-            Face::RemovedLine => ground(REMOVED, CHANGED_LINE[nth]),
-            Face::ModifiedLine => ground(MODIFIED, CHANGED_LINE[nth]),
-            Face::ModifiedText => ground(MODIFIED, CHANGED_TEXT[nth]),
+            Face::AddedLine => ground(line(ADDED_LINE)),
+            Face::RemovedLine => ground(line(REMOVED_LINE)),
+            Face::ModifiedLine => ground(line(MODIFIED_LINE)),
+            Face::ModifiedText => ground(line(MODIFIED_LINE).under(change(MODIFIED_TEXT))),
             Face::Filler => {
                 let line = self.color(Part::LineNumber).faded(FILLER);
                 Style { background: Some(self.color(Part::Background).under(line)), ..Style::default() }

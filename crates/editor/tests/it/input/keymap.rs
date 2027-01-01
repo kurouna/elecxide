@@ -1,6 +1,7 @@
 //! 元: elecxzy `keybinds/{UserKeybindsLoader,DefaultKeyMap,CommandRegistry}.test.ts`
 
 use editor::{Chord, Keymap, Keymaps, LAYERS, Layer, Lookup};
+use proptest::prelude::*;
 use testkit::{DEFAULT_KEYMAP, Harness};
 
 fn keys(s: &str) -> Vec<Chord> {
@@ -100,4 +101,56 @@ fn where_is_knows_the_keys_of_this_buffer() {
     // サイドバーが `C-f` を取るので、そこでは文字を進まない
     h.keys("C-c s");
     assert_eq!(ask(&mut h, "forward-char"), "forward-char is not on any key");
+}
+
+/// 名前は重ならず、使える字だけ。説明は大文字で始まり、余分な空白が無い。
+#[test]
+fn names_and_descriptions_keep_to_one_form() {
+    let h = Harness::default();
+    let mut names = std::collections::BTreeSet::new();
+    for c in h.editor.commands().iter() {
+        assert!(names.insert(c.name), "{}", c.name);
+        let is_fine = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-+".contains(c);
+        assert!(c.name.chars().all(is_fine), "{}", c.name);
+        assert!(!c.doc.starts_with(|first: char| first.is_ascii_lowercase()), "{}: {}", c.name, c.doc);
+        assert!(c.doc.trim() == c.doc && !c.doc.contains("  ") && c.doc.is_ascii(), "{}: {}", c.name, c.doc);
+    }
+}
+
+/// 読めないものを知らせ、読めるものは使う。1 つの誤りで、ほかのキーは失われない。
+#[test]
+fn a_damaged_file_of_keys_loses_only_what_is_wrong() {
+    for (json, problems) in [
+        ("", 1),
+        ("null", 1),
+        (r#""a""#, 1),
+        (r#"{"": "undo"}"#, 1),
+        (r#"{" ": "undo"}"#, 1),
+        (r#"{"C-": "undo"}"#, 1),
+        (r#"{"C-x C-": "undo"}"#, 1),
+        (r#"{"F5": null}"#, 1),
+        (r#"{"F5": ["undo"]}"#, 1),
+        (r#"{"F5": {"a": "b"}}"#, 1),
+        ("{}", 0),
+    ] {
+        let mut maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
+        let errors = maps.apply_user(json, |_| true);
+        assert_eq!(errors.len(), problems, "{json}: {errors:?}");
+        let found = maps.layer(Layer::GLOBAL).lookup(&keys("C-x C-s"));
+        assert_eq!(found, Lookup::Command("save-buffer"), "{json}");
+    }
+}
+
+proptest! {
+    /// どんな文字のキーを書いても落ちず、よいキーは使える。
+    #[test]
+    fn any_key_written_by_hand_is_survived(
+        written in prop::collection::vec(("[CMS\\-a-zA-Z0-9 <>\u{3042}]{0,8}|(C-|M-|S-){0,3}[a-z ]{0,3}", "[a-z-]{0,6}"), 0..6),
+    ) {
+        let pairs: serde_json::Map<_, _> =
+            written.iter().map(|(k, v)| (k.clone(), v.clone().into())).chain([("F9".into(), "undo".into())]).collect();
+        let mut maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
+        maps.apply_user(&serde_json::Value::from(pairs).to_string(), |_| true);
+        prop_assert_eq!(maps.layer(Layer::GLOBAL).lookup(&keys("F9")), Lookup::Command("undo"));
+    }
 }

@@ -18,7 +18,7 @@ mod window;
 pub use command::{ArgSpec, CommandResult, CommandSpec, Prefix, Source, Traits};
 pub use commands::{Catalog, LAYERS, QUIT_KEY, linked_file};
 pub use display::arrange::{Arrangement, Cell};
-pub use display::fold::{CUT, fit};
+pub use display::fold::{CUT, fit, fit_question};
 pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
     Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, RowItem, Tab, TabBar, WindowFrame,

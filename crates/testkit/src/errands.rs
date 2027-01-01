@@ -221,8 +221,10 @@ impl Harness {
             }
             Effect::Start(request, Task::Project { dir }) => {
                 let inner = self.inner_tree.clone().filter(|inner| dir.starts_with(inner));
-                let root = inner.unwrap_or_else(root);
-                let git_dir = self.git.as_ref().map(|_| root.join(".git"));
+                // `root()` の外は、どの作業ツリーにも入っていない
+                let is_inside = dir.starts_with(root());
+                let root = inner.unwrap_or_else(|| if is_inside { root() } else { dir });
+                let git_dir = self.git.as_ref().filter(|_| is_inside).map(|_| root.join(".git"));
                 let project = Project { root, git_dir, head: self.head.clone() };
                 HostEvent::Reply { request, reply: Reply::Project(project), done: true }
             }
@@ -259,7 +261,7 @@ impl Harness {
             content: file.content.clone(),
             encoding: "utf-8".into(),
             stamp: file.stamp,
-            lossy: false,
+            lossy: self.lossy.contains(path),
             read_only: self.locked.contains(path),
         })
     }

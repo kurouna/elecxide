@@ -126,6 +126,7 @@ fn matching_brackets() {
     assert_eq!(faces(&Harness::new("|「あ」"), Face::Paren), [(0, 0..3), (0, 6..9)]);
     assert_eq!(faces(&Harness::new("|(a"), Face::ParenMismatch), [(0, 0..1)]);
     assert_eq!(faces(&Harness::new("a|b"), Face::Paren), []);
+    assert_eq!(faces(&Harness::new("f(a)|(b)"), Face::Paren), [(0, 3..4), (0, 1..2)], "打ち終えたばかりの方");
 }
 
 #[test]

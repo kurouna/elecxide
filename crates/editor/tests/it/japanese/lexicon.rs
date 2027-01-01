@@ -1,7 +1,7 @@
 //! 元: elecxzy `utils/mozc/userDictList.test.ts`、`keybinds/MozcUserDictCommands.test.ts`
 
 use editor::{Bottom, Effect, Reply, Task};
-use lexicon::{Order, PARTS, Storage};
+use lexicon::{Answer, Done, Entry, Order, PARTS, Storage, Word};
 use testkit::Harness;
 
 /// 頼まれた辞書の仕事をして、答える。無ければ落ちる。
@@ -120,6 +120,25 @@ fn a_word_is_changed_and_deleted_on_its_line() {
     work(&mut h, &mut storage);
     assert_eq!((h.message(), reloads(&h)), ("Deleted 阿", 3));
     assert!(h.text().ends_with("(no words yet)"));
+}
+
+/// 同じ語が 2 つの辞書にあれば、変えた方の行に居る。
+#[test]
+fn the_line_of_the_changed_dictionary_is_kept() {
+    let word =
+        |comment: &str| Word { reading: "あ".into(), word: "亜".into(), part: 1, comment: comment.into() };
+    let entry = |dictionary: &str, word| Entry { dictionary: dictionary.into(), word };
+    for (at, name) in ["one", "two"].into_iter().enumerate() {
+        let mut h = listing(&mut Storage::default());
+        h.keys("g");
+        let sent = h.effects.iter().position(|e| matches!(e, Effect::Start(_, Task::Lexicon { .. })));
+        let Effect::Start(request, _) = h.effects.remove(sent.expect("order")) else { unreachable!() };
+        let done = Done::Replaced { old: entry(name, word("old")), new: word("new"), is_new: true };
+        let entries = vec![entry("one", word("new")), entry("two", word("new"))];
+        h.answer_to(request, Reply::Lexicon(Ok(Answer { done, entries }.into())), true);
+        let line = h.editor.buffer().text().line_of(h.editor.view().cursor());
+        assert_eq!(line, 3 + at, "{}", h.text());
+    }
 }
 
 #[test]

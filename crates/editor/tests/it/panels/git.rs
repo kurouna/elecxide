@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use constants::git::CHANGES_MAX;
 use editor::{Bottom, FileKind, HostEvent, Input, Preedit, Role, RowItem, WindowFrame};
 use git::Operation;
 use settings::Settings;
@@ -19,8 +20,16 @@ struct Repository {
     logs: usize,
     /// コミットのファイルを調べた回数。
     files: usize,
+    /// コミットにある、ほかのファイルの数。
+    extra: usize,
     /// ファイルを初めに調べたときは、読めない。
     is_slow: bool,
+    /// 最後に記録した `src/one.rs`。
+    head: Option<String>,
+    /// `src/one.rs` を読めない訳。
+    breaks: Option<String>,
+    /// `src/one.rs` は、まだ記録していない。
+    is_unborn: bool,
 }
 
 type Shared = Rc<RefCell<Repository>>;
@@ -45,14 +54,23 @@ fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Resul
             let unsent = if *has_unsent { "aaaaaaaaaa\u{1e}\n" } else { "" };
             Ok([unsent, "aaaaaaaaaa\u{1f}aaaaaaa\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main\u{1f}feat: two\u{1e}\nbb\u{1f}b\u{1f}Me\u{1f}3 weeks ago\u{1f}\u{1f}one\u{1e}"].concat())
         }
-        Operation::Show { revision, path } if path == "src/one.rs" => Ok(match revision.as_str() {
-            "HEAD" => "1\n3\n4".into(),
-            _ => format!("{revision}\n3\n"),
-        }),
-        Operation::Show { path, .. } => Err(format!("fatal: no {path}")),
+        Operation::Show { .. } if r.breaks.is_some() => Err(r.breaks.clone().expect("reason")),
+        Operation::Show { path, .. } if path == "old.rs" => Ok("before".into()),
+        Operation::Show { revision, path } if path == "src/one.rs" && !r.is_unborn => {
+            Ok(match revision.as_str() {
+                "HEAD" => r.head.clone().unwrap_or("1\n3\n4".into()),
+                _ => format!("{revision}\n3\n"),
+            })
+        }
+        Operation::Show { path, .. } => Err(format!("fatal: path '{path}' does not exist in 'HEAD'")),
         Operation::Files { .. } => {
             r.files += 1;
-            if r.files == 1 && r.is_slow { Err("busy".into()) } else { Ok("M\0src/one.rs\0".into()) }
+            let extra: String = (0..r.extra).map(|n| format!("M\0{n}.rs\0")).collect();
+            if r.files == 1 && r.is_slow {
+                Err("busy".into())
+            } else {
+                Ok("M\0src/one.rs\0".to_owned() + &extra)
+            }
         }
         _ => Ok("--- a/x\n+++ b/x\n@@ -1,2 +2,2 @@\n a\n-b\n+c\n@@ -9 +9 @@\n-d\n+e\n".into()),
     }
@@ -69,6 +87,15 @@ fn harness(is_trusted: bool) -> (Harness, Shared) {
     h.open("test.txt", "|test");
     h.keys("C-c g");
     (h, repository)
+}
+
+/// サイドバーを選ぶ。
+fn focus(h: &mut Harness) -> &mut Harness {
+    if buffer_name(h) != "Git" {
+        h.command("toggle-git-sidebar");
+    }
+    assert_eq!(buffer_name(h), "Git");
+    h
 }
 
 fn panel(h: &Harness) -> Option<WindowFrame> {
@@ -314,6 +341,8 @@ fn a_repository_that_could_run_programs_is_not_read() {
     touch(&mut h);
     h.keys("C-c g");
     assert_eq!(lines(&h), ["Not trusted: x", "  Trust this repository"]);
+    h.keys("P");
+    assert_eq!(h.message(), "Not trusted: x", "できない訳を言う");
     h.keys("M-> Enter y");
     assert_eq!(h.editor.settings().trusted_repositories, [root()]);
     h.keys("C-c g");
@@ -409,6 +438,142 @@ fn nothing_runs_while_hidden() {
     let mut h = Harness::new("|test");
     h.keys("C-c g");
     assert_eq!(lines(&h), ["Not in a Git repository"]);
+}
+
+/// 保管庫の外のファイルを見ていれば、前の保管庫に記録したり送ったりしない。ファイルでないバッファでは、前のまま。
+#[test]
+fn a_file_outside_leaves_the_repository() {
+    let (mut h, repository) = harness(true);
+    let shown = lines(&h);
+    h.keys("C-x o").command("scratch-buffer");
+    assert_eq!(lines(&h), shown);
+    let outside = root().with_file_name("elsewhere").join("a.txt");
+    h.write(&outside.to_string_lossy(), "a");
+    h.execute("find-file", &[&outside.to_string_lossy()]);
+    assert_eq!(lines(&h), ["Not in a Git repository"]);
+    focus(&mut h).keys("P c");
+    assert!(
+        repository.borrow().written.is_empty() && h.editor.buffers().all(|(_, b)| b.name != "*Git Commit*")
+    );
+    h.keys("C-x o");
+    h.execute("switch-to-buffer", &["test.txt"]);
+    assert_eq!((h.editor.buffer().name.as_str(), lines(&h)), ("test.txt", shown));
+}
+
+/// ネットワークの上のファイルは、保管庫を調べない。まだ調べているファイルも、前の保管庫のものとは限らない。
+#[test]
+fn a_file_not_looked_up_leaves_the_repository() {
+    let (mut h, _) = harness(true);
+    let shown = lines(&h);
+    h.keys("C-x o");
+    h.hold = true;
+    h.execute("find-file", &["src/two.rs"]);
+    assert_eq!(lines(&h), shown, "同じ保管庫の中なら、調べている間も消えない");
+    h.hold = false;
+    h.reply();
+    let far = r"\\server\share\a.txt";
+    h.write(far, "a");
+    h.execute("find-file", &[far]);
+    assert_eq!((h.text().as_str(), lines(&h)), ("a", vec!["Not in a Git repository".to_owned()]));
+}
+
+/// ファイルでないものへ移っても、今のフォルダの保管庫には替わらない。
+#[test]
+fn a_buffer_without_a_file_keeps_the_repository() {
+    let (mut h, _) = harness(true);
+    let inner = root().join("inner");
+    h.inner_tree = Some(inner.clone());
+    h.open("inner/x.txt", "|");
+    touch(&mut h);
+    focus(&mut h).keys("P y C-x o").command("scratch-buffer");
+    focus(&mut h).keys("P");
+    assert_eq!(h.git_wrote, [inner.clone(), inner]);
+}
+
+/// 同じバッファのまま、ほかの所に保存し直しても、前の保管庫には送らない。
+#[test]
+fn a_file_written_elsewhere_leaves_the_repository() {
+    for far in [
+        r"\\server\share\a.txt".to_owned(),
+        root().with_file_name("elsewhere").join("a.txt").display().to_string(),
+    ] {
+        let (mut h, repository) = harness(true);
+        h.keys("C-x o").execute("write-file", &[&far]);
+        assert_eq!((h.disk(&far), lines(&h)), ("test", vec!["Not in a Git repository".to_owned()]), "{far}");
+        focus(&mut h).keys("P c");
+        assert!(repository.borrow().written.is_empty(), "{far}");
+    }
+}
+
+/// まだファイルでなかったものを、今のフォルダに保存したときも同じ。見ているフォルダは変わらない。
+#[test]
+fn a_new_file_outside_leaves_the_repository() {
+    let (mut h, repository) = harness(true);
+    let outside = root().with_file_name("elsewhere");
+    h.write(&outside.join("other.txt").display().to_string(), "");
+    h.keys("C-x o")
+        .execute("set-current-directory", &[&outside.display().to_string()])
+        .command("scratch-buffer");
+    let shown = lines(&h);
+    assert_ne!(shown, ["Not in a Git repository"]);
+    h.execute("write-file", &["new.txt"]);
+    assert!(h.files.contains_key(&outside.join("new.txt")), "{:?}", h.files.keys());
+    assert_eq!(lines(&h), ["Not in a Git repository"]);
+    focus(&mut h).keys("P c");
+    assert!(repository.borrow().written.is_empty());
+}
+
+/// 消したことを記録した後に比べ直すと、両側とも空になる。git がほかの訳で答えなければ、そのまま訳を出す。
+#[test]
+fn comparing_again_follows_a_commit_of_a_removal() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().status = [CLEAN, "1 .D N... 1 1 1 a a src/one.rs\0"].concat();
+    touch(&mut h);
+    go_to(&mut h, "one.rs");
+    h.keys("Enter");
+    assert_eq!((sides(&h)[0].1.as_str(), sides(&h)[1].1.as_str()), ("1\n3\n4", ""));
+    repository.borrow_mut().breaks = Some("fatal: busy".into());
+    h.keys("g");
+    assert_eq!((sides(&h)[0].1.as_str(), h.message()), ("1\n3\n4", "fatal: busy"));
+    repository.borrow_mut().breaks = Some("fatal: path 'src/one.rs' does not exist in 'HEAD'".into());
+    h.keys("g");
+    assert_eq!((sides(&h)[0].1.as_str(), h.keys("n").message()), ("", "No differences"));
+}
+
+/// 比べている間に、足したファイルや名前を変えたファイルを記録しても、比べ直せば違いは無くなる。
+#[test]
+fn comparing_again_follows_a_commit_of_any_change() {
+    for status in ["1 A. N... 1 1 1 a a src/one.rs\0", "2 R. N... 1 1 1 a a R100 src/one.rs\0old.rs\0"] {
+        let (mut h, repository) = harness(true);
+        repository.borrow_mut().status = [CLEAN, status].concat();
+        repository.borrow_mut().is_unborn = true;
+        touch(&mut h);
+        go_to(&mut h, "one.rs");
+        h.keys("Enter g");
+        let left = |h: &Harness| sides(h)[0].1.clone();
+        let old = if status.starts_with('1') { "" } else { "before" };
+        assert_eq!((left(&h).as_str(), h.message().contains("fatal")), (old, false), "{status}");
+        repository.borrow_mut().is_unborn = false;
+        repository.borrow_mut().head = Some("1\n2\n3\n4".into());
+        h.keys("g");
+        assert_eq!((left(&h).as_str(), h.keys("n").message()), ("1\n2\n3\n4", "No differences"), "{status}");
+    }
+}
+
+/// 別の所で記録した後に比べ直すと、記録してある側も読み直す。
+#[test]
+fn comparing_again_asks_git_again() {
+    let (mut h, repository) = harness(true);
+    go_to(&mut h, "one.rs");
+    h.keys("Enter");
+    let old = |h: &Harness| {
+        h.editor.buffers().find(|(_, b)| b.name.contains("<HEAD>")).map(|(_, b)| b.text().to_string())
+    };
+    assert_eq!(old(&h).as_deref(), Some("1\n3\n4"));
+    repository.borrow_mut().head = Some("1\n2\n3\n4".into());
+    h.keys("g");
+    assert_eq!(old(&h).as_deref(), Some("1\n2\n3\n4"));
+    assert_eq!(h.keys("n").message(), "No differences");
 }
 
 /// 記録した後に見ている所が替わっても、送るのは記録した保管庫。
@@ -669,4 +834,69 @@ fn only_the_repository_that_was_asked_about_is_trusted() {
         assert!(!h.editor.settings().trusted_repositories.contains(&other), "{key}");
         assert!(repository.borrow().written.is_empty(), "{key}");
     }
+}
+
+/// 1 つの操作が済むまで、次は受けない。
+#[test]
+fn one_operation_runs_at_a_time() {
+    let (mut h, repository) = harness(true);
+    h.hold = true;
+    h.keys("P F");
+    assert_eq!(bottom(&h), "Pushing…");
+    h.keys("c");
+    assert_eq!(bottom(&h), "Pushing…");
+    h.reply();
+    assert_eq!(repository.borrow().written, [Operation::Push { publish: None }]);
+    assert_eq!(bottom(&h), "Pushed");
+}
+
+/// 記録は済み、送るのだけ失敗したら、説明は閉じて訳を言う。
+#[test]
+fn a_failed_push_after_a_commit_is_told() {
+    let (mut h, repository) = harness(true);
+    h.keys("c").type_text("x");
+    h.hold = true;
+    h.keys("C-c C-p");
+    h.reply_once();
+    repository.borrow_mut().fails = Some("fatal: no remote".into());
+    h.reply();
+    assert_eq!((buffer_name(&h).as_str(), bottom(&h).as_str()), ("Git", "fatal: no remote"));
+    let expected = [Operation::Commit { message: "x".into() }, Operation::Push { publish: None }];
+    assert_eq!(repository.borrow().written, expected);
+}
+
+/// 送り先の決まっていないブランチは、送り先を作って送る。
+#[test]
+fn a_new_branch_is_published() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().status = "# branch.oid 1\0# branch.head topic/あ\0".into();
+    h.keys("g P");
+    assert_eq!(repository.borrow().written, [Operation::Push { publish: Some("topic/あ".into()) }]);
+}
+
+/// 記録が済んだとき、ほかのペインで打っていれば、そこに居る。
+#[test]
+fn finishing_a_commit_does_not_take_the_cursor() {
+    let (mut h, _) = harness(true);
+    h.keys("c").type_text("x");
+    h.hold = true;
+    h.keys("C-c C-c").execute("switch-to-buffer", &["test.txt"]);
+    h.type_text("typed");
+    h.reply();
+    assert_eq!((buffer_name(&h).as_str(), h.state().as_str()), ("test.txt", "typed|test"));
+}
+
+/// 多すぎて並べないものがあれば、その数を言う。
+#[test]
+fn files_that_are_not_listed_are_counted() {
+    let (mut h, repository) = harness(true);
+    repository.borrow_mut().extra = CHANGES_MAX + 2;
+    go_to(&mut h, "feat: two");
+    h.keys("l");
+    h.keys("M->");
+    assert!(h.editor.buffer().text().to_string().contains("… and 3 more"), "{}", h.editor.buffer().text());
+    repository.borrow_mut().status =
+        CLEAN.to_owned() + &(0..CHANGES_MAX + 7).map(|n| format!("? {n}.txt\0")).collect::<String>();
+    h.keys("g");
+    assert!(h.editor.buffer().text().to_string().contains("… and 7 more"));
 }

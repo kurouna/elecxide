@@ -187,35 +187,33 @@ impl Editor {
 const BRACKETS: &[(char, char)] =
     &[('(', ')'), ('[', ']'), ('{', '}'), ('「', '」'), ('『', '』'), ('（', '）'), ('【', '】')];
 
-/// カーソルのすぐ後ろの開き括弧か、すぐ前の閉じ括弧と、その相手。相手が無ければ `None`。
+/// カーソルのすぐ前の閉じ括弧か、すぐ後ろの開き括弧と、その相手。両方あれば、前のもの。相手が無ければ `None`。
 ///
 /// 遠すぎて本文の端まで探せなければ、相手が無いとは言えないので、括弧ごと無いことにする。
 fn matching_bracket(text: &Text, cursor: usize) -> Option<(Range<usize>, Option<Range<usize>>)> {
-    let after = text.char_at(cursor).and_then(|c| BRACKETS.iter().find(|(open, _)| *open == c));
-    if let Some(&(open, close)) = after {
-        let end = text.floor((cursor + BRACKET_SCAN_BYTES).min(text.len()));
-        let mut depth = 0;
-        let mut at = cursor;
-        for chunk in text.chunks(cursor..end) {
-            for (i, c) in chunk.char_indices() {
-                depth += i32::from(c == open) - i32::from(c == close);
-                if depth == 0 {
-                    return Some((cursor..cursor + open.len_utf8(), Some(at + i..at + i + c.len_utf8())));
-                }
-            }
-            at += chunk.len();
-        }
-        return (end == text.len()).then(|| (cursor..cursor + open.len_utf8(), None));
-    }
-    let &(open, close) =
-        text.char_before(cursor).and_then(|c| BRACKETS.iter().find(|(_, close)| *close == c))?;
-    let start = text.floor(cursor.saturating_sub(BRACKET_SCAN_BYTES));
     let mut depth = 0;
-    for (i, c) in text.slice(start..cursor).char_indices().rev() {
-        depth += i32::from(c == close) - i32::from(c == open);
-        if depth == 0 {
-            return Some((cursor - close.len_utf8()..cursor, Some(start + i..start + i + c.len_utf8())));
+    let before = text.char_before(cursor).and_then(|c| BRACKETS.iter().find(|(_, close)| *close == c));
+    if let Some(&(open, close)) = before {
+        let start = text.floor(cursor.saturating_sub(BRACKET_SCAN_BYTES));
+        for (i, c) in text.slice(start..cursor).char_indices().rev() {
+            depth += i32::from(c == close) - i32::from(c == open);
+            if depth == 0 {
+                return Some((cursor - close.len_utf8()..cursor, Some(start + i..start + i + c.len_utf8())));
+            }
         }
+        return (start == 0).then(|| (cursor - close.len_utf8()..cursor, None));
     }
-    (start == 0).then(|| (cursor - close.len_utf8()..cursor, None))
+    let &(open, close) = text.char_at(cursor).and_then(|c| BRACKETS.iter().find(|(open, _)| *open == c))?;
+    let end = text.floor((cursor + BRACKET_SCAN_BYTES).min(text.len()));
+    let mut at = cursor;
+    for chunk in text.chunks(cursor..end) {
+        for (i, c) in chunk.char_indices() {
+            depth += i32::from(c == open) - i32::from(c == close);
+            if depth == 0 {
+                return Some((cursor..cursor + open.len_utf8(), Some(at + i..at + i + c.len_utf8())));
+            }
+        }
+        at += chunk.len();
+    }
+    (end == text.len()).then(|| (cursor..cursor + open.len_utf8(), None))
 }

@@ -28,6 +28,7 @@ fn repository() -> TempDir {
         ("user.email", "test@example.com"),
         ("commit.gpgsign", "false"),
         ("core.autocrlf", "false"),
+        ("merge.ff", "true"),
     ];
     settings.iter().for_each(|(key, value)| git(dir.path(), &["config", key, value]));
     fs::write(dir.path().join("a.txt"), "one\ntwo\n").expect("write");
@@ -382,4 +383,84 @@ fn why_the_settings_cannot_be_read_is_told() {
     fs::write(config, broken).expect("write");
     let said = git_process::run(dir.path(), false, &Operation::Status, &Control::default());
     assert!(said.as_ref().is_err_and(|reason| reason.contains("bad config")), "{said:?}");
+}
+
+/// 記録の候補に入れた変更も、もとに戻る。
+#[test]
+fn staged_changes_are_taken_back_too() {
+    let dir = repository();
+    let root = dir.path();
+    fs::write(root.join("a.txt"), "staged\n").expect("write");
+    git(root, &["add", "a.txt"]);
+    fs::write(root.join("a.txt"), "later\n").expect("write");
+    run(root, true, Operation::Restore { path: "a.txt".into() }).expect("restore");
+    assert_eq!(fs::read_to_string(root.join("a.txt")).expect("read"), "one\ntwo\n");
+    assert_eq!(changes(root), []);
+}
+
+/// 見るだけで保管庫を書き換えると、それを見張っている自分が、いつまでも見に行く。
+#[test]
+fn looking_writes_nothing() {
+    let dir = repository();
+    let root = dir.path();
+    // 中身は同じで、時刻だけが違う。ふつうの `status` は、索引を書き直す
+    fs::write(root.join("a.txt"), "one\ntwo\n").expect("write");
+    let later = std::time::SystemTime::now() + Duration::from_secs(100);
+    fs::File::options()
+        .write(true)
+        .open(root.join("a.txt"))
+        .and_then(|f| f.set_modified(later))
+        .expect("time");
+    let index = || fs::read(root.join(".git").join("index")).expect("index");
+    let before = index();
+    for is_trusted in [false, true] {
+        for operation in
+            [Operation::Status, Operation::Log { count: 9, has_unsent: false }, diff("a.txt", None, false)]
+        {
+            run(root, is_trusted, operation).expect("read");
+        }
+    }
+    assert!(index() == before);
+    git(root, &["status"]);
+    assert!(index() != before, "確かめたことになっていない");
+}
+
+/// マージは、初めの親と比べる。取り込んだ側のファイルが出る。
+#[test]
+fn a_merge_lists_what_it_brought() {
+    let dir = repository();
+    let root = dir.path();
+    git(root, &["checkout", "-q", "-b", "side"]);
+    fs::write(root.join("b.txt"), "side\n").expect("write");
+    run(root, true, Operation::Commit { message: "side".into() }).expect("commit");
+    git(root, &["checkout", "-q", "main"]);
+    fs::write(root.join("a.txt"), "main\n").expect("write");
+    run(root, true, Operation::Commit { message: "main".into() }).expect("commit");
+    git(root, &["merge", "-q", "--no-edit", "side"]);
+    let files = run(root, false, Operation::Files { commit: "HEAD".into() }).expect("files");
+    let files: Vec<_> = file_changes(&files).into_iter().map(|f| (f.path, f.change)).collect();
+    assert_eq!(files, [("b.txt".to_owned(), Change::Added)]);
+    let text = run(root, false, diff("b.txt", Some("HEAD"), false)).expect("diff");
+    assert!(text.ends_with("@@ -0,0 +1 @@\n+side\n"), "{text}");
+}
+
+/// コミットに無いファイルを、ほかの失敗と見分ける。git の言い回しに頼るので、本物の git で確かめる。
+#[test]
+fn a_file_missing_from_a_commit_is_told_from_other_failures() {
+    let dir = repository();
+    let show = |dir: &Path, revision: &str, path: &str| {
+        run(dir, true, Operation::Show { revision: revision.into(), path: path.into() })
+    };
+    assert!(show(dir.path(), "HEAD", "a.txt").is_ok());
+    fs::write(dir.path().join("new.txt"), "x").expect("write");
+    for path in ["none.txt", "new.txt", "日本語.txt"] {
+        let reason = show(dir.path(), "HEAD", path).expect_err("missing");
+        assert!(git::is_missing(&reason), "{reason}");
+    }
+    let empty = tempfile::tempdir().expect("dir");
+    let other = show(empty.path(), "HEAD", "a.txt").expect_err("no repository");
+    assert!(!git::is_missing(&other), "{other}");
+    git(empty.path(), &["init", "-q"]);
+    let unborn = show(empty.path(), "HEAD", "a.txt").expect_err("no commit");
+    assert!(git::is_missing(&unborn), "{unborn}");
 }

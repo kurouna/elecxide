@@ -137,6 +137,28 @@ fn a_click_finds_the_row() {
     assert_eq!(click(2.0, 20.), (3, 1), "本文より下は最後の段");
 }
 
+/// 横に送ってから折り返すと、押した所は、見えているとおりの文字になる。戻しても同じ。
+#[test]
+fn a_click_follows_a_change_of_wrapping() {
+    let mut h = Harness::new(&format!("|{}\nnext", "0123456789".repeat(30)));
+    h.keys("C-e");
+    for _ in 0..3 {
+        let window = &h.frame().windows[0];
+        let rows = window.rows.iter().zip(0u8..);
+        let row = rows.filter(|(r, _)| r.line == 0 && !r.text.is_empty()).last();
+        let (row, y) = row.expect("row");
+        let (row_start, scroll) = (row.start, row.scroll_x);
+        let window = h.window();
+        let (x, y) = (12., f32::from(y) + 0.5);
+        let _ = h.send(Input::Click { window, x, y, extend: false, clicks: 1 });
+        let _ = h.send(Input::Release);
+        let gutter = h.frame().windows[0].gutter;
+        let byte = row_start + (x - gutter + scroll).round() as usize;
+        assert!(h.editor.view().cursor().abs_diff(byte) <= 1, "{} {byte}", h.editor.view().cursor());
+        h.keys("C-e").command("toggle-truncate-lines");
+    }
+}
+
 #[test]
 fn text_being_composed_wraps_too() {
     let compose = |h: &mut Harness, n: usize| {

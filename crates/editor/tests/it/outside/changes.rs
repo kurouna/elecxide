@@ -211,6 +211,31 @@ fn a_change_while_reading_is_seen_a_little_later() {
     assert_eq!(h.text(), "c");
 }
 
+/// 読み直したら書き換えられなくなっていたことは、読み直しの知らせに隠れない。自動でも、使う人が頼んでも同じ。
+/// 元: elecxzy `hooks/useExternalRevert.test.ts` 「取り込んだ内容が lossy なら」
+#[test]
+fn a_file_that_became_read_only_is_locked_with_a_word() {
+    for (is_lossy, why) in [(true, "some bytes are not valid utf-8"), (false, "the file is read-only")] {
+        for is_asked in [false, true] {
+            let mut h = Harness::new("|a");
+            h.write("test.txt", "b\r\nc\n");
+            let path = root().join("test.txt");
+            _ = if is_lossy { h.lossy.insert(path) } else { h.locked.insert(path) };
+            if is_asked {
+                h.command("revert-buffer");
+            } else {
+                touch(&mut h);
+            }
+            assert!(h.editor.buffer().read_only);
+            assert_eq!(h.message(), format!("Reloaded test.txt read-only: {why}"), "{is_asked}");
+            // 変わらなければ、ふつうの知らせ
+            h.write("test.txt", "d");
+            touch(&mut h);
+            assert_eq!((h.text().as_str(), h.editor.buffer().read_only), ("d", true));
+        }
+    }
+}
+
 /// 読んでいる間に別の名前で保存したら、前のファイルの中身を入れない。
 #[test]
 fn saving_drops_what_was_being_read() {
@@ -300,4 +325,14 @@ fn repositories_of_closed_files_are_not_watched() {
     assert!(watched(&h).contains(&root().join(".git")), "{:?}", watched(&h));
     h.keys("C-x k Enter");
     assert!(!watched(&h).contains(&root().join(".git")), "{:?}", watched(&h));
+}
+
+/// 外で改行が変わったら、次の保存もそれに合わせる。
+#[test]
+fn the_line_endings_of_the_file_are_followed() {
+    let mut h = Harness::new("a|\nb");
+    h.write("test.txt", "a\r\nb\r\nc");
+    touch(&mut h);
+    h.type_text("x").keys("C-x C-s");
+    assert_eq!((h.text().as_str(), h.disk("test.txt")), ("ax\nb\nc", "ax\r\nb\r\nc"));
 }

@@ -9,6 +9,7 @@ pub struct DateTime {
     pub hour: u8,
     pub minute: u8,
     pub second: u8,
+    pub millisecond: u16,
 }
 
 /// 長いものから試す。

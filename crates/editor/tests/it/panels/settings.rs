@@ -105,6 +105,9 @@ fn sections_close_and_words_narrow() {
     assert_eq!(bottom(&h), "Filter settings: git trust");
     h.keys("C-g l");
     assert_eq!(panel(&h).rows.len(), all, "やめれば、すべて見せる");
+    h.keys("/").type_text("show-git-branch");
+    assert_eq!(panel(&h).cursor.map(|c| c.row), Some(2), "`M-x` の名前でも見つかる");
+    h.keys("C-g l");
     // 閉じるボタンも、問いをやめるのは同じ
     h.type_text("x").keys("/").type_text("git trust");
     let _ = h.send(Input::Host(HostEvent::CloseRequested));

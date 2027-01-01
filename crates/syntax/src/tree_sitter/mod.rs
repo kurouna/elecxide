@@ -79,7 +79,7 @@ impl Document {
 
     /// 本文全体の見出し。`cancelled` が真を返したら途中でやめて `None`。
     pub fn outline(&self, cancelled: &dyn Fn() -> bool) -> Option<Vec<Symbol>> {
-        outline::outline(self.grammar, self.tree.as_ref()?.root_node(), &self.text, cancelled)
+        self.grammar.outline(self.tree.as_ref()?.root_node(), &self.text, cancelled)
     }
 }
 

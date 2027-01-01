@@ -158,13 +158,14 @@ fn duplicate(c: &mut Context<'_>, dwim: bool) -> CommandResult {
     let mut doc = c.doc();
     if let Some(range) = doc.selection().filter(|_| dwim) {
         let copy = repeated(&doc.text().slice(range.clone()), count)?;
-        doc.replace_to(range.end..range.end, &copy, EditKind::Paste, range.end + copy.len());
+        let cursor = doc.cursor();
+        doc.replace_to(range.end..range.end, &copy, EditKind::Paste, cursor);
         return Ok(());
     }
     let line = doc.cursor_line();
     let copy = repeated(&format!("\n{}", doc.text().slice(line.clone())), count)?;
     let cursor = doc.cursor();
-    doc.replace_to(line.end..line.end, &copy, EditKind::Paste, cursor + copy.len());
+    doc.replace_to(line.end..line.end, &copy, EditKind::Paste, cursor);
     Ok(())
 }
 

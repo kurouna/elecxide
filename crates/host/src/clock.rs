@@ -15,6 +15,7 @@ pub fn now() -> DateTime {
         hour: small(now.hour()),
         minute: small(now.minute()),
         second: small(now.second()),
+        millisecond: now.millisecond().try_into().unwrap_or_default(),
     }
 }
 

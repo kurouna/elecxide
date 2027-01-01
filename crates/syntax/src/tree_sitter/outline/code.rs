@@ -16,19 +16,41 @@ pub const RUST: &str = r#"
 (source_file (static_item name: (_) @name) @const)
 "#;
 
+/// 値が関数やクラスやオブジェクトの変数も、宣言と同じに扱う。オブジェクトと、`memo(() => …)` のように呼び出しで
+/// 包んだ関数は、外側に書いたものだけ。
 pub const JAVASCRIPT: &str = r#"
-(function_declaration name: (_) @name) @fn
 (generator_function_declaration name: (_) @name) @fn
 (class_declaration name: (_) @name) @class
 (method_definition name: (_) @name) @fn
-(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression)]) @fn
+(variable_declarator name: (identifier) @name value: [(arrow_function) (function_expression) (generator_function)]) @fn
+(variable_declarator name: (identifier) @name value: (class)) @class
+(program (_ (variable_declarator name: (identifier) @name
+  value: (call_expression arguments: (arguments [(arrow_function) (function_expression)]))) @fn))
+(program (export_statement (_ (variable_declarator name: (identifier) @name
+  value: (call_expression arguments: (arguments [(arrow_function) (function_expression)]))) @fn)))
+(program (_ (variable_declarator name: (identifier) @name value: (object)) @const))
+(program (export_statement (_ (variable_declarator name: (identifier) @name value: (object)) @const)))
 "#;
 
-pub const JAVASCRIPT_FIELDS: &str = r#"
+/// `JAVASCRIPT` に足す。
+pub const JAVASCRIPT_ONLY: &str = r#"
+(function_declaration name: (_) @name) @fn
 (field_definition property: (_) @name value: [(arrow_function) (function_expression)]) @fn
 "#;
 
+/// `JAVASCRIPT` に足す。引数の型ごとに並べた宣言は、中身のあるものと合わせて 1 つにする。
 pub const TYPESCRIPT: &str = r#"
+((function_signature name: (_) @name) @fn (#set! clause))
+((function_declaration name: (_) @name) @fn (#set! clause))
+(abstract_method_signature name: (_) @name) @fn
+(ambient_declaration (class_declaration body: (class_body (method_signature name: (_) @name) @fn (#set! clause))))
+(ambient_declaration (abstract_class_declaration body: (class_body (method_signature name: (_) @name) @fn (#set! clause))))
+(ambient_declaration (_ body: (statement_block (class_declaration body: (class_body (method_signature name: (_) @name) @fn (#set! clause))))))
+(ambient_declaration (_ body: (statement_block (export_statement (class_declaration body: (class_body (method_signature name: (_) @name) @fn (#set! clause)))))))
+(program (_ (variable_declarator
+  name: (identifier) @name value: [(as_expression . (object)) (satisfies_expression . [(object) (as_expression . (object))])]) @const))
+(program (export_statement (_ (variable_declarator
+  name: (identifier) @name value: [(as_expression . (object)) (satisfies_expression . [(object) (as_expression . (object))])]) @const)))
 (abstract_class_declaration name: (_) @name) @class
 (interface_declaration name: (_) @name) @interface
 (type_alias_declaration name: (_) @name) @type
@@ -55,9 +77,22 @@ pub const C: &str = r#"
 (preproc_function_def name: (_) @name) @macro
 "#;
 
-/// `C` に足す。
+/// `C` に足す。クラスの中の宣言は、名前を大文字と `_` だけで書いたマクロ (`Q_DISABLE_COPY(A);`) を除く。
 pub const CPP: &str = r#"
 (function_definition declarator: (reference_declarator (function_declarator declarator: (_) @name))) @fn
+(function_definition declarator: (operator_cast) @name) @fn
+(field_declaration declarator: (function_declarator declarator: [(field_identifier) (operator_name)] @name)) @fn
+(field_declaration declarator: (pointer_declarator declarator: (function_declarator declarator: [(field_identifier) (operator_name)] @name))) @fn
+(field_declaration declarator: (reference_declarator (function_declarator declarator: [(field_identifier) (operator_name)] @name))) @fn
+((field_declaration_list (declaration declarator: (function_declarator declarator: (_) @name)) @fn) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (declaration declarator: (operator_cast) @name) @fn) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_ifdef (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_ifdef (declaration declarator: (operator_cast) @name) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_ifdef (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn))) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_if (declaration declarator: (function_declarator declarator: (_) @name)) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_if (declaration declarator: (operator_cast) @name) @fn)) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
+((field_declaration_list (preproc_if (template_declaration (declaration declarator: (function_declarator declarator: (_) @name)) @fn))) (#not-match? @name "^[A-Z0-9]+_[A-Z0-9_]+$"))
 (class_specifier name: (_) @name body: (_)) @class
 (namespace_definition name: (_) @name) @mod
 (alias_declaration name: (_) @name) @type
@@ -69,17 +104,22 @@ pub const OBJECTIVE_C: &str = r#"
 (class_implementation . (identifier) @name) @impl
 (protocol_declaration . (identifier) @name) @interface
 (method_definition (method_type) . (identifier) @name) @fn
+(method_declaration (method_type) . (identifier) @name) @fn
 "#;
 
 pub const CSHARP: &str = r#"
 (namespace_declaration name: (_) @name) @mod
+(file_scoped_namespace_declaration name: (_) @name) @mod
+(delegate_declaration name: (_) @name) @type
 (interface_declaration name: (_) @name) @interface
 (class_declaration name: (_) @name) @class
 (struct_declaration name: (_) @name) @struct
 (record_declaration name: (_) @name) @class
 (enum_declaration name: (_) @name) @enum
 (constructor_declaration name: (_) @name) @fn
+(destructor_declaration name: (_) @name) @fn
 (method_declaration name: (_) @name) @fn
+(property_declaration name: (_) @name) @property
 "#;
 
 pub const JAVA: &str = r#"
@@ -89,6 +129,7 @@ pub const JAVA: &str = r#"
 (record_declaration name: (_) @name) @class
 (enum_declaration name: (_) @name) @enum
 (constructor_declaration name: (_) @name) @fn
+(compact_constructor_declaration name: (_) @name) @fn
 (method_declaration name: (_) @name) @fn
 "#;
 
@@ -106,18 +147,28 @@ pub const KOTLIN: &str = r#"
 (class_declaration "class" name: (_) @name) @class
 (class_declaration "interface" name: (_) @name) @interface
 (object_declaration name: (_) @name) @object
-(companion_object "companion" @name) @object
+(companion_object name: (_) @name) @object
+(companion_object !name "companion" @name) @object
+(secondary_constructor "constructor" @name) @fn
 (function_declaration name: (_) @name) @fn
 (type_alias type: (identifier) @name) @type
 "#;
 
+/// 本体は、名前のある節の外にある。
 pub const DART: &str = r#"
 (class_declaration name: (_) @name) @class
 (mixin_declaration name: (_) @name) @trait
 (enum_declaration name: (_) @name) @enum
-(function_declaration signature: (function_signature name: (_) @name)) @fn
-(method_declaration signature: (method_signature (function_signature name: (_) @name))) @fn
-(getter_signature name: (_) @name) @fn
+(extension_declaration name: (_) @name) @impl
+(extension_type_declaration name: (_) @name) @type
+(type_alias . (type_identifier) @name) @type
+((function_signature name: (_) @name) @fn (#set! body "function_body"))
+((getter_signature name: (_) @name) @fn (#set! body "function_body"))
+((setter_signature name: (_) @name) @fn (#set! body "function_body"))
+((constructor_signature name: (_) @name . parameters: (_)) @fn (#set! body "function_body"))
+((constant_constructor_signature name: (_) @name . parameters: (_)) @fn (#set! body "function_body"))
+((factory_constructor_signature name: (_) @name . parameters: (_)) @fn (#set! body "function_body"))
+((redirecting_factory_constructor_signature name: (_) @name . parameters: (_)) @fn (#set! body "function_body"))
 "#;
 
 pub const PHP: &str = r#"
@@ -146,6 +197,8 @@ pub const RUBY: &str = r#"
 
 pub const LUA: &str = r#"
 (function_declaration name: (_) @name) @fn
+(assignment_statement (variable_list . name: (_) @name .) (expression_list . value: (function_definition) .)) @fn
+(field name: (identifier) @name value: (function_definition)) @fn
 "#;
 
 pub const SHELL: &str = r#"
@@ -156,12 +209,17 @@ pub const POWERSHELL: &str = r#"
 (function_statement (function_name) @name) @fn
 (class_statement . (simple_name) @name) @class
 (class_method_definition (simple_name) @name) @fn
+(enum_statement . (simple_name) @name) @enum
 "#;
 
 pub const SQL: &str = r#"
 (create_table (object_reference) @name) @table
 (create_view (object_reference) @name) @view
 (create_function (object_reference) @name) @fn
+(create_materialized_view (object_reference) @name) @view
+(create_type (object_reference) @name) @type
+(create_procedure (object_reference) @name) @fn
+(create_trigger . (keyword_create) (keyword_trigger) . (object_reference) @name) @fn
 "#;
 
 pub const EMACS_LISP: &str = r#"
@@ -192,6 +250,8 @@ pub const HASKELL: &str = r#"
 (newtype name: (_) @name) @type
 (class name: (_) @name) @class
 (signature name: (_) @name) @fn
+(type_synonym name: (_) @name) @type
+(instance name: (_) @name patterns: (_) @name) @impl
 "#;
 
 pub const JULIA: &str = r#"
@@ -199,6 +259,8 @@ pub const JULIA: &str = r#"
 (struct_definition (type_head) @name) @struct
 (function_definition (signature (call_expression . (_) @name))) @fn
 (macro_definition (signature (call_expression . (_) @name))) @macro
+(assignment . (call_expression . (_) @name)) @fn
+(assignment . (where_expression . (call_expression . (_) @name))) @fn
 "#;
 
 pub const R: &str = r#"
@@ -217,6 +279,8 @@ pub const SCALA: &str = r#"
 pub const VHDL: &str = r#"
 (entity_declaration entity: (_) @name) @entity
 (architecture_definition architecture: (_) @name) @impl
+(package_declaration package: (_) @name) @mod
+(package_definition package: (_) @name) @impl
 "#;
 
 pub const CMAKE: &str = r#"
@@ -240,6 +304,7 @@ pub const GROOVY: &str = r#"
 (record_declaration name: (_) @name) @struct
 (annotation_type_declaration name: (_) @name) @interface
 (constructor_declaration name: (_) @name) @fn
+(compact_constructor_declaration name: (_) @name) @fn
 (method_declaration name: (_) @name) @fn
 "#;
 

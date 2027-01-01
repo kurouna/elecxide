@@ -60,6 +60,8 @@ pub mod search {
     pub const MAX_PROJECT_FILES: usize = 100_000;
     /// 一覧に見せる 1 行のバイト数。
     pub const LINE_BYTES: usize = 400;
+    /// 置き換えを尋ねるときに、前と後の文字をそれぞれ何文字まで見せるか。答え方が切れないようにする。
+    pub const ASKED_CHARS: usize = 30;
     /// 一覧の行が本文で動いていたとき、前後に何行まで探すか。
     pub const NEARBY: usize = 200;
     /// 文字のファイルかどうかを見る量。
@@ -159,10 +161,14 @@ pub mod style {
     pub const ADDED: [u32; 2] = [0x8CC2_65FF, 0x2F7A_33FF];
     pub const REMOVED: [u32; 2] = [0xE67E_80FF, 0xB935_3EFF];
     pub const MODIFIED: [u32; 2] = [0xD9A8_5BFF, 0x8A5A_00FF];
-    /// 変わった行の地に、上の色を重ねる濃さ。暗い地と明るい地のもの。
-    pub const CHANGED_LINE: [f32; 2] = [0.16, 0.13];
-    /// 変わった行の中の、違う文字の地。
-    pub const CHANGED_TEXT: [f32; 2] = [0.31, 0.3];
+    /// 足した行、消した行、変えた行の地に重ねる色と濃さ。暗い地と明るい地のもの。文字が読める限り濃くする。
+    pub const ADDED_LINE: [u32; 2] = [0x4ADE_8033, 0x22C5_5E4D];
+    pub const REMOVED_LINE: [u32; 2] = [0xF871_7147, 0xEF44_443D];
+    pub const MODIFIED_LINE: [u32; 2] = [0xFACC_152E, 0xFFD6_0052];
+    /// 変えた行の中の、違う文字の地に、さらに重ねるもの。暗い地の文字は明るいので、地を暗くする。
+    pub const MODIFIED_TEXT: [u32; 2] = [0x0000_0059, 0xFFAA_004D];
+    /// 1 色だけの配色で、変わった行の地に文字の色を重ねる濃さ。
+    pub const CRT_LINE: f32 = 0.2;
     /// 相手にだけ行がある所の地に、行番号の色を重ねる濃さ。
     pub const FILLER: f32 = 0.12;
     /// コードの地に、文字の色を重ねる濃さ。

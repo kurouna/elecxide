@@ -19,7 +19,7 @@ pub use self::item::RowItem;
 use self::row::Marks;
 use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
-use crate::display::fold::{fit, folded};
+use crate::display::fold::{fit_question, folded};
 use crate::display::form::Stroke;
 use crate::display::mode_line::ModeLine;
 use crate::display::place::Place;
@@ -387,7 +387,7 @@ impl Editor {
     /// 問いの文。入力欄を押し出すほど長ければ、切る。
     fn prompt_label<'l>(&self, label: &'l str, measure: &Measure<'_>) -> Cow<'l, str> {
         let around = self.display.viewport.sizes.bottom_margin * 2. + measure.advance("0") * LEAST_FIELD;
-        fit(label, self.bottom_rect().width - around - self.count_width(measure), &**measure)
+        fit_question(label, self.bottom_rect().width - around - self.count_width(measure), &**measure)
     }
 
     /// 右の端に出す、何番目かの文字と、その前の空き。
@@ -461,7 +461,8 @@ impl Editor {
     /// 見えている段の中にある、飛び先のラベル。
     fn labels(&self, window: WindowId, visual: &Rows<'_>, shown: &[(VisualRow, Shown)]) -> Vec<Label> {
         let Mode::Jump(jump) = &self.mode else { return Vec::new() };
-        let places = jump.remaining().filter(|(_, place)| place.window == window);
+        let Some(buffer) = self.windows.view(window).map(|view| view.buffer) else { return Vec::new() };
+        let places = jump.remaining().filter(|(_, place)| (place.window, place.buffer) == (window, buffer));
         let labels = places.filter_map(|(label, place)| {
             let at = visual.row_at(place.at.at());
             let row = shown.binary_search_by_key(&at.key, |(row, _)| row.key).ok()?;

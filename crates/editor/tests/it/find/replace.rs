@@ -26,6 +26,17 @@ fn the_rest_sees_what_comes_before() {
     assert_eq!(h.text(), "xbar ybar foo\n");
 }
 
+/// 長い文字を尋ねても、答え方は切れずに見える。
+#[test]
+fn what_to_press_is_always_shown() {
+    let long = "あ".repeat(200);
+    let mut h = Harness::new(&format!("|{long}"));
+    h.execute("query-replace", &[&long, &"b\n".repeat(100)]);
+    let editor::Bottom::Echo(label) = h.frame().bottom else { panic!("no question") };
+    assert!(label.ends_with("(y, n, !, ., q) ") && label.chars().count() < 120, "{label}");
+    assert!(!label.contains('\n'));
+}
+
 #[test]
 fn the_rest_at_once() {
     let mut h = ask("|a a a", "M-%", "a", "bb");
@@ -206,4 +217,24 @@ fn the_rest_equals_answering_yes_to_each() {
         at_once.keys("M-_");
         assert_eq!(at_once.text(), after, "{before:?} {from}");
     }
+}
+
+/// 記号は、正規表現でなければ、そのまま入る。
+#[test]
+fn marks_mean_nothing_without_a_regexp() {
+    let mut h = Harness::new("|a.b axb");
+    h.execute("replace-string", &["a.b", r"$1\1\&"]);
+    assert_eq!(h.text(), r"$1\1\& axb");
+}
+
+/// 尋ねている間に外から書き換わっても、残りを正しく置き換える。
+#[test]
+fn a_change_from_outside_while_asking() {
+    let mut h = Harness::new("|a a a");
+    h.execute("query-replace", &["a", "b"]).keys("y");
+    h.write("test.txt", "a zz a");
+    let _ = h.send(editor::Input::Host(editor::HostEvent::Touched));
+    h.keys("! C-g");
+    assert_eq!(h.text(), "b b b");
+    assert_eq!(h.disk("test.txt"), "a zz a");
 }

@@ -204,11 +204,17 @@ impl Buffer {
     }
 
     /// 比べるためだけの、書き換えられない写し。`path` は、元のファイル。
-    pub(crate) fn snapshot(name: String, path: &Path, content: String, line_ending: LineEnding) -> Self {
+    pub(crate) fn snapshot(
+        name: String,
+        path: &Path,
+        language: &'static Language,
+        content: String,
+        line_ending: LineEnding,
+    ) -> Self {
         Self {
             kind: BufferKind::Note,
             read_only: true,
-            language: Language::of_path(path),
+            language,
             folder: path.parent().map(Path::to_owned),
             ..Self::new(name, content, UTF8.into(), line_ending)
         }
@@ -302,13 +308,17 @@ impl Buffer {
     pub fn set_path(&mut self, path: PathBuf) {
         self.form = None;
         self.name = paths::name_of(&path);
-        self.language = Language::of_path(&path);
-        self.highlights = Highlights::default();
+        // `a.rs` を `a.bak` にしても、中身は変わらない
+        if let Some(language) = Language::known(&path) {
+            self.set_language(language);
+        }
         if self.layer.take().is_some() {
             // 一覧を書き出したら、ふつうに編集できるファイルになる
             (self.listing, self.read_only, self.truncate_lines) = (None, false, None);
             (self.actions, self.folder) = (&[], None);
             (self.has_output, self.protected) = (false, Vec::new());
+            // 一覧の色は、言語が変わらなければ付け直されない
+            self.highlights = Highlights::default();
         }
         self.kind = BufferKind::File;
         self.path = Some(path);

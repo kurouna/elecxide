@@ -122,7 +122,8 @@ fn build(e: &mut Editor) -> Page {
     }
     for section in SECTIONS {
         let is_found = |s: &Setting| {
-            let text = format!("{} {} {} {}", section.title, s.label, s.key, s.doc).to_lowercase();
+            let Setting { label, key, doc, command, .. } = s;
+            let text = format!("{} {label} {key} {doc} {command}", section.title).to_lowercase();
             words.iter().all(|word| text.contains(word))
         };
         let found: Vec<_> = section.settings.iter().filter(|s| is_found(s)).collect();

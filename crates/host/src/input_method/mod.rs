@@ -4,7 +4,7 @@ pub(crate) mod conversion;
 pub mod lexicon;
 pub mod lookup;
 mod mozc;
-mod sexp;
+pub mod sexp;
 
 use std::io;
 

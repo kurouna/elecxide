@@ -1,5 +1,6 @@
 //! 元: elecxzy `hooks/useSort.dom.test.ts`、`keybinds/LineFilterCommands.test.ts`、`EmacsCommands.commands.test.ts`
 
+use proptest::prelude::*;
 use testkit::Harness;
 
 fn answered(marked: &str, command: &str, answer: &str) -> Harness {
@@ -62,4 +63,22 @@ fn a_line_is_duplicated_even_with_a_selection() {
     let mut h = Harness::new("one\nt|wo¦\nthree");
     h.command("duplicate-line");
     assert_eq!(h.text(), "one\ntwo\ntwo\nthree");
+}
+
+proptest! {
+    /// 選んだ行の外は変わらず、中は、合う行と合わない行のどちらかだけが残る。
+    #[test]
+    fn filtering_touches_only_the_chosen_lines(
+        lines in prop::collection::vec("[ab]{0,3}", 1..8), from in 0..8usize, to in 0..8usize, keeps in any::<bool>(),
+    ) {
+        let (from, to) = (from.min(to).min(lines.len()), from.max(to).min(lines.len()));
+        prop_assume!(from < to);
+        let part = |range: std::ops::Range<usize>| lines[range].iter().map(|l| format!("{l}\n")).collect::<String>();
+        let (before, after) = (part(0..from), part(to..lines.len()));
+        let mut h = Harness::new(&format!("{before}¦{}|{after}", part(from..to)));
+        h.execute(if keeps { "keep-lines" } else { "flush-lines" }, &["a"]);
+        let kept: String =
+            lines[from..to].iter().filter(|l| l.contains('a') == keeps).map(|l| format!("{l}\n")).collect();
+        prop_assert_eq!(h.text(), format!("{before}{kept}{after}"));
+    }
 }

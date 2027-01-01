@@ -101,7 +101,13 @@ fn a_move_that_found_nothing_goes_on_with_the_candidates() {
     h.keys("C-s k i s h a C-s");
     assert!(echo(&h).starts_with("Failing migemo I-search"), "{}", echo(&h));
     answer(&mut h, "kisha", KISHA);
-    assert_eq!(h.state(), "きしゃ 汽車| 記者");
+    assert_eq!((h.state().as_str(), echo(&h).as_str()), ("きしゃ 汽車| 記者", "Migemo I-search: kisha"));
+    // 端を回っていたら、候補で見つけ直しても、回ったことを言う
+    let mut h = harness("汽車 |きしゃ");
+    h.keys("C-s k i s h a C-s C-s");
+    assert_eq!(echo(&h), "Wrapped migemo I-search: kisha");
+    answer(&mut h, "kisha", KISHA);
+    assert_eq!(echo(&h), "Wrapped migemo I-search: kisha");
 }
 
 #[test]

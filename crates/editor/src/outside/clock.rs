@@ -39,8 +39,10 @@ impl Editor {
         let Some(format) = format else { return };
         let now = host.now();
         self.clock.shown = Some(format_datetime(&now, &format));
-        let wait = if shows_seconds(&format) { 1 } else { 60 - u64::from(now.second.min(59)) };
-        let request = self.wait(Duration::from_secs(wait), |e, _, host| {
+        // 表示の変わり目まで。1 秒ずつ待つと、遅れがたまって 1 秒飛ぶ
+        let seconds = if shows_seconds(&format) { 1 } else { 60 - u64::from(now.second.min(59)) };
+        let wait = Duration::from_secs(seconds) - Duration::from_millis(now.millisecond.min(999).into());
+        let request = self.wait(wait, |e, _, host| {
             e.clock.running = None;
             e.keep_clock(host);
         });

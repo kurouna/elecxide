@@ -1,40 +1,44 @@
 //! 構文木から求める見出し。問い合わせは、全体を種類の名前 (`KINDS`) で、名前になる所を `name` で受ける。
-//! 名前の節が無ければ、中身の始まりを `until` で、括弧に入った名前を `inside` で受ける。`_` で始まる名前は、条件のためだけのもの。
+//! 括弧に入った名前は `inside` で受ける。`_` で始まる名前は、条件のためだけのもの。
 //! 種類が `h1` から `h6` なら、次の、同じか上の段までをその中とみなす。
 
 pub mod code;
+pub mod css;
 pub mod data;
+pub mod swift;
 
 use std::ops::{ControlFlow, Range};
 
-use ::tree_sitter::{Node, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
+use ::tree_sitter::{Node, Query, QueryCursor, QueryCursorOptions, QueryCursorState, StreamingIterator};
 use constants::syntax::MATCH_LIMIT;
 use style::Face;
 use text::Text;
 
 use super::Source;
-use super::grammar::Grammar;
 use crate::outline::{HEADINGS, Symbol, headings, nested, shown_name};
 
 const NAME: &str = "name";
-/// これより前の全体が、名前になる。
-const UNTIL: &str = "until";
 /// 両端の括弧を除いた中が、名前になる。
 const INSIDE: &str = "inside";
-/// 1 つの宣言を、場合ごとに分けて書くもの (`#set!` で付ける)。続く同じ名前は 1 つにまとめる。
+/// 1 つの宣言を、場合ごとに分けて書くもの (`#set!` で付ける)。すぐ隣に並ぶ同じ名前は 1 つにまとめる。
 const CLAUSE: &str = "clause";
+/// 宣言を包むだけの節。隣かどうかは、これの外側で見る。
+const WRAPPERS: &[&str] = &["export_statement", "ambient_declaration"];
+/// 注釈のほかに、場合と場合の間にあってよい節。Elixir の `@impl true` など。
+const BETWEEN_CLAUSES: &[&str] = &["unary_operator"];
+/// 受けた節の外にある本体の節の種類 (`#set!` で付ける)。本体の終わりまでを、その中とみなす。
+const BODY: &str = "body";
 /// HTML の見出し。中の印 (`<em>` など) を除いた文字が名前になる。
 const HEADING: &str = "heading";
 /// 1 つの名前が 2 つの部分から成るとき (`impl A for B`)、その間に置く語。
 const BETWEEN: &str = " for ";
 
 pub fn outline(
-    grammar: &Grammar,
+    query: &Query,
     root: Node<'_>,
     text: &Text,
     cancelled: &dyn Fn() -> bool,
 ) -> Option<Vec<Symbol>> {
-    let query = grammar.outline()?;
     let mut stop = |_: &QueryCursorState| {
         if cancelled() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     };
@@ -42,13 +46,13 @@ pub fn outline(
     let mut cursor = QueryCursor::new();
     cursor.set_match_limit(MATCH_LIMIT);
     let mut matches = cursor.matches_with_options(query, root, Source(text), options);
-    let (mut symbols, mut headed) = (Vec::new(), Vec::new());
+    let (mut symbols, mut headed) = (Vec::<Symbol>::new(), Vec::new());
+    let mut clause: Option<(usize, Node<'_>)> = None;
     while let Some(m) = matches.next() {
         let (mut names, mut item) = (Vec::new(), None);
         for capture in m.captures() {
             match query.capture_names()[capture.index as usize] {
                 NAME => names.push(capture.node.byte_range()),
-                UNTIL => names.push(m.captures()[0].node.start_byte()..capture.node.start_byte()),
                 INSIDE => names.extend(inside(capture.node)),
                 word if word.starts_with('_') => {}
                 kind => item = Some((kind, capture.node)),
@@ -66,19 +70,44 @@ pub fn outline(
             continue;
         }
         let Some((kind, face)) = KINDS.iter().find(|(known, _)| *known == kind) else { continue };
-        let is_clause = query.property_settings(m.pattern_index).iter().any(|p| &*p.key == CLAUSE);
-        match symbols.last_mut() {
-            Some(Symbol { name: last, kind: same, range, .. })
-                if is_clause && *last == name && same == kind =>
-            {
-                range.end = node.end_byte();
+        let setting = |key| query.property_settings(m.pattern_index).iter().find(|p| &*p.key == key);
+        let body = setting(BODY).and_then(|p| body_after(node, p.value.as_deref()?));
+        let range = node.start_byte()..body.unwrap_or(node).end_byte();
+        if setting(CLAUSE).is_some() {
+            let same = clause.filter(|(i, last)| {
+                let last_is = &symbols[*i];
+                last_is.name == name && last_is.kind == *kind && follows(*last, node)
+            });
+            if let Some((i, _)) = same {
+                symbols[i].range.end = range.end;
+                clause = Some((i, node));
+                continue;
             }
-            _ => symbols.push(Symbol { name, kind, face: *face, range: node.byte_range(), depth: 0 }),
+            clause = Some((symbols.len(), node));
         }
+        symbols.push(Symbol { name, kind, face: *face, range, depth: 0 });
     }
     drop(matches);
     symbols.extend(headings(&headed, text.len()));
     (!cancelled()).then(|| nested(symbols))
+}
+
+/// `node` は、注釈などのほかに何もはさまず、`last` の次にあるか。
+fn follows(last: Node<'_>, node: Node<'_>) -> bool {
+    let is_wrapper = |node: &Node<'_>| WRAPPERS.contains(&node.kind());
+    let [last, node] = [last, node].map(|node| {
+        std::iter::successors(Some(node), |n| n.parent().filter(is_wrapper)).last().unwrap_or(node)
+    });
+    let mut after = std::iter::successors(last.next_named_sibling(), Node::next_named_sibling);
+    let is_passed =
+        |next: &Node<'_>| next.kind().ends_with("comment") || BETWEEN_CLAUSES.contains(&next.kind());
+    after.find(|next| !is_passed(next)) == Some(node)
+}
+
+/// `node` か、それを包む節の、すぐ後に続く本体。
+fn body_after<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let places = std::iter::successors(Some(node), Node::parent).take(2);
+    places.filter_map(|place| place.next_named_sibling()).find(|next| next.kind() == kind)
 }
 
 /// 開く括弧と閉じる括弧の間。閉じていなければ、括弧は長さの無い節になる。
@@ -134,6 +163,7 @@ const KINDS: &[(&str, Face)] = &[
     ("mod", Face::Keyword),
     ("const", Face::Constant),
     ("key", Face::Property),
+    ("property", Face::Property),
     ("object", Face::Type),
     ("service", Face::Type),
     ("table", Face::Type),

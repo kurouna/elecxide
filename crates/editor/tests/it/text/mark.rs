@@ -303,3 +303,31 @@ fn dragging_past_the_right_edge_scrolls_sideways() {
     let w = h.frame().windows.remove(0);
     assert!(last > 100 && w.cursor.is_some(), "{last}");
 }
+
+#[test]
+fn old_marks_are_forgotten_beyond_the_limit() {
+    let mut h = Harness::new("|0123456789012345678901234567890");
+    for _ in 0..20 {
+        h.keys("C-Space C-g C-f");
+    }
+    let places: Vec<_> = (0..20).map(|_| h.command("pop-mark-command").editor.view().cursor()).collect();
+    assert_eq!(places[..16], (3..19).rev().collect::<Vec<_>>());
+    assert!(places[16..].iter().all(|at| *at == 3), "{places:?}");
+}
+
+/// 途中のキー、数、検索は、本文を押せば終わる。問いは終わらず、本文も動かない。
+#[test]
+fn a_click_ends_what_was_started() {
+    for keys in ["C-g", "C-s", "C-x", "C-u 3", "C-'", "M-x"] {
+        for (extend, after) in [(false, "abcdef\nabcx|def"), (true, "abx|def")] {
+            let mut h = Harness::new("ab|cdef\nabcdef");
+            h.keys(keys);
+            let window = h.window();
+            let _ = h.send(Input::Click { window, x: 4.0, y: 1.5, extend, clicks: 1 });
+            let _ = h.send(Input::Release);
+            h.type_text("x");
+            let after = if ["M-x", "C-'"].contains(&keys) { "ab|cdef\nabcdef" } else { after };
+            assert_eq!(h.state(), after, "{keys} {extend}");
+        }
+    }
+}

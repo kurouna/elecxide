@@ -8,7 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 /// 見るだけのもの。これ以外は書き込みとして信頼を求める。
 const READS: &[&str] = &["status", "diff", "show", "log"];
 /// どの保管庫でも付ける。履歴は独自の形で読むので、署名の検査 (プログラムの実行) は要らない。
-const ALWAYS: &[&str] = &["-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8"];
+/// `diff` は、見るだけでも索引を書き直す。`GIT_OPTIONAL_LOCKS` では止まらない。
+const ALWAYS: &[&str] = &[
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "i18n.logOutputEncoding=UTF-8",
+    "-c",
+    "diff.autoRefreshIndex=false",
+];
 /// `status` が `core.fsmonitor` のコマンドを、`diff` が索引を書き戻すときのフックを実行しないようにする。
 const NO_COMMANDS: &[&str] = &["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
 /// 差分を見るだけで走る変換と、子の保管庫の設定を使わないようにする。

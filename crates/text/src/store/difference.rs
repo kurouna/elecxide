@@ -20,17 +20,23 @@ impl Text {
         self.difference_until(new, &|| false).unwrap_or_default()
     }
 
-    /// 同じものを求めるが、`stop` が真を返したら、途中でやめて `None` を返す。大きくて似ていないものは、何秒も掛かる。
-    pub fn difference_until(&self, new: &str, stop: &dyn Fn() -> bool) -> Option<Vec<Difference>> {
-        // 前と後ろの同じ所は、写さずに除く。大きなファイルも、たいていはこれでほとんど済む
+    /// 前と後ろの同じ行を除いた、書き換える 1 か所。中は比べないので、いつも速い。同じなら `None`。
+    pub fn rough_difference(&self, new: &str) -> Option<Difference> {
         let head = self.same_head(new);
         if head == self.len() && head == new.len() {
-            return Some(Vec::new());
+            return None;
         }
         let head = self.line_start(self.line_of(head));
         let tail = self.same_tail(new, self.len().min(new.len()) - head);
         let tail = self.whole_lines(new, tail);
-        let whole = Difference { old: head..self.len() - tail, new: head..new.len() - tail };
+        Some(Difference { old: head..self.len() - tail, new: head..new.len() - tail })
+    }
+
+    /// 同じものを求めるが、`stop` が真を返したら、途中でやめて `None` を返す。大きくて似ていないものは、何秒も掛かる。
+    pub fn difference_until(&self, new: &str, stop: &dyn Fn() -> bool) -> Option<Vec<Difference>> {
+        // 前と後ろの同じ所は、写さずに除く。大きなファイルも、たいていはこれでほとんど済む
+        let Some(whole) = self.rough_difference(new) else { return Some(Vec::new()) };
+        let head = whole.old.start;
         let added = memchr::memchr_iter(b'\n', &new.as_bytes()[whole.new.clone()]).count();
         if self.line_of(whole.old.end) - self.line_of(head) + added > MAX_DIFFERENCE_LINES {
             return Some(vec![whole]);

@@ -3,8 +3,10 @@
 use proptest::prelude::*;
 use transform::{DateTime, format_datetime};
 
-const MORNING: DateTime = DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7 };
-const AFTERNOON: DateTime = DateTime { year: 2026, month: 12, day: 25, hour: 13, minute: 45, second: 59 };
+const MORNING: DateTime =
+    DateTime { year: 2026, month: 3, day: 4, hour: 5, minute: 6, second: 7, millisecond: 0 };
+const AFTERNOON: DateTime =
+    DateTime { year: 2026, month: 12, day: 25, hour: 13, minute: 45, second: 59, millisecond: 0 };
 
 #[test]
 fn every_token() {

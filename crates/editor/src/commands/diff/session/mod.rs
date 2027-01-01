@@ -9,11 +9,14 @@ use std::path::{Path, PathBuf};
 use compare::{Hunk, Options};
 
 use super::{EDIT_LAYER, LAYER, MOVED_ON, NOT_HERE, Origin};
+use git::Operation;
+
 use crate::command::CommandResult;
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Reply, Request};
 use crate::model::buffer::{Buffer, BufferId};
+use crate::model::language::Language;
 use crate::model::layer::Layer;
 use crate::model::refusal::READ_ONLY;
 use crate::model::undo::Version;
@@ -33,6 +36,10 @@ pub(super) struct Session {
     /// 比べるために開いたバッファ。終えたら閉じる。
     guests: Vec<BufferId>,
     pub origin: Option<Origin>,
+    /// ディスクの上の内容の写し。比べ直すときに読み直す。
+    disk: Option<BufferId>,
+    /// 記録してある側の、尋ね直している新しい内容と、それが無かったときに次に尋ねるもの。
+    committed: Option<(Request, Option<Operation>)>,
     found: Option<Found>,
     running: Option<(Request, [u64; 2])>,
     /// 最後に写した先と、その直後の版。
@@ -106,6 +113,8 @@ impl Editor {
             before,
             guests,
             origin,
+            disk: None,
+            committed: None,
             found: None,
             running: None,
             copied: None,
@@ -120,10 +129,10 @@ impl Editor {
 
     /// 印を外し、比べるのをやめる。ペインとバッファには触らない。
     fn end_diff(&mut self) -> Option<Session> {
-        let session = self.features.diff.session.take()?;
-        if let Some((request, _)) = session.running {
-            self.cancel(request);
-        }
+        let mut session = self.features.diff.session.take()?;
+        let running = session.running.map(|(request, _)| request);
+        let committed = session.committed.take().map(|(request, _)| request);
+        running.into_iter().chain(committed).for_each(|request| self.cancel(request));
         for (window, buffer) in session.windows.into_iter().zip(session.buffers) {
             if let Some(view) = self.windows.view_of(window, buffer) {
                 view.line_marks = None;
@@ -169,7 +178,9 @@ impl Editor {
             let done = result.map_err(|_| format!("Cannot read {}", path.display())).and_then(|loaded| {
                 let name = format!("{} <disk>", paths::name_of(&path));
                 let disk = e.add_copy(&name, &path, loaded.content);
-                e.compare_sides([disk, id], vec![disk], None)
+                e.compare_sides([disk, id], vec![disk], None)?;
+                e.features.diff.session.iter_mut().for_each(|s| s.disk = Some(disk));
+                Ok(())
             });
             done.unwrap_or_else(|reason| e.echo(reason));
         });
@@ -181,7 +192,10 @@ impl Editor {
     /// 比べるためだけの、書き換えられない写し。`path` は言葉を決めるのに使う。
     pub(in crate::commands) fn add_copy(&mut self, name: &str, path: &Path, content: String) -> BufferId {
         let name = self.buffers.unique_name(name, None);
-        self.buffers.add(Buffer::snapshot(name, path, content, self.env.line_ending))
+        // 開いていれば、使う人が選んだ言語かもしれない
+        let open = self.buffer_visiting(path).and_then(|id| self.buffers.get(id));
+        let language = open.map_or_else(|| Language::of_path(path), |buffer| buffer.language);
+        self.buffers.add(Buffer::snapshot(name, path, language, content, self.env.line_ending))
     }
 
     // --- どこにいるか ---

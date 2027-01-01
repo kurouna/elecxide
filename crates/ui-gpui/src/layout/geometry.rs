@@ -77,6 +77,8 @@ pub struct CaretRow<'a> {
     /// 段の中のカーソルの位置。
     pub byte: usize,
     pub x: f32,
+    /// カーソルを、ここより右に出さない。横に送れるなら無い。
+    pub limit: Option<f32>,
     pub y: f32,
     pub height: f32,
     pub typeface: Typeface<'a>,
@@ -401,7 +403,7 @@ impl Geometry {
 
     /// 段の中のカーソルのある所。縦線でなければ、カーソルの後ろの 1 文字の広さ。
     pub fn cursor(&self, row: &CaretRow<'_>, measure: &dyn TextMeasure) -> Rect {
-        let CaretRow { text, arrangement, byte, x, y, height, typeface, shape } = *row;
+        let CaretRow { text, arrangement, byte, x, limit, y, height, typeface, shape } = *row;
         let measure = &*Measure::new(measure, typeface);
         let (left, width) = match shape {
             CursorShape::Bar => (arrangement.x_at(text, byte, measure), CURSOR_WIDTH),
@@ -413,7 +415,9 @@ impl Geometry {
                 (left, if right > left { right - left } else { CURSOR_WIDTH })
             }
         };
-        Rect { x: x + left, y, width, height }
+        // 折り返した段の終わりの空白は、右へはみ出す。カーソルは端に止める
+        let left = limit.map_or(x + left, |limit| (x + left).min(limit - width).max(x));
+        Rect { x: left, y, width, height }
     }
 
     /// ペインの中の、カーソルのある段。
@@ -425,6 +429,7 @@ impl Geometry {
             arrangement: &row.arrangement,
             byte,
             x: self.row_x(w, row),
+            limit: w.is_wrapped.then_some(w.body.x + w.body.width - w.right),
             y: self.row_y(w, at),
             height: w.line_height,
             typeface: w.typeface(),
@@ -512,6 +517,7 @@ impl Geometry {
                 arrangement: &input.arrangement,
                 byte: *cursor,
                 x,
+                limit: None,
                 y: text_y(frame.bottom_rect, FIELD_LINE_HEIGHT),
                 height: FIELD_LINE_HEIGHT,
                 typeface: Typeface::Field,

@@ -29,9 +29,18 @@ pub struct Revision {
 impl Revision {
     /// 時間が掛かるので、裏のスレッドで呼ぶ。
     pub fn new(basis: Basis, content: String) -> Self {
+        Self::with(basis, content, Text::difference)
+    }
+
+    /// 違う所を 1 か所にまとめる。細かく比べないので、画面のスレッドで呼んでよい。
+    pub(crate) fn rough(basis: Basis, content: String) -> Self {
+        Self::with(basis, content, |old, new| old.rough_difference(new).into_iter().collect())
+    }
+
+    fn with(basis: Basis, content: String, difference: fn(&Text, &str) -> Vec<Difference>) -> Self {
         let (line_ending, is_mixed) = (LineEnding::detect(&content), LineEnding::is_mixed(&content));
         let content = normalize_newlines(content);
-        let changes = basis.text.difference(&content);
+        let changes = difference(&basis.text, &content);
         let edits: Vec<_> = changes.iter().map(|c| (c.old.clone(), &content[c.new.clone()])).collect();
         let op = Op::new(&basis.text, &edits, 0);
         let mut text = basis.text.clone();

@@ -307,10 +307,10 @@ impl Editor {
             return self.start_opening(opening.plan);
         }
         let is_mixed = loaded.content.is_mixed;
-        self.replace_with(id, loaded);
+        let locked = self.replace_with(id, loaded);
         let Some(buffer) = self.buffers.get(id) else { return };
         let ending = buffer.line_ending;
-        self.echo(if is_mixed { mixed(ending) } else { "Reverted buffer".into() });
+        self.echo(locked.unwrap_or_else(|| if is_mixed { mixed(ending) } else { "Reverted buffer".into() }));
     }
 
     /// 読み直しを頼んだときから、本文が変わっていないか。変わっていれば、頼み直す。
@@ -318,16 +318,24 @@ impl Editor {
         self.buffers.get(id).is_some_and(|b| b.is_at(&loaded.content.basis))
     }
 
-    /// 読み直した内容にする。
-    pub(crate) fn replace_with(&mut self, id: BufferId, loaded: LoadedFile<Box<Revision>>) {
-        let Some(buffer) = self.buffers.get_mut(id) else { return };
+    /// 読み直した内容にする。これで書き換えられなくなったら、その知らせを返す。ほかの知らせより大事。
+    #[must_use]
+    pub(crate) fn replace_with(&mut self, id: BufferId, loaded: LoadedFile<Box<Revision>>) -> Option<String> {
+        let buffer = self.buffers.get_mut(id)?;
         self.windows.reload(id, buffer, *loaded.content, loaded.encoding);
         (buffer.stamp, buffer.outside) = (Some(loaded.stamp), Outside::Same);
         // ファイルの都合が変わらなければ、使う人が決めたままにする
         let is_locked = loaded.read_only || loaded.lossy;
-        if std::mem::replace(&mut buffer.is_locked, is_locked) != is_locked {
-            buffer.read_only = is_locked;
+        if std::mem::replace(&mut buffer.is_locked, is_locked) == is_locked {
+            return None;
         }
+        buffer.read_only = is_locked;
+        let why = if loaded.lossy {
+            format!("some bytes are not valid {}", buffer.encoding)
+        } else {
+            "the file is read-only".into()
+        };
+        is_locked.then(|| format!("Reloaded {} read-only: {why}", buffer.name))
     }
 
     pub(crate) fn is_saving(&self, id: BufferId) -> bool {

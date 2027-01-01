@@ -1,6 +1,7 @@
 use constants::compare::MAX_BYTES;
 use editor::{Bottom, Effect, Input};
 use proptest::prelude::*;
+use settings::Settings;
 use testkit::{Harness, SIZES, root};
 
 use super::{compared, cursors, label, names, path, shown, sides, texts};
@@ -356,6 +357,51 @@ fn the_questions_start_from_this_file() {
     assert_eq!(ask(&h).0, "Compare test.txt with: ");
     h.type_text("other.txt").keys("Enter");
     assert_eq!(names(&h), ["test.txt", "other.txt"]);
+}
+
+/// 保存した後に比べ直すと、ディスクの側も読み直す。
+#[test]
+fn comparing_again_reads_the_file_again() {
+    let mut h = Harness::new("test|");
+    h.type_text("ed").command("diff-buffer-with-file").command("diff-save").keys("g");
+    assert_eq!(texts(&h), ["tested", "tested"]);
+    h.write("test.txt", "other");
+    h.keys("g");
+    assert_eq!(texts(&h)[0], "other");
+    h.remove("test.txt");
+    h.keys("g");
+    assert!(h.message().starts_with("Cannot read"), "{}", h.message());
+    h.keys("q");
+    assert_eq!(h.editor.buffers().filter(|(_, b)| b.name.contains("<disk>")).count(), 0);
+}
+
+/// 比べるために開いたファイルは、外の変更を取り込まない設定でも、比べ直せば読み直す。前から開いていたものは、そのまま。
+#[test]
+fn comparing_again_reads_what_was_opened_to_compare() {
+    let mut h = Harness::with_settings(Settings { auto_revert_clean: false, ..Settings::default() });
+    h.write("b.txt", "new");
+    h.open("a.txt", "|old");
+    h.execute("diff", &["a.txt", "b.txt"]);
+    assert_eq!(texts(&h), ["old", "new"]);
+    h.write("a.txt", "old 2");
+    h.write("b.txt", "new 2");
+    h.keys("g");
+    assert_eq!(texts(&h), ["old", "new 2"]);
+    h.keys("Enter").type_text("x");
+    h.write("b.txt", "new 3");
+    h.command("diff-resume").keys("g");
+    assert!(texts(&h)[1].contains('x'), "編集した側は、捨てない");
+}
+
+/// 写しの色は、元のバッファと同じ言語で付ける。
+#[test]
+fn a_copy_has_the_language_of_its_buffer() {
+    let mut h = Harness::new("");
+    h.open("a.rs", "fn a() {}|");
+    h.execute("rename-visited-file", &["a.bak"]).command("diff-buffer-with-file");
+    let languages: Vec<_> = h.editor.buffers().filter(|(_, b)| b.name.contains("a.bak")).collect();
+    assert_eq!(languages.len(), 2);
+    assert!(languages.iter().all(|(_, b)| b.language.name == "Rust"), "{languages:?}");
 }
 
 #[test]

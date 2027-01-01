@@ -1,6 +1,8 @@
+//! helper の返事の読み方。返事は S 式で、いくつかが続いて流れてくる。
+
 /// helper の返事に使われる S 式。
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Sexp {
+pub enum Sexp {
     Atom(String),
     List(Vec<Sexp>),
 }
@@ -91,7 +93,7 @@ impl Sexp {
 
 /// 流れてくる文字から、1 つの S 式の終わりを見つける。
 #[derive(Debug, Default)]
-pub(super) struct Framer {
+pub struct Framer {
     depth: usize,
     in_string: bool,
     escaped: bool,

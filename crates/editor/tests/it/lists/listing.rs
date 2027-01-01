@@ -173,6 +173,19 @@ fn a_list_written_to_a_file_becomes_text() {
     assert!(h.text().starts_with('q'), "一覧のキーは効かない");
 }
 
+/// 言語の分からない名前に書き出しても、一覧の色は残らない。
+#[test]
+fn a_list_written_under_an_unknown_name_has_no_colors() {
+    let mut h = occur("|one\ntwo\none more\n", "one");
+    let colors = |h: &Harness| {
+        let window = h.frame().windows.into_iter().find(|w| w.is_active).expect("window");
+        window.rows.iter().map(|r| r.spans.len()).sum::<usize>()
+    };
+    assert!(colors(&h) > 0);
+    h.command("write-file").keys("C-a C-k").type_text("found.zzz").keys("Enter");
+    assert_eq!((h.editor.buffer().name.as_str(), colors(&h)), ("found.zzz", 0));
+}
+
 #[test]
 fn a_list_cannot_be_edited_or_block_quitting() {
     let mut h = occur(SOURCE, "foo");

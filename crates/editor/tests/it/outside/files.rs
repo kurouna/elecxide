@@ -326,6 +326,17 @@ fn the_visited_file_can_be_renamed() {
     assert_eq!(h.disk("new.rs"), "ab");
 }
 
+/// 名前から言葉が分からなければ、今のまま。分かれば、それに替わる。
+#[test]
+fn a_name_that_tells_nothing_keeps_the_language() {
+    for (name, expected) in [("a.bak", "Rust"), ("a", "Rust"), ("a.txt", "Text"), ("a.py", "Python")] {
+        let mut h = Harness::new("");
+        h.open("a.rs", "fn|");
+        h.execute("write-file", &[&root().join(name).to_string_lossy()]);
+        assert_eq!((h.editor.buffer().name.as_str(), h.editor.buffer().language.name), (name, expected));
+    }
+}
+
 #[test]
 fn renaming_never_replaces_another_file() {
     let mut h = Harness::new("a|");

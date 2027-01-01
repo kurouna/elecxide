@@ -1,19 +1,26 @@
 //! 編集に合わせて比べ直し、左右の空ける段と印を付け直す。
 
+use std::path::Path;
+
 use compare::{Comparison, Kind, Options, Side as Changes};
 use constants::compare::MAX_BYTES;
+use git::Operation;
 use style::Face;
 
-use super::{Found, OWNER};
+use super::{Found, OWNER, Session};
 use crate::command::{CommandResult, counted};
+use crate::commands::diff::Origin;
 use crate::display::place::Block;
 use crate::editor::Editor;
 use crate::event::{Reply, Task};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::marks::blocks::{BlockRow, Side};
 use crate::model::marks::line_marks::{LineMark, LineMarks};
+use crate::model::revision::Revision;
 use crate::outside::jobs::Answer;
 use crate::window::layout::WindowId;
+
+const UNREADABLE: &str = "Cannot read the file again";
 
 impl Editor {
     /// 本文が変わっていれば比べ直す。ほかのものを見せていれば、比べるのをやめる。
@@ -104,7 +111,88 @@ impl Editor {
         self.side_here()?;
         self.touched();
         self.features.diff.session.iter_mut().for_each(|s| s.found = None);
+        self.read_sides();
         Ok(())
+    }
+
+    /// 写しと、比べるために開いたファイルを、今の内容にする。前から開いていたものと編集したものには触らない。
+    fn read_sides(&mut self) {
+        let Some(session) = &self.features.diff.session else { return };
+        let (disk, guests) = (session.disk, session.guests.clone());
+        if let Some(Origin::Change(file)) = &session.origin
+            && let Some((operation, next)) = file.committed()
+        {
+            let root = file.root.clone();
+            self.ask_committed(&root, operation, next);
+        }
+        for id in guests.into_iter().filter(|id| Some(*id) != disk) {
+            let Some(buffer) = self.buffers.get(id).filter(|b| !b.is_modified() && !b.is_unread) else {
+                continue;
+            };
+            let Some(path) = buffer.path.clone() else { continue };
+            self.read_for(id, Task::Reload { path, basis: buffer.basis() }, |e, answer, _| {
+                let (Some(id), Reply::Reloaded(result)) = (answer.owner, answer.reply) else { return };
+                match result {
+                    Ok(loaded) if e.fits(id, &loaded) => {
+                        e.replace_with(id, loaded).into_iter().for_each(|locked| e.echo(locked));
+                    }
+                    Ok(_) => {}
+                    Err(_) => e.echo(UNREADABLE),
+                }
+            });
+        }
+        if let Some(disk) = disk {
+            self.read_disk_side(disk);
+        }
+    }
+
+    fn read_disk_side(&mut self, disk: BufferId) {
+        let Some(Session { buffers: [old, new], .. }) = &self.features.diff.session else { return };
+        let live = if *old == disk { *new } else { *old };
+        let Some(path) = self.buffers[live].path.clone() else { return };
+        let task = Task::Reload { path, basis: self.buffers[disk].basis() };
+        self.read_for(disk, task, |e, answer, _| {
+            let (Some(id), Reply::Reloaded(result)) = (answer.owner, answer.reply) else { return };
+            match (result, e.buffers.get_mut(id)) {
+                // 写しも、書けるようにすれば編集できる
+                (Ok(loaded), Some(buffer)) if buffer.is_at(&loaded.content.basis) => {
+                    e.windows.reload(id, buffer, *loaded.content, loaded.encoding);
+                }
+                (Err(_), _) => e.echo(UNREADABLE),
+                (Ok(_), _) => {}
+            }
+        });
+    }
+
+    fn ask_committed(&mut self, root: &Path, operation: Operation, next: Option<Operation>) {
+        let request = self.start_git(root, operation, |e, answer, _| e.committed_again(answer));
+        let old = self.features.diff.session.as_mut().and_then(|s| s.committed.replace((request, next)));
+        old.into_iter().for_each(|(request, _)| self.cancel(request));
+    }
+
+    /// 記録してある側は、いつも左の写し。
+    fn committed_again(&mut self, answer: Answer) {
+        let Some(session) = &mut self.features.diff.session else { return };
+        let Some((_, next)) = session.committed.take_if(|(request, _)| *request == answer.request) else {
+            return;
+        };
+        let id = session.buffers[0];
+        let Reply::Git(found) = answer.reply else { return };
+        let text = match (found, &session.origin) {
+            (Ok(text), _) => text,
+            (Err(reason), Some(Origin::Change(file))) if git::is_missing(&reason) => {
+                if let Some(operation) = next {
+                    let root = file.root.clone();
+                    return self.ask_committed(&root, operation, None);
+                }
+                // まだ記録していないか、消したことを記録した
+                String::new()
+            }
+            (Err(reason), _) => return self.echo(reason),
+        };
+        let Some(buffer) = self.buffers.get_mut(id) else { return };
+        let (revision, encoding) = (Revision::rough(buffer.basis(), text), buffer.encoding.clone());
+        self.windows.reload(id, buffer, revision, encoding);
     }
 
     pub(in crate::commands::diff) fn change_options(

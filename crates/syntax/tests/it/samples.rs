@@ -19,12 +19,12 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "C++",
         "注釈=comment / namespace=keyword / app=type / Shape=type / area=function / 1.5=number / largest=function / edge=function / 日本=string",
-        "mod app / >class Shape / >>fn area / >fn largest / fn app::Shape::edge",
+        "mod app / >class Shape / >>fn Shape / >>fn area / >fn largest / fn app::Shape::edge",
     ),
     (
         "C#",
         "注釈=comment / using=keyword / IShape=type / Area=function / Name=property / Max=function / 1=number / 日本=string",
-        "mod App / >interface IShape / >>fn Area / >class Circle / >>fn Circle / >>fn Area / >enum Color / >class Point",
+        "mod App / >interface IShape / >>fn Area / >class Circle / >>property Name / >>fn Circle / >>fn Area / >enum Color / >class Point",
     ),
     ("CMake", "注釈=comment / set=function / app=string / function=keyword / add=function", "fn add"),
     (
@@ -35,7 +35,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "Dart",
         "注釈=comment / import=keyword / Circle=type / area=function / 1.5=number / 日本=string / null=constant",
-        "class Circle / >fn area / enum Color / trait Named / >fn name / fn main",
+        "class Circle / >fn Circle / >fn area / enum Color / trait Named / >fn name / fn main",
     ),
     ("Diff", "index=comment / a/x b=comment / @@=function / -old=removed / +new=added", "file b/x"),
     ("Dockerfile", "注釈=comment / FROM=keyword / RUN=keyword / 8080=number", "stage build"),
@@ -116,7 +116,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "Objective-C",
         "注釈=comment / @interface=keyword / Circle=type / area=function / 1.5=number / main=function / 日本=string",
-        "interface Circle / impl Circle / >fn area / fn main",
+        "interface Circle / >fn area / impl Circle / >fn area / fn main",
     ),
     (
         "PHP",
@@ -162,7 +162,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "SCSS",
         "注釈=comment / $wide=variable / @mixin=keyword / round=function / border-radius=property / box=property / width=property",
-        "rule .box / >rule &:hover / >rule .inner",
+        "rule @mixin round($r) / rule .box / >rule &:hover / >rule .inner",
     ),
     (
         "Shell",
@@ -177,7 +177,7 @@ const EXPECTED: &[(&str, &str, &str)] = &[
     (
         "Swift",
         "注釈 /* 入れ子 */ の続き=comment / import=keyword / Foundation=type / @MainActor=attribute / final=keyword / Circle=type / 1.5=number / nil=constant / area=function / 面積=comment / print=function / 日本=string / \\(=punctuation / ??=operator / 後ろ=string / \\n=constant / そのまま=string",
-        "",
+        "class Circle / >fn area / >fn show",
     ),
     (
         "Vue",

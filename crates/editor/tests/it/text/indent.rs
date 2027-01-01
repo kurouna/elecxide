@@ -123,6 +123,14 @@ fn each_language_is_read_in_its_own_way() {
         h.open(name, &format!("{hash}|"));
         assert_eq!(h.keys("C-j").state(), format!("{hash}\n|"), "{name}");
     }
+    // HTML の中のスクリプトでは、正規表現とテンプレートの中の括弧を数えない
+    for name in ["a.html", "a.vue", "a.svelte"] {
+        for line in ["s.split(/[(]/);", "s = `(${f()}`;", "<br/>"] {
+            let mut h = Harness::default();
+            h.open(name, &format!("    {line}|"));
+            assert_eq!(h.keys("C-j").state(), format!("    {line}\n    |"), "{name}");
+        }
+    }
     for name in ["a.ps1", "a.pl"] {
         let mut h = Harness::default();
         h.open(name, "f($#a,# (|");

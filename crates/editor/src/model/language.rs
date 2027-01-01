@@ -89,9 +89,9 @@ pub(crate) const LANGUAGES: &[Language] = &[
         .brackets(&Dialect::C),
     language("SCSS", &["scss-mode"], &["scss"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
     language("Less", &["less-mode", "less-css-mode"], &["less"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
-    language("HTML", &["html-mode"], &["html", "htm", "xhtml"], None, XML_BLOCK),
-    language("Vue", &["vue-mode"], &["vue"], None, XML_BLOCK),
-    language("Svelte", &["svelte-mode"], &["svelte"], None, XML_BLOCK),
+    language("HTML", &["html-mode"], &["html", "htm", "xhtml"], None, XML_BLOCK).scripted(),
+    language("Vue", &["vue-mode"], &["vue"], None, XML_BLOCK).scripted(),
+    language("Svelte", &["svelte-mode"], &["svelte"], None, XML_BLOCK).scripted(),
     language(
         "XML",
         &["xml-mode", "svg-mode"],
@@ -171,6 +171,11 @@ impl Language {
         Self { blocks: Blocks::Brackets, dialect, ..self }
     }
 
+    /// 括弧で段が決まるのは、中のスクリプトだけ。
+    const fn scripted(self) -> Self {
+        Self { dialect: &Dialect::JAVASCRIPT, ..self }
+    }
+
     /// `#` は、語の初めにあるときだけコメント。
     const fn hashes_at_words(self) -> Self {
         Self { dialect: &Dialect::SHELL, ..self }
@@ -210,11 +215,14 @@ impl Language {
     }
 
     pub fn of_path(path: &Path) -> &'static Self {
+        Self::known(path).unwrap_or(Self::plain())
+    }
+
+    /// 名前から分かる言葉。知らない名前なら `None`。
+    pub fn known(path: &Path) -> Option<&'static Self> {
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let extension = path.extension().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         let by_name = LANGUAGES.iter().find(|l| l.file_names.contains(&&*name));
-        by_name
-            .or_else(|| LANGUAGES.iter().find(|l| l.extensions.contains(&&*extension)))
-            .unwrap_or(Self::plain())
+        by_name.or_else(|| LANGUAGES.iter().find(|l| l.extensions.contains(&&*extension)))
     }
 }

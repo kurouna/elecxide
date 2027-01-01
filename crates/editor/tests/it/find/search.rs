@@ -189,6 +189,20 @@ fn turning_back_after_the_last_match_goes_to_that_match() {
     assert_eq!(h.state(), "x| x x x");
 }
 
+/// 式が伸びて手前にも合うようになったら、始めた所から見て近い方へ移る。
+#[test]
+fn a_longer_regexp_may_match_earlier() {
+    let mut h = Harness::new("|x cd ab cd ab");
+    h.keys("C-M-s a b");
+    assert_eq!(h.state(), "x cd ab| cd ab");
+    h.type_text("|cd");
+    assert_eq!(h.state(), "x cd| ab cd ab");
+    h.keys("C-s");
+    assert_eq!(h.state(), "x cd ab| cd ab");
+    h.keys("C-s").type_text("?");
+    assert_eq!(h.state(), "x cd ab cd| ab", "進んだ所より手前へは戻らない");
+}
+
 #[test]
 fn a_regexp_is_searched_backward() {
     let mut h = Harness::new("a1 b22 c333|");
