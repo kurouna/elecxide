@@ -2,50 +2,33 @@
 
 use std::io;
 
+use super::{Reel, open};
 use crate::film::Film;
 
-type Scene = fn(&mut Film) -> io::Result<()>;
-
-/// 名前を渡せば、その場面だけを撮る。
-const SCENES: &[(&str, Scene)] = &[
-    ("welcome", welcome),
-    ("commands", commands),
-    ("huge", huge),
-    ("syntax", syntax),
-    ("panels", panels),
-    ("preview", preview),
-    ("compare", compare),
-    ("history", history),
-    ("japanese", japanese),
-    ("extend", extend),
-    ("looks", looks),
-];
-
-pub fn play(f: &mut Film, wanted: &[String]) -> io::Result<()> {
-    f.card(&[
+pub(super) const REEL: Reel = Reel {
+    name: "intro",
+    opening: [
         "elecxide",
         "The elecxzy editor, rebuilt from scratch in Rust",
         "Emacs ライクなエディタ elecxzy を、Rust でゼロから",
-    ])?;
-    f.wait(2800)?;
-    f.card(&[])?;
-    for (name, scene) in SCENES {
-        if wanted.is_empty() || wanted.iter().any(|w| w == name) {
-            scene(f)?;
-        }
-    }
-    f.card(&["elecxide", "github.com/kurouna/elecxide", "Open source (MIT) — 開発中 / work in progress"])?;
-    f.wait(3500)
-}
-
-/// ファイルを開き、1 つのペインだけにする。
-fn open(f: &mut Film, name: &str) -> io::Result<()> {
-    f.keys("C-x C-f")?;
-    f.write(name)?;
-    f.wait(200)?;
-    f.keys("Enter")?;
-    f.until_title(name.rsplit('/').next().unwrap_or(name))
-}
+    ],
+    font_size: 16,
+    needs_log: true,
+    setup: |_| Ok(()),
+    scenes: &[
+        ("welcome", welcome),
+        ("commands", commands),
+        ("huge", huge),
+        ("syntax", syntax),
+        ("panels", panels),
+        ("preview", preview),
+        ("compare", compare),
+        ("history", history),
+        ("japanese", japanese),
+        ("extend", extend),
+        ("looks", looks),
+    ],
+};
 
 fn welcome(f: &mut Film) -> io::Result<()> {
     f.say(
@@ -283,7 +266,7 @@ fn looks(f: &mut Film) -> io::Result<()> {
     f.keys("Enter")?;
     f.wait(1500)?;
     f.command_with("set-theme", "slate-dark")?;
-    f.say("Elenyan, the kitten, runs after your cursor", "子猫のエレにゃんが、カーソルを追いかける")?;
+    f.say("Elenyan, the kitten, runs after your cursor", "子猫のエレニャンが、カーソルを追いかける")?;
     f.command("set-cursor-vfx-elenyan")?;
     for keys in ["C-n C-n C-n C-n", "C-e", "C-n C-n C-n C-n C-n C-n C-n C-n C-n C-n", "C-e"] {
         f.quietly(keys)?;

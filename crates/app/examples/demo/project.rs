@@ -6,15 +6,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::reels::Reel;
+
 /// この印があるフォルダだけを、消して作り直す。
 const MARK: &str = ".git/elecxide-demo";
 /// 大きなファイルの行の数。
 const LINES: usize = 3_000_000;
 
+/// `FONT` は、動画ごとの文字の大きさに置き換える。
 const SETTINGS: &str = r#"{
   "clipboardIntegration": false,
   "theme": "slate-dark",
-  "fontSize": 16,
+  "fontSize": FONT,
   "japaneseInputMethod": "mozc",
   "enablePlugins": true,
   "lineNumberMode": true
@@ -22,7 +25,7 @@ const SETTINGS: &str = r#"{
 "#;
 
 /// 題材を作り、設定のフォルダを返す。
-pub fn make(folder: &Path) -> io::Result<PathBuf> {
+pub fn make(folder: &Path, reel: &Reel) -> io::Result<PathBuf> {
     let home = std::env::home_dir().unwrap_or_default();
     let user = home.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !user.is_empty() && folder.to_string_lossy().to_lowercase().contains(&user) {
@@ -44,7 +47,7 @@ pub fn make(folder: &Path) -> io::Result<PathBuf> {
         git(folder, &["config", key, value])?;
     }
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/demo/sample");
-    for name in ["README.md", "index.html", "src/scale.rs"] {
+    for name in ["README.md", "index.html", "src/scale.rs", "src/night.rs"] {
         fs::copy(sample.join(name), folder.join(name))?;
     }
     fs::write(folder.join(".gitignore"), "/logs/\n")?;
@@ -54,14 +57,16 @@ pub fn make(folder: &Path) -> io::Result<PathBuf> {
     let path = folder.join("src/scale.rs");
     let source = fs::read_to_string(&path)?;
     fs::write(path, source.replace("440.0", "442.0").replace("/ 12.0", "/ TONES"))?;
-    fs::write(folder.join("logs/access.log"), log())?;
+    if reel.needs_log {
+        fs::write(folder.join("logs/access.log"), log())?;
+    }
 
     let config = std::env::temp_dir().join("elecxide-demo-config");
     if config.exists() {
         fs::remove_dir_all(&config)?;
     }
     fs::create_dir_all(&config)?;
-    fs::write(config.join("config.json"), SETTINGS)?;
+    fs::write(config.join("config.json"), SETTINGS.replace("FONT", &reel.font_size.to_string()))?;
     Ok(config)
 }
 

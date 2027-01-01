@@ -41,10 +41,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, HICON, ICON_SMALL, IDCANCEL, IDI_APPLICATION, IDI_ERROR, IsWindow,
     IsWindowVisible, LoadIconW, PW_RENDERFULLCONTENT, PostMessageW, SMTO_ABORTIFHUNG, SW_SHOWNORMAL,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SendMessageTimeoutW, SetWindowPos, WM_CLOSE, WM_COMMAND,
-    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_MOUSEMOVE, WM_SETICON, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_GETICON, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_SETICON, WM_SYSKEYDOWN,
+    WM_SYSKEYUP,
 };
 
 const ALL: u32 = 0x1000_0000; // GENERIC_ALL
+const LEFT_DOWN: usize = 1; // MK_LBUTTON
 /// 届くか現れるかを見に行く間隔。
 const POLL: Duration = Duration::from_millis(5);
 /// 打鍵や取り消しが届くのを待つ、いちばん長い間。
@@ -210,6 +212,17 @@ impl Actor {
             check(unsafe { PostMessageW(self.window, WM_MOUSEMOVE, 0, at) } != 0)?;
         }
         Ok(())
+    }
+
+    /// 中身の左上から数えた画素を、左ボタンで 1 度押す。本物のポインタは動かさない。
+    pub fn click(&mut self, x: i16, y: i16) -> io::Result<()> {
+        let at = isize::from(x) | isize::from(y) << 16;
+        // SAFETY: ポインタを渡さない。
+        unsafe {
+            check(PostMessageW(self.window, WM_LBUTTONDOWN, LEFT_DOWN, at) != 0)?;
+            check(PostMessageW(self.window, WM_LBUTTONUP, 0, at) != 0)?;
+        }
+        self.until_read()
     }
 
     fn press_one(&mut self, key: &str) -> io::Result<()> {

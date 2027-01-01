@@ -14,7 +14,7 @@ use platform::stage::{Actor, Picture, Stage};
 /// 撮る大きさ。動画では、この下に字幕の帯が付く。
 const SIZE: (usize, usize) = (1280, 620);
 const TIMELINE: &str = "timeline.json";
-const FRAME: Duration = Duration::from_millis(33);
+const FRAME: Duration = Duration::from_micros(16_667);
 /// 1 文字を打つ間。人が打つのに近い速さ。
 const TYPING: Duration = Duration::from_millis(45);
 /// 英語と日本語の字幕を読み終えるまで、次のものに替えない。
@@ -117,6 +117,15 @@ impl Film {
         }
     }
 
+    /// 撮らずに待つ。動画では、その間が切れて続く。
+    pub fn skip(&mut self, time: Duration) -> io::Result<()> {
+        std::thread::sleep(time);
+        self.begun += time;
+        // 飛ばした間は、字幕を読んだ長さに入れない
+        self.said = self.said.map(|said| said + time);
+        Ok(())
+    }
+
     fn note(&mut self, kind: &str, texts: &[&str]) {
         let at = self.now();
         let texts: Vec<_> = texts.iter().map(|text| format!("{text:?}")).collect();
@@ -152,6 +161,13 @@ impl Film {
     pub fn keys(&mut self, keys: &str) -> io::Result<()> {
         self.note("keys", &[keys]);
         self.actor.press(keys)?;
+        self.wait(120)
+    }
+
+    /// 本文の 1 点を押して、そこへ跳ぶ。中身の左上から数えた画素。
+    pub fn click(&mut self, (x, y): (i16, i16)) -> io::Result<()> {
+        self.note("keys", &["click"]);
+        self.actor.click(x, y)?;
         self.wait(120)
     }
 

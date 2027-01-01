@@ -8,23 +8,29 @@ mod film;
 #[cfg(windows)]
 mod project;
 #[cfg(windows)]
-mod scenes;
+mod reels;
 
 #[cfg(windows)]
 fn main() -> std::io::Result<()> {
     let mut args = std::env::args_os().skip(1).map(std::path::PathBuf::from);
     let (Some(program), Some(folder), Some(out)) = (args.next(), args.next(), args.next()) else {
         return Err(std::io::Error::other(
-            "demo <elecxide.exe> <題材を作るフォルダ> <書き出すフォルダ> [場面…]",
+            "demo <elecxide.exe> <題材を作るフォルダ> <書き出すフォルダ> [動画] [場面…]",
         ));
     };
-    let wanted: Vec<_> = args.map(|name| name.to_string_lossy().into_owned()).collect();
+    let mut wanted: Vec<_> = args.map(|name| name.to_string_lossy().into_owned()).collect();
+    let named = wanted.first().and_then(|name| reels::REELS.iter().find(|reel| reel.name == name));
+    if named.is_some() {
+        wanted.remove(0);
+    }
+    let reel = named.unwrap_or(&reels::REELS[0]);
     let [program, folder, out] = [program, folder, out].map(std::path::absolute);
     let (program, folder, out) = (program?, folder?, out?);
-    let config = project::make(&folder)?;
+    reel.check(&wanted)?;
+    let config = project::make(&folder, reel)?;
     std::env::set_current_dir(&folder)?;
     let mut film = film::Film::start(&program, &config, &out)?;
-    scenes::play(&mut film, &wanted)?;
+    reel.play(&mut film, &wanted)?;
     film.finish()
 }
 
