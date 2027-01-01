@@ -54,5 +54,9 @@ pub const FALLBACK_COLUMNS: f32 = 80.;
 pub const FALLBACK_ROWS: f32 = 26.;
 /// ミニバッファの候補を一度に見せる数。
 pub const CANDIDATE_ROWS: usize = 12;
+/// 選んでいる候補を本文に見せるとき、候補の並びの上に残す本文の行。低いペインでは、候補を減らす。
+pub const PREVIEWED_ROWS: f32 = 5.;
+/// そのときも、これより少なくはしない。
+pub const LEAST_CANDIDATE_ROWS: usize = 3;
 /// 問いがどれだけ長くても、入力欄に残す幅。数字の幅で数える。
 pub const LEAST_FIELD: f32 = 8.;

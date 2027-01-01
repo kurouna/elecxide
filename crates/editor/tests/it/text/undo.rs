@@ -27,6 +27,23 @@ fn typing_groups_break_at_words_phrases_and_brackets() {
     assert_eq!(steps("「あ"), ["「あ", "「", ""]);
 }
 
+/// ほかを見て戻ったら、続きの入力とはみなさない。見ずに打っている間は、尋ねられても続き。
+#[test]
+fn looking_elsewhere_starts_a_new_group() {
+    for away in ["C-x 2 C-x o C-x o", "C-x 2 C-x o", "C-x b * s c r a t c h * Enter C-x b t . t x t Enter"] {
+        let mut h = Harness::default();
+        h.open("t.txt", "|");
+        h.type_text("ab").keys(away);
+        assert_eq!(h.editor.buffer().name, "t.txt", "{away}");
+        h.keys("M-> Q");
+        assert_eq!(h.text(), "abQ", "{away}");
+        assert_eq!(h.keys("C-/").text(), "ab", "{away}");
+    }
+    let mut h = Harness::new("|");
+    h.type_text("ab").keys("M-x C-g").type_text("c");
+    assert_eq!(h.keys("C-/").text(), "");
+}
+
 #[test]
 fn a_long_run_is_split() {
     let mut h = Harness::new("|");

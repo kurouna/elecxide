@@ -125,6 +125,46 @@ fn enter_opens_the_file_at_the_match() {
     assert_eq!(h.message(), "Moved past last match");
 }
 
+/// 探した後に上の行が増減していても、同じ行へ行く。見つからなければ、そう伝えて元の行番号へ行く。
+#[test]
+fn a_match_is_found_again_after_the_text_has_moved() {
+    for (now, place, is_lost) in [
+        ("1\n2\n3\nx\nthe foo\nfoo", (5, 4), false),
+        ("the foo\nfoo", (1, 4), false),
+        // 一致のあった行が書き換わった
+        ("x\na new line\nfoo", (2, 4), true),
+        ("x", (1, 1), true),
+    ] {
+        let (mut h, _) = searched();
+        h.write("a.txt", now);
+        h.keys("M-n Enter");
+        let text = h.editor.buffer().text();
+        let at = text.line_col(h.editor.view().cursor());
+        assert_eq!(
+            (h.editor.buffer().name.as_str(), at.line + 1, at.col),
+            ("a.txt", place.0, place.1),
+            "{now:?}"
+        );
+        assert_eq!(
+            h.message() == "The line has changed since it was listed",
+            is_lost,
+            "{now:?} {}",
+            h.message()
+        );
+    }
+}
+
+/// 消えたファイルの行へ行こうとして、空の新しいファイルを作らない。
+#[test]
+fn a_match_in_a_deleted_file_opens_nothing() {
+    let (mut h, _) = searched();
+    h.remove("a.txt");
+    h.keys("M-n Enter");
+    assert!(h.message().starts_with("File not found: "), "{}", h.message());
+    assert_eq!(h.editor.buffer().name, "*grep*");
+    assert!(h.editor.buffers().all(|(_, b)| b.name != "a.txt"));
+}
+
 #[test]
 fn showing_keeps_the_list_active_while_files_open() {
     let (mut h, _) = searched();

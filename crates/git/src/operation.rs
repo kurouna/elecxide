@@ -2,7 +2,7 @@
 
 use constants::git::DIFF_CONTEXT;
 
-use crate::log::LOG_FORMAT;
+use crate::log::{ID_FORMAT, LOG_FORMAT};
 
 /// 作業ツリーのいちばん上で行うこと。パスはそこからの、`/` 区切りのもの。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -12,6 +12,8 @@ pub enum Operation {
     /// `commits` で読む。
     Log {
         count: usize,
+        /// まだ送っていないコミットがあるので、それを見分ける。
+        has_unsent: bool,
     },
     /// コミットで変わったファイル。`file_changes` で読む。
     Files {
@@ -83,8 +85,21 @@ impl Operation {
             Self::Status => {
                 vec![step(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])]
             }
-            Self::Log { count } => {
-                vec![step(["log", &format!("-n{count}"), &format!("--format={LOG_FORMAT}")])]
+            Self::Log { count, has_unsent } => {
+                let count = format!("-n{count}");
+                let unsent = || {
+                    step([
+                        "log",
+                        &count,
+                        &format!("--format={ID_FORMAT}"),
+                        "HEAD",
+                        "--not",
+                        "@{upstream}",
+                        "--",
+                    ])
+                };
+                let all = step(["log", &count, &format!("--format={LOG_FORMAT}")]);
+                has_unsent.then(unsent).into_iter().chain([all]).collect()
             }
             Self::Files { commit } => vec![step([
                 "show",

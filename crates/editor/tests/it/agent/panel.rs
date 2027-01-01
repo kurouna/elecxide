@@ -35,7 +35,7 @@ fn a_folder_is_asked_about_once() {
     assert!(started(&h).is_empty() && panes(&h).is_empty());
     h.command(TOGGLE).keys("y");
     assert_eq!((started(&h).len(), panes(&h).len()), (1, 2));
-    let is_kept = |e: &Effect| matches!(e, Effect::Remember { key: "agentTrustedFolders", value, .. } if *value == json!([root()]));
+    let is_kept = |e: &Effect| matches!(e, Effect::Include { key: "agentTrustedFolders", item } if *item == json!(root()));
     assert!(h.effects.iter().any(is_kept));
     end(&mut h, Err("x".into()));
     h.command("agent-new-conversation");

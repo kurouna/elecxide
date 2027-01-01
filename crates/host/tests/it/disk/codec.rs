@@ -48,7 +48,28 @@ fn characters_that_cannot_be_written_are_listed() {
     assert!(encode("表示").is_ok());
 }
 
+const KANJI: &str = "東京大阪漢字版用仕様株式会社注意更新三日本語文章鈴木田中名前設定一覧値地知段置弾断男";
+
 proptest! {
+    /// よく使う漢字は、英数字とどう並んでいても、日本語の文字コードで読む。EUC-JP では `注data` が `Ãídata` にも
+    /// 読めて、決められない。
+    #[test]
+    fn common_kanji_are_never_western(
+        parts in prop::collection::vec(
+            prop_oneof![
+                prop::sample::select(KANJI.chars().collect::<Vec<_>>()).prop_map(String::from),
+                prop::sample::select(vec!["Windows", "API", "v2", "a", "data", "2024", "ﾃｽﾄ", "ﾃﾞｰﾀ"])
+                    .prop_map(String::from),
+            ],
+            1..16,
+        ),
+        between in prop::sample::select(vec!["", " ", ","]),
+    ) {
+        let (text, name) = (parts.join(between), "shift_jis");
+        prop_assume!(text.chars().any(|c| KANJI.contains(c)));
+        prop_assert_ne!(decode(encoded(&text, name)).encoding, "windows-1252");
+    }
+
     /// 失敗を知らせずに、元と違う文字になることはない。同じ文字を表すバイト列は、標準のものにそろう。
     #[test]
     fn a_file_is_either_restored_or_reported(bytes in prop::collection::vec(any::<u8>(), 0..200)) {
@@ -149,6 +170,81 @@ fn short_texts_of_other_languages() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// 西欧の文字は、次の文字を巻き込んで漢字に読める。元のバイト列に書き戻せるので、`lossy` にもならない。
+#[test]
+fn short_western_words_are_not_kanji() {
+    for text in [
+        "très",
+        "João crème",
+        "Je suis très content.",
+        "Fußball und Bär",
+        "süße Grüße",
+        "Paramètres généraux",
+        "SÃO PAULO",
+        "Übergröße",
+        "Copyright © 2020 Foo",
+        "25°C",
+        "§ 5 and Foo®",
+        "don’t",
+        "I’m sure it’s what we’re after, they’ve said",
+        "l’état c’est moi, qu’il dit",
+        "D’un côté, il n’a rien, il n’y va pas",
+        "L’herbe",
+        "Vive l’Europe",
+        "aujourd’hui",
+        "It’s 5 o’clock",
+        "O’Brien",
+        "dell’arte",
+        "cost: 5€",
+        "«oui»",
+        "3½ cups, £5, 20 m²",
+        "¿Qué tal?",
+    ] {
+        let text = format!("{text}\n");
+        assert_eq!(exact(&text, "windows-1252"), decode(encoded(&text, "windows-1252")), "{text}");
+    }
+}
+
+/// かなも句読点も無い、短い日本語。
+#[test]
+fn short_japanese_words_are_not_western() {
+    for text in [
+        "Windows版",
+        "API仕様 v2",
+        "Excel用",
+        "三v2",
+        "佐藤,鈴木,田中",
+        "東京 大阪",
+        "ﾃｽﾄ ﾃﾞｰﾀ",
+        "data ﾜﾅ",
+        "鑚",
+        "Excel傔",
+        "README万TXT",
+        "Grﾜe",
+        "Excel､",
+        "Windowsﾀ",
+        "Cｶﾅ",
+        "Windows地方 data値 x知",
+        "N値\n12\n15",
+        "N値,t値\n3,4",
+        "C値",
+        "D地",
+        "API知",
+        "C段",
+        "D段,N置",
+        "n弾 l誕",
+        "DATA男",
+    ] {
+        for name in ["shift_jis", "euc-jp"] {
+            if (text, name) == ("Excel傔", "euc-jp") {
+                continue; // 補助の漢字は、英単語に付いていると決め手が無い
+            }
+            let d = decode(encoded(&format!("{text}\n"), name));
+            assert!(["shift_jis", "euc-jp"].contains(&&*d.encoding), "{name} {text}: {d:?}");
+        }
+    }
 }
 
 /// 途中で切れた UTF-16 を、切れていないものとして見せない。

@@ -125,6 +125,11 @@ impl Doc<'_> {
         self.buffer.history.record(kind, op);
     }
 
+    /// 今の編集は断られていない。
+    pub(crate) fn accepted(&self) -> bool {
+        !self.buffer.read_only && !self.buffer.is_refused()
+    }
+
     /// 選択を残したまま、行の形だけを変える。
     pub(crate) fn edit_selected<S: AsRef<str>>(
         &mut self,
@@ -164,9 +169,16 @@ impl Doc<'_> {
         let before = self.buffer.history.next_id();
         let result = self.transaction(body);
         if result.is_err() && self.buffer.history.next_id() != before {
-            self.undo();
+            self.take_back();
         }
         result
+    }
+
+    /// 最後の 1 回を、無かったことにする。`undo` と違い、やり直しでも戻らない。
+    pub(crate) fn take_back(&mut self) {
+        if self.undo() {
+            self.buffer.history.forget_undone();
+        }
     }
 
     /// 続けて打っても、ここから先を別の 1 回にする。

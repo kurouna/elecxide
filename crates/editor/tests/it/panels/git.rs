@@ -40,9 +40,10 @@ fn answer(repository: &Shared, operation: &Operation, is_trusted: bool) -> Resul
             Some(reason) => Err(reason),
             None => Ok(r.status.clone()),
         },
-        Operation::Log { .. } => {
+        Operation::Log { has_unsent, .. } => {
             r.logs += 1;
-            Ok("aaaaaaaaaa\u{1f}aaaaaaa\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main\u{1f}feat: two\u{1e}\nbb\u{1f}b\u{1f}Me\u{1f}3 weeks ago\u{1f}\u{1f}one\u{1e}".into())
+            let unsent = if *has_unsent { "aaaaaaaaaa\u{1e}\n" } else { "" };
+            Ok([unsent, "aaaaaaaaaa\u{1f}aaaaaaa\u{1f}Me\u{1f}2 days ago\u{1f}HEAD -> main\u{1f}feat: two\u{1e}\nbb\u{1f}b\u{1f}Me\u{1f}3 weeks ago\u{1f}\u{1f}one\u{1e}"].concat())
         }
         Operation::Show { revision, path } if path == "src/one.rs" => Ok(match revision.as_str() {
             "HEAD" => "1\n3\n4".into(),
@@ -650,5 +651,22 @@ fn a_diff_waits_for_the_end_of_a_conversion() {
         let _ = h.send(preedit(""));
         h.elapse();
         assert_ne!(texts(&h), before, "{keys}");
+    }
+}
+
+/// 尋ねている間に別の保管庫が出ても、尋ねていない方は信頼しないし、書き換えもしない。
+#[test]
+fn only_the_repository_that_was_asked_about_is_trusted() {
+    for key in ["P", "c", "t", "F"] {
+        let (mut h, repository) = harness(false);
+        h.keys(key);
+        assert!(bottom(&h).starts_with("Trust "), "{key}: {}", bottom(&h));
+        let other = root().join("other");
+        h.inner_tree = Some(other.clone());
+        h.open("other/b.rs", "|");
+        h.command("toggle-git-sidebar").command("toggle-git-sidebar");
+        h.keys("y");
+        assert!(!h.editor.settings().trusted_repositories.contains(&other), "{key}");
+        assert!(repository.borrow().written.is_empty(), "{key}");
     }
 }

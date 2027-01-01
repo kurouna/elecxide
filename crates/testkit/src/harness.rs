@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use editor::{
     Chord, Editor, Effect, Environment, FileStamp, Frame, Handled, HostEvent, Input, Keymaps, Reply, Request,
@@ -75,7 +76,10 @@ impl Harness {
             fonts: vec!["Alpha Mono".into(), WIDE_FONT.into()],
         };
         change(&mut env);
-        let keymaps = Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap");
+        /// 読むのに、ほかの支度のすべてより長くかかる。
+        static KEYMAPS: LazyLock<Keymaps> =
+            LazyLock::new(|| Keymaps::from_json(DEFAULT_KEYMAP).expect("default keymap"));
+        let keymaps = KEYMAPS.clone();
         let host = FakeHost::new(settings.tab_width);
         Self {
             editor: Editor::new(settings, env, keymaps),
@@ -117,6 +121,11 @@ impl Harness {
     pub fn write(&mut self, name: &str, content: &str) {
         let path = root().join(name);
         self.put(path, content.to_owned());
+    }
+
+    /// ほかのプログラムが消したことにする。
+    pub fn remove(&mut self, name: &str) {
+        self.files.remove(&root().join(name));
     }
 
     pub(crate) fn put(&mut self, path: PathBuf, content: String) -> FileStamp {

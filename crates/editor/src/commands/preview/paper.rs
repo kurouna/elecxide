@@ -46,7 +46,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .args(&[TO]),
 ];
 
-const TO: ArgSpec = prompt::file(|_| "Export PDF to: ".into())
+const TO: ArgSpec = prompt::new_file(|_| "Export PDF to: ".into())
     .initial(|ask| {
         let e = ask.editor;
         paths::under(&e.base_dir(), Path::new(&name_for(e, e.view().buffer))).display().to_string()

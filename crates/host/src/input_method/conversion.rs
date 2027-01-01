@@ -42,6 +42,8 @@ pub(crate) struct Said {
     pub message: Option<String>,
     /// OS の IME を切り替える。
     pub toggles_os: bool,
+    /// OS の IME に、変換中の文字を捨てさせる。
+    pub drops_os: bool,
 }
 
 impl Said {
@@ -128,17 +130,14 @@ impl Conversion {
     /// 入力をエンジンに見せる。元の入力も編集器に渡すなら、真も返す。
     /// `editor` には尋ねるだけで、変えない。
     pub fn compose(&mut self, input: &Input, editor: &Editor) -> (Said, bool) {
-        let State::Ready(composer) = &mut self.state else { return (Said::default(), true) };
+        let State::Ready(composer) = &mut self.state else { return (settle_os(input, editor), true) };
+        // 応えなかったときに、打鍵そのものをどうするか
+        let outlives = !matches!(input, Input::Key(chord) if !composer.outlives(*chord));
         let routed = match input {
             Input::Key(chord) if editor.accepts_text() => {
                 composer.key(*chord, || editor.conversion_context()).map(|r| (r.inputs, r.pass))
             }
-            Input::Click { .. }
-            | Input::Press { .. }
-            | Input::Drop { .. }
-            | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested) => {
-                composer.commit().map(|inputs| (inputs, true))
-            }
+            input if settles(input) => composer.commit().map(|inputs| (inputs, true)),
             // 選んだもので答えるので、変換中の文字は使わない
             Input::Candidate(Pick::Accept(at)) if editor.can_accept(*at) => {
                 composer.cancel().map(|inputs| (inputs, true))
@@ -147,7 +146,7 @@ impl Conversion {
         };
         match routed {
             Ok((inputs, pass)) => (Said::inputs(inputs), pass),
-            Err(e) => (self.fail(&e), true),
+            Err(e) => (self.fail(&e), outlives),
         }
     }
 
@@ -167,7 +166,7 @@ impl Conversion {
             return Said { inputs, ..Said::message("Mozc is not in use (set-japanese-input-method)") };
         };
         match ask(composer) {
-            Ok(Redone { inputs, refusal }) => Said { inputs, message: refusal, toggles_os: false },
+            Ok(Redone { inputs, refusal }) => Said { inputs, message: refusal, ..Said::default() },
             Err(e) => self.fail(&e),
         }
     }
@@ -242,7 +241,7 @@ impl Conversion {
     /// 変換の途中なら、そこまでを残す。
     fn commit(&mut self) -> Vec<Input> {
         match &mut self.state {
-            State::Ready(composer) => composer.commit().unwrap_or_default(),
+            State::Ready(composer) => composer.commit().unwrap_or_else(|_| composer.salvage()),
             _ => Vec::new(),
         }
     }
@@ -256,11 +255,15 @@ impl Conversion {
         self.leaving.is_none()
     }
 
-    /// OS の IME に切り替える。変換の途中の文字は消す。
+    /// OS の IME に切り替える。変換の途中の文字は、見えていたまま残す。
     fn fail(&mut self, e: &io::Error) -> Said {
+        let inputs = match &mut self.state {
+            State::Ready(composer) => composer.salvage(),
+            _ => vec![Input::Preedit(Preedit::default())],
+        };
         self.retire();
         let message = Some(format!("Input method: {e}; using the system input method (M-x mozc-restart)"));
-        Said { inputs: vec![Input::Preedit(Preedit::default())], message, toggles_os: false }
+        Said { inputs, message, ..Said::default() }
     }
 
     /// エンジンを手放す。応えないものは終わるまで何秒も掛かるので、ここでは待たない。
@@ -312,4 +315,28 @@ impl Conversion {
         }));
         finished
     }
+}
+
+/// 変換中の文字を確定してから働く入力か。
+fn settles(input: &Input) -> bool {
+    matches!(
+        input,
+        Input::Click { .. }
+            | Input::Press { .. }
+            | Input::Drop { .. }
+            | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested)
+    )
+}
+
+/// OS の IME で変換している途中に、ほかのことをした。見えている文字で確定し、IME には捨てさせる。
+/// IME に確定させると、返事が届くころには、カーソルが別の所に居る。
+fn settle_os(input: &Input, editor: &Editor) -> Said {
+    let shown = &editor.preedit().text;
+    let drops = matches!(input, Input::Candidate(Pick::Accept(at)) if editor.can_accept(*at));
+    if shown.is_empty() || !(drops || settles(input)) {
+        return Said::default();
+    }
+    let text = (!drops).then(|| Input::Text(shown.clone()));
+    let inputs = text.into_iter().chain([Input::Preedit(Preedit::default())]).collect();
+    Said { inputs, drops_os: true, ..Said::default() }
 }

@@ -281,7 +281,8 @@ def alike(a, b, within=F(1, 10**11)):
 def rewritten(text, column):
     out, at = '', 0
     for (a, b, v), w in zip(scan(text), column):
-        s = None if w is None else shown(w)
+        # 2^53 を超える整数は、値が変わらないなら書いてあるとおりに残す
+        s = None if w is None or (w == v and abs(v) > 2**53 - 1) else shown(w)
         out += text[at:a] + (text[a:b] if s is None or s == plain(text)[a:b] else s); at = b
     return out + text[at:]
 def tax(v):

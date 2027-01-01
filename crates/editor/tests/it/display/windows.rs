@@ -272,6 +272,71 @@ fn an_automatic_split_can_follow_the_longer_edge() {
     assert_eq!(split(true, wide, "split-window-below"), "col(0 1)");
 }
 
+/// 広さがどう変わっても、カーソルの見えていたペインは、どれも見失わない。離れた所を読んでいたペインは、引き戻さない。
+#[test]
+fn no_pane_loses_its_cursor_when_its_size_changes() {
+    type Change = fn(&mut Harness);
+    let resize = |h: &mut Harness, height: f32, line_height: f32| {
+        let _ = h.send(Input::Resize { width: 80., height, line_height, sizes: SIZES });
+    };
+    let changes: [(&str, Change); 9] = [
+        ("低くする", |h| {
+            _ = h.send(Input::Resize { width: 80., height: 12., line_height: 1., sizes: SIZES })
+        }),
+        ("文字を大きく", |h| {
+            _ = h.send(Input::Resize { width: 80., height: 40., line_height: 3., sizes: SIZES })
+        }),
+        ("幅を狭く", |h| {
+            _ = h.send(Input::Resize { width: 30., height: 40., line_height: 1., sizes: SIZES })
+        }),
+        ("折り返しを替える", |h| _ = h.command("toggle-line-wrapping")),
+        ("行番号", |h| _ = h.command("toggle-line-numbers")),
+        ("分ける", |h| _ = h.keys("C-x 2")),
+        ("隣を広げる", |h| _ = h.keys("C-u 1 2 C-x ^")),
+        ("隣のカーソルのまま並べる", |h| _ = h.keys("C-x 3")),
+        ("サイドバー", |h| _ = h.command("toggle-undo-sidebar")),
+    ];
+    let line = "word ".repeat(12);
+    for is_wrapping in [false, true] {
+        for (name, change) in &changes {
+            for is_away in [false, true] {
+                let settings = Settings { line_wrapping: is_wrapping, ..Settings::default() };
+                let mut h = Harness::with_settings(settings);
+                h.open("a.txt", &format!("|{}", format!("{line}\n").repeat(200)));
+                resize(&mut h, 40., 1.);
+                h.keys("C-x 2 C-x o M-> C-x o");
+                // どちらのペインのカーソルも、下の端に置く
+                let windows = h.editor.windows().ids();
+                for _ in &windows {
+                    h.keys("M-< C-v C-u - 1 C-l C-x o");
+                }
+                let was: Vec<_> = h.frame().windows.iter().map(|w| w.cursor.is_some()).collect();
+                assert_eq!(was, [true, true], "{name}");
+                if is_away {
+                    for window in &windows {
+                        let _ = h.send(Input::Scroll { window: *window, rows: 80. });
+                    }
+                }
+                let tops: Vec<_> = h.frame().windows.iter().map(|w| (w.id, w.rows[0].line)).collect();
+                change(&mut h);
+                let active = h.editor.windows().focus();
+                let frame = h.frame();
+                for (id, top) in tops {
+                    let w = frame.windows.iter().find(|w| w.id == id).expect("window");
+                    if !is_away {
+                        assert!(w.cursor.is_some(), "{name} {is_wrapping} {id:?}");
+                    } else if id != active {
+                        assert!(
+                            w.cursor.is_none() && w.rows[0].line.abs_diff(top) < 3,
+                            "{name} {is_wrapping}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// 向きを変えて戻すと、元の形になる。
 #[test]
 fn turning_back_restores_the_shape() {

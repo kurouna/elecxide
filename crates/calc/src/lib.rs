@@ -24,7 +24,7 @@ pub use expression::{Extracted, evaluate, extract_at};
 pub use finance::{Drawdown, Loan, Returns, loan, max_drawdown, returns, volatility};
 pub use format::{counted, describe, grouped, number, percent, plain};
 pub use manuscript::{Manuscript, manuscript};
-pub use numbers::{Number, Rewrite, numbers, rewrite};
+pub use numbers::{Number, Rewrite, numbers, recompute, rewrite};
 pub use random::RandomRange;
 pub use rewrite::{
     Column, cumulative, differences, percentages, residues, rounded, scaled, square_meters, tax_excluded,

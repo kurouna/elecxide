@@ -57,7 +57,7 @@ pub use window::layout::{Axis, Content, Layout, Rect, Weight, WindowId};
 pub use window::windows::{Border, BorderId, Edge, Windows};
 
 pub use document::{Drawings, Format, Ink, Picture, PictureFormat, PictureSource, Sheet};
-pub use environment::paths::is_network;
+pub use environment::paths::{is_network, is_same_ignoring_case};
 pub use settings::CursorShape;
 pub use text::{char_width, grapheme_end, grapheme_start};
 pub use transform::DateTime;

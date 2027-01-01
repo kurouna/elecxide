@@ -8,7 +8,7 @@ pub(super) const COMMANDS: &[CommandSpec] =
     &[CommandSpec::new("set-highlight-mode", "Set the mode of this buffer", TEXT, |c| {
         set_mode(c, Language::all().iter().find(|l| l.name == c.arg(0)))
     })
-    .args(&[ArgSpec::new(MODE, |_| "Mode: ".into())])];
+    .args(&[ArgSpec::new(MODE, |_| "Mode: ".into()).latin()])];
 
 const MODE: Source = Source::Pick(&Picker {
     history: "",

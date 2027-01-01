@@ -14,6 +14,7 @@ use crate::display::place::Place;
 use crate::editor::Editor;
 use crate::event::{Action, Request};
 use crate::input::dispatch::Step;
+use crate::model::doc::Doc;
 use crate::model::marks::Span;
 use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
@@ -63,6 +64,15 @@ pub(crate) struct Grab {
 impl Grab {
     fn new(window: WindowId, origin: Span, unit: Unit) -> Self {
         Self { window, origin, unit, tick: None, point: (0., 0.) }
+    }
+}
+
+/// 見えている所へカーソルを置く。横に送るのはカーソルのある行だけなので、行を移れば、どの行も送っていない。
+fn set_cursor_in_place(doc: &mut Doc<'_>, cursor: usize) {
+    let line = doc.text().line_of(doc.cursor());
+    doc.set_cursor(cursor);
+    if doc.text().line_of(doc.cursor()) != line {
+        doc.view.scroll_x = 0.;
     }
 }
 
@@ -179,7 +189,8 @@ impl Editor {
         if !origin.is_empty() {
             doc.set_mark(origin.start);
         }
-        doc.set_cursor(origin.end);
+        doc.view.forget_column();
+        set_cursor_in_place(&mut doc, origin.end);
         let origin = doc.buffer.span(origin);
         self.keyboard.grab = Some(Grab::new(window, origin, unit));
     }
@@ -192,7 +203,8 @@ impl Editor {
             && (body.y..body.y + body.height).contains(&point.1);
         let last = self.keyboard.grab.as_mut().and_then(|grab| grab.tick.take());
         last.into_iter().for_each(|request| self.cancel(request));
-        if !is_inside {
+        if !is_inside && self.keyboard.grab.is_some() {
+            self.display.reveal = true;
             self.keep_dragging(point);
         }
     }
@@ -238,7 +250,7 @@ impl Editor {
         } else {
             doc.set_mark(mark);
         }
-        doc.set_cursor(cursor);
+        set_cursor_in_place(&mut doc, cursor);
     }
 
     /// 点の高さに段がある。最後の行より下なら、無い。
@@ -263,7 +275,8 @@ impl Editor {
         let down = f64::from(y / self.line_height(buffer)) + view.top.hidden;
         let (row, _) = rows.walk(&rows.top(&view.top), down.floor() as i64);
         let has_cursor = rows.row_at(view.cursor) == row;
-        let x = x - body.x - rows.screen.gutter + if has_cursor { view.scroll_x } else { 0. };
+        let x = x - body.x - rows.screen.gutter
+            + if has_cursor && !rows.is_wrapping() { view.scroll_x } else { 0. };
         Some(rows.byte_at(&row, view.cursor, x))
     }
 }

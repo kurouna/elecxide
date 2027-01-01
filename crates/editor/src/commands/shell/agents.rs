@@ -108,6 +108,6 @@ fn ask(c: &mut Context<'_>) -> CommandResult {
     let line = Some((agent.line)(c.editor.settings())).filter(|line| !line.trim().is_empty());
     let line = line.unwrap_or((agent.line)(&standard)).to_owned();
     let label = format!("Asking {}", agent.program.name);
-    let asked = Asked { line, input: Some(input), label, restarts: c.arg(2) == "y", range };
+    let asked = Asked { line, input: Some(input), label, restarts: c.arg(2).to_owned(), range };
     once::run(c, &agent.program, asked)
 }

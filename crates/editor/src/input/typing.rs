@@ -30,7 +30,17 @@ impl Editor {
             && !self.refuses_text()
     }
 
-    pub(super) fn key(&mut self, chord: Chord, host: &mut dyn Host) -> Handled {
+    /// 打った文字が、キーではなく文字として入るか。変換を通さない問いにも、文字は入る。
+    pub fn takes_text(&self) -> bool {
+        let is_written = self.mode.prompt().is_some_and(|mb| !matches!(mb.spec().source, Source::Choice(_)));
+        self.keyboard.quoting.is_some()
+            || self.accepts_text()
+            || (is_written && self.keyboard.pending.is_empty() && self.keyboard.argument.is_none())
+    }
+
+    pub(super) fn key(&mut self, mut chord: Chord, host: &mut dyn Host) -> Handled {
+        // 空白には大小が無い。変換エンジンだけが、Shift の有無を見分ける
+        chord.shift &= chord.key != Key::Char(' ');
         self.notes.echo = None;
         match self.mode.prompt_mut() {
             Some(mb) => mb.notice = None,

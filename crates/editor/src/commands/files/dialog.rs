@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::TEXT;
+use crate::commands::files::file::END_SHELL;
 use crate::editor::Editor;
 use crate::event::{FileDialog, Reply};
 use crate::model::buffer::BufferId;
@@ -24,6 +25,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         "Save the buffer to a file chosen in the system dialog",
         TEXT,
         |c| {
+            if c.arg(0) == "n" {
+                return Ok(());
+            }
             let id = c.editor.view().buffer;
             c.editor.check_savable(id)?;
             let name = c.editor.buffer().path.as_deref().and_then(Path::file_name);
@@ -36,7 +40,8 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
                 }
             })
         },
-    ),
+    )
+    .args(&[END_SHELL]),
 ];
 
 /// 画面を出す。2 つ重ねると、どちらに答えているのか分からなくなる。

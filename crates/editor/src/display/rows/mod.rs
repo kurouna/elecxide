@@ -19,7 +19,7 @@ use crate::model::marks::blocks::{BlockRow, Blocks, Part, RowKey, Side};
 use crate::outside::host::Measure;
 
 /// 本文を出す場所。
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Screen {
     /// 上と下の余白の高さ。段の高さに対する割合。
     pub edge: f32,

@@ -1,5 +1,5 @@
 use constants::migemo::PATIENCE;
-use text::{Direction, literally, normalize_newlines};
+use text::{Direction, grapheme_start, literally, normalize_newlines};
 
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::{INTERNAL, NONE};
@@ -32,10 +32,9 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         "Delete the last character of the search string",
         INTERNAL,
         |c| {
-            let query = c.editor.mode.search().map(|s| s.query.clone()).unwrap_or_default();
-            let mut chars = query.chars();
-            chars.next_back();
-            c.editor.set_query(chars.as_str().to_owned());
+            let mut query = c.editor.mode.search().map(|s| s.query.clone()).unwrap_or_default();
+            query.truncate(grapheme_start(&query, query.len().saturating_sub(1)));
+            c.editor.set_query(query);
             Ok(())
         },
     ),

@@ -50,7 +50,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         }
         if doc.go_to(moment) { Ok(()) } else { Err("This edit is no longer in the history".into()) }
     })
-    .args(&[ArgSpec::new(Source::Text(""), |_| "Moment: ".into())]),
+    .args(&[ArgSpec::new(Source::Text(""), |_| "Moment: ".into()).latin()]),
 ];
 
 fn build(e: &mut Editor) -> Page {

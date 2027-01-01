@@ -101,7 +101,8 @@ impl Redone {
 pub struct Composer<E> {
     engine: E,
     is_on: bool,
-    is_composing: bool,
+    /// 変換中として見せている文字。エンジンが応えなくなったら、これを本文に残す。
+    shown: String,
     /// 変換し直し始めてから、まだ何も打っていない。離れれば、元のままにする。
     is_untouched: bool,
     /// エンジンが最後に確定した文字。次に何かを送れば、もう取り消せない。
@@ -110,7 +111,7 @@ pub struct Composer<E> {
 
 impl<E: Engine> Composer<E> {
     pub fn new(engine: E) -> Self {
-        Self { engine, is_on: false, is_composing: false, is_untouched: false, committed: None }
+        Self { engine, is_on: false, shown: String::new(), is_untouched: false, committed: None }
     }
 
     pub fn is_on(&self) -> bool {
@@ -124,8 +125,25 @@ impl<E: Engine> Composer<E> {
         Ok(inputs)
     }
 
+    pub fn is_composing(&self) -> bool {
+        !self.shown.is_empty()
+    }
+
+    /// エンジンに頼らずに終える。見えていた文字を、そのまま確定する。
+    pub fn salvage(&mut self) -> Vec<Input> {
+        let shown = std::mem::take(&mut self.shown);
+        let text = Some(shown).filter(|shown| !shown.is_empty() && !self.is_untouched).map(Input::Text);
+        text.into_iter().chain([Input::Preedit(Preedit::default())]).collect()
+    }
+
+    /// エンジンが応えなかった打鍵を、編集器に渡すか。文字は失わず、変換のためのキーは本文に効かせない。
+    pub fn outlives(&self, chord: Chord) -> bool {
+        let is_letter = chord.printable().is_some_and(|c| c != ' ');
+        !self.is_composing() || is_letter || (key_name(chord).is_none() && !is_cancel(chord))
+    }
+
     pub fn commit(&mut self) -> io::Result<Vec<Input>> {
-        if !self.is_composing {
+        if !self.is_composing() {
             return Ok(Vec::new());
         }
         if self.is_untouched {
@@ -136,8 +154,10 @@ impl<E: Engine> Composer<E> {
     }
 
     fn send(&mut self, key: &str) -> io::Result<Reply> {
-        (self.is_untouched, self.committed) = (false, None);
-        self.engine.send(key)
+        self.committed = None;
+        let reply = self.engine.send(key)?;
+        self.is_untouched = false;
+        Ok(reply)
     }
 
     /// 本文の `text` を変換し直し始める。
@@ -164,7 +184,7 @@ impl<E: Engine> Composer<E> {
     pub fn undo_commit(&mut self, text: &str) -> io::Result<Redone> {
         let name = self.engine.name();
         let nothing = || Redone::refused(Vec::new(), format!("{name} has nothing to take back"));
-        if self.is_composing || self.committed.take().is_none_or(|last| last != text) {
+        if self.is_composing() || self.committed.take().is_none_or(|last| last != text) {
             return Ok(nothing());
         }
         let Some(reply) = self.engine.undo()? else {
@@ -191,7 +211,7 @@ impl<E: Engine> Composer<E> {
             return Ok(pass);
         }
         let name = key_name(chord);
-        if !self.is_composing {
+        if !self.is_composing() {
             let Some(name) = name.filter(|_| chord.printable().is_some()) else { return Ok(pass) };
             if let Some(context) = context() {
                 self.engine.set_context(&context)?;
@@ -215,7 +235,7 @@ impl<E: Engine> Composer<E> {
 
     /// 変換中の文字を捨てる。
     pub fn cancel(&mut self) -> io::Result<Vec<Input>> {
-        if !self.is_composing {
+        if std::mem::take(&mut self.shown).is_empty() {
             return Ok(Vec::new());
         }
         for _ in 0..CANCEL_STEPS {
@@ -224,18 +244,17 @@ impl<E: Engine> Composer<E> {
                 break;
             }
         }
-        self.is_composing = false;
         Ok(vec![Input::Preedit(Preedit::default())])
     }
 
     fn inputs(&mut self, reply: Reply) -> Vec<Input> {
         let mut inputs = Vec::new();
-        let was_composing = std::mem::replace(&mut self.is_composing, !reply.preedit.text.is_empty());
+        let was_composing = !std::mem::replace(&mut self.shown, reply.preedit.text.clone()).is_empty();
         if !reply.committed.is_empty() {
             self.committed = Some(reply.committed.clone());
             inputs.push(Input::Text(reply.committed));
         }
-        if was_composing || self.is_composing {
+        if was_composing || self.is_composing() {
             inputs.push(Input::Preedit(reply.preedit));
         }
         inputs

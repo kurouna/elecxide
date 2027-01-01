@@ -18,17 +18,23 @@ pub(super) fn ask_restart(name: &str) -> String {
     format!("{name} is still running: cancel it and start again? (y or n) ")
 }
 
-/// ファイル名。今のファイルのフォルダを入れておき、絶対パスで受け取る。
+/// もうあるファイルの名前。今のファイルのフォルダを入れておき、絶対パスで受け取る。無いものを開くときは、開く側が名前を見る。
 pub(super) const fn file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
-    ArgSpec::new(Source::File, label).initial(|ask| paths::dir_label(&ask.editor.base_dir())).check(
-        |ask, typed| {
-            let e = ask.editor;
-            if typed.trim().is_empty() || typed.ends_with(std::path::is_separator) {
-                return Err("Type a file name".into());
-            }
-            Ok(paths::resolve(&typed, &e.base_dir(), &e.env).to_string_lossy().into_owned())
-        },
-    )
+    ArgSpec::new(Source::File, label)
+        .initial(|ask| paths::dir_label(&ask.editor.base_dir()))
+        .check(|ask, typed| Ok(typed_path(ask, &typed)?.to_string_lossy().into_owned()))
+}
+
+/// これから書くファイルの名前。使えない名前は断る。
+pub(super) const fn new_file(label: fn(&Ask<'_>) -> String) -> ArgSpec {
+    file(label).check(|ask, typed| paths::named(&typed_path(ask, &typed)?))
+}
+
+fn typed_path(ask: &Ask<'_>, typed: &str) -> Result<std::path::PathBuf, String> {
+    if typed.trim().is_empty() || typed.ends_with(std::path::is_separator) {
+        return Err("Type a file name".into());
+    }
+    Ok(paths::resolve(typed, &ask.editor.base_dir(), &ask.editor.env))
 }
 
 /// すぐに読むファイル。ネットワークのものは断る。触るだけで認証情報が送られる。
@@ -75,6 +81,13 @@ pub(super) const fn recalled(history: &'static str, label: fn(&Ask<'_>) -> Strin
             ask.editor.prompts.get(history, 0).unwrap_or_default().to_owned()
         })
         .check(|_, typed| if typed.trim().is_empty() { Err("Type some words".into()) } else { Ok(typed) })
+}
+
+/// 整数。
+pub(super) const fn number_of(label: fn(&Ask<'_>) -> String) -> ArgSpec {
+    ArgSpec::new(Source::Text("number"), label)
+        .check(|_, typed| number(&typed).map(|n| n.to_string()))
+        .latin()
 }
 
 pub(super) fn number(typed: &str) -> Result<i64, String> {

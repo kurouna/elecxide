@@ -13,7 +13,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let query = c.arg(0).to_owned();
         start(c, &query)
     })
-    .args(&[ArgSpec::new(Source::Text(""), |_| "Avy: ".into()).pause(JUMP_PAUSE)]),
+    .args(&[ArgSpec::new(Source::Text(""), |_| "Avy: ".into()).pause(JUMP_PAUSE).latin()]),
     CommandSpec::new("isearch-avy", "Jump to a match by typing its label", INTERNAL, |c| {
         let Some(search) = c.editor.mode.search() else { return Ok(()) };
         if search.regexp {

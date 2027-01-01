@@ -35,10 +35,10 @@ fn only_the_folder_that_was_asked_about_is_trusted() {
     let inner = root().join("inner");
     assert_eq!(started(&h).iter().map(|s| &s.2).collect::<Vec<_>>(), [&inner]);
     let kept = |e: &Effect| match e {
-        Effect::Remember { key: "agentTrustedFolders", value, .. } => Some(value.clone()),
+        Effect::Include { key: "agentTrustedFolders", item } => Some(item.clone()),
         _ => None,
     };
-    assert_eq!(h.effects.iter().filter_map(kept).collect::<Vec<_>>(), [json!([inner])]);
+    assert_eq!(h.effects.iter().filter_map(kept).collect::<Vec<_>>(), [json!(inner)]);
 }
 
 /// プロジェクトを調べ終わる前に、その中のフォルダで起こさない。

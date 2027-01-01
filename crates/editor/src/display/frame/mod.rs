@@ -7,7 +7,10 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
-use constants::display::{CANDIDATE_ROWS, LEAST_FIELD, PROMPT_MARGIN, RIGHT_MARGIN, SIGN_COLUMNS};
+use constants::display::{
+    CANDIDATE_ROWS, LEAST_CANDIDATE_ROWS, LEAST_FIELD, PREVIEWED_ROWS, PROMPT_MARGIN, RIGHT_MARGIN,
+    SIGN_COLUMNS,
+};
 use document::{LineKind, Picture};
 use settings::CursorShape;
 use style::Face;
@@ -360,7 +363,25 @@ impl Editor {
 
     /// ミニバッファの候補を、1 画面に並べる数。見せるのも、送るのも、この数ずつ。
     pub(crate) fn candidate_rows(&self) -> usize {
-        self.rows_above_field().min(CANDIDATE_ROWS)
+        let rows = self.rows_above_field().min(CANDIDATE_ROWS);
+        if self.mode.prompt().is_none_or(|mb| mb.spec().preview.is_none()) {
+            return rows;
+        }
+        // 選んでいるものを本文に見せるので、本文の行も残す
+        let left = PREVIEWED_ROWS * self.display.viewport.line_height;
+        let room = self.bottom_rect().y - self.body(self.windows.focus()).y - left;
+        rows.min(((room / self.display.viewport.sizes.list_line) as usize).max(LEAST_CANDIDATE_ROWS))
+    }
+
+    /// ミニバッファの候補の並びに隠れている、`window` の下の段の数。
+    pub(crate) fn covered_rows(&self, window: WindowId) -> f32 {
+        // 本文に見せるもののある問いだけ。ほかの問いを開いても、本文は動かさない
+        let Some(mb) = self.mode.prompt().filter(|mb| mb.spec().preview.is_some()) else { return 0. };
+        let v = self.display.viewport;
+        let shown = mb.candidates.len().min(self.candidate_rows());
+        let top = self.bottom_rect().y - shown as f32 * v.sizes.list_line;
+        let body = self.body(window);
+        ((body.y + body.height - top) / v.line_height).max(0.)
     }
 
     /// 問いの文。入力欄を押し出すほど長ければ、切る。
@@ -489,7 +510,7 @@ impl Editor {
                 }
             }
             if at == at_cursor {
-                row.scroll_x = view.scroll_x;
+                row.scroll_x = if visual.is_wrapping() { 0. } else { view.scroll_x };
                 let byte = visual.caret_in(&at, &shown, view.cursor);
                 cursor = Some(Cursor { row: rows.len(), byte, shape });
             }

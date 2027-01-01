@@ -125,7 +125,7 @@ const SAVE_AS: ArgSpec =
         if !is_workspace(&path) {
             path.as_mut_os_string().push(format!(".{EXTENSION}"));
         }
-        Ok(path.to_string_lossy().into_owned())
+        paths::named(&path)
     });
 
 /// 開いているファイルか、初めのフォルダの名前を付けたもの。

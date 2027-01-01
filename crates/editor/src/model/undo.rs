@@ -225,9 +225,14 @@ impl History {
         self.done.len() + usize::from(self.current.is_some())
     }
 
+    /// やり直す分を忘れる。
+    pub fn forget_undone(&mut self) {
+        self.bytes -= self.undone.drain(..).map(|g| bytes(&g)).sum::<usize>();
+    }
+
     /// 編集を 1 つ加える。
     pub fn record(&mut self, kind: EditKind, op: Op) {
-        self.bytes -= self.undone.drain(..).map(|g| bytes(&g)).sum::<usize>();
+        self.forget_undone();
         self.bytes += op.bytes();
         if self.depth == 0 && !self.current.as_ref().is_some_and(|g| continues(g, kind, &op)) {
             self.finish_group();

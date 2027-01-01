@@ -100,7 +100,7 @@ impl Editor {
         self.ready(spec, prefix)?;
         let doc = self.doc();
         if !spec.traits.intersects(Traits::VERTICAL | Traits::TRANSPARENT) {
-            doc.view.goal = None;
+            doc.view.forget_column();
         }
         let before = spec.traits.contains(Traits::WINDOWS).then(|| self.windows.configuration());
         let previous = self.keyboard.last_command;

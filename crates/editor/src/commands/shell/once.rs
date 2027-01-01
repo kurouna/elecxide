@@ -99,7 +99,7 @@ fn shell_command(c: &mut Context<'_>, range: Range<usize>, sends: bool) -> Comma
     let line = checked(c.arg(0))?;
     let input = if sends { Some(c.editor.chosen(c.editor.view())?) } else { None };
     let label = format!("Running: {line}");
-    run(c, &SHELL, Asked { line, input, label, restarts: c.arg(1) == "y", range })
+    run(c, &SHELL, Asked { line, input, label, restarts: c.arg(1).to_owned(), range })
 }
 
 /// 1 行として読まれるものだけを通す。改行や制御文字があると、打ったつもりの無い行まで実行されうる。
@@ -122,13 +122,17 @@ pub(super) struct Asked {
     pub line: String,
     pub input: Option<String>,
     pub label: String,
-    /// 動いているものをやめてよいと答えた。
-    pub restarts: bool,
+    /// 動いているものをやめて始め直すか。尋ねていなければ空。
+    pub restarts: String,
     /// 前置引数を付けたとき、答えと入れ替える範囲。
     pub range: Range<usize>,
 }
 
 pub(super) fn run(c: &mut Context<'_>, program: &'static Program, asked: Asked) -> CommandResult {
+    // 尋ねている間に前のものが終わっていても、`n` なら動かさない
+    if asked.restarts == "n" {
+        return Ok(());
+    }
     let replaces = c.prefix.is_some();
     let e = &mut *c.editor;
     if replaces {
@@ -137,8 +141,8 @@ pub(super) fn run(c: &mut Context<'_>, program: &'static Program, asked: Asked) 
     // 替わりを始められないなら、動いているものは止めない
     let line = checked(&asked.line)?;
     if let Some(old) = e.features.runs.find(program).map(|run| run.request) {
-        if !asked.restarts {
-            return Ok(());
+        if asked.restarts != "y" {
+            return Err(format!("{} is still running", program.name));
         }
         e.run_quit(old);
     }

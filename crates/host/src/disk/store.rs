@@ -91,8 +91,23 @@ fn put_aside(path: &Path) -> String {
     }
 }
 
+/// 一覧の設定に 1 つ足す。今ファイルにある一覧に足すので、ほかのウィンドウが足したものは残る。
+pub(crate) fn include(path: &Path, key: &str, item: Value) -> Option<String> {
+    change(path, Store::Settings, key, |was| {
+        let mut all = was.and_then(Value::as_array).cloned().unwrap_or_default();
+        if !all.contains(&item) {
+            all.push(item);
+        }
+        all.into()
+    })
+}
+
 /// 1 項目だけを書き換える。ほかの項目と並び順は変えない。知らせることがあれば返す。
 pub(crate) fn remember(path: &Path, store: Store, key: &str, value: Value) -> Option<String> {
+    change(path, store, key, |_| value)
+}
+
+fn change(path: &Path, store: Store, key: &str, to: impl FnOnce(Option<&Value>) -> Value) -> Option<String> {
     let name = name_of(path);
     let (mut map, notice) = match items(path) {
         Ok(map) => (map, None),
@@ -103,6 +118,7 @@ pub(crate) fn remember(path: &Path, store: Store, key: &str, value: Value) -> Op
         }
         Err(Unreadable::Disk(reason)) => return Some(format!("{name}: {reason}")),
     };
+    let value = to(map.get(key));
     map.insert(key.into(), value);
     let json = format!("{:#}\n", Value::Object(map));
     let written = path.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| {

@@ -127,6 +127,14 @@ fn comments() {
     assert_eq!(rust("a|\nb\nc", "C-x C-; C-x C-;"), "// a\n// b\n|c");
     // 選んでいれば、その行だけを変えて動かない
     assert_eq!(rust("¦a\nb|\nc", "C-x C-;"), "// a\n// b|\nc");
+    // `C-x C-;` は行に働く。終わりが `}` の行頭でも、その行を外すと括弧が合わなくなる。`M-;` は選んだ所だけ
+    for end in ["|}\n", "}|\n", "}\n|"] {
+        let once = rust(&format!("¦fn a() {{\n    b();\n{end}"), "C-x C-;");
+        assert_eq!(once.replace('|', ""), "// fn a() {\n    // b();\n// }\n", "{end:?}");
+        let back = rust(&format!("¦// fn a() {{\n    // b();\n{}", end.replace('}', "// }")), "C-x C-;");
+        assert_eq!(back.replace('|', ""), "fn a() {\n    b();\n}\n", "{end:?}");
+    }
+    assert_eq!(rust("¦a\n|b", "M-;"), "// a\n|b");
     let mut h = Harness::default();
     h.open("a.html", "a|b");
     assert_eq!(h.keys("M-;").text(), "<!-- ab -->");
@@ -371,4 +379,59 @@ fn a_count_beyond_all_numbers_stops_at_the_end() {
     check("a| b", &format!("C-u {nines}M-u"), "a B|");
     check("a b|c", &format!("C-u - {nines}C-d"), "|c");
     check("a b|c", &format!("C-u - {nines}Backspace"), "a b|");
+}
+
+/// 0 回は、何もしない。できなかったのではない。
+#[test]
+fn zero_times_does_nothing() {
+    for keys in ["C-d", "Backspace", "M-d", "M-Backspace", "C-f", "C-n", "C-o", "C-j", "x", "M-z x"] {
+        for before in ["|", "|ab", "ab|", "a|b\nc"] {
+            let mut h = Harness::new(before);
+            h.keys(&format!("C-u 0 {keys}"));
+            assert_eq!((h.state().as_str(), h.message()), (before, ""), "{keys}");
+        }
+    }
+    let mut h = Harness::new("a\n|b");
+    assert_eq!(
+        (h.keys("C-u 0 C-k").state().as_str(), h.message()),
+        ("a\n|b", ""),
+        "行頭までは、もう何も無い"
+    );
+    for keys in ["C-d", "Backspace", "C-x C-;"] {
+        let mut h = Harness::new("a\n¦b|c");
+        assert_eq!(h.keys(&format!("C-u 0 {keys}")).text(), "a\nbc", "選んでいても: {keys}");
+    }
+    let mut h = Harness::new("|");
+    assert_eq!(h.type_text("ab").keys("C-u 0 C-/").text(), "ab");
+}
+
+/// まとめて消すのは、ただの `Backspace` だけ。
+#[test]
+fn only_a_plain_backspace_takes_both_brackets() {
+    for (keys, after) in
+        [("Backspace", "x|"), ("C-u - C-d", "x|)"), ("C-u 1 Backspace", "x|)"), ("C-u 2 Backspace", "|)")]
+    {
+        let mut h = Harness::with_settings(Settings { electric_pair: true, ..Settings::default() });
+        h.open("a.txt", "x(|)");
+        assert_eq!(h.keys(keys).state(), after, "{keys}");
+    }
+}
+
+/// 逆順にするのは、前置引数があるとき。数が何かは見ない。
+#[test]
+fn sorting_is_reversed_by_any_argument() {
+    for (prefix, after) in [
+        ("", "a\nb\nc"),
+        ("C-u", "c\nb\na"),
+        ("C-u 0", "c\nb\na"),
+        ("C-u 1", "c\nb\na"),
+        ("C-u 5", "c\nb\na"),
+    ] {
+        let mut h = Harness::new("¦b\na\nc|");
+        if !prefix.is_empty() {
+            h.keys(prefix);
+        }
+        h.keys("M-x").type_text("sort-lines").keys("Enter");
+        assert_eq!(h.text(), after, "{prefix}");
+    }
 }

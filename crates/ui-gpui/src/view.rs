@@ -276,6 +276,7 @@ impl EditorView {
                         self.session.os_input_method_stays(&mut UiHost { metrics: &self.metrics, cx });
                     }
                 }
+                Request::DropOsComposition => platform::drop_composition(window),
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
                 Request::Hide => self.hide(window, cx),
@@ -380,6 +381,10 @@ impl EditorView {
 
     pub(crate) fn input(&mut self, input: Input, window: &mut Window, cx: &mut Context<Self>) -> Handled {
         let handled = self.session.handle(input, &mut UiHost { metrics: &self.metrics, cx });
+        self.answered(handled, window, cx)
+    }
+
+    fn answered(&mut self, handled: Handled, window: &mut Window, cx: &mut Context<Self>) -> Handled {
         // 使わなかったキーの後には文字が続く。描き直しは、その 1 度で済ませる
         if handled == Handled::Yes {
             self.cursor.update(cx, CursorLayer::touch);
@@ -395,12 +400,15 @@ impl EditorView {
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let chord = keys::chord(&e.keystroke, &platform::KEYS, cx.keyboard_layout().name());
         let Some(chord) = chord.filter(|_| !e.prefer_character_input) else { return };
-        if self.input(Input::Key(chord), window, cx) == Handled::No {
+        let typed = keys::text_of(&e.keystroke, chord, true);
+        let handled = self.session.key(chord, typed, &mut UiHost { metrics: &self.metrics, cx });
+        if self.answered(handled, window, cx) == Handled::No {
             // OS に文字の入力を任せる。ただし IME を外している間は、文字が届かない
             if self.session.accepts_os_input_method() {
                 return;
             }
-            if let Some(c) = chord.printable() {
+            let is_text = self.session.editor().takes_text();
+            if let Some(c) = keys::text_of(&e.keystroke, chord, is_text) {
                 self.typed(c.encode_utf8(&mut [0; 4]), window, cx);
             }
         }

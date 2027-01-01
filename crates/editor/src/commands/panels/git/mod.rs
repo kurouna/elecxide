@@ -220,18 +220,18 @@ impl Builder<'_> {
         if status.commit.is_none() {
             return self.note("No commits yet", 1);
         }
-        self.e.ask_log(&self.root);
+        self.e.ask_log(&self.root, status.upstream.is_some() && status.ahead > 0);
         let commits = match self.e.features.git.log.get(&self.root) {
             None => return self.note("Reading…", 1),
             Some(Err(reason)) => return self.note(&reason.clone(), 1),
             Some(Ok(commits)) => commits.clone(),
         };
-        for (index, commit) in commits.iter().enumerate() {
-            self.commit(commit, index < status.ahead && status.upstream.is_some());
+        for commit in &commits {
+            self.commit(commit);
         }
     }
 
-    fn commit(&mut self, commit: &Commit, is_unsent: bool) {
+    fn commit(&mut self, commit: &Commit) {
         let target = self.target(GitItem::Commit(commit.id.clone()));
         let is_open = self.e.features.panels.is_open(&target, false);
         let refs =
@@ -240,7 +240,7 @@ impl Builder<'_> {
             depth: 1,
             is_open: Some(is_open),
             tail: Some((
-                format!("{}{}", if is_unsent { "↑ " } else { "" }, commit.short_age()),
+                format!("{}{}", if commit.is_unsent { "↑ " } else { "" }, commit.short_age()),
                 Face::Comment,
             )),
             hint: format!("{}{refs} {}, {}: {}", commit.short, commit.author, commit.age, commit.subject),
@@ -381,15 +381,16 @@ impl Editor {
         self.features.git.status.asked(root.to_owned(), request);
     }
 
-    fn ask_log(&mut self, root: &Path) {
+    fn ask_log(&mut self, root: &Path, has_unsent: bool) {
         if self.features.git.log.wants(root) {
-            let request = self.start_git(root, Operation::Log { count: LOG_COUNT }, |e, answer, _| {
-                if let Reply::Git(output) = answer.reply {
-                    let commits = output.map(|output| git::commits(&output));
-                    e.features.git.keep_files_of(answer.request, commits.as_deref().unwrap_or_default());
-                    e.features.git.log.answered(answer.request, commits);
-                }
-            });
+            let request =
+                self.start_git(root, Operation::Log { count: LOG_COUNT, has_unsent }, |e, answer, _| {
+                    if let Reply::Git(output) = answer.reply {
+                        let commits = output.map(|output| git::commits(&output));
+                        e.features.git.keep_files_of(answer.request, commits.as_deref().unwrap_or_default());
+                        e.features.git.log.answered(answer.request, commits);
+                    }
+                });
             self.features.git.log.asked(root.to_owned(), request);
         }
     }

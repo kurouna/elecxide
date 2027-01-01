@@ -271,6 +271,11 @@ impl Setting {
         self.kind.show(value)
     }
 
+    /// 名前やパスのように、日本語でも書けるか。
+    pub fn takes_words(&self) -> bool {
+        !matches!(self.kind, Flag(_) | Number(..) | Choice { .. })
+    }
+
     pub fn is_flag(&self) -> bool {
         matches!(self.kind, Flag(_))
     }

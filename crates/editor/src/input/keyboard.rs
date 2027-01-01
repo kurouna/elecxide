@@ -11,6 +11,8 @@ use crate::input::keys::argument::Argument;
 use crate::input::keys::keymap::Keymaps;
 use crate::input::keys::macros::Macros;
 use crate::input::mouse::Grab;
+use crate::model::buffer::BufferId;
+use crate::window::layout::WindowId;
 
 #[derive(Debug, Default)]
 pub(crate) struct Keyboard {
@@ -30,6 +32,8 @@ pub(crate) struct Keyboard {
     /// 確定したばかりの文字。
     pub committed: Option<Committed>,
     pub overwrite: bool,
+    /// 前の打鍵が終わったときのペインとバッファ。
+    pub place: Option<(WindowId, BufferId)>,
     pub last_command: Option<&'static CommandSpec>,
     pub grab: Option<Grab>,
     pub macros: Macros,

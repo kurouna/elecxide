@@ -1,6 +1,7 @@
 //! Git サイドバーからの操作。書き込む操作は、使う人が保管庫を信頼してから行う。
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use git::{Change, LineKind, Operation, Status, diff_lines};
 use serde_json::json;
@@ -17,7 +18,8 @@ use crate::event::{Effect, Reply, Request};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::model::layer::Layer;
 use crate::model::listing::Spot;
-use crate::model::listing::{Page, Target};
+use crate::model::listing::{Page, Target, Thing};
+use crate::model::marks::found::FoundLine;
 use crate::outside::files::Pane;
 use crate::outside::jobs::Answer;
 
@@ -81,10 +83,26 @@ pub(crate) struct Asked {
 
 /// 信頼するか。もう信頼しているか、信頼の要らない操作なら尋ねない。
 const TRUST: ArgSpec = prompt::yes_or_no(|ask| {
-    let root = ask.editor.repository().map(|(root, _)| paths::abbreviate(root, &ask.editor.env));
+    let root = root_of(ask.subject).map(|root| paths::abbreviate(root, &ask.editor.env));
     format!("Trust {}? Git will run its hooks and configured programs (y or n) ", root.unwrap_or_default())
 })
 .needed(needs_trust);
+
+/// 頼んだときに出ていた保管庫。尋ねている間に、別のものに替わることがある。
+#[derive(Debug, PartialEq)]
+struct Meant(PathBuf);
+
+impl Thing for Meant {}
+
+fn meant(e: &Editor) -> Option<Target> {
+    e.repository().map(|(root, _)| Target::own(Meant(root.to_owned())))
+}
+
+fn root_of(subject: Option<&Target>) -> Option<&Path> {
+    let subject = subject?;
+    let meant = subject.get::<Meant>().map(|meant| &*meant.0);
+    meant.or_else(|| subject.get::<GitRow>().map(|row| &*row.root))
+}
 
 /// 今の保管庫にある、保存していないファイル。
 fn modified_here(e: &Editor) -> Vec<BufferId> {
@@ -94,7 +112,7 @@ fn modified_here(e: &Editor) -> Vec<BufferId> {
 fn needs_trust(ask: &Ask<'_>) -> bool {
     let is_untracked =
         ask.command.name == DISCARD && matches!(change_of(ask.subject), Some((_, _, Change::Untracked, _)));
-    !is_untracked && ask.editor.repository().is_some_and(|(root, _)| !ask.editor.trusts(root))
+    !is_untracked && root_of(ask.subject).is_some_and(|root| !ask.editor.trusts(root))
 }
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
@@ -102,6 +120,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         trusted(c).map(|_| ())
     })
     .requires(in_repository)
+    .subject(meant)
     .args(&[TRUST]),
     CommandSpec::new("git-reload", "Read the repository again", INTERNAL, |c| {
         c.editor.doubt_history();
@@ -128,6 +147,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let is_clean = idle(e)?.1.entries.is_empty();
         if is_clean { Err("Nothing to commit".into()) } else { Ok(()) }
     })
+    .subject(meant)
     .args(&[
         TRUST,
         prompt::yes_or_no(|ask| {
@@ -156,6 +176,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .requires(|e| if idle(e)?.1.branch.is_none() { Err(NO_BRANCH.into()) } else { Ok(()) })
+    .subject(meant)
     .args(&[TRUST]),
     CommandSpec::new("git-pull", "Pull into this branch", INTERNAL, |c| {
         let root = trusted(c)?;
@@ -169,6 +190,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             Ok(())
         }
     })
+    .subject(meant)
     .args(&[TRUST]),
     CommandSpec::new(DISCARD, "Discard the changes of this file", INTERNAL, discard)
         .requires(|e| {
@@ -198,6 +220,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .requires(|e| idle(e).map(|_| ()))
+    .subject(meant)
     .args(&[
         TRUST,
         ArgSpec::new(Source::Text(""), |_| "Tag the last commit as: ".into())
@@ -213,6 +236,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         Ok(())
     })
     .requires(|e| idle(e).map(|_| ()))
+    .subject(meant)
     .args(&[TRUST]),
     CommandSpec::new("git-stop", "Stop the Git command that is running", NONE, |c| {
         let running = c.editor.features.git.running.as_mut().ok_or("Git is not running")?;
@@ -265,9 +289,11 @@ fn push_of(status: Option<&Status>) -> Result<Operation, String> {
     Ok(Operation::Push { publish: status.upstream.is_none().then_some(branch) })
 }
 
-/// 信頼している保管庫。尋ねて `y` なら、これからも信頼する。
+/// 頼んだときに出ていた、信頼している保管庫。尋ねて `y` なら、これからも信頼する。もう別のものが出ていれば断る。
 fn trusted(c: &mut Context<'_>) -> Result<PathBuf, String> {
-    let root = c.editor.repository().map(|(root, _)| root.to_owned()).ok_or("Not in a Git repository")?;
+    let shown = c.editor.repository().map(|(root, _)| root).ok_or("Not in a Git repository")?;
+    let meant = root_of(c.subject.as_ref()).is_none_or(|meant| meant == shown);
+    let root = if meant { shown.to_owned() } else { return Err("Another repository is shown now".into()) };
     if c.editor.trusts(&root) {
         return Ok(root);
     }
@@ -275,9 +301,7 @@ fn trusted(c: &mut Context<'_>) -> Result<PathBuf, String> {
         return Err("Not trusted: nothing was done".into());
     }
     let setting = Setting::find("gitTrustedRepositories").ok_or("No such setting")?;
-    let known = c.editor.settings().trusted_repositories.iter().chain([&root]);
-    let known = json!(known.collect::<Vec<_>>());
-    c.editor.change_setting(setting, known);
+    c.editor.include_in_setting(setting, json!(root));
     c.editor.doubt_history();
     Ok(root)
 }
@@ -286,8 +310,8 @@ fn discard(c: &mut Context<'_>) -> CommandResult {
     let subject = c.subject.clone();
     let (row, path, change, from) = change_of(subject.as_ref()).ok_or(NO_CHANGE)?;
     let (root, file) = (&row.root, row.full(path));
-    if change != Change::Untracked && trusted(c)? != *root {
-        return Err("Another repository is shown now".into());
+    if change != Change::Untracked {
+        trusted(c)?;
     }
     if c.arg(1) != "y" {
         return Ok(());
@@ -401,8 +425,18 @@ impl Editor {
                 LineKind::Context => None,
             };
             let place = asked.file.as_ref().zip(line.line);
-            let target = place
-                .map(|(path, line)| Target::File { path: path.clone(), spot: Some(Spot::Line(line, 0..0)) });
+            let text = line.text.get(1..).unwrap_or_default().trim_end_matches('\r');
+            // 本文は、ファイルの頭の BOM を除いて読んである
+            let text = text.strip_prefix('\u{FEFF}').filter(|_| line.line == Some(0)).unwrap_or(text);
+            // 消えた行は今の本文に無い。読めない文字があると、同じ行でも違って見える
+            let is_there =
+                matches!(line.kind, LineKind::Added | LineKind::Context) && !text.contains('\u{FFFD}');
+            let spot = |line| match is_there {
+                true => Spot::Found(Rc::new(FoundLine { line, text: text.into(), is_cut: false }), 0..0),
+                false => Spot::Line(line, 0..0),
+            };
+            let target =
+                place.map(|(path, line)| Target::File { path: path.clone(), spot: Some(spot(line)) });
             page.line(line.text, face.map(|face| (0..line.text.len(), face)), target);
         }
         let id = self.fill_listing(DIFF, DIFF_LAYER, page);

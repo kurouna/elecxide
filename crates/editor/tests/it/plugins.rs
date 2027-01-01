@@ -542,7 +542,7 @@ fn writing_a_shell_to_a_file_forgets_its_plugin() {
     h.command("shell").command("shout");
     let _ = asked(&mut h);
     assert_eq!(h.editor.call("end-of-buffer", Vec::new(), &mut h.host), Outcome::Working);
-    h.keys("C-x C-w").type_text("list.txt").keys("Enter");
+    h.keys("C-x C-w").type_text("list.txt").keys("Enter y");
     assert_eq!(h.editor.buffer().name, "list.txt");
     // 何かが見えている間は、待つ知らせは出ない
     h.keys("C-a");

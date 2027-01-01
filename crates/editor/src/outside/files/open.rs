@@ -11,6 +11,7 @@ use crate::event::{Effect, LoadedFile, OpenError, Reply, Task};
 use crate::input::dispatch::Step;
 use crate::model::buffer::{BufferId, Outside};
 use crate::model::listing::Spot;
+use crate::model::marks::found::locate;
 use crate::model::refusal::GONE;
 use crate::model::refusal::READ_ONLY;
 use crate::model::revision::Revision;
@@ -135,6 +136,7 @@ impl Editor {
     fn land(&mut self, id: BufferId, spot: &Spot) {
         let mut doc = self.pane();
         let text = doc.text();
+        let mut is_lost = false;
         let (line, found) = match spot {
             Spot::At(at) => (text.line_of(at.at()), at.at()..at.at()),
             Spot::Line(line, columns) => {
@@ -142,6 +144,19 @@ impl Editor {
                 let place = |col| text.offset_of(LineCol { line, col });
                 (line, place(columns.start)..place(columns.end))
             }
+            Spot::Found(line, columns) => match locate(text, std::slice::from_ref(line)).0.first() {
+                Some(now) => {
+                    let place = |col: usize| text.floor((now.start + col).min(now.end));
+                    (text.line_of(now.start), place(columns.start)..place(columns.end))
+                }
+                None => {
+                    is_lost = true;
+                    let line = line.line.min(text.line_count() - 1);
+                    let col = columns.start;
+                    let at = text.offset_of(LineCol { line, col });
+                    (line, at..at)
+                }
+            },
         };
         let at = found.start;
         let found = if found.is_empty() { text.line_range(line) } else { found };
@@ -150,6 +165,9 @@ impl Editor {
         let locus = doc.buffer.span(found);
         self.display.locus = Some((id, locus));
         self.display.reveals.push(self.windows.target());
+        if is_lost {
+            self.echo("The line has changed since it was listed");
+        }
     }
 
     /// そのバッファを見せるペインを選ぶ。もう見せているペイン、別のペイン、無ければ下に分けたペイン。
@@ -192,7 +210,14 @@ impl Editor {
         }
         let loaded = match (result, &plan.usage) {
             (Ok(loaded), _) => Some(loaded),
-            (Err(OpenError::NotFound), OpenUse::Visit { .. }) => None,
+            // 起動するときや、落としたものは、名前を尋ねていない
+            (Err(OpenError::NotFound), OpenUse::Visit { spot: None, .. })
+                if let Err(reason) = paths::named(&plan.path) =>
+            {
+                return self.fail(reason);
+            }
+            // 中の行へ行くつもりなら、無いファイルを新しく作っても役に立たない
+            (Err(OpenError::NotFound), OpenUse::Visit { spot: None, .. }) => None,
             (Err(OpenError::IsDirectory), OpenUse::Visit { .. }) => return self.visit_dir(plan.path),
             (Err(error), _) => return self.fail(failure(&plan.path, &error)),
         };

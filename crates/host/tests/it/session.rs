@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
-use editor::{Action, Bottom, Chord, Handled, HostEvent, Input};
+use editor::{Action, Bottom, Chord, Handled, HostEvent, Input, Key};
 use host::input_method::{Engine, Reply, StartEngine};
 use host::placement::Placement;
 use host::{ChooseEngine, Paths, Request, Session};
@@ -125,7 +125,7 @@ fn labels_come_up_after_a_pause() {
     let mut r = start(&[("a.txt", "ab\ncb\n")], &["a.txt"]);
     r.until("opened", |s| s.editor().buffer().text().len() == 6);
     r.keys("C-' b");
-    r.until("labels", |s| !s.editor().accepts_text());
+    r.until("labels", |s| s.editor().prompt().is_none());
     r.keys("b");
     assert_eq!(r.session.editor().view().cursor(), 4);
 }
@@ -656,6 +656,44 @@ fn nothing_overtakes_the_keys_held_for_the_engine() {
     go.send(()).expect("engine");
     r.until("起動", Session::is_composer_on);
     assert_eq!((content(&r.session, "b.txt"), content(&r.session, "a.txt")), ("XY".into(), "Z\n".into()));
+}
+
+/// 待つ間に打った文字にも、Caps Lock は効く。キーとして読むものには効かない。
+#[test]
+fn caps_lock_is_kept_while_a_file_opens() {
+    let (engine, go) = slow_engine();
+    let mut r = start_with(&[("a.txt", "")], &["a.txt"], engine);
+    r.keys("C-\\");
+    let key = |r: &mut Running, c: char| {
+        let _ = r.session.key(Chord::plain(Key::Char(c)), Some(c.to_ascii_uppercase()), &mut r.host);
+    };
+    r.keys("C-\\");
+    key(&mut r, 'a');
+    r.keys("C-x");
+    key(&mut r, 'h');
+    r.keys("C-w");
+    key(&mut r, 'b');
+    go.send(()).expect("engine");
+    r.until("文字", |s| content(s, "a.txt") == "B");
+}
+
+/// OS の IME に任せたキーも同じ。文字になって届いても、コマンドになるキーなら、Caps Lock は効かない。
+#[test]
+fn caps_lock_does_not_change_a_key_that_came_as_text() {
+    let mut r = start(&[("a.txt", "")], &["a.txt"]);
+    let mut key = |c: char, text: &str| {
+        let chord = Chord::plain(Key::Char(c));
+        assert_eq!(r.session.key(chord, Some(c.to_ascii_uppercase()), &mut r.host), Handled::No);
+        let _ = r.session.handle(Input::Text(text.into()), &mut r.host);
+    };
+    key('b', "B");
+    key('k', "か");
+    r.keys("C-x");
+    let _ = r.session.key(Chord::plain(Key::Char('h')), Some('H'), &mut r.host);
+    let _ = r.session.handle(Input::Text("H".into()), &mut r.host);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !content(s, "a.txt").is_empty());
+    assert_eq!(content(&r.session, "a.txt"), "Bか");
+    assert!(r.session.editor().view().is_mark_active(), "`C-x h` で全体を選ぶ");
 }
 
 #[test]

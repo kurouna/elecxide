@@ -41,7 +41,8 @@ pub(super) static COMMANDS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
         CommandSpec::new("crt-effect-mode", "Toggle the CRT screen effect", NONE, toggle_crt),
     ];
     for s in Setting::all() {
-        let set = CommandSpec::new(named("set-", s.command), named("Set ", s.doc), NONE, set).args(VALUE);
+        let set = CommandSpec::new(named("set-", s.command), named("Set ", s.doc), NONE, set)
+            .args(if s.takes_words() { WORDS } else { VALUE });
         let get = CommandSpec::new(named("get-", s.command), named("Show ", s.doc), NONE, get);
         commands.extend([set, get]);
         commands.extend(s.toggles.iter().map(|t| CommandSpec::new(t, named("Toggle ", s.doc), NONE, toggle)));
@@ -52,7 +53,13 @@ pub(super) static COMMANDS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
     commands
 });
 
-const VALUE: &[ArgSpec] = &[ArgSpec::new(
+/// 決まったものか数で答える設定。
+const VALUE: &[ArgSpec] = &[ANSWER.latin()];
+
+/// 名前やパスを書く設定。
+const WORDS: &[ArgSpec] = &[ANSWER];
+
+const ANSWER: ArgSpec = ArgSpec::new(
     Source::Pick(&Picker { history: "", candidates, accepts: Accepts::Anything, select }),
     |ask| {
         let Some(s) = Setting::of_command(ask.command.name) else { return String::new() };
@@ -71,7 +78,7 @@ const VALUE: &[ArgSpec] = &[ArgSpec::new(
         let number = e.mode.prompt().and_then(|mb| mb.prefix);
         e.try_settings(&together(s, value, number));
     }
-})];
+});
 
 fn current(ask: &Ask<'_>, setting: &Setting) -> String {
     setting.show(&setting.get(ask.editor.settings()))

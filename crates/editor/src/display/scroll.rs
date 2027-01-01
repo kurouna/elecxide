@@ -162,16 +162,16 @@ pub(crate) fn is_cursor_visible(rows: &Rows<'_>, view: &View) -> bool {
 }
 
 pub(crate) fn is_visible(rows: &Rows<'_>, view: &View, at: usize) -> bool {
-    let limit = (view.top.hidden + f64::from(rows.screen.rows)).ceil() as usize - 1;
-    rows.distance(&rows.top(&view.top), &rows.row_at(at), limit).is_some()
+    let limit = (view.top.hidden + f64::from(rows.screen.rows)).ceil() as usize;
+    rows.distance(&rows.top(&view.top), &rows.row_at(at), limit.saturating_sub(1)).is_some()
 }
 
 /// カーソルが見えるようにスクロールする。少し外れたら必要なだけ、1 画面より遠ければ中央に。
 /// 変換中の文字や絵で段が伸びていれば、その下の端も見せる。
 ///
-/// `taken` は、カーソルの段の右の端で、ほかのものが使っている幅。
-pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32) {
-    let page = f64::from(rows.screen.rows);
+/// `taken` は、カーソルの段の右の端で、ほかのものが使っている幅。`covered` は、画面の下で、候補の並びに隠れている段の数。
+pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32, covered: f32) {
+    let page = f64::from((rows.screen.rows - covered).max(1.));
     let room = (page - 1. - rows.tail(view.cursor) as f64).max(0.);
     let limit = page.ceil() as usize + 1;
     let (top, cursor) = (rows.top(&view.top), rows.row_at(view.cursor));
@@ -188,7 +188,11 @@ pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32) {
     };
     view.top = match nearest {
         Some(top) => top,
-        None => clamp(rows, rows.step(&at_cursor, -(room / 2.).floor())),
+        None => {
+            let middle = rows.step(&at_cursor, -(room / 2.).floor());
+            // 末尾の行も、隠れない高さまで上げる
+            if covered > 0. { middle } else { clamp(rows, middle) }
+        }
     };
     if rows.is_wrapping() {
         view.scroll_x = 0.;

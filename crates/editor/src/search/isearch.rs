@@ -40,6 +40,8 @@ pub(crate) struct Search {
     /// 使う人が動いて着いた一致の始まり。言葉がいくつもある検索は、ここから探し直す。前の一致から探すと、`ki` で止まった
     /// 「き」が、`kisha` の「記者」より先にあるとき、飛び越してしまう。
     base: Option<Marker>,
+    /// `base` へは、端を回って着いた。
+    has_wrapped: bool,
     step: Step,
     /// 候補を待って、まだ探していない。待つ時間の番号。
     pub waiting: Option<Request>,
@@ -65,6 +67,7 @@ impl Search {
             case_sensitive,
             is_migemo: false,
             base: None,
+            has_wrapped: false,
             step: Step::Typed,
             waiting: None,
         }
@@ -87,13 +90,18 @@ impl Search {
     /// 検索する文字が変わった。今の一致の始まりから探し直すので、続けて打つ間は同じ所にとどまれる。
     pub fn set_query(&mut self, buffer: &mut Buffer, query: String) {
         let shrunk = !query.starts_with(&self.query) || self.at.is_none();
-        let from = self.at().filter(|_| !shrunk).map_or(self.origin.at(), |m| m.start);
+        let from = self
+            .at()
+            .filter(|_| !shrunk)
+            .map_or(self.base.as_ref().unwrap_or(&self.origin).at(), |m| m.start);
         self.query = query;
-        self.wrapped &= !shrunk;
+        if shrunk {
+            self.wrapped = self.has_wrapped;
+        }
         self.step = Step::Typed;
         self.at = None;
         if self.query.is_empty() {
-            self.base = None;
+            (self.base, self.has_wrapped, self.wrapped) = (None, false, false);
         }
         (self.pattern, self.error) = match self.regexp {
             _ if self.query.is_empty() => (None, None),
@@ -109,7 +117,9 @@ impl Search {
     /// 検索する文字が変わり、`words` のどれかを探すことになった。
     pub fn set_words(&mut self, buffer: &mut Buffer, query: String, words: &[String]) {
         self.query = query;
-        self.wrapped &= !matches!(self.step, Step::Stuck(_));
+        if matches!(self.step, Step::Stuck(_)) {
+            self.wrapped = self.has_wrapped;
+        }
         self.step = Step::Typed;
         self.error = None;
         self.learn(buffer, words);
@@ -188,7 +198,7 @@ impl Search {
         });
         self.step = match &found {
             Some(m) => {
-                self.base = Some(buffer.marker(m.start));
+                (self.base, self.has_wrapped) = (Some(buffer.marker(m.start)), self.wrapped);
                 Step::Moved
             }
             None => {

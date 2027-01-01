@@ -52,6 +52,9 @@ pub fn is_minimized(_window: &impl HasWindowHandle) -> bool {
 
 pub fn request_redraw(_window: &impl HasWindowHandle) {}
 
+/// 変換中の文字を捨てさせる方法は無い。
+pub fn drop_composition(_window: &impl HasWindowHandle) {}
+
 pub fn set_composition_area(_window: &impl HasWindowHandle, _area: Area) {}
 
 /// 始めるフォルダを渡せる画面は無い。

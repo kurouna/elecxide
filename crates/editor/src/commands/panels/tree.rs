@@ -212,8 +212,7 @@ const fn name_in(label: fn(&Ask<'_>) -> String) -> ArgSpec {
             "tree-rename" => path_of(ask.subject).and_then(|p| Some(p.parent()?.to_owned())),
             _ => folder_of(ask.subject),
         };
-        let path = paths::resolve(&typed, &dir.ok_or(NOTHING_HERE)?, &ask.editor.env);
-        Ok(path.to_string_lossy().into_owned())
+        paths::named(&paths::resolve(&typed, &dir.ok_or(NOTHING_HERE)?, &ask.editor.env))
     })
 }
 

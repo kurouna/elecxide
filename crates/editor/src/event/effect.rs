@@ -40,6 +40,11 @@ pub enum Effect {
         key: &'static str,
         value: Value,
     },
+    /// 一覧の設定に 1 つ足して書き残す。ほかのウィンドウがその間に足したものは、残す。
+    Include {
+        key: &'static str,
+        item: Value,
+    },
     /// 日本語入力を切り替える。
     ToggleInputMethod,
     /// 文字を変換し直す。自前の変換エンジンが、変換中の文字を `Input::Preedit` で返す。できなければ、空のものを返す。

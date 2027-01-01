@@ -4,6 +4,8 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use constants::files::{MAX_REPORTED, UTF8};
 use encoding_rs::{EncoderResult, Encoding, ISO_2022_JP, UTF_8, UTF_16BE, UTF_16LE};
 
+use super::latin;
+
 const UTF8_BOM: &str = "utf-8-with-signature";
 
 /// BOM と、それが付いた文字コードの名前。
@@ -13,6 +15,8 @@ const BOMS: &[(&[u8], &str)] = &[
     (b"\xFE\xFF", "utf-16be-with-signature"),
 ];
 
+/// 西欧の言葉の文字コード。
+const WESTERN: &str = "windows-1252";
 /// 判定に使う先頭の量。
 const DETECT_BYTES: usize = 256 * 1024;
 /// 片側のバイトの何 % が NUL なら、UTF-16 とみなすか。日本語の混じったものも見分けられる割合。
@@ -68,12 +72,15 @@ pub fn decode(bytes: Vec<u8>) -> Decoded {
     let japanese = read(Some(b"jp"));
     let is_trusted = |d: &Decoded| !d.lossy && lookup(&d.encoding).is_some_and(|(_, e)| !e.is_single_byte());
     if is_trusted(&japanese) {
-        return japanese;
+        let western = latin::is_western(&bytes, &japanese.encoding).then(|| decode_as(&bytes, 0, WESTERN));
+        return western.filter(|western| !western.lossy).unwrap_or(japanese);
     }
     // 1 バイトの文字コードは何でも読めてしまうので、読めたことは、合っている証しにならない。
     // 傷んだものと、見当を付けた所に日本語が無かったものは、全体を読んで確かめる
     let mut others = ["shift_jis", "euc-jp"].into_iter().map(|name| decode_as(&bytes, 0, name));
-    if let Some(found) = others.find(is_mostly_japanese) {
+    let is_japanese =
+        |d: &Decoded| is_mostly_japanese(d) || (!d.lossy && latin::is_euc_japanese(&bytes, &d.encoding));
+    if let Some(found) = others.find(is_japanese) {
         return found;
     }
     if !japanese.lossy {

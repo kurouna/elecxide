@@ -2,8 +2,8 @@
 
 use ::calc::{
     Base, Column, Number, Rewrite, convert, counted, cumulative, differences, evaluate, factorize, number,
-    numbers, percentages, residues, rewrite, rounded, scaled, square_meters, tax_excluded, tax_included,
-    to_fraction, tsubo, withholding, z_scores,
+    numbers, percentages, recompute, residues, rewrite, rounded, scaled, square_meters, tax_excluded,
+    tax_included, to_fraction, tsubo, withholding, z_scores,
 };
 use constants::calc::TAX_PERCENT;
 
@@ -175,8 +175,7 @@ fn write_column(
     let found = numbers_of(&text)?;
     let values: Vec<_> = found.iter().map(|n| n.value).collect();
     let column = compute(&values).map_err(failed)?;
-    let done =
-        rewrite(&text, &found, |i, _| column.get(i).copied().flatten().filter(|v| v.is_finite()).map(number));
+    let done = recompute(&text, &found, &column);
     if done.edits.is_empty() {
         return Err(failed(format_args!("nothing changed ({label})")));
     }

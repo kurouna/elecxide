@@ -6,7 +6,7 @@ use constants::editing::MAX_REPEAT_BYTES;
 
 use crate::command::Prefix;
 use crate::display::place::Place;
-use crate::display::{self, Rows};
+use crate::display::{self, Rows, Screen};
 use crate::editor::{Editor, Viewport};
 use crate::event::{Handled, Input, Outcome, Sizes};
 use crate::model::buffer::{Buffer, BufferId};
@@ -47,9 +47,6 @@ impl Editor {
         match input {
             Input::Host(event) => self.host_event(event, host),
             Input::Resize { width, height, line_height, sizes } => {
-                // 離れた所を読んでいるときは、カーソルへ引き戻さない
-                let was_visible =
-                    self.with_seen(self.windows.focus(), host, |r, view| display::is_cursor_visible(r, view));
                 let sizes = Sizes {
                     tabs: sizes.tabs.max(0.),
                     mode_line: sizes.mode_line.max(0.),
@@ -61,7 +58,8 @@ impl Editor {
                     list_margin: sizes.list_margin.max(0.),
                 };
                 self.display.viewport = Viewport { width, height, line_height: line_height.max(1.), sizes };
-                self.display.reveal |= was_visible.unwrap_or(true);
+                // 書体だけが替わって、広さも行の高さも同じことがある
+                self.display.seen.values_mut().for_each(|shape| *shape = None);
             }
             Input::Scroll { window, rows: n } => {
                 _ = self.with_seen(window, host, |rows, view| {
@@ -219,9 +217,12 @@ impl Editor {
     fn step(&mut self, input: Input, host: &mut dyn Host) -> Handled {
         let before = self.whereabouts();
         self.display.reveal |= matches!(input, Input::Key(_) | Input::Text(_));
+        let is_pointing = matches!(input, Input::Click { .. } | Input::Drag { .. });
         let handled = self.take(input, host);
         self.tell_refusals();
-        self.display.reveal |= self.whereabouts() != before;
+        // 押している所の文字を動かすと、震えただけで離れた文字まで選ぶ
+        let is_held = is_pointing && self.keyboard.grab.is_some();
+        self.display.reveal |= !is_held && self.whereabouts() != before;
         handled
     }
 
@@ -252,7 +253,7 @@ impl Editor {
             }
             Input::Preedit(preedit) => self.show_preedit(preedit.checked()),
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
-            Input::Release => self.keyboard.grab = None,
+            Input::Release => self.display.reveal |= self.keyboard.grab.take().is_some(),
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
             Input::Press { window, action } => self.press(window, action, host),
             Input::Candidate(pick) => self.pick(pick, host),
@@ -274,6 +275,7 @@ impl Editor {
         self.ask_about_conflicts(host);
         self.follow_edits();
         self.keep_playback();
+        self.part_undo();
         // ペインを移っただけのときも、使ったことになる
         self.buffers.touch(self.windows.target_view().buffer);
         // マクロの途中で捨てると、終わってから 1 回にまとめられない
@@ -292,6 +294,7 @@ impl Editor {
         self.keep_auto_save();
         self.keep_clock(host);
         self.refresh_panels();
+        self.keep_seen(host);
         if std::mem::take(&mut self.display.reveal) {
             self.reveal_cursor(self.windows.focus(), host);
         }
@@ -304,12 +307,49 @@ impl Editor {
         }
         self.align_sides(host);
         self.align_previews(host);
+        self.note_seen(host);
         self.quit_when_ready();
+    }
+
+    /// 別のペインやバッファへ移ったら、移る前のバッファの入力をそこで区切る。
+    fn part_undo(&mut self) {
+        let now = (self.windows.target(), self.windows.target_view().buffer);
+        let before = self.keyboard.place.replace(now);
+        if let Some((_, buffer)) = before.filter(|before| *before != now)
+            && let Some(buffer) = self.buffers.get_mut(buffer)
+        {
+            buffer.history.finish_group();
+        }
+    }
+
+    /// 広さか段の並べ方の変わったペインは、カーソルが見えていたなら、見えるままにする。離れた所を読んでいるペインは、引き戻さない。
+    fn keep_seen(&mut self, host: &dyn Host) {
+        let seen = std::mem::take(&mut self.display.seen);
+        let changed =
+            seen.into_iter().filter(|(id, shape)| *shape != self.shape_of(*id, host)).map(|(id, _)| id);
+        let changed: Vec<_> = changed.collect();
+        self.display.reveals.extend(changed);
+    }
+
+    fn note_seen(&mut self, host: &mut dyn Host) {
+        for id in self.windows.ids() {
+            if self.with_seen(id, host, |rows, view| display::is_cursor_visible(rows, view)) == Some(true) {
+                let shape = self.shape_of(id, host);
+                self.display.seen.insert(id, shape);
+            }
+        }
+    }
+
+    /// 段の並べ方と、段の高さ。
+    fn shape_of(&self, window: WindowId, measure: &dyn TextMeasure) -> Option<(Screen, f32)> {
+        self.windows.view(window)?;
+        Some((self.layout(Place::Window(window), measure).screen, self.display.viewport.line_height))
     }
 
     fn reveal_cursor(&mut self, window: WindowId, host: &mut dyn Host) {
         let taken = self.tail_width(window, host);
-        self.with_seen(window, host, |rows, view| display::reveal_cursor(rows, view, taken));
+        let covered = self.covered_rows(window);
+        self.with_seen(window, host, |rows, view| display::reveal_cursor(rows, view, taken, covered));
     }
 
     /// ペインの本文を、段の並びとして使う。

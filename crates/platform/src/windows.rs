@@ -38,9 +38,9 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
     OFN_NOCHANGEDIR, OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Input::Ime::{
-    CANDIDATEFORM, CFS_EXCLUDE, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
-    ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmReleaseContext,
-    ImmSetCandidateWindow, ImmSetOpenStatus,
+    CANDIDATEFORM, CFS_EXCLUDE, CPS_CANCEL, HIMC, IME_CMODE_NATIVE, IMN_SETCONVERSIONMODE, IMN_SETOPENSTATUS,
+    ImmGetContext, ImmGetConversionStatus, ImmGetOpenStatus, ImmIsIME, ImmNotifyIME, ImmReleaseContext,
+    ImmSetCandidateWindow, ImmSetOpenStatus, NI_COMPOSITIONSTR,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, VK_CONVERT, VK_F23, VK_F24, VK_KANJI, VK_OEM_AUTO, VK_OEM_ENLW,
@@ -204,6 +204,14 @@ pub fn set_composition_area(window: &impl HasWindowHandle, area: Area) {
         };
         // SAFETY: `context` は有効で、`form` は呼び出しの間だけ読まれる。
         unsafe { ImmSetCandidateWindow(context, &form) };
+    });
+}
+
+/// IME が変換している文字を、本文に入れずに捨てさせる。
+pub fn drop_composition(window: &impl HasWindowHandle) {
+    // SAFETY: `context` は `with_ime` が有効なものだけを渡す。
+    with_ime(window, |context| unsafe {
+        ImmNotifyIME(context, NI_COMPOSITIONSTR, CPS_CANCEL, 0);
     });
 }
 

@@ -92,6 +92,13 @@ fn history() {
     let all = commits(output);
     assert_eq!((all.len(), all[0].refs.len(), all[0].subject.as_str()), (2, 2, "fix: x"));
     assert_eq!((all[1].id.as_str(), all[1].refs.len(), all[1].subject.as_str()), ("bb", 0, ""));
+    assert!(all.iter().all(|c| !c.is_unsent));
+    // 先に、まだ送っていないものの番号だけが並ぶ
+    let all = commits(&["bb\u{1e}\ncc\u{1e}\n", output].concat());
+    assert_eq!(
+        all.iter().map(|c| (c.id.as_str(), c.is_unsent)).collect::<Vec<_>>(),
+        [("aa", false), ("bb", true)]
+    );
     let files = file_changes("M\0a.rs\0R090\0old.rs\0new.rs\0A\0b.rs\0");
     let shown: Vec<_> = files.iter().map(|f| (f.change, f.path.as_str())).collect();
     assert_eq!(shown, [(Change::Modified, "a.rs"), (Change::Renamed, "new.rs"), (Change::Added, "b.rs")]);

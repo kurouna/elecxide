@@ -36,6 +36,10 @@ fn fractions_and_decimals_are_read_exactly() {
         ("1e3 25e-1 -1E+2 1.5e1万", &["1000", "5/2", "-100", "150000"]),
         // 文の終わりの点は、数の続きではない
         ("合計は 5.", &["5"]),
+        ("1.5. 次は 0x10. 終わり", &["3/2", "16"]),
+        // 閉じ括弧の後ろは、引き算
+        ("10-3 (5)-3", &["10", "3", "5", "3"]),
+        ("1,2345 12,345,6789", &["1", "2345", "12345", "6789"]),
     ] {
         assert_eq!(read(text), expected, "{text}");
     }
@@ -211,4 +215,52 @@ fn repeated_denominators_are_added_quickly() {
     let limit = took * 8 + Duration::from_millis(200);
     let many = within(limit, || Rational::sum(&vec![once; 40].concat()).expect("sum"));
     assert_eq!(many, Rational::sum(&vec![single; 40]).expect("sum"));
+}
+
+#[test]
+fn groups_of_digits_that_go_on_and_on_are_read_once() {
+    for tail in ["x", "/5/6", ".1.2"] {
+        let text = |n: usize| format!("1{}{tail}", ",234".repeat(n));
+        assert_eq!(read(&text(3)), [""; 0], "{tail}");
+        let long = text(50_000);
+        within(Duration::from_secs(2), || assert!(rationals(&long).expect("read").is_empty()));
+    }
+}
+
+fn written() -> impl Strategy<Value = String> {
+    let magnitude = prop::sample::select(vec!["", "", "十", "百", "千", "万", "億", "百万"]);
+    let decimal = (0u32..9_999_999, any::<bool>(), prop::option::of(0u32..999), magnitude);
+    let decimal = decimal.prop_map(|(n, is_grouped, fraction, magnitude)| {
+        let whole = if is_grouped { calc::grouped(f64::from(n)) } else { n.to_string() };
+        format!("{whole}{}{magnitude}", fraction.map_or(String::new(), |f| format!(".{f}")))
+    });
+    prop_oneof![
+        3 => decimal,
+        1 => (0u32..9999, -9i32..9).prop_map(|(n, e)| format!("{n}e{e}")),
+        1 => any::<u16>().prop_map(|n| format!("0x{n:x}")),
+        1 => any::<u16>().prop_map(|n| format!("0b{n:b}")),
+    ]
+}
+
+proptest! {
+    /// 分数の無い文章では、`calc-sum-region` と同じ数を読む。
+    #[test]
+    fn exact_reading_finds_the_same_numbers(
+        tokens in prop::collection::vec(
+            (
+                prop::sample::select(vec!["", "-", "約", "(", "(1)-", "2026-"]),
+                written(),
+                prop::sample::select(vec![" ", "、", "円、", ". ", ") ", ")-", "。", "\n"]),
+            ),
+            1..8,
+        ),
+    ) {
+        let text: String = tokens.iter().map(|(a, b, c)| format!("{a}{b}{c}")).collect();
+        let exact: Vec<_> = rationals(&text).expect("read").iter().map(Rational::to_f64).collect();
+        let plain: Vec<_> = calc::numbers(&text).iter().map(|n| n.value).collect();
+        prop_assert_eq!(exact.len(), plain.len(), "{}", text);
+        for (a, b) in exact.iter().zip(&plain) {
+            prop_assert!((a - b).abs() <= b.abs() * 1e-14, "{}: {} {}", text, a, b);
+        }
+    }
 }

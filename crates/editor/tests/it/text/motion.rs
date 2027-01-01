@@ -1,5 +1,6 @@
 //! 元: elecxzy `keybinds/EmacsCommands.test.ts` (移動)、`core/Buffer.test.ts` (goal column)
 
+use settings::Settings;
 use testkit::{Harness, check};
 
 #[test]
@@ -177,4 +178,27 @@ fn going_to_a_line_puts_it_in_the_middle() {
     let row = window.rows.iter().position(|row| row.line == 99).expect("shown");
     let rows = window.rows.len();
     assert!((rows / 2 - 2..rows / 2 + 2).contains(&row), "{row} / {rows}");
+}
+
+/// 折り返していてもいなくても、短い行をはさんで元の桁へ戻る。`C-n` と交互に打っても、折り返していなければ同じこと。
+#[test]
+fn whole_lines_keep_the_column_across_short_ones() {
+    for is_wrapping in [false, true] {
+        let mut h = Harness::with_settings(Settings { line_wrapping: is_wrapping, ..Settings::default() });
+        h.open("a.txt", "abcdefgh|ij\nxy\n\t漢字xyz\nklmnopqrst");
+        let mut at = Vec::new();
+        for command in ["next", "next", "next", "previous", "previous", "previous"] {
+            h.command(&format!("{command}-logical-line"));
+            let text = h.editor.buffer().text();
+            at.push(text.line_col(h.editor.view().cursor()));
+        }
+        let at: Vec<_> = at.into_iter().map(|at| (at.line, at.col)).collect();
+        assert_eq!(at, [(1, 2), (2, 7), (3, 8), (2, 7), (1, 2), (0, 8)], "{is_wrapping}");
+        // 横に動けば、そこから数え直す
+        h.command("next-logical-line").keys("C-b").command("next-logical-line");
+        assert_eq!(h.editor.buffer().text().line_col(h.editor.view().cursor()).col, 0);
+    }
+    let mut h = Harness::new("abcdefgh|ij\nxy\nklmnopqrst");
+    h.keys("C-n").command("next-logical-line");
+    assert_eq!(h.state(), "abcdefghij\nxy\nklmnopqr|st");
 }

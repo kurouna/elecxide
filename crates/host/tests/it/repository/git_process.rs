@@ -70,7 +70,7 @@ fn changes_are_seen_recorded_and_taken_back() {
 
     run(root, true, Operation::Commit { message: "# 二つ目".into() }).expect("commit");
     assert_eq!(changes(root), []);
-    let log = commits(&run(root, false, Operation::Log { count: 10 }).expect("log"));
+    let log = commits(&run(root, false, Operation::Log { count: 10, has_unsent: false }).expect("log"));
     let subjects: Vec<_> = log.iter().map(|c| c.subject.as_str()).collect();
     assert_eq!(subjects, ["# 二つ目", "最初"], "# で始まる行も残る");
     let files =
@@ -161,8 +161,28 @@ fn tags_and_branches_go_to_the_remote() {
     let status = Status::parse(&run(root, false, Operation::Status).expect("status"));
     assert_eq!((status.upstream.as_deref(), status.ahead, status.behind), (Some("origin/main"), 1, 0));
     run(root, true, Operation::Push { publish: None }).expect("push");
-    let log = commits(&run(root, false, Operation::Log { count: 2 }).expect("log"));
+    let log = commits(&run(root, false, Operation::Log { count: 2, has_unsent: false }).expect("log"));
     assert!(log[1].refs.contains(&"tag: v1".to_owned()), "{:?}", log[1].refs);
+
+    // 送っていないのは、日付の新しいものとは限らない。取り込んだ枝の新しいコミットは、もう送ってある
+    git(root, &["checkout", "-q", "-b", "other"]);
+    git(root, &["commit", "-q", "--allow-empty", "-m", "theirs", "--date=2030-01-01T00:00:00"]);
+    git(root, &["push", "-q", "origin", "other:main"]);
+    git(root, &["checkout", "-q", "main"]);
+    git(root, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    run(root, true, Operation::Pull).ok();
+    git(root, &["merge", "-q", "--no-edit", "origin/main"]);
+    let status = Status::parse(&run(root, false, Operation::Status).expect("status"));
+    assert_eq!((status.ahead, status.behind), (2, 0));
+    // 枝と同じ名前のファイルがあっても、枝として読む
+    std::fs::write(root.join("head"), "").expect("write");
+    for is_trusted in [false, true] {
+        let log =
+            commits(&run(root, is_trusted, Operation::Log { count: 10, has_unsent: true }).expect("log"));
+        let unsent: Vec<_> = log.iter().filter(|c| c.is_unsent).map(|c| c.subject.as_str()).collect();
+        assert_eq!(unsent.len(), 2, "{unsent:?}");
+        assert!(unsent.contains(&"mine") && !unsent.contains(&"theirs"), "{unsent:?}");
+    }
 }
 
 /// 見るだけで何かを実行するよう仕込んだ保管庫。
@@ -188,7 +208,7 @@ fn an_untrusted_repository_runs_nothing() {
     let refused = run(root, false, Operation::Status).expect_err("refused");
     assert_eq!(refused, "Not trusted: its settings can run commands (diff.x.textconv, filter.x.clean)");
     run(root, false, diff("a.txt", None, false)).expect_err("refused");
-    let log = commits(&run(root, false, Operation::Log { count: 1 }).expect("log"));
+    let log = commits(&run(root, false, Operation::Log { count: 1, has_unsent: false }).expect("log"));
     run(root, false, diff("a.txt", Some(&log[0].id), false)).expect("履歴は見せる");
     assert!(!marker.exists());
 }
@@ -319,7 +339,11 @@ fn an_untrusted_repository_does_not_reach_elsewhere() {
         run(dir.path(), false, Operation::Status).expect("status");
         write(dir.path(), name, content);
         assert_eq!(run(dir.path(), false, Operation::Status), refused, "{content}");
-        assert_eq!(run(dir.path(), false, Operation::Log { count: 1 }), refused, "{content}");
+        assert_eq!(
+            run(dir.path(), false, Operation::Log { count: 1, has_unsent: false }),
+            refused,
+            "{content}"
+        );
     }
 }
 
@@ -333,7 +357,7 @@ fn nearby_repositories_are_read() {
     git(&source, &["worktree", "add", "-q", &tree.to_string_lossy()]);
     for root in [shared, tree] {
         run(&root, false, Operation::Status).expect("status");
-        run(&root, false, Operation::Log { count: 1 }).expect("log");
+        run(&root, false, Operation::Log { count: 1, has_unsent: false }).expect("log");
     }
 }
 

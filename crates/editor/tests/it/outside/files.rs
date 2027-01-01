@@ -729,3 +729,44 @@ fn the_question_of_overwriting_waits_for_the_composition() {
     h.elapse();
     assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("changed on disk")));
 }
+
+/// 大文字と小文字の対だけを、同じ名前とみなす。片道だけの対をそう扱うと、信頼したものと別のフォルダまで信頼する。
+#[test]
+fn only_pairs_of_cases_are_the_same_name() {
+    for (a, b) in [("Repo", "rEPO"), ("ÄÖ", "äö"), ("Дом", "дом"), ("é", "É"), ("日本", "日本")]
+    {
+        assert!(editor::is_same_ignoring_case(a, b) && editor::is_same_ignoring_case(b, a), "{a} {b}");
+    }
+    for (a, b) in
+        [("\u{212A}ey", "key"), ("\u{17F}rc", "src"), ("ı", "i"), ("İ", "i"), ("ß", "ss"), ("a", "ab")]
+    {
+        assert!(!editor::is_same_ignoring_case(a, b) && !editor::is_same_ignoring_case(b, a), "{a} {b}");
+    }
+}
+
+/// Windows で `memo:1.txt` を作ると、`memo` という空のファイルの陰に隠れ、どこからも見えなくなる。
+#[cfg(windows)]
+#[test]
+fn a_name_that_cannot_be_used_is_refused_wherever_it_is_typed() {
+    for name in ["memo:1.txt", "what?.txt", "a*b", "a|b", "a<b", "a\"b", "nul", "COM1", "end."] {
+        for command in ["write-file", "rename-visited-file"] {
+            let mut h = Harness::new("a|");
+            let files = h.files.len();
+            h.command(command).keys("C-a C-k").type_text(name).keys("Enter");
+            let (_, typed) = h.editor.prompt().unwrap_or_else(|| panic!("{command} {name}: {}", h.message()));
+            assert_eq!(typed, name, "{command}: 打った名前は残る");
+            let bottom = format!("{:?}", h.frame().bottom);
+            assert!(bottom.contains("Invalid file name: "), "{command} {name}: {bottom}");
+            assert_eq!(h.files.len(), files);
+        }
+        let mut h = Harness::new("a|");
+        h.keys("C-x C-f").type_text(name).keys("Enter");
+        assert!(h.message().starts_with("Invalid file name: "), "{name}: {}", h.message());
+        assert!(h.editor.buffers().all(|(_, b)| b.name != name), "{name}");
+    }
+    for name in ["a b.txt", ".env", "日本.txt", "null.txt", "com10", "a.b.c"] {
+        let mut h = Harness::new("a|");
+        h.keys("C-x C-f").type_text(name).keys("Enter");
+        assert_eq!(h.editor.buffer().name, name);
+    }
+}

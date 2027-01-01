@@ -97,6 +97,12 @@ fn zapping() {
     check("foo.bar|", "C-u - 1 M-z .", "foo|");
     check("foo.bar|", "C-u - 1 M-Z .", "foo.|");
     check("|これ。それ", "M-z 。", "|それ");
+    // 手前までなら、隣の文字は数えない。続けて押すと、次のものへ進む
+    check("|aXa", "M-Z a", "|a");
+    check("bXb|", "C-u - 1 M-Z b", "b|");
+    check("|a.b.c", "M-Z . M-Z .", "|.c");
+    check("|👍🏽a👍🏽", "M-Z a", "|a👍🏽");
+    assert_eq!(Harness::new("|abc").keys("M-Z a").message(), "Search failed: \"a\"");
     assert_eq!(Harness::new("|a").keys("M-z x").message(), "Search failed: \"x\"");
 }
 
@@ -157,6 +163,9 @@ fn yank_pop_keeps_the_text_when_the_next_kill_does_not_fit() {
     h.keys("M-y");
     assert!(h.message().starts_with("Too long"), "{}", h.message());
     assert!(h.text() == before);
+    // 無かったことにした編集は、やり直しでも出てこない
+    h.keys("M-_");
+    assert!(h.text() == before, "{}", h.message());
 }
 
 #[test]
@@ -190,4 +199,18 @@ fn copying_a_line_takes_what_killing_it_would() {
     let mut h = Harness::new("a|");
     h.keys("C-c C-k");
     assert_eq!((h.message(), h.editor.kill_ring().iter().count()), ("End of buffer", 0));
+}
+
+/// 印を立てただけで `C-w` を打っても、手前の語は消えない。語を消すのは、選んでいないときだけ。
+#[test]
+fn an_empty_selection_is_not_an_order_to_kill_a_word() {
+    for is_on in [false, true] {
+        let mut h = Harness::with_settings(Settings { kill_region_dwim: is_on, ..Settings::default() });
+        h.open("a.txt", "alpha beta|");
+        h.keys("C-Space C-w");
+        assert_eq!(h.text(), "alpha beta");
+        assert_eq!(h.message(), "The mark is not set now, or the region is empty.");
+        h.keys("C-g C-w");
+        assert_eq!(h.text(), if is_on { "alpha " } else { "alpha beta" });
+    }
 }

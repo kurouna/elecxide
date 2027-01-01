@@ -3,7 +3,7 @@
 use constants::keys::{KeyNames, LINUX, MACOS, WINDOWS};
 use editor::Chord;
 use gpui::{Keystroke, Modifiers};
-use ui_gpui::input::keys::chord;
+use ui_gpui::input::keys::{chord, text_of};
 
 const US: &str = "English (US)";
 
@@ -31,13 +31,17 @@ fn keys_become_chords() {
     let cases = [
         ("a", Some("a"), none, "a"),
         ("a", Some("A"), shift, "A"),
-        ("a", Some("A"), none, "A"), // Caps Lock
+        // Caps Lock。キーの大小は、Shift だけで決める
+        ("a", Some("A"), none, "a"),
+        ("a", Some("a"), shift, "A"),
+        ("eacute", Some("É"), none, "é"),
+        ("ß", Some("ß"), shift, "ß"),
         ("1", Some("!"), shift, "!"),
         ("x", None, ctrl, "C-x"),
         ("z", Some("Z"), Modifiers { shift: true, ..alt }, "M-Z"),
         ("<", Some("<"), alt, "M-<"),
         ("space", Some(" "), ctrl, "C-Space"),
-        ("space", Some(" "), shift, "Space"),
+        ("space", Some(" "), shift, "S-Space"),
         ("left", None, shift, "S-ArrowLeft"),
         ("tab", None, Modifiers { shift: true, ..ctrl }, "C-S-Tab"),
         ("f12", None, none, "F12"),
@@ -89,4 +93,24 @@ fn japanese_keys_have_other_names_on_each_system() {
             assert_eq!(show_on(names, US, "e", typed, shift), None);
         }
     }
+}
+
+/// 本文には、Caps Lock も効いた文字が入る。キーとして読む所には、キーの文字が届く。
+#[test]
+fn caps_lock_changes_the_text_but_not_the_key() {
+    let (none, shift) = (Modifiers::default(), Modifiers { shift: true, ..Modifiers::default() });
+    for (key, key_char, modifiers, key_as, text) in [
+        ("p", "P", none, 'p', 'P'),
+        ("p", "p", shift, 'P', 'p'),
+        ("p", "p", none, 'p', 'p'),
+        ("1", "!", shift, '!', '!'),
+        ("eacute", "É", none, 'é', 'É'),
+    ] {
+        let stroke = Keystroke { modifiers, key: key.into(), key_char: Some(key_char.into()) };
+        let chord = chord(&stroke, &platform::KEYS, US).expect("a key");
+        assert_eq!(chord.printable(), Some(key_as), "{key}");
+        assert_eq!([false, true].map(|is_text| text_of(&stroke, chord, is_text)), [key_as, text].map(Some));
+    }
+    let stroke = Keystroke { modifiers: none, key: "left".into(), key_char: None };
+    assert_eq!(text_of(&stroke, chord(&stroke, &platform::KEYS, US).expect("a key"), true), None);
 }

@@ -27,6 +27,7 @@ pub(crate) enum Job {
     Rename { request: Request, from: PathBuf, to: PathBuf },
     Start { request: Request, task: Task, control: Arc<Control> },
     Remember { path: PathBuf, store: Store, key: &'static str, value: Value },
+    Include { path: PathBuf, key: &'static str, item: Value },
 }
 
 pub(crate) struct Worker {
@@ -90,6 +91,12 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                         });
                     });
                     continue;
+                }
+                Job::Include { path, key, item } => {
+                    match tasks::answer_of(|| store::include(&path, key, item), Some) {
+                        None => continue,
+                        Some(notice) => HostEvent::Message(notice),
+                    }
                 }
                 Job::Remember { path, store, key, value } => {
                     match tasks::answer_of(|| store::remember(&path, store, key, value), Some) {

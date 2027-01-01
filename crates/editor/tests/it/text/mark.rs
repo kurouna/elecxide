@@ -105,6 +105,57 @@ fn a_shaking_click_selects_nothing() {
     assert_eq!(h.state(), "abcx| def", "動いた後の文字が、選択を置き換えない");
 }
 
+/// 押した所に出ている文字は、離すまで動かない。動くと、震えただけで離れた文字まで選び、次の 1 字で消える。
+#[test]
+fn what_is_under_the_pointer_stays_until_it_is_released() {
+    let long = "0123456789".repeat(60);
+    // 横に送られた行の左を押す、上の端で半分だけ見えている行を押す、別の行を押す
+    for (text, keys, (x, y)) in [
+        (format!("{long}|"), "", (5.3, 0.5)),
+        (format!("{long}|\n{long}"), "", (5.3, 1.5)),
+        (format!("|{}", "abcdefgh\n".repeat(99)), "", (4.3, 22.8)),
+    ] {
+        let mut h = Harness::new(&text);
+        h.keys(if keys.is_empty() { "C-f" } else { keys });
+        let window = h.window();
+        let _ = h.send(Input::Scroll { window, rows: 0.5 });
+        let mut mouse = Mouse(&mut h);
+        mouse.press(x, y, 1);
+        let pressed = mouse.state();
+        for d in [0.1, 0., -0.1] {
+            assert_eq!(mouse.drag(x + d, y).state(), pressed, "{x} {y} {d}");
+        }
+        let _ = h.send(Input::Release);
+        assert!(!h.editor.view().is_mark_active());
+    }
+    // 右の端まで引いても、中にいる間は走らない
+    let mut h = Harness::new(&format!("|{long}"));
+    let edge = h.frame().windows[0].rect.width - 1.5;
+    let mut mouse = Mouse(&mut h);
+    mouse.press(5.0, 0.5, 1).drag(edge, 0.5);
+    let dragged = mouse.state();
+    assert_eq!(mouse.drag(edge, 0.5).drag(edge, 0.5).state(), dragged);
+    // 離せば、カーソルを追う
+    let mut h = Harness::new(&format!("|{}", "x\n".repeat(99)));
+    let window = h.window();
+    let _ = h.send(Input::Scroll { window, rows: 0.5 });
+    let top = |h: &Harness| h.frame().windows[0].rows[0].line;
+    let before = h.frame().windows[0].hidden;
+    Mouse(&mut h).press(0.0, 0.1, 1);
+    assert_eq!((top(&h), h.frame().windows[0].hidden), (0, before));
+    let _ = h.send(Input::Release);
+    assert_eq!(h.frame().windows[0].hidden, 0.);
+}
+
+/// 押した所が前と同じ位置でも、`C-n` の桁は押した所から数え直す。
+#[test]
+fn a_click_sets_the_column_to_keep() {
+    let mut h = Harness::new("abcdef|\nab\nabcdef");
+    h.keys("C-n");
+    Mouse(&mut h).press(3.0, 1.5, 1);
+    assert_eq!(h.keys("C-n").state(), "abcdef\nab\nab|cdef");
+}
+
 #[test]
 fn dragging_selects_by_the_unit_of_the_click() {
     let mut h = Harness::new("|abc def ghi\nxyz\n");

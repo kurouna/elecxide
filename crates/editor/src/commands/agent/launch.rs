@@ -127,9 +127,7 @@ impl Editor {
 
     fn trust_launch(&mut self, launch: &Launch) -> CommandResult {
         let setting = Setting::find("agentTrustedFolders").ok_or("No such setting")?;
-        let known: Vec<_> = self.settings().agent_folders.iter().chain([&launch.dir]).collect();
-        let known = json!(known);
-        self.change_setting(setting, known);
+        self.include_in_setting(setting, json!(launch.dir));
         Ok(())
     }
 }

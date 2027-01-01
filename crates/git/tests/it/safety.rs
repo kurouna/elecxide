@@ -18,7 +18,8 @@ fn operations() -> Vec<Operation> {
     let (path, commit) = ("a b.txt".to_owned(), "c0ffee".to_owned());
     vec![
         Operation::Status,
-        Operation::Log { count: 5 },
+        Operation::Log { count: 5, has_unsent: false },
+        Operation::Log { count: 5, has_unsent: true },
         Operation::Files { commit: commit.clone() },
         Operation::Diff { commit: Some(commit), path: path.clone(), is_new: false },
         Operation::Diff { commit: None, path: path.clone(), is_new: false },

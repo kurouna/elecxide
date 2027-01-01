@@ -1,7 +1,7 @@
 //! 元: elecxzy `utils/calc/transform.test.ts`。
 
 use calc::{
-    cumulative, differences, number, numbers, percentages, residues, rewrite, rounded, scaled, square_meters,
+    cumulative, differences, numbers, percentages, recompute, residues, rounded, scaled, square_meters,
     tax_excluded, tax_included, tsubo, withholding, z_scores,
 };
 use proptest::prelude::*;
@@ -13,8 +13,7 @@ use crate::{all, apply, assert_close};
 fn rewritten(text: &str, column: impl Fn(&[f64]) -> calc::Column) -> String {
     let found = numbers(text);
     let values: Vec<_> = found.iter().map(|n| n.value).collect();
-    let new = all(column(&values));
-    apply(text, &rewrite(text, &found, |i, _| Some(number(new[i]))).edits)
+    apply(text, &recompute(text, &found, &column(&values).expect("column")).edits)
 }
 
 #[test]
@@ -190,4 +189,30 @@ fn values_near_the_limit_are_never_replaced_by_wrong_ones() {
     }
     assert_eq!(calc::z_scores(&[-1.7e308, 1.7e308]), too_large(), "差がもう表せない");
     assert_eq!(all(calc::rounded(&[1e300, -1e308], 15)), [1e300, -1e308]);
+}
+
+/// 2^53 を超える整数は、読んだところで丸まっている。値が変わらないなら、書いてあるとおりに残す。
+#[test]
+fn a_long_number_is_left_as_it_is_written() {
+    let same = |values: &[f64]| Ok(values.iter().copied().map(Some).collect());
+    for text in ["card 9999999999999999、id 12345678901234567890", "-9007199254740993", "1700000000123"] {
+        assert_eq!(rewritten(text, same), text);
+    }
+    assert_eq!(rewritten("1700000000123", |v| Ok(vec![Some(v[0] + 1.)])), "1700000000124");
+    let found = numbers("9999999999999999 5");
+    let done = recompute("9999999999999999 5", &found, &[Some(1e16), Some(6.)]);
+    assert_eq!((done.edits, done.skipped), (vec![(17..18, "6".into())], 1));
+    for column in [cumulative, |v: &[f64]| rounded(v, 2)] {
+        assert_eq!(rewritten("9007199254740993", column), "9007199254740993");
+    }
+}
+
+proptest! {
+    #[test]
+    fn whole_numbers_survive_a_change_of_nothing(
+        xs in prop::collection::vec(-9_999_999_999_999_999i64..=9_999_999_999_999_999, 1..6),
+    ) {
+        let text = xs.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
+        prop_assert_eq!(rewritten(&text, |v| Ok(v.iter().copied().map(Some).collect())), text);
+    }
 }

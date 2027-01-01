@@ -1,5 +1,6 @@
 mod completion;
 mod edit;
+mod every;
 mod fill;
 mod indent;
 mod insert;

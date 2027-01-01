@@ -116,6 +116,9 @@
     "M-_": "redo",
     "C-q": "quoted-insert",
     "Insert": "toggle-overwrite-mode",
+    "C-Insert": "kill-ring-save",
+    "S-Insert": "yank",
+    "S-Delete": "kill-region",
     "M-/": "dabbrev-expand",
 
     "C-k": "kill-line",

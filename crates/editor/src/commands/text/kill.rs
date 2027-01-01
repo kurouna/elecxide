@@ -49,7 +49,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         let kill = kill.map(|(_, k)| k.clone()).ok_or("The kill is no longer in the kill ring")?;
         insert(c, &kill, 1, false).map(drop)
     })
-    .args(&[ArgSpec::new(Source::Text(""), |_| "Kill number: ".into())]),
+    .args(&[ArgSpec::new(Source::Text(""), |_| "Kill number: ".into()).latin()]),
 ];
 
 pub(in crate::commands) const RING: PanelSpec = PanelSpec {
@@ -111,7 +111,7 @@ fn rest_of_line(c: &mut Context<'_>) -> Result<(Range<usize>, KillSide), String>
         }
         Some(n) => (text.line_start(line.saturating_add_signed(n as isize)), KillSide::Before),
     };
-    if target == at {
+    if target == at && n != Some(0) {
         return Err(if side == KillSide::After { "End of buffer" } else { "Beginning of buffer" }.into());
     }
     Ok((at.min(target)..at.max(target), side))
@@ -140,7 +140,9 @@ fn kill_region(c: &mut Context<'_>) -> CommandResult {
     }
     match c.doc().selection() {
         Some(range) => c.kill(range, KillSide::After),
-        None if c.editor.settings().kill_region_dwim => return kill_words(c, -1),
+        None if c.editor.settings().kill_region_dwim && !c.doc().view.is_mark_active() => {
+            return kill_words(c, -1);
+        }
         None => return Err(NO_REGION.into()),
     }
     Ok(())
@@ -201,7 +203,9 @@ fn zap(c: &mut Context<'_>, through: bool) -> CommandResult {
     let doc = c.doc();
     let (text, from) = (doc.text(), doc.cursor());
     let direction = if n < 0 { Direction::Backward } else { Direction::Forward };
-    let mut at = from;
+    // 手前までなら、隣の文字は数えない。数えると、何も消えずに止まる
+    let beside = if n < 0 { text.prev_grapheme(from) } else { text.next_grapheme(from) };
+    let mut at = beside.filter(|_| !through).unwrap_or(from);
     let mut found = None;
     for _ in 0..n.unsigned_abs() {
         found = match direction {
@@ -318,7 +322,7 @@ fn yank_pop(c: &mut Context<'_>) -> CommandResult {
         Ok(yank) => yank,
         Err(reason) => {
             // 前に貼り付けたものは、消したままにしない
-            c.doc().undo();
+            c.doc().take_back();
             return Err(reason);
         }
     };

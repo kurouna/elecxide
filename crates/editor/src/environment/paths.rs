@@ -64,8 +64,50 @@ pub(crate) fn clean(path: &Path) -> PathBuf {
     out
 }
 
+/// 打ち込んだ名前の行き先。名前に使えないものは断る。
+///
+/// Windows では、`memo:1.txt` は `memo` の陰に隠れ、終わりの `.` と空白は落ち、`nul` に書いたものは消える。
+pub(crate) fn named(path: &Path) -> Result<String, String> {
+    const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
+    let is_bad = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        let port = lower.strip_prefix("com").or_else(|| lower.strip_prefix("lpt"));
+        name.contains(|c: char| r#"<>:"|?*"#.contains(c) || c.is_control())
+            || name.ends_with(['.', ' '])
+            || DEVICES.contains(&&*lower)
+            || port.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    };
+    let names = path.components().filter_map(|part| match part {
+        Component::Normal(name) => Some(name.to_string_lossy()),
+        _ => None,
+    });
+    match names.filter(|_| is_separator('\\')).find(|name| is_bad(name)) {
+        Some(name) => Err(format!("Invalid file name: {name}")),
+        None => Ok(path.to_string_lossy().into_owned()),
+    }
+}
+
 pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {
-    a == b || env.ignore_path_case && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+    a == b || env.ignore_path_case && is_same_ignoring_case(&a.to_string_lossy(), &b.to_string_lossy())
+}
+
+/// 大文字と小文字を区別しないファイルシステムで、同じ名前になるか。
+pub fn is_same_ignoring_case(a: &str, b: &str) -> bool {
+    let (mut a, mut b) = (a.chars(), b.chars());
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if is_same_letter(a, b) => {}
+            _ => return false,
+        }
+    }
+}
+
+/// 大文字と小文字の対か。片道だけの対は違う文字。ケルビン記号 (U+212A) は小文字にすると `k` だが、別の名前になる。
+fn is_same_letter(a: char, b: char) -> bool {
+    let is_pair =
+        |upper: char, lower: char| upper.to_lowercase().eq([lower]) && lower.to_uppercase().eq([upper]);
+    a == b || is_pair(a, b) || is_pair(b, a)
 }
 
 /// `path` が `dir` 自身か、その中にあるなら、`dir` からの相対パス。

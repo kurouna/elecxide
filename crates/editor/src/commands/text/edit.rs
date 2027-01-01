@@ -117,6 +117,9 @@ fn exchange(doc: &mut Doc<'_>, how: fn(&Text, usize) -> Option<(Edits, usize)>) 
 }
 
 fn history(c: &mut Context<'_>, redo: bool) -> CommandResult {
+    if c.count() == 0 {
+        return Ok(());
+    }
     let count = c.count().max(1);
     for done in 0..count {
         let mut doc = c.doc();
@@ -155,15 +158,19 @@ fn open_line(c: &mut Context<'_>) -> CommandResult {
 
 /// 選んでいれば選択範囲を、でなければ `n` 文字を消す。
 fn delete(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    if c.count() == 0 {
+        return Ok(());
+    }
     if c.doc().view.is_rectangle() {
         return rectangle::delete(c);
     }
     let n = c.count() * direction;
+    let is_plain = direction < 0 && c.prefix.is_none();
     let (is_paired, is_over) = (c.editor.settings().electric_pair, c.editor.keyboard.overwrite);
     let tab_width = c.editor.settings().tab_width;
     let mut doc = c.doc();
     // 自動で入った閉じ括弧も、一緒に消す
-    let pair = if is_paired && !is_over && n == -1 { typing::empty_pair(&doc) } else { None };
+    let pair = if is_paired && !is_over && is_plain { typing::empty_pair(&doc) } else { None };
     if let Some(range) = doc.selection().or(pair) {
         doc.replace(range, "", EditKind::Paste);
         return Ok(());

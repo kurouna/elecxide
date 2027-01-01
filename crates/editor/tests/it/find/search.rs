@@ -5,6 +5,41 @@ use settings::Settings;
 use style::Face;
 use testkit::Harness;
 
+/// 端を回ったことは、打った字を消しても忘れない。全部消せば忘れる。
+#[test]
+fn coming_round_is_remembered_while_typing() {
+    let mut h = Harness::new("foo fox |");
+    h.keys("C-s f o C-s");
+    let is_wrapped = |h: &Harness| format!("{:?}", h.frame().bottom).contains("Wrapped");
+    assert!(is_wrapped(&h), "{:?}", h.frame().bottom);
+    assert!(is_wrapped(h.keys("o")) && is_wrapped(h.keys("Backspace")));
+    assert!(!is_wrapped(h.keys("Backspace Backspace")));
+}
+
+/// 1 つに見える字は、1 回で消える。
+#[test]
+fn erasing_takes_a_whole_cluster() {
+    let mut h = Harness::new("|x👍 x👍🏽");
+    h.keys("C-s x");
+    let _ = h.send(editor::Input::Text("👍🏽".into()));
+    assert_eq!(h.state(), "x👍 x👍🏽|");
+    assert_eq!(h.keys("Backspace").state(), "x|👍 x👍🏽", "色だけを消して `x👍` を探すことはない");
+}
+
+/// 字を消すと、前へ進んで着いた一致へ戻る。始めた所まで戻ると、進んだ分をやり直すことになる。
+#[test]
+fn erasing_returns_to_the_match_that_was_reached() {
+    let mut h = Harness::new("|ab ab ab abx");
+    h.keys("C-s a b C-s");
+    assert_eq!(h.state(), "ab ab| ab abx");
+    h.keys("x");
+    assert_eq!(h.state(), "ab ab ab abx|");
+    assert_eq!(h.keys("Backspace").state(), "ab ab| ab abx");
+    assert_eq!(h.keys("z Backspace").state(), "ab ab| ab abx");
+    // 全部消せば、始めた所から
+    assert_eq!(h.keys("Backspace Backspace a").state(), "a|b ab ab abx");
+}
+
 #[test]
 fn narrowing_as_you_type() {
     let mut h = Harness::new("|a ab abc");

@@ -301,3 +301,47 @@ fn a_long_line_of_openings_takes_time_in_proportion() {
         }
     }
 }
+
+/// シェルなどの `#` は、語の初めにあるときだけコメント。語の中の `#` で読むのをやめると、後ろの括弧を見落とす。
+#[test]
+fn a_hash_inside_a_word_is_not_a_comment() {
+    let after =
+        |line: &str, dialect| newline_indent(line, "", dialect, false, TAB).inner.replace('\t', "").len();
+    for line in ["name=${0##*/}", "n=${#a[@]}", "[ $# -eq 0 ] && usage", "a#b()", "x=${line%% #*}"] {
+        assert_eq!(after(line, &Dialect::SHELL), 0, "{line}");
+    }
+    assert_eq!(after("${x#a} {", &Dialect::SHELL), TAB);
+    for line in ["# (", "x # (", "x; # {", "\t# [", "a|# (", "a &&# (", "${a} # ("] {
+        assert_eq!(after(line, &Dialect::SHELL), 0, "{line}");
+    }
+    for line in ["foo($a),# first (", "}# (", "$n = $#{$a}", "${#a}", "my $n = $#a; #("] {
+        assert_eq!(after(line, &Dialect::PERL), 0, "{line}");
+    }
+    assert_eq!(after("x=1#(", &Dialect::HASH), 0, "ほかの言語では、どこにあってもコメント");
+}
+
+/// 何行も続く文字列の中は、書いてあるとおりに残す。
+#[test]
+fn the_inside_of_tripled_quotes_is_left_alone() {
+    let source = |q: &str| format!("f {{\n  def s = {q}\n one {{ \"x\"\n   it's (\n{q}\n      g()\n}}");
+    let expected = |q: &str| format!("f {{\n    def s = {q}\n one {{ \"x\"\n   it's (\n{q}\n    g()\n}}");
+    // 引用符の続く終わりと、打ち消した引用符
+    let after = |line: &str, dialect| newline_indent(line, "", dialect, false, TAB).inner.len();
+    assert_eq!(after(r#"foo("""say "hi"""")"#, &Dialect::KOTLIN), 0);
+    assert_eq!(after(r#"foo("""C:\""")"#, &Dialect::KOTLIN), 0, "Kotlin の `\\` は、ただの文字");
+    for dialect in [&Dialect::JAVA, &Dialect::GROOVY] {
+        assert_eq!(after(r#"foo("""a \""" { b""")"#, dialect), 0);
+        assert_eq!(after(r#"foo("""a \\""")"#, dialect), 0);
+    }
+    for (dialect, quotes) in [(&Dialect::JAVA, &["\"\"\""][..]), (&Dialect::GROOVY, &["\"\"\"", "'''"])] {
+        for q in quotes {
+            let text = source(q);
+            let all: Vec<_> = text.split('\n').collect();
+            assert_eq!(run(&all, 0..all.len(), dialect, TAB).join("\n"), expected(q), "{dialect:?}");
+        }
+    }
+    // 空の文字列は、3 つ並びの始まりではない
+    let text = "f(\"\", '') {\ng()\n}";
+    let all: Vec<_> = text.split('\n').collect();
+    assert_eq!(run(&all, 0..3, &Dialect::GROOVY, TAB).join("\n"), "f(\"\", '') {\n    g()\n}");
+}

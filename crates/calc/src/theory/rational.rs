@@ -6,6 +6,7 @@ use constants::calc::{EXACT_MAX_DIGITS, EXACT_SUM_MAX_BITS};
 
 use super::natural::Natural;
 use crate::literal::{Literal, denominator, literal};
+use crate::numbers::is_sign;
 use crate::reader::{Reader, is_digit, is_word};
 
 /// 約分した分数。分母は 0 にならない。
@@ -100,18 +101,20 @@ pub fn rationals(text: &str) -> Result<Vec<Rational>, String> {
     while r.peek().is_some() {
         let is_free = !r.before().next().is_some_and(|c| is_word(c) || matches!(c, '.' | '/'));
         let mut ahead = r;
-        let sign = ahead.eat(|c| matches!(c, '+' | '-'));
+        let is_negative = is_sign(&r);
+        ahead.eat(|c| c == '+' || (is_negative && c == '-'));
         if let Some((numerator, denominator)) = is_free.then(|| parts(&mut ahead)).flatten() {
-            found.extend(value(sign == Some('-'), &numerator, denominator.as_ref())?);
-            r = ahead;
-        } else {
-            r.bump();
+            found.extend(value(is_negative, &numerator, denominator.as_ref())?);
+        } else if ahead.at == r.at {
+            ahead.bump();
         }
+        // 数でなかったものの途中から読み直しても、同じ所で終わるので、やはり数ではない
+        r = ahead;
     }
     Ok(found)
 }
 
-/// 1 つの数か、分数の分子と分母。後ろに数の続きがあれば `None`。
+/// 1 つの数か、分数の分子と分母。後ろに数の続きがあれば `None` で、読んだ所までは進む。
 fn parts(r: &mut Reader<'_>) -> Option<(Literal, Option<Literal>)> {
     let numerator = literal(r, true, false)?;
     let mut ahead = *r;

@@ -65,7 +65,8 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
             .initial(|ask| ask.editor.features.calc.range.clone().unwrap_or_else(|| RANDOM_RANGE.into()))
             .check(|_, typed| RandomRange::parse(&typed).map(|_| typed))
             // 数が多すぎるなら、範囲を答えさせずに断る
-            .needed(|ask| random_count(ask.prefix).is_ok())]),
+            .needed(|ask| random_count(ask.prefix).is_ok())
+            .latin()]),
     ],
     summary::COMMANDS,
     rewrite::COMMANDS,
@@ -77,6 +78,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
 const fn expression(history: &'static str, label: fn(&Ask<'_>) -> String) -> ArgSpec {
     ArgSpec::new(Source::Text(history), label)
         .check(|ask, typed| evaluate(&typed, ask.editor.features.calc.answer).map(|_| typed))
+        .latin()
 }
 
 fn failed(reason: impl Display) -> String {

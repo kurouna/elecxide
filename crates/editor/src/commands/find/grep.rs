@@ -1,6 +1,7 @@
 //! フォルダの下のファイルから探す。届いた分から `*grep*` に並べる。
 
 use std::path::Path;
+use std::rc::Rc;
 
 use constants::files::UTF8;
 use style::Face;
@@ -12,11 +13,14 @@ use crate::commands::prompt;
 use crate::commands::{INTERNAL, NONE};
 use crate::editor::Editor;
 use crate::environment::paths;
-use crate::event::{Effect, FileMatches, GrepQuery, Reply, Request, SearchEnd, SearchSummary, Task};
+use crate::event::{
+    Effect, FileMatches, GrepQuery, MatchedLine, Reply, Request, SearchEnd, SearchSummary, Task,
+};
 use crate::model::buffer::BufferId;
 use crate::model::layer::Layer;
 use crate::model::listing::Spot;
 use crate::model::listing::{Page, Target};
+use crate::model::marks::found::FoundLine;
 use crate::search::sweep::Found;
 
 const TITLE: &str = "*grep*";
@@ -169,10 +173,11 @@ fn search(c: &mut Context<'_>, query: GrepQuery) {
         let Some(buffer) = answer.owner else { return };
         match answer.reply {
             Reply::Matches(files) => {
-                e.extend_listing(buffer, matches(&files));
+                let (page, found) = matches(files);
+                e.extend_listing(buffer, page);
                 let search = e.features.grep.0.as_mut().filter(|s| s.request == answer.request);
                 if let Some(search) = search {
-                    search.found.extend(files.into_iter().map(Found::from));
+                    search.found.extend(found);
                 }
             }
             Reply::Searched(summary) => {
@@ -197,27 +202,35 @@ fn other_file(c: &mut Context<'_>, direction: i64) -> CommandResult {
     })
 }
 
-fn matches(files: &[FileMatches]) -> Page {
+/// 一覧の行と、置き換えるために覚えておくもの。
+fn matches(files: Vec<FileMatches>) -> (Page, Vec<Found>) {
     let mut page = Page::default();
+    let mut all = Vec::new();
     for file in files {
         let encoding = match file.encoding.as_str() {
             UTF8 => String::new(),
             other => format!(" [{other}]"),
         };
-        for line in &file.lines {
+        let mut lines = Vec::new();
+        for line in file.lines {
             let number = (line.line + 1).to_string();
             let head = format!("{}{encoding}:{number}:", file.name);
             let shown = line.found.iter().filter(|m| line.text.get(m.start..m.end).is_some());
             let mut spans = vec![(0..file.name.len(), Face::Function)];
             spans.push((head.len() - 1 - number.len()..head.len() - 1, Face::Number));
             spans.extend(shown.map(|m| (head.len() + m.start..head.len() + m.end, Face::Match)));
-            let spot = line.found.first().map(|m| Spot::Line(line.line, m.clone()));
-            let rest = if line.is_cut { "…" } else { "" };
+            let columns = line.found.first().cloned();
+            let MatchedLine { line, text, is_cut, .. } = line;
+            let found = Rc::new(FoundLine { line, text, is_cut });
+            let spot = columns.map(|columns| Spot::Found(found.clone(), columns));
+            let rest = if is_cut { "…" } else { "" };
             let target = Target::File { path: file.path.clone(), spot };
-            page.line(&format!("{head}{}{rest}", line.text), spans, Some(target));
+            page.line(&format!("{head}{}{rest}", found.text), spans, Some(target));
+            lines.push(found);
         }
+        all.push(Found { path: file.path, name: file.name, lines });
     }
-    page
+    (page, all)
 }
 
 fn ending(summary: &SearchSummary) -> String {

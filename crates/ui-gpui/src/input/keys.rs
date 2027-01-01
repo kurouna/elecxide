@@ -4,6 +4,9 @@ use constants::keys::{JAPANESE_LAYOUT, KeyNames};
 use editor::{Chord, Key};
 use gpui::Keystroke;
 
+/// キーとしての打鍵。Caps Lock は見ず、文字の大小は Shift だけで決める。`p` と `P` に別の操作があるとき、
+/// Caps Lock だけで、尋ねない方が動いてしまう。本文に入れる文字は `text_of`。
+///
 /// `names` は OS の `platform::KEYS`、`layout` はキー配列の名前。
 pub fn chord(stroke: &Keystroke, names: &KeyNames, layout: &str) -> Option<Chord> {
     let m = &stroke.modifiers;
@@ -33,25 +36,37 @@ pub fn chord(stroke: &Keystroke, names: &KeyNames, layout: &str) -> Option<Chord
             Key::ZenkakuHankaku
         }
         name => {
-            let single = |s: &str| {
-                let mut chars = s.chars();
-                chars.next().filter(|c| chars.as_str().is_empty() && !c.is_control())
-            };
-            let typed = stroke.key_char.as_deref().and_then(single).filter(|_| !has_command_modifier);
+            let typed = typed(stroke).filter(|_| !has_command_modifier);
             // テンキーの記号 (`decimal`) のように、名前が文字でないものもある
             match single(name).or(typed) {
                 Some(_) if is_silent => return None,
                 Some(c) => {
                     // 文字のキーの Shift は、文字そのものに含める
-                    let shifted = if shift { c.to_ascii_uppercase() } else { c };
-                    shift = false;
-                    Key::Char(typed.unwrap_or(shifted))
+                    Key::Char(cased(typed.unwrap_or(c), std::mem::take(&mut shift)))
                 }
                 None => Key::F(name.strip_prefix('f')?.parse().ok()?),
             }
         }
     };
-    // Shift + Space は空白を打つのと同じ
-    let shift = shift && key != Key::Char(' ');
     Some(Chord { key, ctrl: m.control, alt: m.alt, shift, command: m.platform })
+}
+
+/// 使われなかったキーの続きに渡す文字。本文に入るなら、Caps Lock も効いた、打ったままの文字。キーとして読むなら、キーの文字。
+pub fn text_of(stroke: &Keystroke, chord: Chord, is_text: bool) -> Option<char> {
+    let key = chord.printable()?;
+    Some(typed(stroke).filter(|_| is_text).unwrap_or(key))
+}
+
+fn typed(stroke: &Keystroke) -> Option<char> {
+    stroke.key_char.as_deref().and_then(single)
+}
+
+fn single(s: &str) -> Option<char> {
+    let mut chars = s.chars();
+    chars.next().filter(|c| chars.as_str().is_empty() && !c.is_control())
+}
+
+/// 大小をそろえる。1 文字で書けなければ、そのまま。
+fn cased(c: char, is_upper: bool) -> char {
+    single(&if is_upper { c.to_uppercase().to_string() } else { c.to_lowercase().to_string() }).unwrap_or(c)
 }

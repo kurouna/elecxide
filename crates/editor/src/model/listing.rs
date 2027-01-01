@@ -10,6 +10,7 @@ use crate::command::{CommandResult, Context};
 use crate::model::buffer::BufferId;
 use crate::model::file_kind::FileKind;
 use crate::model::marks::Marker;
+use crate::model::marks::found::FoundLine;
 use style::Face;
 
 /// バッファの中の行き先。
@@ -18,6 +19,8 @@ pub(crate) enum Spot {
     At(Marker),
     /// 行と、行の中のバイト。どちらも 0 から。
     Line(usize, Range<usize>),
+    /// 並べたときの行と、行の中のバイト。後で上の行が増減していても、同じ行を近くから探す。
+    Found(Rc<FoundLine>, Range<usize>),
 }
 
 /// 行を選んだときに起こること。一覧の中で行を見分けるのにも使う。

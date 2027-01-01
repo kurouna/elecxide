@@ -4,6 +4,7 @@
 
 pub(crate) mod added;
 pub(crate) mod blocks;
+pub(crate) mod found;
 pub(crate) mod highlight;
 pub(crate) mod line_marks;
 

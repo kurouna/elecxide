@@ -121,10 +121,13 @@ fn answer(c: &mut Context<'_>, yes: bool, go_on: bool) -> CommandResult {
     // 置き換えで、次の一致の動く先
     let mut moved = from;
     if yes && let Some(at) = session.current(doc.text()) {
-        moved = at.start + session.asked.with.len();
+        let to = at.start + session.asked.with.len();
         doc.break_undo();
-        doc.replace_to(at, &session.asked.with, EditKind::Paste, moved);
-        session.done += 1;
+        doc.replace_to(at, &session.asked.with, EditKind::Paste, to);
+        if doc.accepted() {
+            moved = to;
+            session.done += 1;
+        }
     }
     let is_over = next.is_none();
     if let Some((at, asked)) = next {
@@ -154,7 +157,7 @@ fn all(c: &mut Context<'_>) -> CommandResult {
         doc.set_cursor(last.end);
     }
     doc.edit(&edits, EditKind::Paste, Point::After);
-    session.done += edits.len();
+    session.done += if doc.accepted() { edits.len() } else { 0 };
     c.editor.mode = Mode::Replace(Box::new(session));
     finish(c);
     Ok(())

@@ -165,7 +165,9 @@ impl Minibuffer {
 
     /// Tab。共通の部分まで補い、補えるものが無ければ候補を順に選ぶ。`typed` は候補と比べる部分。
     pub fn complete(&mut self, keep: &str, typed: &str) {
-        let candidates: Vec<&str> = self.candidates.iter().map(|c| &*c.value).collect();
+        // 見せているものと違う値は、打ち込むものではない
+        let is_typed = self.candidates.iter().all(|c| c.label().starts_with(&c.value));
+        let candidates: Vec<&str> = self.candidates.iter().filter(|_| is_typed).map(|c| &*c.value).collect();
         match completion::common_prefix(&candidates, typed) {
             Some(common) => self.set_input(&format!("{keep}{common}")),
             None => self.select(1),

@@ -22,7 +22,7 @@ fn values(text: &str) -> Vec<f64> {
 fn rewritten(text: &str, column: impl Fn(&[f64]) -> Column) -> Value {
     let found = calc::numbers(text);
     let Ok(column) = column(&values(text)) else { return Value::Null };
-    let rewrite = calc::rewrite(text, &found, |i, _| column[i].filter(|v| v.is_finite()).map(calc::number));
+    let rewrite = calc::recompute(text, &found, &column);
     super::apply(text, &rewrite.edits).into()
 }
 

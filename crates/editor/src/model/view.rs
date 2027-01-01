@@ -53,6 +53,8 @@ pub struct View {
     pub(crate) selecting: Option<Shape>,
     pub(crate) mark_ring: Vec<usize>,
     pub(crate) goal: Option<Goal>,
+    /// 折り返しによらず行を移る間、保つ桁と、そのときのカーソル。
+    pub(crate) column: Option<(usize, usize)>,
     pub(crate) top: Anchor,
     /// カーソルのある行を左へずらす幅。
     pub(crate) scroll_x: f32,
@@ -68,6 +70,11 @@ pub struct View {
 }
 
 impl View {
+    /// 縦に動く間だけ保つ、横の位置を忘れる。
+    pub(crate) fn forget_column(&mut self) {
+        (self.goal, self.column) = (None, None);
+    }
+
     pub fn new(id: BufferId, buffer: &Buffer) -> Self {
         Self {
             buffer: id,
@@ -76,6 +83,7 @@ impl View {
             selecting: None,
             mark_ring: Vec::new(),
             goal: None,
+            column: None,
             top: Anchor::default(),
             scroll_x: 0.,
             added: Added::default(),

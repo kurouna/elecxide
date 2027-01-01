@@ -1,5 +1,7 @@
 //! 編集器の状態。入力の流れは `dispatch`、ファイルのやり取りは `files`、表示は `frame` にある。
 
+use std::collections::BTreeMap;
+
 use constants::display::{FALLBACK_COLUMNS, FALLBACK_ROWS};
 use serde_json::Value;
 use settings::{Setting, Settings};
@@ -46,6 +48,8 @@ pub(crate) struct Display {
     pub reveal: bool,
     /// ほかに、カーソルを見える所に出すペイン。
     pub reveals: Vec<WindowId>,
+    /// 前に描いたときにカーソルの見えていたペインと、その広さと行の高さ。
+    pub seen: BTreeMap<WindowId, Option<(crate::display::Screen, f32)>>,
     /// 飛んだ先。次のキーを打つまで目立たせる。
     pub locus: Option<(BufferId, Span)>,
     /// この入力の後、続いた行を見せるペイン。
@@ -128,6 +132,7 @@ impl Editor {
                 reveals: Vec::new(),
                 locus: None,
                 shown_lines: None,
+                seen: BTreeMap::new(),
                 expansion: None,
             },
             notes: Notes::default(),
@@ -178,6 +183,17 @@ impl Editor {
         self.configure(settings);
         for (setting, value) in fitting {
             self.effects.push(Effect::Remember { store: Store::Settings, key: setting.key, value });
+        }
+    }
+
+    /// 一覧の設定に 1 つ足す。今の一覧ごと書くと、ほかのウィンドウが足したものを消してしまう。
+    pub(crate) fn include_in_setting(&mut self, setting: &'static Setting, item: Value) {
+        let mut settings = self.settings.clone();
+        let Value::Array(mut all) = setting.get(&settings) else { return };
+        all.push(item.clone());
+        if setting.set(&mut settings, &Value::Array(all)).is_some() {
+            self.configure(settings);
+            self.effects.push(Effect::Include { key: setting.key, item });
         }
     }
 

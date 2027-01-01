@@ -17,10 +17,11 @@ use crate::input::mode::Mode;
 use crate::model::buffer::{BufferId, BufferKind};
 use crate::model::doc::Point;
 use crate::model::marks::Span;
+use crate::model::marks::found::locate;
 use crate::model::undo::EditKind;
 use crate::outside::files::{OpenPlan, OpenUse};
 use crate::search::replace::{Asked, QueryReplace, Template, matches_in_line};
-use crate::search::sweep::{Sweep, locate};
+use crate::search::sweep::Sweep;
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(

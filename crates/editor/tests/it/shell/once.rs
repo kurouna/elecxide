@@ -275,3 +275,20 @@ fn output_shown_while_searching_does_not_take_over() {
     h.keys("y y");
     assert_eq!((h.window(), h.text()), (here, "x\nx\nx".into()));
 }
+
+/// 「止めて始め直すか」と尋ねている間に、前のものが終わることがある。`n` は、そのときも「動かさない」。
+#[test]
+fn refusing_to_start_again_runs_nothing_even_if_the_first_has_ended() {
+    for answer in ["n", "y"] {
+        for command in ["shell-command", "claude-cli", "codex-cli"] {
+            let mut h = Harness::new("a|b");
+            h.execute(command, &["one"]);
+            h.command(command).type_text("two").keys("Enter");
+            let prompt = h.editor.prompt().expect("question").0.to_owned();
+            assert!(prompt.contains("still running"), "{command}: {prompt}");
+            fine(&mut h, "done");
+            h.keys(answer);
+            assert_eq!(count(&h), if answer == "n" { 1 } else { 2 }, "{command} {answer}");
+        }
+    }
+}

@@ -83,15 +83,21 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             c.echo("(No changes need to be saved)");
             return Ok(());
         }
+        if c.arg(1) == "n" {
+            return Ok(());
+        }
         let path = c.editor.destination(id).unwrap_or_else(|| PathBuf::from(c.arg(0)));
         c.editor.save(id, path, Saves::Asked)
     })
-    .args(&[SAVE_PATH]),
+    .args(&[SAVE_PATH, END_SHELL]),
     CommandSpec::new("write-file", "Save the buffer under another name", TEXT, |c| {
+        if c.arg(1) == "n" {
+            return Ok(());
+        }
         let id = c.editor.view().buffer;
         c.editor.save(id, PathBuf::from(c.arg(0)), Saves::Asked)
     })
-    .args(&[prompt::file(|_| "Write file: ".into())]),
+    .args(&[prompt::new_file(|_| "Write file: ".into()), END_SHELL]),
     CommandSpec::new(
         "overwrite-changed-file",
         "Write over a file that is already there",
@@ -134,7 +140,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         c.doc().buffer.encoding = encoding;
         Ok(())
     })
-    .args(&[ArgSpec::new(prompt::ENCODING, |_| "Encoding: ".into())]),
+    .args(&[ArgSpec::new(prompt::ENCODING, |_| "Encoding: ".into()).latin()]),
     CommandSpec::new("get-encoding", "Show the encoding used to save this buffer", TEXT, |c| {
         c.echo(format!("Encoding: {}", c.editor.buffer().encoding));
         Ok(())
@@ -149,7 +155,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         c.doc().buffer.line_ending = ending.ok_or("[No match]")?;
         Ok(())
     })
-    .args(&[ArgSpec::new(prompt::one_of!(["LF", "CRLF", "CR"]), |_| "Line terminator: ".into())]),
+    .args(&[ArgSpec::new(prompt::one_of!(["LF", "CRLF", "CR"]), |_| "Line terminator: ".into()).latin()]),
     CommandSpec::new("switch-to-buffer", "Show another buffer", LAYOUT, |c| {
         let id = named(c, 0)?;
         c.editor.show_buffer(id);
@@ -177,18 +183,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
                     existing_or_other(ask, typed)
                 }
             }),
-        prompt::yes_or_no(|ask| format!("Buffer {} modified; kill anyway? (y or n) ", ask.args[0])).needed(
-            |ask| ask.editor.buffers.named(&ask.args[0]).is_some_and(|b| ask.editor.buffers[b].is_modified()),
-        ),
+        KILL_ANYWAY,
     ]),
     CommandSpec::new("kill-buffer-and-window", "Close the buffer and its pane", LAYOUT, |c| kill(c, true))
-        .args(&[
-            ArgSpec::new(prompt::BUFFER, |_| String::new()).needed(|_| false),
-            prompt::yes_or_no(|ask| {
-                format!("Buffer {} modified; kill anyway? (y or n) ", ask.editor.buffer().name)
-            })
-            .needed(|ask| ask.editor.buffer().is_modified()),
-        ]),
+        .args(&[ArgSpec::new(prompt::BUFFER, |_| String::new()).needed(|_| false), KILL_ANYWAY]),
     CommandSpec::new(
         "quit",
         "Exit the application, or hide its window if it runs in the background",
@@ -210,6 +208,23 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     )
     .args(&[SAVE_FIRST.needed(has_changes)]),
 ];
+
+/// 閉じると失うものがあるときに尋ねる。
+const KILL_ANYWAY: ArgSpec = prompt::yes_or_no(|ask| {
+    let id = doomed(ask);
+    let name = id.and_then(|id| ask.editor.buffer_of(id)).map_or("", |buffer| &buffer.name);
+    let why = id.and_then(|id| ask.editor.loss_of(id)).unwrap_or_default();
+    format!("Buffer {name} {why} (y or n) ")
+})
+.needed(|ask| doomed(ask).is_some_and(|id| ask.editor.loss_of(id).is_some()));
+
+/// 閉じようとしているバッファ。名前を尋ねていなければ、今のもの。
+fn doomed(ask: &Ask<'_>) -> Option<BufferId> {
+    match ask.args.first() {
+        Some(name) if !name.is_empty() => ask.editor.buffers.named(name),
+        _ => Some(ask.editor.view().buffer),
+    }
+}
 
 const SAVE_FIRST: ArgSpec = prompt::yes_or_no(|ask| {
     format!("Save {} before exiting? (y: save, n: discard, C-g: stay) ", ask.editor.modified_names())
@@ -242,11 +257,20 @@ const RENAME_TO: ArgSpec = ArgSpec::new(Source::File, |_| "Rename visited file t
         if typed.ends_with(std::path::is_separator) {
             to.extend(e.buffer().path.as_deref().and_then(std::path::Path::file_name));
         }
-        Ok(to.to_string_lossy().into_owned())
+        paths::named(&to)
     });
 
+/// 書き出すと、ただのファイルになる。動いているシェルは、続きを書く所を失う。
+pub(super) const END_SHELL: ArgSpec = prompt::yes_or_no(|ask| {
+    format!(
+        "Buffer {} has a running process; kill it and write the file? (y or n) ",
+        ask.editor.buffer().name
+    )
+})
+.needed(|ask| ask.editor.runs_shell(ask.editor.view().buffer));
+
 /// ファイルのあるバッファなら尋ねずにそのパスを使う。
-const SAVE_PATH: ArgSpec = prompt::file(|_| "File to save in: ".into())
+const SAVE_PATH: ArgSpec = prompt::new_file(|_| "File to save in: ".into())
     .needed(|ask| ask.editor.destination(ask.editor.view().buffer).is_none());
 
 fn existing_or_other(ask: &Ask<'_>, typed: String) -> Result<String, String> {
@@ -284,6 +308,14 @@ fn kill(c: &mut Context<'_>, and_window: bool) -> CommandResult {
 }
 
 impl Editor {
+    /// 閉じると失うものがあれば、そのわけと問い。
+    fn loss_of(&self, id: BufferId) -> Option<&'static str> {
+        if self.buffer_of(id)?.is_modified() {
+            return Some("modified; kill anyway?");
+        }
+        self.runs_shell(id).then_some("has a running process; kill it?")
+    }
+
     /// 閉じても終えず、隠すだけか。出す方法の無い OS では、終える。
     fn hides_window(&self) -> bool {
         self.settings().close_to_tray && self.env.has_tray

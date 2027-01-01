@@ -43,7 +43,7 @@ pub fn run(
         if !is_trusted && safety::needs_check(&step.args) {
             check(root, control)?;
         }
-        output = one(root, is_trusted, &step, limit, control)?;
+        output.extend(one(root, is_trusted, &step, limit, control)?);
     }
     Ok(match operation {
         // ファイルの中身は、開くときと同じ読み方にする。違うと、変わっていない行まで違いになる

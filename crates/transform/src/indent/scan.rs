@@ -20,6 +20,10 @@ struct RawEnd {
     terminator: String,
     /// 2 つ続いたら閉じない (C# の `""`)。
     doubling: bool,
+    /// `\` でエスケープする。
+    escapes: bool,
+    /// 並んだ引用符の、終わりの分で閉じる (`"""say "hi""""`)。
+    takes_run: bool,
 }
 
 /// 開いたままの括弧。閉じるときは、開いたときに深くした分だけ戻す。
@@ -115,6 +119,12 @@ impl Scanner {
             if c == b'#' {
                 match self.dialect.hash_comments {
                     HashComments::All => break,
+                    HashComments::AtWords if starts_word(&bytes[..i]) => break,
+                    HashComments::ExceptVariables
+                        if !bytes[..i].ends_with(b"$") && !bytes[..i].ends_with(b"${") =>
+                    {
+                        break;
+                    }
                     HashComments::ExceptAttributes if next != Some(b'[') => break,
                     _ => {}
                 }
@@ -213,13 +223,36 @@ impl RawEnd {
     /// 終わりの次の位置。
     fn find(&self, line: &str, mut from: usize) -> Option<usize> {
         loop {
-            let end = from + line[from..].find(&self.terminator)? + self.terminator.len();
+            let found = from + line[from..].find(&self.terminator)?;
+            if self.escapes {
+                let slashes = line[from..found].bytes().rev().take_while(|c| *c == b'\\').count();
+                if slashes % 2 == 1 {
+                    from = found + 1;
+                    continue;
+                }
+            }
+            let mut end = found + self.terminator.len();
+            if self.takes_run {
+                end += line.as_bytes()[end..].iter().take_while(|c| **c == line.as_bytes()[found]).count();
+            }
             if !(self.doubling && line[end..].starts_with(&self.terminator)) {
                 return Some(end);
             }
             from = end + self.terminator.len();
         }
     }
+}
+
+/// シェルで、次の文字から語が始まるか。`${line%% #*}` の中では、空白の後でも始まらない。
+fn starts_word(before: &[u8]) -> bool {
+    /// `${` を探して遡る長さ。
+    const NEAR: usize = 128;
+    let is_open = || {
+        let near = &before[before.len().saturating_sub(NEAR)..];
+        let open = near.windows(2).rposition(|pair| pair == b"${");
+        open.is_some_and(|at| !near[at..].contains(&b'}'))
+    };
+    before.last().is_none_or(|c| b" \t;&|()<>".contains(c)) && !is_open()
 }
 
 fn is_word(c: u8) -> bool {
@@ -251,15 +284,21 @@ fn raw_string(kind: RawStrings, line: &str, i: usize) -> Option<(RawEnd, usize)>
         RawStrings::CSharp => matches!(c, b'"' | b'@'),
         RawStrings::Swift => matches!(c, b'"' | b'#'),
         RawStrings::Cpp => c == b'R',
+        RawStrings::Tripled { both, .. } => c == b'"' || (both && c == b'\''),
     };
     if !starts {
         return None;
     }
     let (before, rest) = line.split_at(i);
     let ends_word = |s: &str| s.bytes().next_back().is_some_and(is_word);
-    let end = |terminator: String| RawEnd { terminator, doubling: false };
+    let end = |terminator: String| RawEnd { terminator, doubling: false, escapes: false, takes_run: false };
     match kind {
         RawStrings::None => None,
+        RawStrings::Tripled { escapes, .. } => {
+            let terminator = rest[..1].repeat(3);
+            let is_open = rest.starts_with(&terminator);
+            is_open.then_some((RawEnd { terminator, doubling: false, escapes, takes_run: true }, 3))
+        }
         RawStrings::Rust => {
             let body = rest.strip_prefix(['b', 'c']).unwrap_or(rest).strip_prefix('r')?;
             let hashes = run_len(body, '#');
@@ -269,7 +308,7 @@ fn raw_string(kind: RawStrings, line: &str, i: usize) -> Option<(RawEnd, usize)>
         RawStrings::CSharp => {
             if let Some(body) = rest.strip_prefix('@') {
                 let body = body.strip_prefix('$').unwrap_or(body).strip_prefix('"')?;
-                return Some((RawEnd { terminator: "\"".into(), doubling: true }, rest.len() - body.len()));
+                return Some((RawEnd { doubling: true, ..end("\"".into()) }, rest.len() - body.len()));
             }
             let quotes = run_len(rest, '"');
             (quotes >= 3).then(|| (end("\"".repeat(quotes)), quotes))

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::status::Change;
 
 /// `git log --format=` に渡す形。欄は 0x1f、記録は 0x1e で区切る。
@@ -13,6 +15,8 @@ pub struct Commit {
     /// ここを指すブランチやタグ。
     pub refs: Vec<String>,
     pub subject: String,
+    /// まだ送っていない。
+    pub is_unsent: bool,
 }
 
 impl Commit {
@@ -36,14 +40,21 @@ impl Commit {
     }
 }
 
-/// `LOG_FORMAT` で書かれた記録。
+/// まだ送っていないものの番号だけを、`LOG_FORMAT` の記録の前に並べる形。
+pub const ID_FORMAT: &str = "%H%x1e";
+
+/// `LOG_FORMAT` で書かれた記録。前に `ID_FORMAT` の番号があれば、それに印を付ける。
 pub fn commits(output: &str) -> Vec<Commit> {
     let records = output.split('\u{1e}').map(|r| r.trim_start_matches('\n')).filter(|r| !r.is_empty());
+    let (records, unsent): (Vec<_>, Vec<_>) = records.partition(|r| r.contains('\u{1f}'));
+    let unsent: HashSet<_> = unsent.into_iter().collect();
     let commit = |record: &str| {
         let mut fields = record.split('\u{1f}').map(str::to_owned);
         let mut next = || fields.next();
+        let id = next()?;
         Some(Commit {
-            id: next()?,
+            is_unsent: unsent.contains(&*id),
+            id,
             short: next()?,
             author: next()?,
             age: next()?,
@@ -51,7 +62,7 @@ pub fn commits(output: &str) -> Vec<Commit> {
             subject: next()?,
         })
     };
-    records.filter_map(commit).collect()
+    records.into_iter().filter_map(commit).collect()
 }
 
 /// コミットで変わったファイル。

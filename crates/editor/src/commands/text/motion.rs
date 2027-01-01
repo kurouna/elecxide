@@ -1,7 +1,7 @@
 use constants::display::PAGE_OVERLAP_ROWS;
 use text::{Text, byte_at_column, column_at_byte};
 
-use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Prefix, Source};
+use crate::command::{CommandResult, CommandSpec, Context, Prefix};
 use crate::commands::prompt;
 use crate::commands::{FIELD, NONE, TRANSPARENT, VERTICAL};
 use crate::display::{self, Screen};
@@ -12,12 +12,15 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("backward-char", "Move point left one character", FIELD, |c| chars(c, -1)),
     CommandSpec::new("next-line", "Move point down one line", VERTICAL.union(FIELD), |c| lines(c, 1)),
     CommandSpec::new("previous-line", "Move point up one line", VERTICAL.union(FIELD), |c| lines(c, -1)),
-    CommandSpec::new("next-logical-line", "Move point down one unwrapped line", FIELD, |c| {
+    CommandSpec::new("next-logical-line", "Move point down one unwrapped line", VERTICAL.union(FIELD), |c| {
         logical_lines(c, 1)
     }),
-    CommandSpec::new("previous-logical-line", "Move point up one unwrapped line", FIELD, |c| {
-        logical_lines(c, -1)
-    }),
+    CommandSpec::new(
+        "previous-logical-line",
+        "Move point up one unwrapped line",
+        VERTICAL.union(FIELD),
+        |c| logical_lines(c, -1),
+    ),
     CommandSpec::new("beginning-of-line", "Move point to the start of the line", FIELD, |c| {
         line_edge(c, true)
     }),
@@ -47,18 +50,10 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         other(c, -1)
     }),
     CommandSpec::new("recenter", "Put the cursor line in the middle of the pane", NONE, recenter),
-    CommandSpec::new("goto-line", "Go to a line number", NONE, goto_line).args(&[ArgSpec::new(
-        Source::Text("number"),
-        |_| "Goto line: ".into(),
-    )
-    .check(check_number)
-    .or_prefix()]),
-    CommandSpec::new("goto-char", "Go to a character position", NONE, goto_char).args(&[ArgSpec::new(
-        Source::Text("number"),
-        |_| "Goto char: ".into(),
-    )
-    .check(check_number)
-    .or_prefix()]),
+    CommandSpec::new("goto-line", "Go to a line number", NONE, goto_line)
+        .args(&[prompt::number_of(|_| "Goto line: ".into()).or_prefix()]),
+    CommandSpec::new("goto-char", "Go to a character position", NONE, goto_char)
+        .args(&[prompt::number_of(|_| "Goto char: ".into()).or_prefix()]),
     CommandSpec::new("move-to-column", "Go to a column of this line", NONE, |c| {
         let column = usize::try_from(prompt::number(c.arg(0))?.saturating_sub(1)).unwrap_or(0);
         let tab_width = c.editor.settings().tab_width;
@@ -68,14 +63,8 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         doc.set_cursor(at);
         Ok(())
     })
-    .args(&[ArgSpec::new(Source::Text("number"), |_| "Move to column: ".into())
-        .check(check_number)
-        .or_prefix()]),
+    .args(&[prompt::number_of(|_| "Move to column: ".into()).or_prefix()]),
 ];
-
-fn check_number(_: &Ask<'_>, typed: String) -> Result<String, String> {
-    prompt::number(&typed).map(|n| n.to_string())
-}
 
 /// `n` 回、または進めなくなるまで動かす。動けなければ端に着いたことを知らせる。
 fn steps(c: &mut Context<'_>, n: i64, step: impl Fn(&Text, usize, bool) -> Option<usize>) -> CommandResult {
@@ -126,15 +115,20 @@ fn lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
 
 /// 折り返しによらず、行を単位に動く。横の位置は行頭からの桁で保つ。
 fn logical_lines(c: &mut Context<'_>, direction: i64) -> CommandResult {
+    if !c.on_screen(|rows, _| rows.is_wrapping()) {
+        return lines(c, direction);
+    }
     let n = c.count() * direction;
     let tab = c.editor.settings().tab_width;
     let mut doc = c.doc();
     let text = doc.text();
     let at = text.line_col(doc.cursor());
     let to = at.line.saturating_add_signed(n as isize).min(text.line_count() - 1);
-    let column = column_at_byte(&text.line(at.line), at.col, tab);
+    let kept = doc.view.column.filter(|(_, cursor)| *cursor == doc.cursor());
+    let column = kept.map_or_else(|| column_at_byte(&text.line(at.line), at.col, tab), |(column, _)| column);
     let cursor = text.line_start(to) + byte_at_column(&text.line(to), column, tab);
     doc.set_cursor(cursor);
+    doc.view.column = Some((column, doc.cursor()));
     moved(to.abs_diff(at.line), n)
 }
 

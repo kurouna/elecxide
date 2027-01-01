@@ -4,6 +4,7 @@ pub mod codec;
 pub mod files;
 pub mod folders;
 mod ignored;
+mod latin;
 pub mod local;
 pub mod scratch;
 pub mod search;

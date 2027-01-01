@@ -2,9 +2,10 @@
 
 use std::ops::Range;
 
-use crate::Edits;
+use crate::format::number;
 use crate::literal::{Literal, literal};
 use crate::reader::{Reader, is_word, is_word_start};
+use crate::{Edits, MAX_SAFE};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Number {
@@ -77,4 +78,14 @@ pub fn rewrite(
         }
     }
     out
+}
+
+/// `text` から拾った `numbers` を、`column` の値にする。`None` と、大きすぎる値は残す。
+///
+/// 2^53 を超える数は、読んだところで丸まっている。値を変えないなら、書いてあるとおりに残す。
+pub fn recompute(text: &str, numbers: &[Number], column: &[Option<f64>]) -> Rewrite {
+    rewrite(text, numbers, |i, was| {
+        let is_lossy = |v: f64| v == was && v.abs() > MAX_SAFE;
+        column.get(i).copied().flatten().filter(|v| v.is_finite() && !is_lossy(*v)).map(number)
+    })
 }

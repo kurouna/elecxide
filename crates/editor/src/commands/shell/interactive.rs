@@ -124,6 +124,11 @@ fn interrupt(c: &mut Context<'_>) -> CommandResult {
 }
 
 impl Editor {
+    /// シェルが動いているバッファか。
+    pub(in crate::commands) fn runs_shell(&self, id: BufferId) -> bool {
+        self.features.shell.as_ref().is_some_and(|shell| shell.is_of(id) && shell.request.is_some())
+    }
+
     /// 開いていれば、そこへ戻る。終わっていれば、動かし直す。
     fn open_shell(&mut self) {
         let is_kept = |shell: &Shell| self.buffers.get(shell.buffer).is_some_and(|b| b.layer == Some(LAYER));

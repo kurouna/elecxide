@@ -79,11 +79,11 @@ pub(crate) const LANGUAGES: &[Language] = &[
     )
     .brackets(&Dialect::CPP),
     language("C#", &["csharp-mode"], &["cs", "csx"], SLASH, C_BLOCK).brackets(&Dialect::CSHARP),
-    language("Java", &["java-mode"], &["java"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Java", &["java-mode"], &["java"], SLASH, C_BLOCK).brackets(&Dialect::JAVA),
     language("Go", &["go-mode"], &["go"], SLASH, C_BLOCK).brackets(&Dialect::GO),
-    language("Kotlin", &["kotlin-mode"], &["kt", "kts"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Kotlin", &["kotlin-mode"], &["kt", "kts"], SLASH, C_BLOCK).brackets(&Dialect::KOTLIN),
     language("Swift", &["swift-mode"], &["swift"], SLASH, C_BLOCK).brackets(&Dialect::SWIFT),
-    language("Dart", &["dart-mode"], &["dart"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Dart", &["dart-mode"], &["dart"], SLASH, C_BLOCK).brackets(&Dialect::GROOVY),
     language("PHP", &["php-mode"], &["php", "phtml"], SLASH, C_BLOCK).brackets(&Dialect::PHP),
     language("Protocol Buffers", &["protobuf-mode", "proto-mode"], &["proto"], SLASH, C_BLOCK)
         .brackets(&Dialect::C),
@@ -105,15 +105,17 @@ pub(crate) const LANGUAGES: &[Language] = &[
     language("CSS", &["css-mode"], &["css"], None, C_BLOCK).brackets(&Dialect::CSS),
     language("Markdown", &["markdown-mode"], &["md", "markdown", "mdown", "mkd"], None, XML_BLOCK),
     language("TOML", &["toml-mode"], &["toml"], HASH, None),
-    language("YAML", &["yaml-mode"], &["yaml", "yml"], HASH, None).colons(),
-    language("Shell", &["bash-mode", "sh-mode"], &["sh", "bash", "zsh", "ksh"], HASH, None),
-    language("PowerShell", &["powershell-mode"], &["ps1", "psm1", "psd1"], HASH, Some(("<#", "#>"))),
+    language("YAML", &["yaml-mode"], &["yaml", "yml"], HASH, None).hashes_at_words().colons(),
+    language("Shell", &["bash-mode", "sh-mode"], &["sh", "bash", "zsh", "ksh"], HASH, None).hashes_at_words(),
+    language("PowerShell", &["powershell-mode"], &["ps1", "psm1", "psd1"], HASH, Some(("<#", "#>")))
+        .hashes_in_perl(),
     language("SQL", &["sql-mode"], &["sql", "ddl"], DASH, C_BLOCK),
     language("Lua", &["lua-mode"], &["lua"], DASH, None),
     language("Ruby", &["ruby-mode"], &["rb", "rake", "gemspec"], HASH, None),
     language("Emacs Lisp", &["emacs-lisp-mode", "elisp-mode"], &["el"], Some(";;"), None),
     language("Makefile", &["makefile-mode"], &["mk", "mak"], HASH, None).named(&["makefile", "gnumakefile"]),
     language("Dockerfile", &["dockerfile-mode"], &["dockerfile"], HASH, None)
+        .hashes_at_words()
         .named(&["dockerfile", "containerfile"]),
     // 色分けの文法がある言語は、`syntax` が決める。無ければ、コメントの操作だけが効く
     language("AsciiDoc", &["adoc-mode", "asciidoc-mode"], &["adoc", "asciidoc"], SLASH, None),
@@ -122,7 +124,11 @@ pub(crate) const LANGUAGES: &[Language] = &[
     language("Clojure", &["clojure-mode"], &["clj", "cljs", "cljc", "edn"], SEMI, None),
     language("CMake", &["cmake-mode"], &["cmake"], HASH, None).named(&["cmakelists.txt"]),
     language("CoffeeScript", &["coffee-mode", "coffeescript-mode"], &["coffee", "cson", "iced"], HASH, None),
-    language("Conf", &["conf-mode"], &["conf"], HASH, None).named(&[".env", ".gitignore", ".gitattributes"]),
+    language("Conf", &["conf-mode"], &["conf"], HASH, None).hashes_at_words().named(&[
+        ".env",
+        ".gitignore",
+        ".gitattributes",
+    ]),
     language("Crystal", &["crystal-mode"], &["cr"], HASH, None),
     language("Diff", &["diff-mode", "patch-mode"], &["diff", "patch"], None, None),
     language("Elixir", &["elixir-mode"], &["ex", "exs"], HASH, None),
@@ -138,23 +144,23 @@ pub(crate) const LANGUAGES: &[Language] = &[
     .brackets(&Dialect::C),
     language("GraphQL", &["graphql-mode"], &["graphql", "gql"], HASH, None),
     language("Groovy", &["groovy-mode", "gradle-mode"], &["groovy", "gradle"], SLASH, C_BLOCK)
-        .brackets(&Dialect::C),
+        .brackets(&Dialect::GROOVY),
     language("Haskell", &["haskell-mode"], &["hs", "lhs"], DASH, Some(("{-", "-}"))),
     language("INI", &["ini-mode"], &["ini", "cfg"], SEMI, None).named(&[".editorconfig"]),
     language("Julia", &["julia-mode"], &["jl"], HASH, None),
     language("LaTeX", &["latex-mode", "tex-mode"], &["tex", "ltx", "sty", "cls"], PERCENT, None),
     language("Lisp", &["lisp-mode"], &["lisp", "cl", "lsp"], Some(";;"), None),
-    language("Nginx", &["nginx-mode"], &[], HASH, None).named(&["nginx.conf"]),
+    language("Nginx", &["nginx-mode"], &[], HASH, None).hashes_at_words().named(&["nginx.conf"]),
     language("Nim", &["nim-mode"], &["nim", "nims"], HASH, None),
     language("Nix", &["nix-mode"], &["nix"], HASH, C_BLOCK),
     language("Objective-C", &["objc-mode", "objective-c-mode"], &["m", "mm"], SLASH, C_BLOCK)
         .brackets(&Dialect::C),
     language("OCaml", &["ocaml-mode", "tuareg-mode"], &["ml", "mli"], None, Some(("(*", "*)"))),
-    language("Perl", &["perl-mode"], &["pl", "pm"], HASH, None),
+    language("Perl", &["perl-mode"], &["pl", "pm"], HASH, None).hashes_in_perl(),
     language("Properties", &["properties-mode"], &["properties"], HASH, None),
     language("R", &["r-mode"], &["r"], HASH, None),
     language("Sass", &["sass-mode"], &["sass"], SLASH, None),
-    language("Scala", &["scala-mode"], &["scala", "sc"], SLASH, C_BLOCK).brackets(&Dialect::C),
+    language("Scala", &["scala-mode"], &["scala", "sc"], SLASH, C_BLOCK).brackets(&Dialect::KOTLIN),
     language("Verilog", &["verilog-mode"], &["v", "sv", "svh"], SLASH, C_BLOCK),
     language("VHDL", &["vhdl-mode"], &["vhdl", "vhd"], DASH, None),
     language("Vim", &["vim-mode", "vimrc-mode"], &["vim"], Some("\""), None).named(&[".vimrc", ".gvimrc"]),
@@ -163,6 +169,16 @@ pub(crate) const LANGUAGES: &[Language] = &[
 impl Language {
     const fn brackets(self, dialect: &'static Dialect) -> Self {
         Self { blocks: Blocks::Brackets, dialect, ..self }
+    }
+
+    /// `#` は、語の初めにあるときだけコメント。
+    const fn hashes_at_words(self) -> Self {
+        Self { dialect: &Dialect::SHELL, ..self }
+    }
+
+    /// `#` は、`$#` と `${#` のほかはコメント。
+    const fn hashes_in_perl(self) -> Self {
+        Self { dialect: &Dialect::PERL, ..self }
     }
 
     const fn colons(self) -> Self {

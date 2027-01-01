@@ -151,3 +151,28 @@ fn a_linked_config_stays_a_link() {
     assert!(is_link(&r.dir.path().join("config.json")));
     assert!(fs::read_to_string(&real).expect("read").contains("lineNumberMode"));
 }
+
+/// 信頼したものの一覧に足すとき、ほかのウィンドウが足したものも、手で書き足したものも消さない。
+#[test]
+fn what_another_window_trusted_is_kept() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (mine, other) = (dir.path().join("mine"), dir.path().join("other"));
+    fs::create_dir_all(mine.join(".git")).expect("repository");
+    fs::write(mine.join("a.txt"), "a").expect("write");
+    let config = dir.path().join("config.json");
+    fs::write(&config, "{}").expect("write");
+    let mut r = start_in(dir, &["mine/a.txt"], Box::new(host::engine_of));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    // 起動した後に、別のウィンドウが書いた
+    fs::write(&config, serde_json::json!({ "gitTrustedRepositories": [other] }).to_string()).expect("write");
+    r.run("toggle-git-sidebar");
+    r.until("保管庫の様子", |s| {
+        let frame = s.frame(&testkit::FakeHost::default());
+        frame.windows.iter().any(|w| w.rows.iter().any(|r| r.text.contains("Trust this repository")))
+    });
+    r.keys("M-> Enter y");
+    let kept: serde_json::Value = serde_json::from_str(&kept(&mut r, "config.json")).expect("json");
+    let all: Vec<_> = kept["gitTrustedRepositories"].as_array().expect("list").iter().collect();
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[0], &serde_json::json!(other));
+}

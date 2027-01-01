@@ -176,7 +176,7 @@ fn a_shell_that_cannot_start_tells_why() {
 fn closing_the_buffer_ends_the_shell() {
     let mut h = shell();
     let request = running(&h);
-    h.execute("kill-buffer", &["*shell*"]);
+    h.execute("kill-buffer", &["*shell*"]).keys("y");
     assert!(is_canceled(&h, request));
     h.answer_to(request, Reply::Said("late".into()), false);
     h.command("shell");
@@ -233,7 +233,7 @@ fn the_commands_are_only_for_the_shell() {
 fn writing_it_to_a_file_lets_the_shell_go() {
     let mut h = shell();
     let old = running(&h);
-    h.execute("write-file", &["log.txt"]);
+    h.execute("write-file", &["log.txt"]).keys("y");
     assert_eq!((h.editor.buffer().name.as_str(), h.disk("sub/log.txt")), ("log.txt", "hello\n$ "));
     assert!(is_canceled(&h, old));
     h.answer_to(old, Reply::Said("\rlate".into()), false);
@@ -337,4 +337,81 @@ fn inserting_a_file_into_the_output_is_refused_at_once() {
     h.keys("M-<").execute("insert-file", &[&root().join("in.txt").to_string_lossy()]);
     assert_eq!((h.message(), h.text().as_str()), ("Text is read-only", "hello\n$ "));
     assert_eq!(h.keys("C-n").message(), "");
+}
+
+/// 閉じると、動いているものも終わる。保存していないものと同じに、尋ねてから閉じる。
+#[test]
+fn closing_a_running_shell_is_asked_about() {
+    for command in ["kill-buffer", "kill-buffer-and-window"] {
+        let mut h = Harness::new("a|b");
+        h.command("shell");
+        say(&mut h, "$ ");
+        h.command(command);
+        if command == "kill-buffer" {
+            h.keys("Enter");
+        }
+        let prompt = h.editor.prompt().expect("question").0.to_owned();
+        assert_eq!(prompt, "Buffer *shell* has a running process; kill it? (y or n) ", "{command}");
+        h.keys("n");
+        assert_eq!(h.editor.buffer().name, "*shell*", "{command}");
+        h.execute(command, &["*shell*"]).keys("y");
+        assert_ne!(h.editor.buffer().name, "*shell*", "{command}");
+    }
+}
+
+#[test]
+fn closing_a_shell_that_has_ended_is_not() {
+    let mut h = Harness::new("a|b");
+    h.command("shell");
+    let request = running(&h);
+    h.answer_to(request, Reply::Ended(Ok(())), true);
+    h.keys("C-x k Enter");
+    assert!(h.editor.prompt().is_none());
+    assert_ne!(h.editor.buffer().name, "*shell*");
+}
+
+/// 断られた置き換えは、数えない。次の一致の場所も、動いたことにしない。
+#[test]
+fn a_refused_replacement_moves_nothing() {
+    for (answers, text) in [("y y y y", "a a\n$ long long b"), ("n n !", "a a\n$ long long b")] {
+        let mut h = Harness::new("|");
+        h.command("shell");
+        say(&mut h, "a a\n$ ");
+        h.type_text("a a b").keys("M-< M-%").type_text("a").keys("Enter").type_text("long").keys("Enter");
+        for answer in answers.split(' ') {
+            h.keys(answer);
+        }
+        assert_eq!(h.text(), text, "{answers}");
+        assert!(!h.editor.is_searching());
+        assert_eq!(h.message(), "Replaced 2 occurrences", "{answers}");
+    }
+}
+
+/// OS の画面で選ぶ保存も同じ。
+#[test]
+fn choosing_a_file_for_a_running_shell_is_asked_about() {
+    let mut h = shell();
+    h.command("write-file-dialog");
+    assert!(h.editor.prompt().expect("question").0.contains("has a running process"));
+    h.keys("n");
+    assert!(!h.effects.iter().any(|e| matches!(e, Effect::Choose(..))));
+    h.command("write-file-dialog").keys("y");
+    assert!(h.effects.iter().any(|e| matches!(e, Effect::Choose(..))));
+}
+
+/// 書き出すと、ただのファイルになる。動いているものが終わるので、尋ねる。
+#[test]
+fn writing_a_running_shell_to_a_file_is_asked_about() {
+    for command in ["write-file", "save-buffer"] {
+        let mut h = shell();
+        for (answer, is_ended) in [("n", false), ("y", true)] {
+            h.command(command).type_text("out.txt").keys("Enter");
+            let prompt = h.editor.prompt().expect("question").0.to_owned();
+            assert!(prompt.contains("has a running process"), "{prompt}");
+            h.keys(answer);
+            assert_eq!(h.editor.buffer().name == "out.txt", is_ended, "{command} {answer}");
+            let request = running(&h);
+            assert_eq!(is_canceled(&h, request), is_ended, "{command} {answer}");
+        }
+    }
 }

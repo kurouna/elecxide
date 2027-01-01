@@ -113,3 +113,31 @@ fn lines_shift_back_by_a_tab_at_a_time() {
     h.keys("S-ArrowRight");
     assert_eq!(h.text(), "      a\n    b\n    c");
 }
+
+/// 言語ごとの読み方が、ファイルの名前から選ばれる。方言の中身は `transform` の試験で見る。
+#[test]
+fn each_language_is_read_in_its_own_way() {
+    let hash = "x=${0##*/}";
+    for name in ["a.sh", "a.yml", "Dockerfile", "nginx.conf", "a.conf"] {
+        let mut h = Harness::default();
+        h.open(name, &format!("{hash}|"));
+        assert_eq!(h.keys("C-j").state(), format!("{hash}\n|"), "{name}");
+    }
+    for name in ["a.ps1", "a.pl"] {
+        let mut h = Harness::default();
+        h.open(name, "f($#a,# (|");
+        assert_eq!(h.keys("C-j").state(), "f($#a,# (\n    |", "{name}");
+    }
+    let quoted = [
+        ("a.java", r#"f("""a \""" ( b""")"#),
+        ("a.groovy", r#"f('''a \''' ( b''')"#),
+        ("a.dart", r#"f('''a ( b''')"#),
+        ("a.kt", r#"f("""a ( \""")"#),
+        ("a.scala", r#"f("""a ( "b"""")"#),
+    ];
+    for (name, line) in quoted {
+        let mut h = Harness::default();
+        h.open(name, &format!("{line}|"));
+        assert_eq!(h.keys("C-j").state(), format!("{line}\n|"), "{name}");
+    }
+}

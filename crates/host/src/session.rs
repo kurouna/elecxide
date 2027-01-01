@@ -44,6 +44,8 @@ pub struct Paths {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     ToggleOsInputMethod,
+    /// 変換中の文字は、もう本文に入れた。OS の IME に捨てさせる。
+    DropOsComposition,
     /// OS の標準のもので開く。
     Browse(String),
     /// ファイルを選ぶ画面を出す。閉じたら `HostEvent::Reply` で返す。
@@ -64,7 +66,10 @@ pub struct Session {
     state_file: PathBuf,
     conversion: Conversion,
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
-    held: VecDeque<Input>,
+    /// キーには、打ったままの文字 (Caps Lock も効いたもの) を添える。
+    held: VecDeque<(Input, Option<char>)>,
+    /// OS に任せたキー。文字になって後から届く。
+    awaited: Option<Chord>,
     /// 続いて届く文字の後に出す知らせ。
     late: Option<String>,
     jobs: Worker,
@@ -165,6 +170,7 @@ impl Session {
             placement: state.get(WINDOW).and_then(Placement::read),
             told_hidden: state.contains_key(TOLD_HIDDEN),
             held: VecDeque::new(),
+            awaited: None,
             late: None,
             events,
             requests: Vec::new(),
@@ -264,18 +270,33 @@ impl Session {
 
     /// 入力を 1 つ処理する。`Handled::No` なら、UI は続けて `Input::Text` を渡す。
     pub fn handle(&mut self, input: Input, host: &mut dyn Host) -> Handled {
+        self.take(input, None, host)
+    }
+
+    /// キーを 1 つ処理する。`typed` は、本文に入るならこれ、という文字。
+    pub fn key(&mut self, chord: Chord, typed: Option<char>, host: &mut dyn Host) -> Handled {
+        self.take(Input::Key(chord), typed, host)
+    }
+
+    fn take(&mut self, input: Input, typed: Option<char>, host: &mut dyn Host) -> Handled {
         if !self.is_waiting() || self.may_overtake(&input) {
             let handled = self.process(input, host);
             self.release(host);
             return handled;
         }
+        let awaited = self.awaited.take();
         match input {
             Input::Key(QUIT_KEY) => self.give_up(host),
             // OS の IME を通った文字が、後から届く
             Input::Key(chord) if self.conversion.is_off() && chord.printable().is_some() => {
+                self.awaited = Some(chord);
                 return Handled::No;
             }
-            input => self.hold(input),
+            // 変換されなかった。キーとして読むときは、Caps Lock の効いていない方
+            Input::Text(s) if let Some(chord) = awaited.filter(|chord| is_typed_by(*chord, &s)) => {
+                self.hold(Input::Key(chord), s.chars().next());
+            }
+            input => self.hold(input, typed),
         }
         Handled::Yes
     }
@@ -320,8 +341,8 @@ impl Session {
         self.held.is_empty() && self.editor.prompt().is_some() && !self.conversion.is_awaited()
     }
 
-    fn hold(&mut self, held: Input) {
-        self.held.push_back(held);
+    fn hold(&mut self, held: Input, typed: Option<char>) {
+        self.held.push_back((held, typed));
         self.editor.note_held(true);
     }
 
@@ -337,15 +358,15 @@ impl Session {
     /// 待つ理由が無くなったら、待たせていた分を順に流す。
     fn release(&mut self, host: &mut dyn Host) {
         while !self.is_waiting()
-            && let Some(held) = self.held.pop_front()
+            && let Some((held, typed)) = self.held.pop_front()
         {
             self.editor.note_held(!self.held.is_empty());
-            self.type_again(held, host);
+            self.type_again(held, typed, host);
         }
     }
 
     /// 文字は、打った時と同じにキーとして扱う。待つ間に OS が文字にしていても、割り当てのあるキーかもしれない。
-    fn type_again(&mut self, input: Input, host: &mut dyn Host) {
+    fn type_again(&mut self, input: Input, typed: Option<char>, host: &mut dyn Host) {
         let key = match &input {
             Input::Key(chord) => Some(*chord),
             Input::Text(s) => s.parse().ok().map(|c| Chord::plain(Key::Char(c))),
@@ -358,6 +379,7 @@ impl Session {
         if self.process(Input::Key(chord), host) == Handled::No
             && let Some(c) = chord.printable()
         {
+            let c = typed.filter(|_| self.editor.takes_text()).unwrap_or(c);
             let _ = self.process(Input::Text(c.into()), host);
         }
     }
@@ -387,6 +409,9 @@ impl Session {
         }
         if said.toggles_os {
             self.requests.push(Request::ToggleOsInputMethod);
+        }
+        if said.drops_os {
+            self.requests.push(Request::DropOsComposition);
         }
     }
 
@@ -444,6 +469,7 @@ impl Session {
                 };
                 Job::Remember { path: path.clone(), store, key, value }
             }
+            Effect::Include { key, item } => Job::Include { path: self.config_file.clone(), key, item },
             Effect::Start(request, task) => {
                 let control = Arc::new(Control::default());
                 // 終わった仕事は、もう誰も聞いていない
@@ -481,4 +507,9 @@ impl Session {
         };
         self.jobs.send(job);
     }
+}
+
+/// `text` は、`chord` を打っただけの文字か。大小は Caps Lock で変わる。
+fn is_typed_by(chord: Chord, text: &str) -> bool {
+    chord.printable().is_some_and(|c| c.to_lowercase().eq(text.chars().flat_map(char::to_lowercase)))
 }

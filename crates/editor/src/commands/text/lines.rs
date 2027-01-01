@@ -76,6 +76,12 @@ pub(in crate::commands) fn selected_lines(doc: &Doc<'_>) -> Option<Range<usize>>
     Some(first..last + 1)
 }
 
+/// 選んだ所に掛かる行。終わりが行頭でも、その行を含める。
+fn touched_lines(doc: &Doc<'_>) -> Option<Range<usize>> {
+    let range = doc.region().filter(|r| !r.is_empty())?;
+    Some(doc.text().line_of(range.start)..doc.text().line_of(range.end) + 1)
+}
+
 /// 空行の並びの上なら 1 つにする (1 つだけなら消す)。空行でなければ、すぐ下の空行を消す。
 fn delete_blank_lines(c: &mut Context<'_>) -> CommandResult {
     let mut doc = c.doc();
@@ -163,7 +169,7 @@ fn duplicate(c: &mut Context<'_>, dwim: bool) -> CommandResult {
 }
 
 fn sort(c: &mut Context<'_>) -> CommandResult {
-    let reverse = matches!(c.prefix, Some(Prefix::Universal(_)));
+    let reverse = c.prefix.is_some();
     let mut doc = c.doc();
     let lines = selected_lines(&doc).ok_or(NO_REGION)?;
     let edits = sort_lines(doc.text(), lines, reverse);
@@ -241,6 +247,9 @@ enum Comment {
 fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
     let whole_lines = how == Comment::Lines;
     let count = c.count();
+    if whole_lines && count == 0 {
+        return Ok(());
+    }
     let mut doc = c.doc();
     let language = doc.buffer.language;
     let marks = match (language.line_comment, language.block_comment) {
@@ -250,13 +259,13 @@ fn comment(c: &mut Context<'_>, how: Comment) -> CommandResult {
     };
     let last = doc.text().line_count();
     let here = doc.text().line_of(doc.cursor());
-    let selected = selected_lines(&doc);
+    let selected = if whole_lines { touched_lines(&doc) } else { selected_lines(&doc) };
     // 選んでいれば、その行だけに働いて動かない
     let advances = whole_lines && selected.is_none();
     let lines = selected.unwrap_or(if whole_lines && count < 0 {
         here.saturating_add_signed(count as isize + 1)..here + 1
     } else if whole_lines {
-        here..(here + count.max(1) as usize).min(last)
+        here..(here + count as usize).min(last)
     } else {
         here..here + 1
     });
