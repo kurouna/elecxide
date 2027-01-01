@@ -40,7 +40,8 @@ fn a_file_of_the_last_run_waits_to_be_chosen() {
     }
 }
 
-/// レジスタは、使うまで触らない。使えば、選んだことになる。
+/// レジスタは、使うまで触らない。使えば、選んだことになる。Windows のほかでは、`//host` はこの PC の `/host` のこと。
+#[cfg(windows)]
 #[test]
 fn a_register_of_the_last_run_waits_to_be_used() {
     let place = json!({ "path": format!("{SHARE}/a.txt"), "line": 0, "column": 0 });

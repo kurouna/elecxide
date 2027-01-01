@@ -464,9 +464,9 @@ fn a_file_outside_leaves_the_repository() {
     assert_eq!((h.editor.buffer().name.as_str(), lines(&h)), ("test.txt", shown));
 }
 
-/// ネットワークの上のファイルは、保管庫を調べない。まだ調べているファイルも、前の保管庫のものとは限らない。
+/// まだ調べているファイルも、同じ保管庫の中にあるなら、見ているものを消さない。
 #[test]
-fn a_file_not_looked_up_leaves_the_repository() {
+fn a_file_being_looked_up_keeps_the_repository() {
     let (mut h, _) = harness(true);
     let shown = lines(&h);
     h.keys("C-x o");
@@ -477,6 +477,14 @@ fn a_file_not_looked_up_leaves_the_repository() {
     assert_eq!(lines(&h), shown, "同じ保管庫の中なら、調べている間も消えない");
     h.reply();
     assert_eq!(lines(&h), shown);
+}
+
+/// ネットワークの上のファイルは、保管庫を調べない。Windows のほかでは、`\\` はただの名前の一部。
+#[cfg(windows)]
+#[test]
+fn a_file_not_looked_up_leaves_the_repository() {
+    let (mut h, _) = harness(true);
+    h.keys("C-x o");
     let far = r"\\server\share\a.txt";
     h.write(far, "a");
     h.execute("find-file", &[far]);
@@ -499,10 +507,10 @@ fn a_buffer_without_a_file_keeps_the_repository() {
 /// 同じバッファのまま、ほかの所に保存し直しても、前の保管庫には送らない。
 #[test]
 fn a_file_written_elsewhere_leaves_the_repository() {
-    for far in [
-        r"\\server\share\a.txt".to_owned(),
-        root().with_file_name("elsewhere").join("a.txt").display().to_string(),
-    ] {
+    let elsewhere = root().with_file_name("elsewhere").join("a.txt").display().to_string();
+    // Windows のほかでは、`\\` はただの名前の一部
+    let share = cfg!(windows).then(|| r"\\server\share\a.txt".to_owned());
+    for far in share.into_iter().chain([elsewhere]) {
         let (mut h, repository) = harness(true);
         h.keys("C-x o").execute("write-file", &[&far]);
         assert_eq!((h.disk(&far), lines(&h)), ("test", vec!["Not in a Git repository".to_owned()]), "{far}");

@@ -1,6 +1,6 @@
 //! 元: elecxzy `keybinds/DirectoryCommands.test.ts`
 
-use editor::{Bottom, Effect, Store, Task};
+use editor::{Effect, Store, Task};
 use serde_json::json;
 use settings::Settings;
 use testkit::{Harness, root};
@@ -56,8 +56,16 @@ fn a_folder_that_is_not_there_is_refused() {
         h.command("set-current-directory").type_text(typed).keys("Enter");
         assert!(h.message().contains(told), "{}", h.message());
     }
+    assert!(stored(&h).is_empty());
+}
+
+/// Windows のほかでは、`//host` はこの PC の `/host` のこと。
+#[cfg(windows)]
+#[test]
+fn a_network_folder_is_refused() {
+    let mut h = Harness::default();
     h.command("set-current-directory").keys("C-a C-k").type_text("//host/share").keys("Enter");
-    let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("prompt") };
+    let editor::Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("prompt") };
     assert_eq!(notice.as_deref(), Some("A network folder cannot be the current one"));
     assert!(stored(&h).is_empty() && h.shares.is_empty());
 }
