@@ -16,15 +16,13 @@ use editor::{Order, Reply};
 use migemo::{Segment, is_japanese};
 
 use crate::input_method::Mozc;
-use crate::input_method::mozc::check_profile;
+use crate::input_method::mozc::{check_profile, is_used};
 use crate::process::control::{Control, Notice};
 
 /// 写しを置くフォルダの名前の頭。後ろに、プロセスと順の番号が付く。
 const FOLDER: &str = "mozc-lookup-";
 /// 候補に効くファイル。学習は写さない。
 const COPIED: [&str; 2] = ["user_dictionary.db", "config1.db"];
-/// 言われたフォルダを使う helper なら、起動したときに作るファイル。
-const MADE: &str = "segment.db";
 
 /// 変換の途中の様子。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -133,7 +131,10 @@ pub fn run(place: &Place<'_>, idle: Duration, control: &Control, send: impl Fn(R
     });
     // エンジンと写しの後始末が済むまで、編集器は終わるのを待つ
     let ended = match control.permit() {
-        Some(_permit) => answer(place, idle, &orders, control, &send).map_err(|e| e.to_string()),
+        Some(_permit) => answer(place, idle, &orders, control, &send).map_err(|e| match e.kind() {
+            io::ErrorKind::Unsupported => e.to_string(),
+            _ => format!("{e} (M-x mozc-restart)"),
+        }),
         None => Ok(()),
     };
     send(Reply::Ended(ended), true);
@@ -153,8 +154,9 @@ fn answer(
         Err(_) if control.is_stopped() => return Ok(()),
         started => started?,
     };
-    if !copy.0.join(MADE).exists() {
-        return Err(io::Error::other("this Mozc helper does not keep to the folder it is given"));
+    // mozc_server を使う helper は、まだ何も作っていないので、ここで断る。使うと、終わらない mozc_server が写しの数だけ残る
+    if !is_used(&copy.0) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported, "this Mozc helper is only for typing"));
     }
     let mut next = None;
     loop {

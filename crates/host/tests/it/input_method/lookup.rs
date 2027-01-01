@@ -150,7 +150,7 @@ fn a_helper_that_cannot_start_leaves_nothing() {
     fs::write(profile.join("user_dictionary.db"), "x").expect("write");
     let place = Place { helper: &dir.path().join("none"), profile: &profile, home: &home };
     let (found, how) = served(&place, crate::LIMIT, &["kisha".into()]);
-    assert!(found.is_empty() && how.is_err());
+    assert!(found.is_empty() && how.is_err_and(|why| why.ends_with("(M-x mozc-restart)")));
     assert_eq!((entries(&home).len(), entries(&profile)), (0, vec!["user_dictionary.db".to_owned()]));
 }
 
@@ -260,6 +260,9 @@ fn the_real_helper_is_asked() {
         typed.iter().map(|typed| Query::read(typed).and_then(|q| q.key()).expect("key")).collect();
     let place = Place { helper: &helper, profile: &profile, home: &home };
     let (found, how) = served(&place, Duration::from_millis(100), &keys);
+    if !cfg!(windows) && how.as_ref().is_err_and(|why| why.contains("only for typing")) {
+        return eprintln!("skipped: {how:?}");
+    }
     assert_eq!((how, found.len()), (Ok(()), keys.len()));
     for (typed, (key, segments)) in typed.iter().zip(&found) {
         let reading: String = segments.iter().map(|s| s.reading.as_str()).collect();

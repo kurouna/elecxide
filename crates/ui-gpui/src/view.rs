@@ -268,7 +268,11 @@ impl EditorView {
     fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for request in self.session.take_requests() {
             match request {
-                Request::ToggleOsInputMethod => platform::toggle_ime(window),
+                Request::ToggleOsInputMethod => {
+                    if !platform::toggle_ime(window) {
+                        self.session.os_input_method_stays(&mut UiHost { metrics: &self.metrics, cx });
+                    }
+                }
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
                 Request::Hide => self.hide(window, cx),
@@ -386,14 +390,15 @@ impl EditorView {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(chord) = keys::chord(&e.keystroke).filter(|_| !e.prefer_character_input) else { return };
+        let chord = keys::chord(&e.keystroke, &platform::KEYS, cx.keyboard_layout().name());
+        let Some(chord) = chord.filter(|_| !e.prefer_character_input) else { return };
         if self.input(Input::Key(chord), window, cx) == Handled::No {
             // OS に文字の入力を任せる。ただし IME を外している間は、文字が届かない
             if self.session.accepts_os_input_method() {
                 return;
             }
             if let Some(c) = chord.printable() {
-                let _ = self.input(Input::Text(c.into()), window, cx);
+                self.typed(c.encode_utf8(&mut [0; 4]), window, cx);
             }
         }
         cx.stop_propagation();

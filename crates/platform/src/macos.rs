@@ -5,10 +5,7 @@ use std::process::Command;
 use crate::listeners::{are_all, of_lsof};
 
 pub const IGNORE_PATH_CASE: bool = true;
-/// 「変換」のキーを、gpui がどのキーとして渡すか。
-pub const CONVERT_KEY: Option<&str> = None;
-/// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
-pub const WIDTH_KEY: Option<&str> = None;
+pub const KEYS: constants::keys::KeyNames = constants::keys::MACOS;
 /// 設定によらない書体。
 pub const FONTS: constants::ui::Fonts = constants::ui::MACOS_FONTS;
 
@@ -35,6 +32,11 @@ pub fn is_heard_only_by(port: u16, id: u32) -> bool {
     // 途中で失敗した答えは、足りないかもしれない。誰もいないときも、失敗になる
     let answer = command.output().ok().filter(|output| output.status.success());
     are_all(answer.and_then(|answer| of_lsof(&String::from_utf8_lossy(&answer.stdout))), |owner| *owner == id)
+}
+
+/// 設定の場所は、環境ではなく OS が決める。
+pub fn move_settings(_command: &mut Command, _root: &Path) -> bool {
+    false
 }
 
 /// ごみ箱に入れる。

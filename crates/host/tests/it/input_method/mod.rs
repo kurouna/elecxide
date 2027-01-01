@@ -1,5 +1,6 @@
 //! 元: elecxzy `utils/mozc/{routing,MozcController}.test.ts`、`electron/main/MozcService.integration.test.ts`
 
+mod helper;
 mod lexicon;
 mod lookup;
 
@@ -227,9 +228,13 @@ fn the_context_goes_before_the_first_key() {
 fn the_real_helper_converts_again_and_takes_back() {
     let Some(helper) = crate::mozc_helper() else { return };
     let profile = tempfile::tempdir().expect("profile");
-    let mut c = Composer::new(Mozc::start(&helper, profile.path(), &|| false).expect("start"));
-    let shown = c.reconvert("漢字").expect("engine").inputs;
-    assert_eq!(show(&shown), "[漢字]");
+    let mut c =
+        Composer::new(Mozc::start_typing(&helper, &profile.path().join("mozc"), &|| false).expect("start"));
+    let again = c.reconvert("漢字").expect("engine");
+    if !cfg!(windows) && again.refusal.is_some() {
+        return eprintln!("skipped: this helper cannot convert text again");
+    }
+    assert_eq!(show(&again.inputs), "[漢字]");
     let key = |c: &mut Composer<Mozc>, key: &str| {
         c.key(Chord::parse(key).expect("key"), || Some("東京の\"\\\"".into())).expect("reply").inputs
     };
@@ -247,7 +252,8 @@ fn the_real_helper_converts_again_and_takes_back() {
 fn the_real_helper_converts() {
     let Some(helper) = crate::mozc_helper() else { return };
     let profile = tempfile::tempdir().expect("profile");
-    let mut c = Composer::new(Mozc::start(&helper, profile.path(), &|| false).expect("start"));
+    let mut c =
+        Composer::new(Mozc::start_typing(&helper, &profile.path().join("mozc"), &|| false).expect("start"));
     c.toggle().expect("toggle");
     let mut last = Vec::new();
     for key in ["n", "i", "h", "o", "n", "g", "o"] {
@@ -273,7 +279,7 @@ fn only_places_on_this_computer_are_used() {
     let dir = tempfile::tempdir().expect("dir");
     let (here, share) = (dir.path().join("mozc"), PathBuf::from(r"\\127.0.0.1\elecxide-never\mozc"));
     let refused = |helper: &Path, profile: &Path| {
-        let why = Mozc::start(helper, profile, &|| false).expect_err("refused").to_string();
+        let why = Mozc::start_typing(helper, profile, &|| false).expect_err("refused").to_string();
         assert!(!here.exists(), "{why}: フォルダを作った");
         why
     };

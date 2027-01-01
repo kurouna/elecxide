@@ -562,10 +562,8 @@ impl Editor {
         }
         if let Some(search) = self.mode.search() {
             // かなだけで探していることは、結果を見ても分からない
-            let trouble = self
-                .no_candidates()
-                .filter(|_| search.is_migemo)
-                .map(|why| format!("no kanji: {why} (M-x mozc-restart)"));
+            let trouble =
+                self.no_candidates().filter(|_| search.is_migemo).map(|why| format!("no kanji: {why}"));
             let error = search.error.clone().or(trouble);
             let error = error.map(|e| format!(" [{e}]")).unwrap_or_default();
             return Bottom::Echo(format!("{}{}{error}", search.label(), search.query));

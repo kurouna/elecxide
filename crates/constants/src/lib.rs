@@ -695,6 +695,30 @@ pub mod syntax {
     pub const OUTLINE_NAME_CHARS: usize = 100;
 }
 
+/// gpui が打鍵に付ける名前のうち、OS で違うもの。
+pub mod keys {
+    pub struct KeyNames {
+        /// 「変換」。
+        pub convert: &'static [&'static str],
+        /// 「半角/全角」。
+        pub width: &'static [&'static str],
+        /// 日本語の配列で、打った文字が付いていなければ「半角/全角」であるもの。
+        pub width_if_silent: &'static [&'static str],
+    }
+    /// gpui が捨てるので、`platform` が別の番号に替えて渡す。
+    pub const WINDOWS: KeyNames = KeyNames { convert: &["f24"], width: &["f23"], width_if_silent: &[] };
+    /// X11 のキーの名前を小文字にしたもの。「半角/全角」は US 配列の `` ` `` と同じ場所にあり、gpui はその文字の名前で渡す。
+    pub const LINUX: KeyNames = KeyNames {
+        convert: &["henkan_mode", "henkan"],
+        width: &["zenkaku_hankaku", "zenkaku", "hankaku", "kanji"],
+        width_if_silent: &["`", "~"],
+    };
+    /// 「英数」と「かな」は、OS が受け取る。
+    pub const MACOS: KeyNames = KeyNames { convert: &[], width: &[], width_if_silent: &[] };
+    /// 日本語の配列の名前の頭 (Linux)。
+    pub const JAPANESE_LAYOUT: &str = "Japanese";
+}
+
 /// 変換エンジン。
 pub mod input_method {
     use std::time::Duration;
@@ -705,16 +729,25 @@ pub mod input_method {
 
     /// 変換エンジンの実行ファイル。拡張子は OS ごとに付ける。
     pub const HELPER: &str = "mozc_emacs_helper";
+    /// 学習と辞書を置くフォルダの名前。本家の helper は、設定の場所の下の、この名前のものを使う。
+    pub const PROFILE_DIR: &str = "mozc";
+    /// 言われたフォルダを使っていれば、そこにあるもの。学習と、mozc_server とつなぐ鍵。
+    pub const MADE: [&str; 2] = ["segment.db", ".session.ipc"];
+    /// 切り替えを頼めない OS で、切り替えようとしたとき。
+    pub const OS_KEEPS: &str = "Use the system's own key to switch its input method";
     /// 同梱するフォルダ。配るときは実行ファイルの隣、リポジトリの中では `SOURCE_DIR`。
     pub const BUNDLED_DIR: &str = "mozc";
     pub const SOURCE_DIR: &str = "vendor/mozc";
 
-    pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+    /// 本家の helper は、mozc_server が起きるのを 20 秒まで待つ。
+    pub const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
     pub const KEY_TIMEOUT: Duration = Duration::from_secs(2);
     /// 終了を頼んでから待つ時間。学習の保存に使われる。
     pub const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
     /// 終了したかを見に行く間隔。
     pub const EXIT_POLL: Duration = Duration::from_millis(20);
+    /// 終わったと分かってから、最後の返事が届くのを待つ時間。
+    pub const LAST_REPLY: Duration = Duration::from_millis(200);
     /// 取り消しで `escape` を送る回数の上限。変換 → 入力中 → 空、と戻る。
     pub const CANCEL_STEPS: usize = 4;
     /// 変換し直せる長さ。

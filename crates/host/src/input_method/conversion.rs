@@ -76,7 +76,7 @@ pub fn engine_of(settings: &Settings, paths: &Paths) -> Result<Option<StartEngin
     }
     let helper = settings.mozc_helper_or(paths.mozc.as_deref()).ok_or("Set mozc-helper-path to use Mozc")?;
     let profile = settings.mozc_profile_in(&paths.config);
-    Ok(Some(Box::new(move |is_stopped| Ok(Box::new(Mozc::start(&helper, &profile, is_stopped)?)))))
+    Ok(Some(Box::new(move |is_stopped| Ok(Box::new(Mozc::start_typing(&helper, &profile, is_stopped)?)))))
 }
 
 impl Conversion {

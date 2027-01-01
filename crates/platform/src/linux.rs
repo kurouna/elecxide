@@ -6,10 +6,7 @@ use std::process::Command;
 use crate::listeners::{are_all, of_proc};
 
 pub const IGNORE_PATH_CASE: bool = false;
-/// 「変換」のキーを、gpui がどのキーとして渡すか。
-pub const CONVERT_KEY: Option<&str> = None;
-/// 「半角/全角」のキーを、gpui がどのキーとして渡すか。
-pub const WIDTH_KEY: Option<&str> = None;
+pub const KEYS: constants::keys::KeyNames = constants::keys::LINUX;
 /// 設定によらない書体。
 pub const FONTS: constants::ui::Fonts = constants::ui::LINUX_FONTS;
 
@@ -33,6 +30,13 @@ pub fn is_heard_only_by(port: u16, id: u32) -> bool {
     let Ok(open) = fs::read_dir(format!("/proc/{id}/fd")) else { return false };
     let open: Vec<_> = open.flatten().filter_map(|entry| fs::read_link(entry.path()).ok()).collect();
     are_all(sockets, |socket| open.contains(&PathBuf::from(format!("socket:[{socket}]"))))
+}
+
+/// 設定をホームの下に置く子に、`root` の下を使わせる。できない OS では `false`。
+pub fn move_settings(command: &mut Command, root: &Path) -> bool {
+    // 設定の場所より、ホームにある昔ながらのフォルダを先に見るものがある
+    command.env("XDG_CONFIG_HOME", root).env("HOME", root);
+    true
 }
 
 /// ごみ箱に入れる。

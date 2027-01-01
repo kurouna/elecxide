@@ -7,7 +7,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use constants::input_method::{EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, STARTUP_TIMEOUT};
+use constants::input_method::{
+    EXIT_POLL, EXIT_TIMEOUT, KEY_TIMEOUT, LAST_REPLY, MADE, PROFILE_DIR, STARTUP_TIMEOUT,
+};
 use editor::Preedit;
 
 use super::lookup::{Converted, Lookup};
@@ -31,6 +33,35 @@ fn check_place(path: &Path, what: &str) -> io::Result<()> {
     Err(io::Error::new(ErrorKind::InvalidInput, format!("{what} {wrong}")))
 }
 
+/// helper が `profile` を使っている印があるか。
+pub(crate) fn is_used(profile: &Path) -> bool {
+    MADE.iter().any(|name| profile.join(name).exists())
+}
+
+/// 本家の helper は、知らない引数を黙って捨て、使う人のふだんの学習と辞書を使う。
+fn check_kept(kept: bool) -> io::Result<()> {
+    let why = "this Mozc helper does not keep to the folder it is given";
+    if kept { Ok(()) } else { Err(io::Error::other(why)) }
+}
+
+/// 空のフォルダを渡して起動し、そこを使うかを見る。
+fn keeps_to_empty(helper: &Path, profile: &Path, is_stopped: &dyn Fn() -> bool) -> io::Result<bool> {
+    let empty = profile.join(format!("check-{}", std::process::id()));
+    let clear = || platform::patiently(|| std::fs::remove_dir_all(&empty));
+    // 前に落ちて残ったものの中の印は、証拠にならない
+    if empty.exists() {
+        clear()?;
+    }
+    let kept = Mozc::start(helper, &empty, is_stopped).map(|_mozc| is_used(&empty));
+    let _ = clear();
+    kept
+}
+
+/// 本家の helper が、設定の場所の下で使う名前か。
+fn is_named(profile: &Path) -> bool {
+    profile.file_name().is_some_and(|name| name == PROFILE_DIR)
+}
+
 #[derive(Debug)]
 pub struct Mozc {
     child: Child,
@@ -41,9 +72,36 @@ pub struct Mozc {
     last_id: u32,
     /// helper が挨拶で挙げた、`SendCommand` で送れるもの。挙げていないものを送ると、helper が終わってしまう。
     commands: Vec<String>,
+    /// 環境でもフォルダを伝えた。本家の helper に伝わるのは、`is_named` のときだけ。
+    is_moved: bool,
 }
 
 impl Mozc {
+    /// 文字を打つために起動する。
+    ///
+    /// 本家の helper は、初めの打鍵で mozc_server を起こすので、先に 1 打を送り、打てることを確かめる。よそのフォルダを使うものには、その
+    /// 1 打も送らない。使う人のふだんの mozc_server を起こしてしまう。
+    pub fn start_typing(helper: &Path, profile: &Path, is_stopped: &dyn Fn() -> bool) -> io::Result<Self> {
+        let mut mozc = Self::start(helper, profile, is_stopped)?;
+        let is_told_by_system = mozc.is_moved && is_named(profile);
+        if !is_told_by_system {
+            // 前からある印は、このフォルダを使う証拠にならない。できることを挙げるのは、フォルダを守るものだけ
+            let kept = if mozc.commands.is_empty() {
+                keeps_to_empty(helper, profile, is_stopped)?
+            } else {
+                is_used(profile)
+            };
+            if !kept && mozc.is_moved {
+                let why = format!("the Mozc profile folder must be named \"{PROFILE_DIR}\" for this helper");
+                return Err(io::Error::new(ErrorKind::InvalidInput, why));
+            }
+            check_kept(kept)?;
+        }
+        mozc.ask_within(&format!("SendKey {} escape", mozc.session), STARTUP_TIMEOUT, is_stopped)?;
+        check_kept(is_used(profile))?;
+        Ok(mozc)
+    }
+
     /// `profile` は学習を置くフォルダ。helper の既定の場所は利用者の Emacs と同じなので、必ず指定する。
     ///
     /// 起動には何秒も掛かることがある。`is_stopped` になれば、待たずにやめる。
@@ -55,6 +113,11 @@ impl Mozc {
         command.arg("--suppress_stderr").arg(format!("--profile_dir={}", profile.display()));
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         platform::hide_console(&mut command);
+        // 名前が違えば使われないが、ふだんのものにも触らせない
+        let root = profile.parent().filter(|_| is_named(profile)).unwrap_or(profile);
+        let is_moved = platform::move_settings(&mut command, root);
+        // mozc_server は残るので、編集器のいたフォルダをつかませない
+        command.current_dir(profile);
         let mut child = command.spawn()?;
         let (sender, replies) = channel();
         let stdout = child.stdout.take().ok_or(ErrorKind::BrokenPipe)?;
@@ -72,8 +135,8 @@ impl Mozc {
             }
         });
         let stdin = child.stdin.take();
-        let mut mozc =
-            Self { child, stdin, replies, session: String::new(), last_id: 0, commands: Vec::new() };
+        let (session, last_id, commands) = (String::new(), 0, Vec::new());
+        let mut mozc = Self { child, stdin, replies, session, last_id, commands, is_moved };
         let greeting = mozc.receive(STARTUP_TIMEOUT, is_stopped)?;
         mozc.commands = greeting.get("send-command").map(Sexp::atoms).unwrap_or_default();
         mozc.create_session(STARTUP_TIMEOUT, is_stopped)?;
@@ -83,17 +146,19 @@ impl Mozc {
     /// `limit` まで待つ。止められたら、すぐにやめる。
     fn receive(&mut self, limit: Duration, is_stopped: &dyn Fn() -> bool) -> io::Result<Sexp> {
         let deadline = Instant::now() + limit;
+        let gone = || io::Error::new(ErrorKind::BrokenPipe, "Mozc has stopped");
+        let mut has_ended = false;
         loop {
-            match self.replies.recv_timeout(EXIT_POLL) {
+            match self.replies.recv_timeout(if has_ended { LAST_REPLY } else { EXIT_POLL }) {
                 Ok(reply) => return Ok(reply),
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Err(io::Error::new(ErrorKind::BrokenPipe, "Mozc has stopped"));
-                }
+                Err(RecvTimeoutError::Disconnected) => return Err(gone()),
+                // mozc_server が口を引き継ぐので、helper が終わっても閉じない。最後の返事が届くのを、もう 1 度だけ待つ
+                Err(RecvTimeoutError::Timeout) if has_ended => return Err(gone()),
                 Err(RecvTimeoutError::Timeout) if is_stopped() => return Err(ErrorKind::Interrupted.into()),
                 Err(RecvTimeoutError::Timeout) if Instant::now() >= deadline => {
                     return Err(io::Error::new(ErrorKind::TimedOut, "Mozc did not answer"));
                 }
-                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => has_ended = !matches!(self.child.try_wait(), Ok(None)),
             }
         }
     }
@@ -110,9 +175,15 @@ impl Mozc {
     ) -> io::Result<Sexp> {
         self.last_id += 1;
         let stdin = self.stdin.as_mut().ok_or(ErrorKind::BrokenPipe)?;
-        writeln!(stdin, "({} {request})", self.last_id)?;
-        stdin.flush()?;
+        // `writeln!` は細切れに書く。1 行は 1 度で渡す
+        stdin.write_all(format!("({} {request})\n", self.last_id).as_bytes())?;
         let reply = self.receive(limit, is_stopped)?;
+        let code = reply.get("output").map_or("", |output| output.text("error-code"));
+        if let Some(why) =
+            [reply.text("message"), reply.text("error"), code].into_iter().find(|s| !s.is_empty())
+        {
+            return Err(io::Error::other(format!("Mozc says \"{why}\"")));
+        }
         match reply.number("emacs-event-id") {
             Some(id) if id == self.last_id as usize => Ok(reply),
             _ => Err(io::Error::new(ErrorKind::InvalidData, "unexpected answer from Mozc")),

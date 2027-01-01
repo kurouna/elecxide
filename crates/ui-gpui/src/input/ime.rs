@@ -27,6 +27,16 @@ impl EditorView {
     fn preedit(&mut self, preedit: Preedit, window: &mut Window, cx: &mut Context<Self>) {
         let _ = self.input(Input::Preedit(preedit), window, cx);
     }
+
+    /// 文字が決まった。その前に見せていた、変換中や、後の文字を待つ文字は消す。
+    pub(crate) fn typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.session.editor().preedit().text.is_empty() {
+            self.preedit(Preedit::default(), window, cx);
+        }
+        if !text.is_empty() {
+            let _ = self.input(Input::Text(text.to_owned()), window, cx);
+        }
+    }
 }
 
 impl EntityInputHandler for EditorView {
@@ -77,12 +87,7 @@ impl EntityInputHandler for EditorView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.session.editor().preedit().text.is_empty() {
-            self.preedit(Preedit::default(), window, cx);
-        }
-        if !text.is_empty() {
-            let _ = self.input(Input::Text(text.to_owned()), window, cx);
-        }
+        self.typed(text, window, cx);
     }
 
     fn replace_and_mark_text_in_range(

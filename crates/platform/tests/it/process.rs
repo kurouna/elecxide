@@ -103,3 +103,15 @@ fn programs_are_looked_for_on_the_path() {
     let full = format!("\"{}\" x", dir.path().join("a b.cmd").display());
     assert!(platform::is_on_path(&full), "{full}");
 }
+
+/// 設定の場所を環境で決める OS では、子に別の場所を使わせられる。使わせられないなら、そう言う。
+#[test]
+fn a_child_can_be_given_another_place_for_settings() {
+    let mut command = Command::new("none");
+    let root = std::path::Path::new("/elecxide/settings");
+    let is_moved = platform::move_settings(&mut command, root);
+    assert_eq!(is_moved, cfg!(target_os = "linux"));
+    let given =
+        |name: &str| command.get_envs().any(|(n, value)| n == name && value == Some(root.as_os_str()));
+    assert_eq!((given("XDG_CONFIG_HOME"), given("HOME")), (is_moved, is_moved));
+}

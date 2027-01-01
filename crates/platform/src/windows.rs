@@ -67,10 +67,7 @@ const LONGEST_PATH: usize = 0x8000;
 pub const IGNORE_PATH_CASE: bool = true;
 /// 見張っているフォルダの、上のフォルダの名前を変えられないか。
 pub const WATCH_BLOCKS_RENAME: bool = true;
-/// 「変換」のキーを、gpui がどのキーとして渡すか。
-pub const CONVERT_KEY: Option<&str> = Some("f24");
-/// 「半角/全角」のキーを、gpui がどのキーとして渡すか。OS の IME を使っている間は、IME のものなので届かない。
-pub const WIDTH_KEY: Option<&str> = Some("f23");
+pub const KEYS: constants::keys::KeyNames = constants::keys::WINDOWS;
 /// 設定によらない書体。
 pub const FONTS: constants::ui::Fonts = constants::ui::WINDOWS_FONTS;
 
@@ -191,6 +188,11 @@ fn with_ime(window: &impl HasWindowHandle, run: impl FnOnce(HIMC)) {
     }
 }
 
+/// 設定の場所は、環境ではなく OS が決める。
+pub fn move_settings(_command: &mut Command, _root: &Path) -> bool {
+    false
+}
+
 /// 変換中の文字の範囲を IME に伝え、候補をその上下に出させる。
 pub fn set_composition_area(window: &impl HasWindowHandle, area: Area) {
     with_ime(window, |context| {
@@ -205,11 +207,13 @@ pub fn set_composition_area(window: &impl HasWindowHandle, area: Area) {
     });
 }
 
-pub fn toggle_ime(window: &impl HasWindowHandle) {
+/// 頼む方法の無い OS では `false`。
+pub fn toggle_ime(window: &impl HasWindowHandle) -> bool {
     // SAFETY: `context` は `with_ime` が有効なものだけを渡す。
     with_ime(window, |context| unsafe {
         ImmSetOpenStatus(context, i32::from(ImmGetOpenStatus(context) == 0));
     });
+    true
 }
 
 /// 打った文字が日本語になるか。IME が無ければ `None`。
@@ -239,7 +243,7 @@ thread_local! {
 
 /// IME が切り替わるたびに `notify` を呼ぶ。ウィンドウが閉じるまで続く。もう一度呼ぶと、前の分と替わる。
 ///
-/// 「変換」と「半角/全角」のキーは gpui が捨ててしまうので、ここで `CONVERT_KEY` と `WIDTH_KEY` に替えて渡す。
+/// 「変換」と「半角/全角」のキーは gpui が捨ててしまうので、ここで `KEYS` の名前のものに替えて渡す。
 ///
 /// メッセージの途中で呼ぶので、`notify` は知らせを置くだけにする。
 pub fn on_ime_change(window: &impl HasWindowHandle, notify: impl Fn() + 'static) {

@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 use constants::files::{COLOR_CONFIG, CONFIG, EXIT_TIMEOUT, KEYBINDS};
-use constants::input_method::{JAPANESE, LATIN};
+use constants::input_method::{JAPANESE, LATIN, OS_KEEPS};
 use editor::{
     Chord, Editor, Effect, Environment, FileDialog, Frame, Handled, Host, HostEvent, Input, Key, Keymaps,
     QUIT_KEY, Reply, Store, TextMeasure,
@@ -203,6 +203,13 @@ impl Session {
     pub fn os_input_method_changed(&mut self, state: Option<bool>, host: &mut dyn Host) {
         self.os_input_method = state;
         self.report_input_method(host);
+    }
+
+    /// OS の IME を、こちらからは切り替えられなかった。ほかの知らせがあれば、そちらを残す。
+    pub fn os_input_method_stays(&mut self, host: &mut dyn Host) {
+        if self.editor.message().is_none() {
+            let _ = self.editor.handle(Input::Host(HostEvent::Message(OS_KEEPS.into())), host);
+        }
     }
 
     fn report_input_method(&mut self, host: &mut dyn Host) {

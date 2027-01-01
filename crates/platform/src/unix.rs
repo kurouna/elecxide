@@ -63,7 +63,10 @@ pub fn file_picker(
     false
 }
 
-pub fn toggle_ime(_window: &impl HasWindowHandle) {}
+/// 頼む方法は無い。
+pub fn toggle_ime(_window: &impl HasWindowHandle) -> bool {
+    false
+}
 
 pub fn ime_writes_japanese(_window: &impl HasWindowHandle) -> Option<bool> {
     None

@@ -162,6 +162,22 @@ fn without_an_engine_the_system_input_method_is_toggled() {
     assert!(!r.session.accepts_os_input_method());
 }
 
+/// 切り替えを頼めない OS で黙っていると、キーが効いていないように見える。
+#[test]
+fn a_system_that_cannot_be_asked_to_switch_is_told_about() {
+    let mut r = start(&[], &[]);
+    r.keys("C-\\");
+    r.session.os_input_method_stays(&mut r.host);
+    let told = r.session.editor().message().expect("a message").to_owned();
+    assert!(told.contains("the system's own key"), "{told}");
+
+    // 使えないわけを言っていれば、そちらを残す
+    let mut r = start(&[("config.json", r#"{"japaneseInputMethod": "mozc"}"#)], &[]);
+    r.keys("C-\\");
+    r.session.os_input_method_stays(&mut r.host);
+    assert_eq!(r.session.editor().message(), Some("Set mozc-helper-path to use Mozc"));
+}
+
 #[test]
 fn a_missing_helper_falls_back() {
     let config = r#"{"japaneseInputMethod": "mozc", "mozcHelperPath": "no-such-helper.exe"}"#;

@@ -106,7 +106,8 @@ impl Editor {
                 let asked = candidates.asked.take();
                 if asked.is_some() || how.is_err() {
                     candidates.failures += 1;
-                    candidates.why = how.err().unwrap_or_else(|| "it keeps stopping".into());
+                    candidates.why =
+                        how.err().unwrap_or_else(|| "it keeps stopping (M-x mozc-restart)".into());
                 }
                 // 使われないので終わるのと、頼むのが、すれ違ったのかもしれない
                 if let Some(asked) = asked {

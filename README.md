@@ -81,6 +81,17 @@ strip target/release/elecxide
 `C-\` でオン／オフを切り替え、応答しなくなった場合は `M-x mozc-restart` で再起動できます。  
 学習データは設定ディレクトリ配下の `mozc` に保存されます（`mozcProfileDir` で変更可能）。Emacs の Mozc プロファイルとは分離されています。
 
+Linux では、`emacs-mozc-bin` などの `mozc_emacs_helper` のパス（例: `/usr/bin/mozc_emacs_helper`）を指定すると使えるようにしています（実機では未確認）。
+
+- `mozcProfileDir` を変更する場合は、フォルダ名を `mozc` にしてください。
+- ユーザー辞書の変更は、`mozc_server` が起動し直すまで反映されません。
+- X11 で OS の IME（IBus / Fcitx）を有効にしたまま使うと、両方が働きます。
+- 検索で漢字に一致させる機能（`kisha` → 記者）は使えません。
+
+macOS では、このような Mozc は使えません。OS の IME をお使いください。
+
+macOS と Linux では、OS の IME の切り替えには OS 側のキーを使います（`C-\` で切り替わるのは Mozc だけです）。
+
 ## ローカル翻訳（Built with PLaMo）
 
 テキストを外部へ送信せず、ローカル環境だけで翻訳を実行できます。

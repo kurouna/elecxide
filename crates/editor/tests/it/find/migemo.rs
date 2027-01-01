@@ -202,11 +202,7 @@ fn a_task_that_ends_is_asked_again_but_not_forever() {
         h.answer_to(last, Reply::Ended(Err("no".into())), true);
     }
     assert_eq!(h.state(), "記者 さがす|");
-    assert!(
-        echo(&h).ends_with("さがす [no kanji: no (M-x mozc-restart)]"),
-        "引けないわけを言う: {}",
-        echo(&h)
-    );
+    assert!(echo(&h).ends_with("さがす [no kanji: no]"), "引けないわけを言う: {}", echo(&h));
     let before = tasks(&h).len();
     h.keys("C-g C-s g a k k o u");
     assert_eq!(tasks(&h).len(), before);
