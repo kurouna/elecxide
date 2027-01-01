@@ -183,9 +183,10 @@ fn features_are_asked_only_what_is_listed() {
 
 #[test]
 fn unsafe_code_lives_in_platform() {
+    // `grammars` は、C で書いた文法を名指しするだけ
     // CSP の言葉は、Rust の `unsafe` ではない
     let is_unsafe = |code: &str| words(&code.replace("'unsafe-inline'", "")).any(|word| word == "unsafe");
-    only_in(&["platform", "testkit"], "unsafe", is_unsafe);
+    only_in(&["platform", "grammars", "testkit"], "unsafe", is_unsafe);
 }
 
 /// 作業ツリーに書いてある先を、触ってよいか確かめずに見ない。
@@ -275,7 +276,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("calc", &["constants"]),
     ("settings", &["constants", "effects", "style"]),
     ("effects", &["constants", "style"]),
-    ("syntax", &["constants", "style", "text"]),
+    ("grammars", &[]),
+    ("syntax", &["constants", "grammars", "style", "text"]),
     ("platform", &["constants"]),
     ("stopwatch", &["platform"]),
     ("git", &["constants"]),
@@ -359,7 +361,8 @@ fn only_one_folder_knows_the_parser() {
     let folder = Path::new("syntax/src/tree_sitter");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../syntax/Cargo.toml");
     let used = dependencies(&fs::read_to_string(manifest).expect("manifest"));
-    let grammars = used.iter().filter(|name| !MAY_USE.iter().any(|(ours, _)| ours == name));
+    let is_grammar = |name: &String| name == "grammars" || !MAY_USE.iter().any(|(ours, _)| ours == name);
+    let grammars = used.iter().filter(|name| is_grammar(name));
     let grammars: Vec<_> =
         grammars.map(|name| name.replace('-', "_")).filter(|name| name != "tree_sitter").collect();
     assert!(grammars.iter().any(|name| name == "arborium_vim"), "{grammars:?}");

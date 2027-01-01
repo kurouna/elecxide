@@ -2,6 +2,7 @@
 //!
 //! 構文の解析は `tree_sitter` フォルダだけが行う。ほかの解析器に替えるときは、そこを替える。
 
+mod component;
 mod outline;
 mod tree_sitter;
 

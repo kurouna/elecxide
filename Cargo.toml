@@ -21,6 +21,7 @@ document = { path = "crates/document" }
 effects = { path = "crates/effects" }
 editor = { path = "crates/editor" }
 git = { path = "crates/git" }
+grammars = { path = "crates/grammars" }
 lexicon = { path = "crates/lexicon" }
 migemo = { path = "crates/migemo" }
 host = { path = "crates/host" }
@@ -45,6 +46,7 @@ wasm = { path = "crates/wasm" }
 workspace = { path = "crates/workspace" }
 
 bitflags = "2"
+cc = "1.16"
 chardetng = "1.0.0"
 encoding_rs = "0.8.44"
 futures-channel = "0.3"
@@ -87,6 +89,7 @@ tree-sitter-javascript = "0.25"
 tree-sitter-json = "0.24.8"
 tree-sitter-julia = "0.23.1"
 tree-sitter-kotlin-ng = "1.2.0"
+tree-sitter-language = "0.1.9"
 tree-sitter-lua = "0.5.0"
 tree-sitter-make = "1.1.1"
 tree-sitter-md = "0.5.4"

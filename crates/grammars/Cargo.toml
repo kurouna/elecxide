@@ -1,0 +1,31 @@
+[package]
+name = "grammars"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+tree-sitter-language.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tree-sitter.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+
+# C で書いた文法を呼ぶので、unsafe を禁じる共通の設定を使わない
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+undocumented_unsafe_blocks = "warn"

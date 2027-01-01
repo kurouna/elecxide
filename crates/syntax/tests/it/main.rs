@@ -1,3 +1,5 @@
+mod component;
+mod flat;
 mod inner;
 mod outline;
 mod samples;

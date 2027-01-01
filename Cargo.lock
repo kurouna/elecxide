@@ -2631,6 +2631,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "grammars"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "proptest",
+ "tree-sitter",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5696,7 +5706,9 @@ dependencies = [
  "constants",
  "dekobon-tree-sitter-groovy",
  "editor",
+ "grammars",
  "proptest",
+ "stopwatch",
  "style",
  "text",
  "tree-sitter",

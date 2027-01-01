@@ -667,6 +667,10 @@ pub mod syntax {
     pub const MATCH_LIMIT: u32 = 256;
     /// 本文の中の別の言語 (HTML の `<script>` など) は、色を求めるたびに解析する。1 か所がこれより大きければ色を付けない。
     pub const INNER_BYTES: usize = 64 * 1024;
+    /// Vue と Svelte の、`{…}` の長さの上限。閉じ忘れた `{` が、後ろの全部を式にしないように。
+    pub const EXPRESSION_BYTES: usize = 16 * 1024;
+    /// 閉じていない `{` がこれだけあったら、後ろの式は探さない。探すたびに上限まで読むため。
+    pub const UNCLOSED_MAX: usize = 256;
     /// これより大きい本文からは、行だけで分かる見出しも求めない。
     pub const OUTLINE_BYTES: usize = 32 * 1024 * 1024;
     /// 1 つの本文から取る見出しの数と、名前の長さ。

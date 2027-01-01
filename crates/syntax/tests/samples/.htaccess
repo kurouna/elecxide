@@ -1,0 +1,9 @@
+# 転送
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [L,R=301]
+<IfModule mod_headers.c>
+    Header set Cache-Control "max-age=3600, \"public\" %{ENV}"
+</IfModule>
+ErrorDocument 404 /404.html
+Require all granted

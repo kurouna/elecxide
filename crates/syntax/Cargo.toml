@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 constants.workspace = true
+grammars.workspace = true
 style.workspace = true
 text.workspace = true
 tree-sitter.workspace = true
@@ -71,6 +72,7 @@ codebook-tree-sitter-latex.workspace = true
 [dev-dependencies]
 editor.workspace = true
 proptest.workspace = true
+stopwatch.workspace = true
 
 [lints]
 workspace = true

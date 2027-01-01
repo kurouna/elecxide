@@ -175,6 +175,56 @@ const EXPECTED: &[(&str, &str, &str)] = &[
         "table points / view names",
     ),
     (
+        "Swift",
+        "注釈 /* 入れ子 */ の続き=comment / import=keyword / Foundation=type / @MainActor=attribute / final=keyword / Circle=type / 1.5=number / nil=constant / area=function / 面積=comment / print=function / 日本=string / \\(=punctuation / ??=operator / 後ろ=string / \\n=constant / そのまま=string",
+        "",
+    ),
+    (
+        "Vue",
+        "setup=attribute / 'vue'=string / const=keyword / number=type / 足す=comment / 一覧=comment / div=tag / v-if=attribute / &&=operator / length=property / 安い=string / 高い=string / trim=function / {{=punctuation / padding=property / #ff8800=string",
+        "",
+    ),
+    (
+        "Svelte",
+        "interface=keyword / Item=type / $props=function / true=constant / 一覧=comment / svelte:head=tag / #if=keyword / button=tag / disabled=attribute / 'on'=string / onclick=attribute / #each=keyword / on:select=attribute / detail=property / :else=keyword / :else if=keyword / @html=keyword / /if=keyword / color=property",
+        "",
+    ),
+    (
+        "Verilog",
+        "`timescale=keyword / 1ns=number / 数える=comment / module=keyword / counter=type / WIDTH=variable / wire=type / 行 */=comment / state_t=type / (* keep *)=attribute / posedge=keyword / state_tx=variable / 8'hFF=number / $display=function / full %d=string / \\n=constant / u_adder=function / endmodule=keyword",
+        "",
+    ),
+    (
+        "F#",
+        "図形=comment / 内 *) 続き=comment / [<Struct>]=attribute / Circle=type / Radius=type / float=type / PI=property / 2.0=number / 'a'=string / 日本=string / {{そのまま}}=string / ToUpper=function / C:\\dir\\=string / None=type / Some=type / 生 \"の\" 文字=string / reduce=function",
+        "",
+    ),
+    (
+        "OCaml",
+        "内 *) 続き=comment / Printf=type / struct=keyword / string=type / [@@deriving=attribute / ~unit:=property / *.=operator / 'a=type / 日本=string / '\\n'=string / そのまま \"x\" |} まだ=string / true=constant / exists=function",
+        "",
+    ),
+    (
+        "Crystal",
+        "図形=comment / http=string / @[Link=attribute / Circle=type / getter=keyword / initialize=function / @radius=property / :round=constant / area?=function / each=property / 日本=string / #{=punctuation / 内=string / /a\"b/i=string / one two=string / 長い=string / 1.5f64=number / nil=constant",
+        "",
+    ),
+    (
+        "Nim",
+        "図形=comment / 続き=comment / Circle=type / float=type / area=function / {.=attribute / result=constant / 3.14=number / count=function / ..<=operator / 日本=string / {{そのまま}}=string / 'x'=string / 10'u8=number / C:\\dir\\=string / 生 \"の\" 文字=string / nil=constant",
+        "",
+    ),
+    (
+        "CoffeeScript",
+        "図形=comment / 複数の行=comment / class=keyword / Circle=type / constructor:=property / @radius=property / 無し=string / super=keyword / 日本=string / #{=punctuation / 内=string / 後=string / isnt=keyword / null=constant / match=property / /a\"b/i=string / 1.5=number / 長い=string / unless=keyword / Circle::=type",
+        "",
+    ),
+    (
+        "Apache",
+        "転送=comment / RewriteEngine=keyword / On=constant / %{HTTPS}=constant / $1=constant / [L,R=301]=attribute / <IfModule=tag / max-age=string / 404=number / granted=constant",
+        "",
+    ),
+    (
         "TOML",
         "注釈=comment / title=property / 日本=string / package=type / 10=number / true=constant",
         "key package / key bin",

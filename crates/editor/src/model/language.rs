@@ -90,6 +90,8 @@ pub(crate) const LANGUAGES: &[Language] = &[
     language("SCSS", &["scss-mode"], &["scss"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
     language("Less", &["less-mode", "less-css-mode"], &["less"], SLASH, C_BLOCK).brackets(&Dialect::CSS),
     language("HTML", &["html-mode"], &["html", "htm", "xhtml"], None, XML_BLOCK),
+    language("Vue", &["vue-mode"], &["vue"], None, XML_BLOCK),
+    language("Svelte", &["svelte-mode"], &["svelte"], None, XML_BLOCK),
     language(
         "XML",
         &["xml-mode", "svg-mode"],

@@ -19,6 +19,7 @@ use style::Face;
 use text::{Change, LineCol, Text};
 
 use crate::Symbol;
+use crate::component::Component;
 use grammar::{Grammar, Precedence};
 pub use languages::{has_colors, has_outline, languages};
 
@@ -28,6 +29,7 @@ pub struct Document {
     grammar: &'static Grammar,
     tree: Option<Tree>,
     text: Text,
+    component: Component,
 }
 
 impl Document {
@@ -36,7 +38,7 @@ impl Document {
         let grammar = languages::find(language).filter(|_| has_colors(language))?;
         let mut parser = Parser::new();
         parser.set_language(&grammar.language).ok()?;
-        Some(Self { parser, grammar, tree: None, text: Text::default() })
+        Some(Self { parser, grammar, tree: None, text: Text::default(), component: Component::default() })
     }
 
     /// 本文を新しくする。`changes` は前に渡した本文からの変更で、分からなければ `None` (全部を解析し直す)。
@@ -47,6 +49,13 @@ impl Document {
             _ => self.tree = None,
         }
         self.text = text;
+        if let Some(framework) = self.grammar.framework {
+            self.component = Component::of(&self.text.slice(0..self.text.len()), framework);
+            let seen = inner::without(&self.text, &self.component.hidden);
+            if self.parser.set_included_ranges(&seen).is_err() {
+                return false;
+            }
+        }
         let mut stop = |_: &ParseState| {
             if cancelled() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
         };
@@ -63,7 +72,8 @@ impl Document {
     pub fn faces(&self, range: Range<usize>) -> Vec<(Range<usize>, Face)> {
         let Some(tree) = &self.tree else { return Vec::new() };
         let mut faces = faces(self.grammar, tree, &self.text, range.clone());
-        inner::faces(self.grammar, tree, &self.text, range, &mut faces);
+        inner::faces(self.grammar, tree, &self.text, range.clone(), &mut faces);
+        inner::component_faces(&self.component, &self.text, range, &mut faces);
         faces
     }
 

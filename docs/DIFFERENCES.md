@@ -178,13 +178,26 @@ UTF-32、同時に起動した窓どうしでの `state.json` の統合、shunti
 別の操作でできるので、入れないもの: `show-file-tabs` と `hide-file-tabs` (`toggle-file-tabs`)、`toggle-git-sidebar-pin` と `toggle-workspace-sidebar-pin`
 (サイドバーの中の `s` か、ピンのアイコン)、`toggle-pdf-export-print-background` と、その `set-` と `get-` (付ける背景が無い)。
 
-次の言語には色分けとアウトラインが無く、コメントの操作とモードの名前だけがある (elecxzy では色が付く)。
+次の言語は、字句だけに色が付く (キーワード、文字列、注釈、数、型の名前、隣の字で分かる関数とプロパティ)。アウトラインは無い。
 
-| 言語 | 無い理由 |
+| 言語 | 理由と、付かないもの |
 |:---|:---|
-| Swift、Verilog、F#、OCaml | 解析の表が 1 つで 13〜18 MB ある。色分けの表は、今でも実行ファイル 118 MB のうち 80 MB を占める。要る人だけが足せる形は、まだ決めていない |
-| Crystal、Nim | 文法はあるが、`[1, 2].each` や `0..<10` のような普通の書き方が読めない |
-| Apache、CoffeeScript、字下げで書く Sass | crates.io に文法が無い |
+| Swift、Verilog、F#、OCaml | 公の文法は、解析の表だけで 1 つ 13〜18 MB ある。字句だけを読む自作の文法 (合わせて 0.6 MB) にした |
+| Crystal、Nim | 公の文法は、`[1, 2].each` や `0..<10` のような普通の書き方が読めない。同じく自作 |
+| CoffeeScript、Apache | crates.io に文法が無い。同じく自作 |
+| Vue、Svelte | elecxzy には無い言語。HTML の文法に、`<script>` と `<style>` と式の色を足す。コメントの操作は、どこでも `<!-- -->` を使う |
+
+字句だけでは見分けられず、色が違うことがある所:
+
+- Swift、Crystal、CoffeeScript の正規表現。Swift では色が付かない。Crystal と CoffeeScript では、空白の後にあり、その行で閉じるものだけに付く
+- Crystal と CoffeeScript の、行をまたぐ `"…"`。2 行目からは色が付かない (`"""` と `<<-` は付く)
+- 文字列の中の、行をまたぐ式 (`#{` や `\(` の中)。どの行も文字列の色になる。書きかけの式が、後ろの全部を崩さないようにするため
+- F# と OCaml の、閉じ忘れた `"`。この 2 つは行をまたげる文字列なので、次の `"` までが文字列の色になる
+- 前後に空白の無い、記号の続き。Crystal の `a %(b)` は剰余でも、Nim の `x&"{a}"` は連結でも、文字列の始まりと読む
+- Vue の `<template lang="pug">` と、`<style lang="sass">` や `lang="stylus"` のように字下げで書くもの
+- Vue と Svelte の、64 KB を超える `<script>` と `<style>`、16 KB を超える式
+
+字下げで書く Sass は、使える文法が無く、色分けもアウトラインも無い。コメントの操作とモードの名前だけがある (elecxzy では色が付く)。
 
 ## テスト
 

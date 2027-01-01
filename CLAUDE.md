@@ -35,7 +35,7 @@ cargo test --workspace
 ## 依存
 
 - 向きは `crates/testkit/tests/it/main.rs` の `MAY_USE` が決める。クレートを足すときは、ここにも足す。
-- `gpui` は `ui-gpui` と `app`、`unsafe` と OS の分岐は `platform` だけ。
+- `gpui` は `ui-gpui` と `app`、OS の分岐は `platform` だけ。`unsafe` は `platform` と、C の文法を呼ぶ `grammars` だけ。
 - `wasmtime` は `wasm` だけ。`wasm` を使うのは `host/src/plugins`、`plamo` を使うのは `host/src/translation` だけ。ほかからは `plugin` と `translate` の口を通す。
 - ファイル・子プロセス・スレッド・時計に触るのは `host` と `platform`、`ui-gpui`、`app` だけ。`editor` は `Effect` で頼む。
 - 機能の状態は、その機能のファイルだけが触る。ほかの機能を直接呼ばず、共通の口 (`Listing`、`PanelSpec`、`Picker`、`Thing`) を使う。

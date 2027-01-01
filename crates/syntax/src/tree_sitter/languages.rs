@@ -9,9 +9,13 @@ use super::grammar::{
 };
 use super::inner::Inner;
 use super::outline::{code, data};
+use crate::component::Framework;
 
 const ASCIIDOC_INLINE: &str = "AsciiDoc inline";
 const MARKDOWN_INLINE: &str = "Markdown inline";
+const FLAT: &str = include_str!("colors/flat.scm");
+const FLAT_NAMES: &str = include_str!("colors/flat_names.scm");
+const HTML: &[&str] = &[tree_sitter_html::HIGHLIGHTS_QUERY, include_str!("colors/html.scm")];
 
 /// 名前は `editor::Language` のもの。
 static ENTRIES: &[Entry] = &[
@@ -94,17 +98,12 @@ static ENTRIES: &[Entry] = &[
         &[tree_sitter_proto::HIGHLIGHTS_QUERY],
     )
     .outline(&[code::PROTO]),
-    Entry::new(
-        "HTML",
-        || tree_sitter_html::LANGUAGE.into(),
-        Last,
-        &[tree_sitter_html::HIGHLIGHTS_QUERY, include_str!("colors/html.scm")],
-    )
-    .outline(&[data::HTML])
-    .inner(&[
+    Entry::new("HTML", || tree_sitter_html::LANGUAGE.into(), Last, HTML).outline(&[data::HTML]).inner(&[
         Inner { language: "JavaScript", places: "(script_element (raw_text) @place)" },
         Inner { language: "CSS", places: "(style_element (raw_text) @place)" },
     ]),
+    Entry::new("Vue", || tree_sitter_html::LANGUAGE.into(), Last, HTML).framework(Framework::Vue),
+    Entry::new("Svelte", || tree_sitter_html::LANGUAGE.into(), Last, HTML).framework(Framework::Svelte),
     Entry::new("XML", || tree_sitter_xml::LANGUAGE_XML.into(), Last, &[tree_sitter_xml::XML_HIGHLIGHT_QUERY]),
     Entry::new("CSS", || tree_sitter_css::LANGUAGE.into(), Last, &[tree_sitter_css::HIGHLIGHTS_QUERY])
         .outline(&[data::CSS]),
@@ -312,6 +311,45 @@ static ENTRIES: &[Entry] = &[
         &[include_str!("colors/asciidoc_inline.scm")],
     )
     .part(),
+    // ここから、字句だけの自作の文法
+    Entry::new(
+        "Swift",
+        || grammars::SWIFT.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/swift.scm")],
+    ),
+    Entry::new(
+        "Verilog",
+        || grammars::VERILOG.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/verilog.scm")],
+    ),
+    Entry::new(
+        "F#",
+        || grammars::FSHARP.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/fsharp.scm")],
+    ),
+    Entry::new(
+        "OCaml",
+        || grammars::OCAML.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/ocaml.scm")],
+    ),
+    Entry::new(
+        "Crystal",
+        || grammars::CRYSTAL.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/crystal.scm")],
+    ),
+    Entry::new("Nim", || grammars::NIM.into(), Last, &[FLAT, FLAT_NAMES, include_str!("colors/nim.scm")]),
+    Entry::new(
+        "CoffeeScript",
+        || grammars::COFFEESCRIPT.into(),
+        Last,
+        &[FLAT, FLAT_NAMES, include_str!("colors/coffeescript.scm")],
+    ),
+    Entry::new("Apache", || grammars::APACHE.into(), Last, &[FLAT, include_str!("colors/apache.scm")]),
 ];
 
 /// 作るのに時間のかかるものがあるので、使う言語だけを、1 度だけ作る。

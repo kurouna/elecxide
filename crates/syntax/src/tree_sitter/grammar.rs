@@ -6,6 +6,7 @@ use ::tree_sitter::{Language, Query, QueryError};
 use style::Face;
 
 use super::inner::Inner;
+use crate::component::Framework;
 
 /// 言語の表の 1 行。
 #[derive(Clone, Copy)]
@@ -17,6 +18,7 @@ pub struct Entry {
     colors: &'static [&'static str],
     outline: &'static [&'static str],
     inner: &'static [Inner],
+    framework: Option<Framework>,
     /// ほかの言語の中にだけ現れる。
     pub is_part: bool,
 }
@@ -35,7 +37,7 @@ impl Entry {
         precedence: Precedence,
         colors: &'static [&'static str],
     ) -> Self {
-        Self { name, language, precedence, colors, outline: &[], inner: &[], is_part: false }
+        Self { name, language, precedence, colors, outline: &[], inner: &[], framework: None, is_part: false }
     }
 
     pub const fn outline(self, outline: &'static [&'static str]) -> Self {
@@ -44,6 +46,11 @@ impl Entry {
 
     pub const fn inner(self, inner: &'static [Inner]) -> Self {
         Self { inner, ..self }
+    }
+
+    /// 単一ファイルコンポーネント。式の所を隠してから、この文法で読む。
+    pub const fn framework(self, framework: Framework) -> Self {
+        Self { framework: Some(framework), ..self }
     }
 
     pub const fn part(self) -> Self {
@@ -63,6 +70,7 @@ pub struct Grammar {
     pub precedence: Precedence,
     /// 中の別の言語と、その所を受ける問い合わせ。
     pub inner: Vec<(&'static Inner, Query)>,
+    pub framework: Option<Framework>,
     outline: (&'static [&'static str], OnceLock<Option<Query>>),
 }
 
@@ -74,7 +82,8 @@ impl Grammar {
         let inner = entry.inner.iter().map(|i| Ok((i, Query::new(&language, i.places)?)));
         let inner = inner.collect::<Result<_, QueryError>>()?;
         let outline = (entry.outline, OnceLock::new());
-        Ok(Self { language, query, faces, precedence: entry.precedence, inner, outline })
+        let (precedence, framework) = (entry.precedence, entry.framework);
+        Ok(Self { language, query, faces, precedence, inner, framework, outline })
     }
 
     /// 見出しの問い合わせ。見出しを出さない人も多いので、使うときに作る。

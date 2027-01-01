@@ -42,6 +42,7 @@ crates/
   effects/              カーソルの点滅と演出の動き。渡された時刻から、描く図形を返す
   settings/             全設定の型と、その表
   syntax/               tree-sitter による色分けと、見出しの抜き出し
+  grammars/             字句だけを読む、自作の小さな tree-sitter の文法 (Swift、F# など 8 言語)
   shell/                届いた出力を本文に直す計算、結果の見せ方、AI の CLI へ送る文
   compare/              2 つの本文の違い
   document/             文書の木と、それを見せる行に並べる計算 (5.11)
@@ -60,7 +61,7 @@ crates/
   workspace/            `*.code-workspace` の読み書き。フォルダの並びだけを替え、ほかは書いてあるまま残す
   git/                  git に頼む操作の引数、出力の解析、信頼していない保管庫 (git のリポジトリ) での安全の規則
   editor/               編集機能のすべて: バッファ、Undo、キー、コマンド、ミニバッファ、画面分割、表示内容
-  platform/             OS 依存のすべて。cfg(target_os) と unsafe はここだけ
+  platform/             OS 依存のすべて。cfg(target_os) はここだけ。unsafe もここだけで、例外は grammars
   host/                 editor の外側: ファイル、文字コード、設定の読み書き、変換エンジン、裏の仕事、全体の進行 (Session)
   ui-gpui/              gpui での描画と入力
   app/                  実行ファイル。部品の組み立てだけ。build.rs がアイコンと版の情報を入れる。examples/demo は紹介デモ (docs/DEMO.md)
@@ -78,7 +79,7 @@ app → ui-gpui → { host, effects }           host → { editor, settings, com
 markdown → html → document → { style, text }    paper → { document, style, text }    mermaid → document → { style, text }
 editor → { transform, settings, git, compare, shell, calc, document, paper, agent, translate, plugin, lexicon, migemo, workspace }            settings → { style, effects }
 acp → agent → { document, compare, style }    plamo → translate → constants    wasm → plugin → text
-syntax → { text, style }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
+syntax → { text, style, grammars }    effects → style    transform → text → { constants, diff }    compare → { diff, text }
 calc → constants    { lexicon, migemo } → text
 ```
 
@@ -105,7 +106,7 @@ calc → constants    { lexicon, migemo } → text
 機能に尋ねることが要るとき (モードラインの札、薄く見せる続きなど) は `Editor` のメソッドを通す。尋ねてよいものも同じファイルの `ASKED` に並べ、
 増えたら試験が落ちる。`input` は振り分ける所なので、機能を直に呼ぶ。
 
-- `text` / `editor` は **OS・ファイル・スレッド・時計・UI を知らない**。gpui に依存するのは `ui-gpui` と `app` だけ、`unsafe` は `platform` だけ。
+- `text` / `editor` は **OS・ファイル・スレッド・時計・UI を知らない**。gpui に依存するのは `ui-gpui` と `app` だけ、`unsafe` は `platform` と、C の文法を名指しする `grammars` だけ。
   これは `crates/testkit/tests` で検査する。
 
 ## 3. 全体の流れ (sans-IO)
@@ -531,6 +532,17 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
 - 問い合わせの色の名前は、どれも同じ表 (`CAPTURES`) で `Face` に直す。知らない条件 (`#lua-match?` など) の付いたものは、当たり過ぎるので使わない。
 - 本文の中の別の言語 (HTML の中の JavaScript、Markdown と AsciiDoc の文の中) は、色を求められた範囲にあるものだけを、その場で解析する。
   だから木を持ち続けず、1 か所が大きすぎれば (`INNER_BYTES`) 付けない。
+- **字句だけの文法** (`crates/grammars`): 公の文法の表が大きすぎる言語と、使える文法の無い言語のためのもの。根は「トークンの並んだ行」の繰り返しで、
+  どの並びも正しいので、書きかけでも誤りの節ができず、表も 1 言語 25〜260 KB で済む。構文は分からないので、アウトラインは無い。
+  - `languages/flat.js` が共通の形で、`<言語>.js` は語の一覧と正規表現だけを渡す。文字列と注釈の書き方は `scanner/rules.c` の表に書き、
+    入れ子と、文字列の中の式は `scanner/scanner.c` が読む。直したら `scripts/generate-grammars.sh` で `parsers/` を作り直す。
+    そこで使う tree-sitter の道具は、ふだんの `cargo build` には要らない。
+  - 隣の語で意味を見分けるものは、問い合わせではなく文法の規則 (`member`、`call`、`definition`) にする。平らな木に `"." . (name)` のような
+    親の無い並びを問い合わせると、見えている所だけでなく本文全体をたどる。
+  - 書きかけが後ろへ及ばないことを、正確さより先に取る。1 行の文字列は行の終わりで、文字列の中の式も行の終わりで閉じる。
+  - 行でまとめるのは、打つたびの読み直しで、変わっていない行を使い回すため。
+- **Vue と Svelte** は HTML の文法で読む。`{#if a < b}` の `<` をタグと読み違えないよう、先に `syntax/src/component.rs` が式の所を字句だけで見つけ、
+  HTML の解析器から隠す。式は TypeScript、`<script>` と `<style>` は `lang` の言語として、見えている所だけを読む。
 - Markdown の見出しだけは行から求める。木を作らない大きさの文書でも、アウトラインを使えるようにするため。
 - 言語を足すときは、表に 1 行、`tests/samples/` に見本を 1 つ、`tests/it/samples.rs` に色と見出しの期待を 1 行足す。どれかが欠けると試験が落ちる。
   文法のライセンスは `licenses.rs` の `ALLOWED` にあるものに限る。クレートに入っていない文は `assets/licenses/repositories/` に、
