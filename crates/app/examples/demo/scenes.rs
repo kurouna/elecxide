@@ -284,7 +284,7 @@ fn looks(f: &mut Film) -> io::Result<()> {
     f.wait(1500)?;
     f.command_with("set-theme", "slate-dark")?;
     f.say("Elenyan, the kitten, runs after your cursor", "子猫のエレにゃんが、カーソルを追いかける")?;
-    f.keys("C-c 3")?;
+    f.command("set-cursor-vfx-elenyan")?;
     for keys in ["C-n C-n C-n C-n", "C-e", "C-n C-n C-n C-n C-n C-n C-n C-n C-n C-n", "C-e"] {
         f.quietly(keys)?;
         f.wait(1400)?;

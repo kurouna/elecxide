@@ -3,9 +3,12 @@
 use std::sync::LazyLock;
 
 use constants::files::{COLOR_CONFIG, CONFIG, KEYBINDS};
+use serde_json::Value;
 use settings::{Setting, Settings};
 
-use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
+use crate::command::{
+    Accepts, ArgSpec, Ask, Candidate, CommandResult, CommandSpec, Context, Picker, Prefix, Source,
+};
 use crate::commands::NONE;
 use crate::commands::prompt::matching;
 use crate::outside::files::{OpenPlan, OpenUse, Pane};
@@ -65,7 +68,8 @@ const VALUE: &[ArgSpec] = &[ArgSpec::new(
 .preview(|e, value| {
     let setting = e.mode.prompt().and_then(|mb| Setting::of_command(mb.command.name));
     if let Some((s, value)) = setting.and_then(|s| Some((s, s.parse(value).ok()?))) {
-        e.try_setting(s, &value);
+        let number = e.mode.prompt().and_then(|mb| mb.prefix);
+        e.try_settings(&together(s, value, number));
     }
 })];
 
@@ -99,6 +103,12 @@ fn open(c: &mut Context<'_>, name: &str) -> CommandResult {
     Ok(())
 }
 
+/// 選んだ値と、前置引数で一緒に決まる値。`C-u 2` を付けてエレニャンを選べば、猫の種類も決まる。
+fn together(s: &'static Setting, value: Value, prefix: Option<Prefix>) -> Vec<(&'static Setting, Value)> {
+    let other = prefix.and_then(|prefix| s.numbered(&value, prefix.value()));
+    std::iter::once((s, value)).chain(other).collect()
+}
+
 fn setting(c: &Context<'_>) -> Result<&'static Setting, String> {
     Setting::of_command(c.command).ok_or("No such setting".into())
 }
@@ -107,7 +117,7 @@ fn set(c: &mut Context<'_>) -> CommandResult {
     let s = setting(c)?;
     let value = s.parse(c.arg(0))?;
     let shown = s.show(&value);
-    c.editor.change_setting(s, value);
+    c.editor.change_settings(together(s, value, c.prefix));
     c.echo(if s.is_flag() { format!("{}: {shown}", s.label) } else { format!("{} set to {shown}", s.label) });
     Ok(())
 }
@@ -140,7 +150,7 @@ fn default_theme(c: &mut Context<'_>) -> CommandResult {
 
 fn change(c: &mut Context<'_>, s: &'static Setting, value: &str) {
     c.echo(format!("{} set to {value}", s.label));
-    c.editor.change_setting(s, value.into());
+    c.editor.change_settings(together(s, value.into(), c.prefix));
 }
 
 /// 今の見た目を逆にする。

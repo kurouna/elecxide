@@ -4,16 +4,13 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use editor::{CursorShape, Frame, Rect};
-use effects::{Next, Shape, Stage};
-use gpui::{
-    App, BoxShadow, Canvas, ContentMask, Context, IntoElement, LineCap, LineJoin, PathBuilder, PathStyle,
-    Pixels, Render, StrokeOptions, Styled, Task, Window, canvas, fill, point, px, size,
-};
+use effects::{Choice, Next, Stage};
+use gpui::{App, Canvas, ContentMask, Context, IntoElement, Render, Styled, Task, Window, canvas};
 use settings::Settings;
 use style::Part;
 
-use crate::draw::crt;
-use crate::draw::paint::{Painter, bounds, hsla};
+use crate::draw::paint::{Painter, bounds};
+use crate::draw::{crt, shapes};
 use crate::layout::follow::{Place, Shown, center, seen};
 use crate::layout::geometry::{CaretPlace, Geometry};
 use crate::layout::list::Pointed;
@@ -88,7 +85,11 @@ impl CursorLayer {
         let new = Shown { frame: &painter.frame, geometry: painter.geometry };
         self.caret = painter.geometry.caret(&painter.frame, &painter.metrics);
         let seen = seen(old, new, self.caret.as_ref(), painter.theme.color(Part::Background));
-        self.stage.choose(&settings.cursor_vfx, settings.smooth_cursor);
+        self.stage.choose(Choice {
+            name: &settings.cursor_vfx,
+            cat: settings.elenyan_variant,
+            is_smooth: settings.smooth_cursor,
+        });
         self.stage.show(seen, now);
         self.shown = Some((painter.frame.clone(), painter.geometry));
         self.shows_crt = settings.shows_crt(&painter.theme);
@@ -129,13 +130,13 @@ impl Render for CursorLayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = cx.background_executor().now() - self.start;
         self.stage.advance(now);
-        // ほかのウィンドウに移ったら、薄くして止める
+        // ほかのウィンドウに移ったら、薄くして、出ているものが消えたら止める
         let is_active = window.is_window_active();
         let next = if is_active {
             self.stage.next(now)
         } else {
             self.stage.rest();
-            Next::Stop
+            self.stage.next_unwatched()
         };
         self.schedule(next, window, cx);
 
@@ -163,7 +164,7 @@ impl Render for CursorLayer {
             }
             if let Some(clip) = clip {
                 window.with_content_mask(Some(ContentMask { bounds: bounds(clip) }), |window| {
-                    shapes.iter().for_each(|shape| paint_shape(shape, &painter, window, cx));
+                    shapes::paint(&shapes, &painter, window, cx);
                 });
             }
             painter.popups(window, cx);
@@ -171,45 +172,5 @@ impl Render for CursorLayer {
                 crt::paint(all, window);
             }
         })
-    }
-}
-
-fn at(p: effects::Point) -> gpui::Point<Pixels> {
-    point(px(p.x), px(p.y))
-}
-
-fn paint_shape(shape: &Shape, painter: &Painter, window: &mut Window, cx: &mut App) {
-    let outline = |mut path: PathBuilder, points: &[effects::Point], closed: bool| {
-        path.add_polygon(&points.iter().copied().map(at).collect::<Vec<_>>(), closed);
-        path.build().ok()
-    };
-    match shape {
-        Shape::Light { at: center, radius, glow, color } => {
-            let side = px(radius * 2.);
-            let dot = gpui::Bounds::centered_at(at(*center), size(side, side));
-            if *glow > 0. {
-                let halo = BoxShadow::new(px(0.), px(0.), hsla(color.faded(0.6))).blur_radius(px(*glow));
-                window.paint_drop_shadows(dot, px(*radius).into(), &[halo]);
-            }
-            window.paint_quad(fill(dot, hsla(*color)).corner_radii(px(*radius)));
-        }
-        Shape::Stroke { points, width, color } => {
-            let options = StrokeOptions {
-                line_width: *width,
-                line_cap: LineCap::Round,
-                line_join: LineJoin::Round,
-                ..Default::default()
-            };
-            let path = PathBuilder::default().with_style(PathStyle::Stroke(options));
-            if let Some(path) = outline(path, points, false) {
-                window.paint_path(path, hsla(*color));
-            }
-        }
-        Shape::Fill { points, color } => {
-            if let Some(path) = outline(PathBuilder::fill(), points, true) {
-                window.paint_path(path, hsla(*color));
-            }
-        }
-        Shape::Text { at, size, text } => painter.emoji(text, at.x, at.y, *size, window, cx),
     }
 }

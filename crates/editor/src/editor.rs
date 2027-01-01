@@ -160,20 +160,29 @@ impl Editor {
     }
 
     /// 1 項目を変え、次回も使うように書き残す。値が合わなければ何もしない。
-    pub(crate) fn change_setting(&mut self, setting: &Setting, value: Value) {
+    pub(crate) fn change_setting(&mut self, setting: &'static Setting, value: Value) {
+        self.change_settings(vec![(setting, value)]);
+    }
+
+    /// 一緒に決まるものを、まとめて変える。
+    pub(crate) fn change_settings(&mut self, changes: Vec<(&'static Setting, Value)>) {
         let mut settings = self.settings.clone();
-        if setting.set(&mut settings, &value).is_some() {
-            self.configure(settings);
+        let fits = |(setting, value): &(&'static Setting, Value)| setting.set(&mut settings, value).is_some();
+        let fitting: Vec<_> = changes.into_iter().filter(fits).collect();
+        if fitting.is_empty() {
+            return;
+        }
+        self.configure(settings);
+        for (setting, value) in fitting {
             self.effects.push(Effect::Remember { store: Store::Settings, key: setting.key, value });
         }
     }
 
-    /// ミニバッファが開いている間だけ、1 項目を変えて見せる。
-    pub(crate) fn try_setting(&mut self, setting: &Setting, value: &Value) {
+    /// ミニバッファが開いている間だけ、変えて見せる。
+    pub(crate) fn try_settings(&mut self, changes: &[(&'static Setting, Value)]) {
         let mut settings = self.settings.clone();
-        if setting.set(&mut settings, value).is_some()
-            && let Some(mb) = self.mode.prompt_mut()
-        {
+        let is_changed = changes.iter().filter_map(|(s, value)| s.set(&mut settings, value)).count() > 0;
+        if is_changed && let Some(mb) = self.mode.prompt_mut() {
             mb.trial = Some(Box::new(settings));
         }
     }

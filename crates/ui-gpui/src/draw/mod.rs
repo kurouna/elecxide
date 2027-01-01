@@ -8,3 +8,4 @@ mod list;
 pub mod measure;
 pub(crate) mod paint;
 pub mod pictures;
+mod shapes;

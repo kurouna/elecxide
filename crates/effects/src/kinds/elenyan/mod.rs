@@ -1,4 +1,4 @@
-//! エレニャン。カーソルを追いかけて歩く猫。追い付けば止まり、長く待つと眠る。
+//! エレニャン。カーソルを追いかけて歩く猫。子猫、黒猫、白猫がいる。追い付けば止まり、長く待つと眠る。
 
 mod art;
 
@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use constants::effects::{CAT_WIDTH, DOZE_AFTER, TICK};
 
-use crate::dice::Dice;
 use crate::shape::{Area, Point, Shape};
 use crate::stage::Next;
+use crate::tools::dice::Dice;
 use crate::{Effect, Scene};
-use art::{EYES, HIP, PIECES, Part, SIZE, TAIL_ROOT};
+use art::{Art, Part, SIZE};
 
 /// カーソルから、待つ所までの差。文字に重ならないように下へずらす。
 const OFFSET: Point = Point::new(0., 30.);
@@ -71,6 +71,7 @@ enum Mood {
 
 #[derive(Debug)]
 pub(crate) struct Elenyan {
+    art: &'static Art,
     at: Point,
     target: Point,
     faces_left: bool,
@@ -87,9 +88,18 @@ fn duration(ticks: u32) -> Duration {
 }
 
 impl Elenyan {
-    pub fn new(caret: Point) -> Self {
+    pub fn new(caret: Point, cat: usize) -> Self {
         let at = caret + OFFSET;
-        Self { at, target: at, faces_left: false, is_walking: false, steps: 0, rested: 0, mood: Mood::Awake }
+        Self {
+            art: art::of(cat),
+            at,
+            target: at,
+            faces_left: false,
+            is_walking: false,
+            steps: 0,
+            rested: 0,
+            mood: Mood::Awake,
+        }
     }
 
     fn doze_ticks() -> u32 {
@@ -122,24 +132,25 @@ impl Elenyan {
 
     /// 絵の中の点を、今の姿勢に動かす。
     fn posed(&self, part: Part, q: Point) -> Point {
+        let &Art { hip, tail_root, eyes, .. } = self.art;
         let phase = self.steps as f32 / GAIT_TICKS;
         let turn = |q: Point, root: Point, angle: f32| root + (q - root).turned(angle);
         let sleeps = matches!(self.mood, Mood::Dozing | Mood::Drowsy(_));
         let sunk = if sleeps { Point::new(0., 5.) } else { Point::default() };
         match part {
-            Part::Leg(_) if sleeps => Point::new(q.x, HIP + (q.y - HIP) * 0.32) + sunk,
+            Part::Leg(_) if sleeps => Point::new(q.x, hip + (q.y - hip) * 0.32) + sunk,
             Part::Leg(first) if self.is_walking => {
                 let swing = (phase * TAU).cos() * 25f32.to_radians();
                 // 付け根は体に隠れるので、真上の点で回してよい
-                turn(q, Point::new(q.x, HIP), if first { swing } else { -swing })
+                turn(q, Point::new(q.x, hip), if first { swing } else { -swing })
             }
             Part::Leg(_) => q,
-            Part::Tail if sleeps => turn(q, TAIL_ROOT, -18f32.to_radians()) + sunk,
+            Part::Tail if sleeps => turn(q, tail_root, -18f32.to_radians()) + sunk,
             Part::Tail if self.is_walking => {
-                turn(q, TAIL_ROOT, (phase * TAU / 1.25).sin() * 17f32.to_radians())
+                turn(q, tail_root, (phase * TAU / 1.25).sin() * 17f32.to_radians())
             }
             Part::Tail => q,
-            Part::Eyes if sleeps => Point::new(q.x, EYES.y + (q.y - EYES.y) * 0.12) + sunk,
+            Part::Eyes if sleeps => Point::new(q.x, eyes + (q.y - eyes) * 0.12) + sunk,
             Part::Eyes | Part::Body => {
                 let jump = match self.mood {
                     Mood::Startled(left) => 5. * (left as f32 / STARTLED_TICKS as f32 * PI).sin(),
@@ -201,7 +212,7 @@ impl Effect for Elenyan {
             let q = (q - anchor) * scale;
             self.at + Point::new(q.x * side, q.y)
         };
-        for piece in PIECES.iter() {
+        for piece in &self.art.pieces {
             let points = piece.points.iter().map(|q| place(self.posed(piece.part, *q))).collect();
             out.push(match piece.width {
                 Some(width) => Shape::Stroke { points, width: width * scale, color: piece.color },

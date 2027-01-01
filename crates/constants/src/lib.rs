@@ -416,6 +416,8 @@ pub mod effects {
     pub const CRT_EDGE: f32 = 0.06;
     /// 暗がりの幅。ウィンドウの幅と高さに対する割合。
     pub const CRT_EDGE_WIDTH: f32 = 0.18;
+    /// 演出の大きさを決めたときの、行の高さ。実際の行の高さとの比で、大きさを変える。
+    pub const LINE_HEIGHT: f32 = 20.;
     pub const CAT_WIDTH: f32 = 56.;
     /// 猫が、止まってから眠るまで。
     pub const DOZE_AFTER: Duration = Duration::from_secs(180);

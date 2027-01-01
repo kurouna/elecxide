@@ -210,7 +210,18 @@ fn a_change_made_while_choosing_is_not_lost() {
 #[test]
 fn every_effect_has_its_command_and_key() {
     let mut h = Harness::new("|");
-    for (key, name) in [("1", "Light Particle"), ("2", "Cyber Trace"), ("3", "Elenyan"), ("0", "off")] {
+    let names = [
+        "Light Particle",
+        "Cyber Trace",
+        "Prismatic Nova",
+        "Arcane Sigil",
+        "Inferno Flame",
+        "Phantom Merge",
+        "Rubber Slime",
+        "Quantum Tunnel",
+        "Kawaii Shower",
+    ];
+    for (key, name) in (1..).zip(names).chain([(0, "off")]) {
         h.keys(&format!("C-c {key}"));
         assert_eq!(
             (h.message(), &*h.editor.settings().cursor_vfx),
@@ -219,6 +230,30 @@ fn every_effect_has_its_command_and_key() {
     }
     h.command("set-cursor-vfx").type_text("cyber").keys("Enter");
     assert_eq!(h.editor.settings().cursor_vfx, "Cyber Trace");
+}
+
+/// 元: elecxzy の `C-u N M-x set-cursor-vfx`。4 匹目は elecxide だけ。
+#[test]
+fn a_number_before_the_command_picks_the_cat() {
+    let mut h = Harness::new("|");
+    let now = |h: &Harness| (h.editor.settings().cursor_vfx.clone(), h.editor.settings().elenyan_variant);
+    for (keys, cat) in [("C-u 2", 2), ("C-u 4", 4), ("C-u 3", 3), ("C-u 9", 1), ("C-u", 4), ("C-u 0", 1)] {
+        h.keys(keys).keys("M-x").type_text("set-cursor-vfx").keys("Enter");
+        h.type_text("elenyan");
+        assert_eq!(now(&h), ("Elenyan".into(), cat), "{keys}: 選ぶ前から見える");
+        h.keys("Enter");
+        assert_eq!(now(&h), ("Elenyan".into(), cat), "{keys}");
+    }
+    h.keys("C-u 2 M-x").type_text("set-cursor-vfx-elenyan").keys("Enter");
+    assert_eq!(now(&h), ("Elenyan".into(), 2));
+    // 数を付けなければ、前に選んだ猫のまま。ほかの演出は、猫を変えない
+    h.command("set-cursor-vfx-elenyan");
+    assert_eq!(now(&h), ("Elenyan".into(), 2));
+    h.keys("C-u 3 M-x").type_text("set-cursor-vfx-cyber-trace").keys("Enter");
+    assert_eq!(now(&h), ("Cyber Trace".into(), 2));
+    // やめれば、猫も元に戻る
+    h.keys("C-u 4 M-x").type_text("set-cursor-vfx").keys("Enter").type_text("elenyan").keys("C-g");
+    assert_eq!(now(&h), ("Cyber Trace".into(), 2));
 }
 
 #[test]

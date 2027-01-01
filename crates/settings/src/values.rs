@@ -186,6 +186,8 @@ pub struct Settings {
     pub smooth_cursor: bool,
     /// カーソルに付いて動く演出の名前。
     pub cursor_vfx: String,
+    /// エレニャンの種類。
+    pub elenyan_variant: usize,
     pub crt: Crt,
 
     // 日本語入力
@@ -257,6 +259,7 @@ impl Default for Settings {
             cursor_shape: CursorShape::Bar,
             smooth_cursor: false,
             cursor_vfx: effects::OFF.into(),
+            elenyan_variant: 1,
             crt: Crt::Auto,
             input_method: InputMethod::Os,
             ime_indicator: ImeIndicator::Auto,

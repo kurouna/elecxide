@@ -29,7 +29,7 @@ fn defaults_are_those_of_elecxzy() {
         "maxUndoLimit": 100, "tabWidth": 4, "wrapColumn": 70, "autoFillMode": false, "lineNumberMode": false,
         "lineWrapping": false, "fontLockMode": true, "showParenMode": true, "hlLineMode": false,
         "electricPairMode": false, "electricIndentMode": false, "killRingMax": 60, "killRegionDwim": false,
-        "killRingDeindentMode": false, "completionPreviewMode": false, "cursorVfx": "off", "smoothCursor": false,
+        "killRingDeindentMode": false, "completionPreviewMode": false, "cursorVfx": "off", "elenyanVariant": 1, "smoothCursor": false,
         "displayDateTimeMode": false, "displayDateTimeFormat": "YYYY/MM/DD HH:mm", "showFileTabs": false,
         "showGitBranch": true, "enablePlugins": false, "pluginTimeout": 5, "shellCommandTimeout": 60,
         "claudeCliCommand": "claude -p", "antigravityCliCommand": "agy",

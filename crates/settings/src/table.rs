@@ -59,6 +59,9 @@ const THEME: Kind = Choice {
     commands: Some(("", "-theme")),
 };
 
+/// エレニャンの種類の名前。
+const ELENYAN_VARIANT: &str = "elenyanVariant";
+
 const CURSOR_VFX: Kind = Choice {
     names: || effects::names().collect(),
     get: |s| &s.cursor_vfx,
@@ -214,6 +217,8 @@ pub const SECTIONS: &[Section] = &[
             Flag(field!(smooth_cursor)), "whether the cursor glides to its new place"),
         setting("cursorVfx", "cursor-vfx", "Cursor VFX", &[],
             CURSOR_VFX, "the visual effect that follows the cursor"),
+        setting(ELENYAN_VARIANT, "elenyan-variant", "Elenyan cat", &[],
+            Number(field!(elenyan_variant), 1, effects::CATS), "which cat Elenyan is: 1 kitten, 2 black, 3 white, 4 starry"),
         setting("crtEffect", "crt-effect-mode", "CRT screen effect", &[],
             CRT, "whether the window looks like a CRT; auto follows the theme"),
     ]},
@@ -268,6 +273,15 @@ impl Setting {
 
     pub fn is_flag(&self) -> bool {
         matches!(self.kind, Flag(_))
+    }
+
+    /// この値を前置引数の数と一緒に選んだとき、数で決まる別の項目と、その値。範囲に無い数なら、その項目の初めの値。
+    pub fn numbered(&self, value: &Value, number: i64) -> Option<(&'static Self, Value)> {
+        let is_cat = self.key == "cursorVfx" && *value == effects::ELENYAN;
+        let other = Self::find(ELENYAN_VARIANT).filter(|_| is_cat)?;
+        let number = Value::from(number);
+        let fits = other.set(&mut Settings::default(), &number).is_some();
+        Some((other, if fits { number } else { other.standard() }))
     }
 
     /// 初めの値。

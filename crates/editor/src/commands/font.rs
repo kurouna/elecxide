@@ -45,7 +45,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .preview(|e, name| {
         if let Ok((s, value)) = setting("fontFamily").and_then(|s| Ok((s, s.parse(name)?))) {
-            e.try_setting(s, &value);
+            e.try_settings(&[(s, value)]);
         }
     })]),
     CommandSpec::new("get-font", "Show the font of the current buffer", TEXT, |c: &mut Context<'_>| {

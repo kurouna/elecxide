@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use editor::{Cells, Edits, Frame, HostEvent, Input, Request, Sizes};
-use effects::{OFF, Point, Seen, Stage};
+use effects::{Choice, OFF, Point, Seen, Stage};
 use style::Color;
 use testkit::Harness;
 use ui_gpui::layout::follow::{Place, Shown, seen};
@@ -108,7 +108,7 @@ fn a_smooth_cursor_stays_on_the_bottom_line() {
         h.keys("Enter").type_text(&n.to_string());
     }
     let mut stage = Stage::default();
-    stage.choose(OFF, true);
+    stage.choose(Choice { name: OFF, cat: 1, is_smooth: true });
     let before = now(&h);
     let y = before.caret.expect("見える").y;
     stage.show(Some(before), Duration::ZERO);

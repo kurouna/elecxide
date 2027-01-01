@@ -24,6 +24,15 @@ impl Point {
         self.x.hypot(self.y)
     }
 
+    /// 向き (ラジアン)。右が 0 で、時計回り。
+    pub(crate) fn angle(self) -> f32 {
+        self.y.atan2(self.x)
+    }
+
+    pub(crate) fn dot(self, other: Self) -> f32 {
+        self.x * other.x + self.y * other.y
+    }
+
     pub(crate) fn turned(self, angle: f32) -> Self {
         let (sin, cos) = angle.sin_cos();
         Self::new(self.x * cos - self.y * sin, self.x * sin + self.y * cos)
@@ -72,14 +81,19 @@ impl Area {
     }
 }
 
-/// 奥のものから順に描く。
+/// 描くもの。にじみ、点、面と線、絵文字の順に重なり、同じ類の中では後のものが上になる。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Shape {
-    /// 光る点。`glow` は、まわりににじむ幅。
+    /// 芯の無い、にじんだ光。
+    Mist {
+        at: Point,
+        radius: f32,
+        color: Color,
+    },
+    /// 光る点。
     Light {
         at: Point,
         radius: f32,
-        glow: f32,
         color: Color,
     },
     Stroke {
@@ -90,6 +104,13 @@ pub enum Shape {
     Fill {
         points: Vec<Point>,
         color: Color,
+    },
+    /// 色の移り変わる面。`angle` (ラジアン) の向きへ、`from` から `to` に変わる。
+    Shade {
+        points: Vec<Point>,
+        angle: f32,
+        from: Color,
+        to: Color,
     },
     /// 絵文字。`at` は左上。
     Text {
@@ -107,6 +128,12 @@ impl Shape {
         let points = corners.map(|(x, y)| center + Point::new(x, y).turned(angle));
         Self::Fill { points: points.to_vec(), color }
     }
+
+    /// 光る線。まわりに薄く太い線を重ねる。
+    pub(crate) fn glowing(points: Vec<Point>, width: f32, color: Color) -> [Self; 2] {
+        let halo = Self::Stroke { points: points.clone(), width: width * 3.6, color: color.faded(0.24) };
+        [halo, Self::Stroke { points, width, color }]
+    }
 }
 
 /// 楕円の周り。始めの点には戻らない。
@@ -121,4 +148,57 @@ pub(crate) fn ring(center: Point, radius: f32) -> Vec<Point> {
     let mut points = ellipse(center, radius, radius);
     points.push(points[0]);
     points
+}
+
+/// 制御点 2 つの曲線。
+pub(crate) fn curve(from: Point, a: Point, b: Point, to: Point, steps: usize) -> Vec<Point> {
+    let at = |n: usize| {
+        let t = n as f32 / steps as f32;
+        let s = 1. - t;
+        from * (s * s * s) + a * (3. * s * s * t) + b * (3. * s * t * t) + to * (t * t * t)
+    };
+    (0..=steps).map(at).collect()
+}
+
+/// 角の数だけ尖った星。`angle` は、初めの角の向き。
+pub(crate) fn star(center: Point, tips: usize, outer: f32, inner: f32, angle: f32) -> Vec<Point> {
+    let step = std::f32::consts::PI / tips as f32;
+    let corner = |n: usize| {
+        let radius = if n.is_multiple_of(2) { outer } else { inner };
+        center + Point::toward(angle + step * n as f32, radius)
+    };
+    (0..tips * 2).map(corner).collect()
+}
+
+/// 太さの変わる帯。`half` は、始め (0) から終わり (1) までの、幅の半分。
+pub(crate) fn ribbon(spine: &[Point], half: impl Fn(f32) -> f32) -> Vec<Point> {
+    let last = spine.len().saturating_sub(1);
+    let side = |n: usize, to: f32| {
+        let along = spine[(n + 1).min(last)] - spine[n.saturating_sub(1)];
+        let across = Point::new(-along.y, along.x) * (1. / along.length().max(f32::EPSILON));
+        spine[n] + across * (half(n as f32 / last.max(1) as f32) * to)
+    };
+    let there = (0..spine.len()).map(|n| side(n, 1.));
+    there.chain((0..spine.len()).rev().map(|n| side(n, -1.))).collect()
+}
+
+/// 折れ線の、長さで測った `from` から `to` (0 から 1) まで。
+pub(crate) fn part_of(line: &[Point], from: f32, to: f32) -> Vec<Point> {
+    let lengths: Vec<_> = line.windows(2).map(|ends| (ends[1] - ends[0]).length()).collect();
+    let whole: f32 = lengths.iter().sum();
+    let (from, to) = (from * whole, to * whole);
+    let (mut out, mut passed) = (Vec::new(), 0.);
+    for (ends, length) in line.windows(2).zip(lengths) {
+        let (begin, end) = (passed, passed + length);
+        passed = end;
+        if end < from || begin > to || length <= 0. {
+            continue;
+        }
+        let at = |d: f32| ends[0] + (ends[1] - ends[0]) * ((d - begin) / length).clamp(0., 1.);
+        if out.is_empty() {
+            out.push(at(from));
+        }
+        out.push(at(to));
+    }
+    out
 }

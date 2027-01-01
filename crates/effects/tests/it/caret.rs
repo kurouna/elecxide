@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use constants::effects::{BLINK_COUNT, BLINK_HALF};
-use effects::{Next, Point, Scene, Seen, Stage};
+use effects::{Choice, Next, OFF, Point, Scene, Seen, Stage};
 use proptest::prelude::*;
 
 use crate::{HOME, seen, stage};
@@ -64,7 +64,7 @@ fn no_caret_needs_no_frames() {
 /// 滑らかに動くようにして、`HOME` に置く。
 fn smooth() -> Stage<u32> {
     let mut stage = stage("off");
-    stage.choose("off", true);
+    stage.choose(Choice { name: OFF, cat: 1, is_smooth: true });
     stage
 }
 
@@ -88,7 +88,7 @@ fn it_glides_only_when_asked() {
     assert_eq!(at(&stage, now), to);
 
     stage.show(Some(seen(HOME)), now);
-    stage.choose("off", true);
+    stage.choose(Choice { name: OFF, cat: 1, is_smooth: true });
     stage.show(Some(seen(to)), now);
     assert_eq!((at(&stage, now), stage.next(now)), (HOME, Next::Frame));
     let soon = at(&stage, now + ms(20));

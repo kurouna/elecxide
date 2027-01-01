@@ -133,6 +133,18 @@ fn a_smooth_cursor_costs_nothing_once_it_has_arrived() {
     assert!(spent < IDLE, "3 秒の間に {spent:?}");
 }
 
+/// 座っている星空の猫は、まばたきのときだけ描き直す。
+#[test]
+fn a_waiting_cat_costs_nothing() {
+    if is_skipped() {
+        return;
+    }
+    let mut app = start("idle-cat", r#", "cursorVfx": "Elenyan", "elenyanVariant": 4"#, "text\n");
+    app.type_text("x");
+    let spent = idle_cost(&app);
+    assert!(spent < IDLE, "3 秒の間に {spent:?}");
+}
+
 /// サイドバーを出し、ポインタを動かした後も同じ。
 #[test]
 fn a_sidebar_costs_nothing_when_idle() {

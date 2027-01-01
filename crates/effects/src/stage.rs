@@ -5,9 +5,9 @@ use std::time::Duration;
 use constants::effects::TICK;
 
 use crate::caret::{Blink, Glide};
-use crate::dice::Dice;
-use crate::shape::{Point, Shape};
-use crate::{EFFECTS, Effect, Scene};
+use crate::shape::{Area, Point, Shape};
+use crate::tools::dice::Dice;
+use crate::{EFFECTS, Effect, Scene, Start};
 
 /// 次に描き直す時。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +42,17 @@ pub struct Seen<K> {
     pub shift: Point,
 }
 
+/// 利用者が選んだ演出。
+#[derive(Clone, Copy, Debug)]
+pub struct Choice<'a> {
+    /// 演出の名前。知らない名前なら出さない。
+    pub name: &'a str,
+    /// エレニャンの種類 ([`crate::CATS`] まで)。
+    pub cat: usize,
+    /// カーソルが滑らかに動く。
+    pub is_smooth: bool,
+}
+
 /// 描くカーソル。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Caret {
@@ -63,10 +74,13 @@ pub struct Stage<K> {
     seen: Option<Seen<K>>,
     /// 最後にカーソルがあった所。見えない間も、本文と一緒に動かす。
     place: Point,
+    /// 演出に見せた `place`。遠くても、ペインの近くまでにする。
+    shown: Point,
     blink: Blink,
     glide: Glide,
     is_smooth: bool,
-    chosen: String,
+    /// 演出の名前と、エレニャンの種類。
+    chosen: (String, usize),
     running: Option<Running>,
     dice: Dice,
 }
@@ -76,10 +90,11 @@ impl<K> Default for Stage<K> {
         Self {
             seen: None,
             place: Point::default(),
+            shown: Point::default(),
             blink: Blink::default(),
             glide: Glide::default(),
             is_smooth: false,
-            chosen: String::new(),
+            chosen: (String::new(), 0),
             running: None,
             dice: Dice::default(),
         }
@@ -87,11 +102,10 @@ impl<K> Default for Stage<K> {
 }
 
 impl<K: PartialEq + Copy> Stage<K> {
-    /// 演出の名前。知らない名前なら出さない。
-    pub fn choose(&mut self, name: &str, is_smooth: bool) {
+    pub fn choose(&mut self, Choice { name, cat, is_smooth }: Choice<'_>) {
         self.is_smooth = is_smooth;
-        if self.chosen != name {
-            name.clone_into(&mut self.chosen);
+        if (self.chosen.0.as_str(), self.chosen.1) != (name, cat) {
+            self.chosen = (name.to_owned(), cat);
             self.running = None;
         }
     }
@@ -110,6 +124,8 @@ impl<K: PartialEq + Copy> Stage<K> {
         }
         let is_same = matches!((&self.seen, &seen), (Some(old), Some(new)) if old.key == new.key);
         let old = self.seen.as_ref().map(|old| (old.scene.pane, old.caret.is_some()));
+        let has_changed =
+            self.seen.as_ref().is_some_and(|old| old.scene != seen.as_ref().map_or(old.scene, |s| s.scene));
         self.seen = seen;
         let Some(Seen { scene, caret, shift, .. }) = self.seen else {
             self.running = None;
@@ -118,13 +134,18 @@ impl<K: PartialEq + Copy> Stage<K> {
         if !is_same {
             self.running = None;
             self.place = caret.unwrap_or(self.place);
+            self.shown = near(self.place, &scene);
             self.rest();
         }
         if self.running.is_none()
             && caret.is_some()
-            && let Some((_, make)) = EFFECTS.iter().find(|(name, _)| *name == self.chosen)
+            && let Some((_, make)) = EFFECTS.iter().find(|(name, _)| *name == self.chosen.0)
         {
-            self.running = Some(Running { effect: make(self.place), now, next: Next::Frame });
+            self.running = Some(Running {
+                effect: make(Start { scene, at: self.shown, cat: self.chosen.1 }),
+                now,
+                next: Next::Frame,
+            });
         }
         if !is_same {
             return;
@@ -133,10 +154,18 @@ impl<K: PartialEq + Copy> Stage<K> {
         let from = before + shift;
         self.place = caret.unwrap_or(from);
         let has_moved = (self.place - from).length() > MOVED;
+        // 何百万行を跳んでも、演出が画面の外で長い道のりを描かないように、見せる位置だけを縮める。
+        // ずれのほうを縮めると、何度かに分けて送って一度に戻ったときに、元の所へ帰らない
+        let (from, to) = (near(from, &scene), near(self.place, &scene));
+        let carried = from - self.shown;
+        self.shown = to;
         if let Some(running) = &mut self.running {
-            running.effect.scrolled(shift);
+            running.effect.scrolled(carried);
             if has_moved {
-                running.effect.moved(&scene, from, self.place, &mut self.dice);
+                running.effect.moved(&scene, from, to, &mut self.dice);
+            }
+            // 本文、ペイン、配色だけが動いたときも、休んでいるものに見直させる
+            if has_moved || has_changed || carried != Point::default() {
                 running.next = Next::Frame;
             }
         }
@@ -183,6 +212,14 @@ impl<K: PartialEq + Copy> Stage<K> {
         shapes
     }
 
+    /// ほかのウィンドウに移っている間の、次に描き直す時。出ているものが消えるまでだけ動かす。
+    pub fn next_unwatched(&self) -> Next {
+        match self.running.as_ref().map(|r| r.next) {
+            Some(Next::Frame) => Next::Frame,
+            _ => Next::Stop,
+        }
+    }
+
     /// 次に `advance` を呼んで描き直す時。
     pub fn next(&self, now: Duration) -> Next {
         let Some(seen) = &self.seen else { return Next::Stop };
@@ -197,6 +234,16 @@ impl<K: PartialEq + Copy> Stage<K> {
 
 /// これより小さなずれは、動いたと見なさない。
 const MOVED: f32 = 0.5;
+
+/// ペインを四方へ、その大きさと 2 行分だけ広げた中に収める。中から出る間に、見えていたものはみな画面の外に出る。
+fn near(at: Point, scene: &Scene) -> Point {
+    let Area { x, y, width, height } = scene.pane;
+    let within = |at: f32, low: f32, size: f32| {
+        let margin = (size + 2. * scene.line_height).max(0.);
+        at.max(low - margin).min(low + size + margin)
+    };
+    Point::new(within(at.x, x, width), within(at.y, y, height))
+}
 
 /// 行き過ぎて、ペインの外へ出ないようにする。行き先そのものは動かさない。
 fn in_sight(at: Point, to: Point, scene: &Scene) -> Point {
