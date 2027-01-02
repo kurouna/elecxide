@@ -7,13 +7,15 @@ use std::time::Duration;
 
 use constants::effects::DOZE_AFTER;
 
-use super::Reel;
+use super::{FULL, Reel};
 use crate::film::Film;
 
 pub(super) const REEL: Reel = Reel {
     name: "star-cat",
     opening: ["elecxide", "A cat made of the night sky", "カーソルのそばに、星空の猫"],
+    size: FULL,
     font_size: 23,
+    state: "{}",
     needs_log: false,
     setup: |f| {
         super::open_night(f)?;

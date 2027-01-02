@@ -11,7 +11,7 @@ electron scripts/demo/encode.cjs target/demo target/demo/elecxide-demo.mp4
 | 段 | 何をするか |
 |:---|:---|
 | `crates/app/examples/demo/project.rs` | 題材を作る。毎回作り直す。自分の付けた印の無いフォルダは消さない |
-| `crates/app/examples/demo/reels/` | 筋書き。動画 1 本が 1 ファイルで、`REELS` に 1 行。`intro` は elecxzy から変えたところ、`cursor` はカーソルの演出 9 種、`star-cat` は星空の猫、`readme` は README に載せる絵 |
+| `crates/app/examples/demo/reels/` | 筋書き。動画 1 本が 1 ファイルで、`REELS` に 1 行。`intro` は elecxzy から変えたところ、`cursor` はカーソルの演出 9 種、`star-cat` は星空の猫、`readme` と `readme-agent` は README に載せる絵 |
 | `crates/app/examples/demo/film.rs` | 打鍵を届け、変わった所だけを `frames.bin` に、字幕とキーの時刻を `timeline.json` に書く |
 | `scripts/demo/encode.*` | 重ねて描き、mp4 (H.264、1280x720、60 コマ/秒) にする。撮ったのと同じ長さだけ掛かる |
 
@@ -35,14 +35,16 @@ electron scripts/demo/encode.cjs target/demo target/demo/sheet.mp4 6,9,12,16
 
 ## README の絵
 
-`docs/images` の絵は、`readme` の場面を撮って取り出す。Electron は要らない。
+`docs/images` の絵は、`readme` と `readme-agent` の場面を撮って取り出す。大きさは 960x560 で、GitHub でもほぼそのままの大きさで読める。Electron は要らない。Python は要る。
 
 ```powershell
 cargo run --release -p app --example demo -- target/release/elecxide.exe C:/Users/Public/tiny-synth target/demo/readme readme
 python scripts/demo/stills.py target/demo/readme docs/images
+cargo run --release -p app --example demo -- target/release/elecxide.exe C:/Users/Public/tiny-synth target/demo/readme readme-agent
+python scripts/demo/stills.py target/demo/readme docs/images
 ```
 
-`agent.png` だけは、見本のエージェントと話した画面を別に撮ったもの。
+`readme-agent` の話し相手は、決まった返事をする見本 (`scripts/demo/agent.py`)。外とはつながらない。
 
 ## 守ること
 

@@ -29,7 +29,7 @@ fn main() -> std::io::Result<()> {
     reel.check(&wanted)?;
     let config = project::make(&folder, reel)?;
     std::env::set_current_dir(&folder)?;
-    let mut film = film::Film::start(&program, &config, &out)?;
+    let mut film = film::Film::start(&program, &config, &out, reel.size)?;
     reel.play(&mut film, &wanted)?;
     film.finish()
 }

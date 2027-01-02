@@ -13,13 +13,15 @@ const MARK: &str = ".git/elecxide-demo";
 /// 大きなファイルの行の数。
 const LINES: usize = 3_000_000;
 
-/// `FONT` は、動画ごとの文字の大きさに置き換える。
+/// `FONT` は、動画ごとの文字の大きさに、`AGENT` は、見本のエージェントに置き換える。
 const SETTINGS: &str = r#"{
   "clipboardIntegration": false,
   "theme": "slate-dark",
   "fontSize": FONT,
   "japaneseInputMethod": "mozc",
   "enablePlugins": true,
+  "agentServers": { "Demo": "python AGENT" },
+  "agent": "Demo",
   "lineNumberMode": true
 }
 "#;
@@ -66,7 +68,11 @@ pub fn make(folder: &Path, reel: &Reel) -> io::Result<PathBuf> {
         fs::remove_dir_all(&config)?;
     }
     fs::create_dir_all(&config)?;
-    fs::write(config.join("config.json"), SETTINGS.replace("FONT", &reel.font_size.to_string()))?;
+    let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/demo/agent.py");
+    let agent = agent.to_string_lossy().replace('\\', "/");
+    let settings = SETTINGS.replace("FONT", &reel.font_size.to_string()).replace("AGENT", &agent);
+    fs::write(config.join("config.json"), settings)?;
+    fs::write(config.join("state.json"), reel.state)?;
     Ok(config)
 }
 

@@ -2,13 +2,15 @@
 
 use std::io;
 
-use super::Reel;
+use super::{FULL, Reel};
 use crate::film::Film;
 
 pub(super) const REEL: Reel = Reel {
     name: "cursor",
     opening: ["elecxide", "Nine effects for your cursor", "カーソルの演出、9 種"],
+    size: FULL,
     font_size: 23,
+    state: "{}",
     needs_log: false,
     setup: |f| {
         super::open_night(f)?;

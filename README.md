@@ -1,17 +1,31 @@
-<p align="center">
-  <img src="./docs/images/banner.svg" width="800" alt="elecxide - Next-generation Emacs-like native editor">
-</p>
-
 # elecxide
 
-Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の設計思想を受け継ぎ、Rust と [GPUI](https://www.gpui.rs/) で一から書き直したネイティブテキストエディタです。  
-名前の由来は `elec` + `xyzzy` の `x` + `oxide`（錆）です。
+[![最新リリース](https://img.shields.io/github/v/release/kurouna/elecxide?label=release)](https://github.com/kurouna/elecxide/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Platform: Windows / macOS / Linux](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+
+**Emacs のキー操作で使いたい人のための、軽くて速いネイティブテキストエディタ**です。  
+Windows で動作します（macOS と Linux は試験的）。**[最新版をダウンロード](https://github.com/kurouna/elecxide/releases/latest)** — オープンソース（MIT）、開発中です。  
+[elecxzy](https://github.com/kurouna/elecxzy) の設計思想を受け継ぎ、Rust と [GPUI](https://www.gpui.rs/) で一から書き直しました。名前の由来は `elec` + `xyzzy` の `x` + `oxide`（錆）です。
+
+> **English** — elecxide is a small, fast, native text editor for people who want Emacs keys without Emacs.
+> It is written from scratch in Rust with GPUI, and comes with syntax highlighting, Git, Markdown / HTML previews,
+> Japanese input and a sidebar for AI coding agents. It runs on Windows; macOS and Linux builds are experimental.
+> It does not run Emacs Lisp. **[Read more in English](README.en.md)** · **[Download](https://github.com/kurouna/elecxide/releases/latest)**
+
+**起動 約 276 ms、起動後のメモリ 約 73 MB** — Electron 製の elecxzy と比べて、起動は約 3.9 倍速く、メモリは約 4 分の 1 です（v0.2.0、[条件と比較](#パフォーマンス参考値)）。
+
+**Emacs そのものではありません**
+
+- Emacs Lisp は動きません。設定は JSON、拡張は WebAssembly プラグインで行います。
+- macOS 版と Linux 版は、自動テストと起動を確かめただけの試験的なものです。
+- コマンド名と標準キーは elecxzy に合わせています。elecxzy と違う所、まだ無い機能は [docs/DIFFERENCES.md](docs/DIFFERENCES.md) にあります。
 
 ![起動した時の画面。よく使うキーとコマンドの案内が並ぶ](docs/images/welcome.png)
 
 ウィンドウは Emacs と同じキーで、好きなだけ分割できます（`C-x 2` / `C-x 3`）。
 
-![5 つに分割したウィンドウ。バッファ一覧、Markdown、Rust、HTML を並べ、ミニバッファで電卓を使っている](docs/images/windows.png)
+![3 つに分割したウィンドウ。HTML、Rust、Markdown を並べ、ミニバッファで電卓を使っている](docs/images/windows.png)
 
 `M-x` の補完には、コマンドの説明と割り当てキーが並びます。
 
@@ -19,11 +33,43 @@ Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna
 
 ## 主な機能
 
-- **Emacs 互換の操作体系**: 標準キーバインド、`M-x` コマンドパレット（説明・キー表示付き）、キーボードマクロ、レジスタ、矩形編集、インクリメンタル検索・正規表現置換
-- **高速なネイティブ描画**: GPUI による GPU レンダリング、巨大ファイルのスムーズなスクロール、複数ペイン分割、タブ表示、左右ドック式のサイドバー
-- **コード編集支援**: Tree-sitter によるシンタックスハイライト・アウトライン表示、括弧に基づく自動インデント、`.gitignore` 対応の `grep` / ファイル検索
-- **プレビュー & 開発ツール**: Markdown / HTML ライブプレビュー（Mermaid 図・埋め込み画像対応）、印刷と PDF 出力（Edge か Chrome を使用）、独自の Myers ベース差分比較（ファイル・フォルダ）、Git 連携、電卓（Calc）、シェル実行
-- **拡張性と日本語環境**: Mozc 連携、PLaMo による完全ローカル翻訳、サンドボックス化された WebAssembly プラグイン、ACP 対応の AI コーディングエージェント・サイドバー
+- **Emacs 風の操作**: 標準キーバインド、`M-x`、キーボードマクロ、レジスタ、矩形編集、インクリメンタル検索、正規表現置換
+- **ネイティブ描画**: GPUI による GPU 描画。巨大ファイルのスクロール、ウィンドウ分割、タブ、左右のサイドバー
+- **コード編集**: tree-sitter による色分けとアウトライン、自動インデント、`.gitignore` に従う `grep` とファイル検索
+- **プレビューと道具**: Markdown / HTML / Mermaid のプレビュー、印刷と PDF 出力（Edge か Chrome を使用）、差分比較、Git、電卓、シェル
+- **日本語と拡張**: Mozc（Windows 版に同梱）、PLaMo によるローカル翻訳、WebAssembly プラグイン、AI コーディングエージェント
+
+## パフォーマンス（参考値）
+
+| 指標 | elecxide 0.2.0 | elecxzy 1.3.1 | VS Code 1.151.1 | Zed 1.33.0 | Emacs 31.1 |
+|:---|---:|---:|---:|---:|---:|
+| 起動して本文が出るまで | **276 ms** | 1068 ms | 2048 ms | 575 ms | 400 ms |
+| 50 MB のファイルを開く | **297 ms** | 1173 ms | 2207 ms | 662 ms | 517 ms |
+| 打鍵から画面まで | 17.4 ms | 31.7 ms | 15.6 ms | 31.1 ms | **14.1 ms** |
+| 1 MB の貼り付け | **16.3 ms** | 51.3 ms | 82.1 ms | 33.9 ms | 57.7 ms |
+| 起動後のメモリ | 73 MB | 300 MB | 1433 MB | 126 MB | **29 MB** |
+| 待機中の CPU（1 コア = 100%） | 1.68% | 0.92% | 5.54% | 3.86% | **0.05%** |
+
+太字は各行でいちばん良い値です。**ベンチマーク結果は、ノート PC 1 台での参考値です。** 機能の量はエディタごとに違い、測るたびにぶれもあります。
+
+- **機種と版**: Core i5-1335U、メモリ 16 GB、Windows 11 Pro、AC 電源。2027-01-01 に v0.2.0 で測定（v0.3.0 では測り直していません）。
+- **測り方**: どのエディタも使い捨ての設定で起動し、キーを送ってから画面が変わるまでを外から測定。起動は 5 回、50 MB は 3 回、打鍵は 100 回、貼り付けは 10 回の中央値。メモリと CPU は全プロセスの合計で、1 回の値。
+- **分解能**: 時間は 1 フレーム（約 16.7 ms）が限界です。打鍵での elecxide、VS Code、Emacs の差は、それより小さいものです。
+
+全項目の結果は [RESULTS.md](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/RESULTS.md)、手順と公平にするための条件は[ベンチの説明](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/README.md)にあります。測ったときの投稿は [X](https://x.com/elecxzy/status/2139029040237527523) で読めます。
+
+## インストール
+
+**[最新リリースをダウンロード](https://github.com/kurouna/elecxide/releases/latest)** — OS に合うものを選びます。
+
+| OS | 配布物 | 状態 |
+|:---|:---|:---|
+| **Windows** | インストーラー（管理者権限は不要）、zip | 実機で動作確認済み |
+| **macOS** | dmg（Apple シリコン用、Intel 用） | 試験的。自動テストと起動の確認のみ |
+| **Linux** | deb、AppImage（x64、arm64） | 試験的。x64 は自動テストと起動、arm64 は起動の確認のみ |
+
+- dmg、deb、AppImage は v0.3.0 の次の版からです。v0.3.0 の macOS 用は zip、Linux 用は tar.gz（x64 のみ）です。
+- 開発元を示す署名は付けていないため、初回の起動時に OS の確認や許可が必要になることがあります。
 
 ## 画面
 
@@ -38,19 +84,6 @@ Markdown は、Mermaid の図も含めてエディタの中でプレビューで
 Git の変更は左右に並べて確認でき、右側はそのまま編集できます（`C-c g` の一覧で `Enter`）。
 
 ![最後のコミットと今のファイルの左右比較](docs/images/compare.png)
-
-## インストール
-
-[Releases](https://github.com/kurouna/elecxide/releases) から、OS に合うものをダウンロードします。
-
-| OS | 配布物 | 状態 |
-|:---|:---|:---|
-| **Windows** | インストーラー（管理者権限は不要）、zip | 実機で動作確認済み |
-| **macOS** | dmg（Apple シリコン用、Intel 用） | 試験的。自動テストと起動の確認のみ |
-| **Linux** | deb、AppImage（x64、arm64） | 試験的。x64 は自動テストと起動、arm64 は起動の確認のみ |
-
-- dmg、deb、AppImage は v0.3.0 の次の版からです。v0.3.0 の macOS 用は zip、Linux 用は tar.gz（x64 のみ）です。
-- 開発元を示す署名は付けていないため、初回の起動時に OS の確認や許可が必要になることがあります。
 
 ## ソースからのビルド
 
@@ -151,7 +184,7 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
 
 `C-c i` で AI コーディングエージェント用のサイドバーを開きます。初めて使うフォルダでは、エージェントを起動する前に許可を確認します。
 
-![右に会話、左にエージェントの変更の左右比較。画面は見本のエージェント](docs/images/agent.png)
+![左に Rust のソース、右にエージェントとの会話。1 行の変更が差分で示されている。画面は見本のエージェント](docs/images/agent.png)
 
 - **エージェント選択**: `M-x agent-select` から Claude / Codex / Gemini / Copilot / OpenCode を選択できます。多くは `npx` 経由で起動するため [Node.js](https://nodejs.org/) が必要です（初回起動時はパッケージ取得に時間がかかります）。
 - **カスタムサーバー**: [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) に対応したサーバーであれば、`M-x set-agent-servers`（または `config.json` の `"agentServers"`）に `{"名前": "起動コマンド"}` の形式で追加できます。

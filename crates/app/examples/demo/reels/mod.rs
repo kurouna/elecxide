@@ -9,6 +9,9 @@ use std::io;
 
 use crate::film::Film;
 
+/// 動画の大きさ。
+const FULL: (usize, usize) = (1280, 620);
+
 type Scene = fn(&mut Film) -> io::Result<()>;
 
 /// 1 本の動画。
@@ -16,7 +19,11 @@ pub struct Reel {
     pub name: &'static str,
     /// 初めの札。大きい字、英語、日本語。
     opening: [&'static str; 3],
+    /// 撮る大きさ。動画では、この下に字幕の帯が付く。
+    pub size: (usize, usize),
     pub font_size: u32,
+    /// 前に閉じたときの `state.json`。サイドバーの幅を決められる。
+    pub state: &'static str,
     /// 題材に、大きなログが要る。
     pub needs_log: bool,
     /// 初めの札の裏で済ませる支度。
@@ -26,7 +33,7 @@ pub struct Reel {
 }
 
 /// 初めのものが、選ばなかったときの 1 本。
-pub const REELS: &[Reel] = &[intro::REEL, cursor::REEL, star_cat::REEL, readme::REEL];
+pub const REELS: &[Reel] = &[intro::REEL, cursor::REEL, star_cat::REEL, readme::REEL, readme::AGENT];
 
 impl Reel {
     /// 知らない場面の名前があれば、断る。題材を作る前に呼ぶ。

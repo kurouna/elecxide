@@ -11,8 +11,6 @@ use std::time::{Duration, Instant};
 
 use platform::stage::{Actor, Picture, Stage};
 
-/// 撮る大きさ。動画では、この下に字幕の帯が付く。
-const SIZE: (usize, usize) = (1280, 620);
 const TIMELINE: &str = "timeline.json";
 const FRAME: Duration = Duration::from_micros(16_667);
 /// 1 文字を打つ間。人が打つのに近い速さ。
@@ -22,6 +20,7 @@ const READING: Duration = Duration::from_millis(3600);
 const LIMIT: Duration = Duration::from_secs(30);
 
 pub struct Film {
+    size: (usize, usize),
     actor: Actor,
     _stage: Stage,
     begun: Instant,
@@ -35,28 +34,29 @@ pub struct Film {
 }
 
 impl Film {
-    pub fn start(program: &Path, config: &Path, out: &Path) -> io::Result<Self> {
+    pub fn start(program: &Path, config: &Path, out: &Path, size: (usize, usize)) -> io::Result<Self> {
         fs::create_dir_all(out)?;
         // 途中で止まったときに、前のものと取り違えない
         _ = fs::remove_file(out.join(TIMELINE));
         let stage = Stage::new("demo")?;
         let mut actor = stage.start(program, &[Path::new("--config-dir"), config], LIMIT)?;
-        let (width, height) = (SIZE.0 as i32, SIZE.1 as i32);
+        let (width, height) = (size.0 as i32, size.1 as i32);
         actor.resize(width, height)?;
         let mut frames = BufWriter::new(File::create(out.join("frames.bin"))?);
-        for n in [SIZE.0, SIZE.1] {
+        for n in [size.0, size.1] {
             frames.write_all(&(n as u32).to_le_bytes())?;
         }
         // 枠の分だけ、中身は小さい
         let inside = settled(&actor)?;
         actor.resize(2 * width - inside.width as i32, 2 * height - inside.height as i32)?;
         let inside = settled(&actor)?;
-        if (inside.width, inside.height) != SIZE {
+        if (inside.width, inside.height) != size {
             return Err(io::Error::other(format!("大きさが合わない: {}x{}", inside.width, inside.height)));
         }
         let (last, timeline) = (Vec::new(), String::new());
         let out = out.to_owned();
         Ok(Self {
+            size,
             actor,
             _stage: stage,
             begun: Instant::now(),
@@ -77,7 +77,7 @@ impl Film {
     fn shoot(&mut self) -> io::Result<()> {
         let at = self.now();
         let picture = self.actor.picture()?;
-        let (width, height) = SIZE;
+        let (width, height) = self.size;
         if self.last.is_empty() {
             self.last = vec![u32::MAX; width * height];
         }
@@ -160,7 +160,7 @@ impl Film {
     /// 今の画面の上から `height` 画素を、後で 1 枚の絵に取り出す (`scripts/demo/stills.py`)。
     pub fn still(&mut self, name: &str, height: usize) -> io::Result<()> {
         self.wait(900)?;
-        self.note("still", &[name, &height.min(SIZE.1).to_string()]);
+        self.note("still", &[name, &height.min(self.size.1).to_string()]);
         self.wait(50)
     }
 

@@ -2,7 +2,7 @@
 
 use std::io;
 
-use super::{Reel, open};
+use super::{FULL, Reel, open};
 use crate::film::Film;
 
 pub(super) const REEL: Reel = Reel {
@@ -12,7 +12,9 @@ pub(super) const REEL: Reel = Reel {
         "The elecxzy editor, rebuilt from scratch in Rust",
         "Emacs ライクなエディタ elecxzy を、Rust でゼロから",
     ],
+    size: FULL,
     font_size: 16,
+    state: "{}",
     needs_log: true,
     setup: |_| Ok(()),
     scenes: &[
