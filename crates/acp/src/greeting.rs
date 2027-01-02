@@ -1,5 +1,6 @@
 //! 挨拶。何ができる相手かを知る。
 
+use agent::Later;
 use serde_json::{Value, json};
 
 /// 使う前にサインインが要る、という誤り。
@@ -23,6 +24,16 @@ pub struct Can {
     /// 会話を開く頼みに、設定を添えられる。
     pub sets_options: bool,
     pub lists: bool,
+}
+
+impl Can {
+    pub fn later(self) -> Later {
+        match (self.loads || self.resumes, self.lists) {
+            (false, _) => Later::Never,
+            (true, false) => Later::ById,
+            (true, true) => Later::Listed,
+        }
+    }
 }
 
 pub fn hello(me: Me) -> Value {

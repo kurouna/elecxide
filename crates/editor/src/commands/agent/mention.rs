@@ -54,7 +54,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     })
     .requires(in_message),
     CommandSpec::new(COMMAND, "Start the message with a command of the agent", NONE, |c| {
-        let agent = c.editor.features.agent.as_ref().filter(|agent| agent.is_running()).ok_or(NOT_RUNNING)?;
+        let agent =
+            c.editor.features.agent.current().filter(|agent| agent.is_running()).ok_or(NOT_RUNNING)?;
         if agent.commands.is_empty() {
             return Err(format!("{} has not offered any commands", agent.name()));
         }
@@ -81,14 +82,14 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         }
     }),
     CommandSpec::new(TYPE_COMMAND, "Type / and choose a command at the start of a message", INTERNAL, |c| {
-        let has_commands = c.editor.features.agent.as_ref().is_some_and(|a| !a.commands.is_empty());
+        let has_commands = c.editor.features.agent.current().is_some_and(|a| !a.commands.is_empty());
         if c.prefix.is_none() && has_commands && c.editor.typing_at() == 0 {
             return type_then(c, "/", PICK_COMMAND);
         }
         type_char(c, "/")
     }),
     CommandSpec::new(PICK_FILE, "Write the name of this file in the message", INTERNAL, |c| {
-        let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
+        let agent = c.editor.features.agent.current_mut().ok_or(NOT_RUNNING)?;
         // 大きなフォルダの名前を、持ち続けない
         let Files { dir, found, .. } = std::mem::take(&mut agent.files);
         let name = c.arg(0);
@@ -107,7 +108,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         Source::Pick(&Picker {
             history: "",
             candidates: |ask, typed| {
-                let agent = ask.editor.features.agent.as_ref();
+                let agent = ask.editor.features.agent.current();
                 narrowed(agent.map_or(&[], |agent| &agent.files.found), ask, typed)
             },
             accepts: Accepts::Anything,
@@ -117,7 +118,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     // 名前のつもりでなければ、打ったまま入れる。並び終わるまでは、どちらか分からない
     .check(|ask, name| {
-        let files = ask.editor.features.agent.as_ref().map(|agent| &agent.files).ok_or(NOT_RUNNING)?;
+        let files = ask.editor.features.agent.current().map(|agent| &agent.files).ok_or(NOT_RUNNING)?;
         let is_known = files.is_complete || files.found.contains(&name);
         is_known.then_some(name).ok_or_else(|| "Still looking for files: try again".into())
     })
@@ -172,11 +173,11 @@ pub(super) fn usable(all: Vec<Choice>) -> Vec<Choice> {
 }
 
 fn commands(editor: &Editor) -> &[Choice] {
-    editor.features.agent.as_ref().map_or(&[], |agent| &agent.commands)
+    editor.features.agent.current().map_or(&[], |agent| &agent.commands)
 }
 
 fn in_message(editor: &Editor) -> CommandResult {
-    let is_there = editor.features.agent.as_ref().is_some_and(|a| a.composer == editor.view().buffer);
+    let is_there = editor.features.agent.current().is_some_and(|a| a.composer == editor.view().buffer);
     is_there.then_some(()).ok_or_else(|| "Use this in the message for the coding agent".into())
 }
 
@@ -193,7 +194,7 @@ fn type_char(c: &mut Context<'_>, text: &str) -> CommandResult {
 }
 
 fn ask_for_file(c: &mut Context<'_>, dir: PathBuf) -> CommandResult {
-    let agent = c.editor.features.agent.as_mut().ok_or(NOT_RUNNING)?;
+    let agent = c.editor.features.agent.current_mut().ok_or(NOT_RUNNING)?;
     agent.files = Files { dir, ..Files::default() };
     type_then(c, "@", PICK_FILE)
 }
@@ -236,10 +237,10 @@ impl Editor {
     }
 
     fn list_mentions(&mut self) -> Option<Request> {
-        let dir = self.features.agent.as_ref()?.files.dir.clone();
+        let dir = self.features.agent.current()?.files.dir.clone();
         let task = Task::ListFiles { dir, is_whole_project: false };
         Some(self.start(task, None, |e, answer, _| {
-            let Some(agent) = &mut e.features.agent else { return };
+            let Some(agent) = e.features.agent.current_mut() else { return };
             agent.files.is_complete = answer.is_last;
             if let Reply::Files(list) = answer.reply {
                 let notice = files_came(&mut agent.files.found, list, answer.is_last, "in this folder");

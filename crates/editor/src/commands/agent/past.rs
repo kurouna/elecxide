@@ -13,8 +13,7 @@ use super::conversation::title_of;
 use super::launch::{FOLDER, Launch, REFUSED, TRUST, ask_about, subject, trusted};
 use super::{OPEN_PAST, PANEL, RESUME};
 use crate::command::{Accepts, ArgSpec, Ask, CommandResult, CommandSpec, Context, Picker, Source};
-use crate::commands::prompt::yes_or_no;
-use crate::commands::{INTERNAL, LAYOUT};
+use crate::commands::{INTERNAL, WINDOWS};
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Reply, Request, Task};
@@ -46,7 +45,7 @@ struct Listed {
 }
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new(RESUME, "Go on with a past conversation; C-u asks for the folder", LAYOUT, |c| {
+    CommandSpec::new(RESUME, "Go on with a past conversation; C-u asks for the folder", WINDOWS, |c| {
         if c.prefix.is_some() {
             let dir = c.arg(1).to_owned();
             return ask_about(c, &dir);
@@ -77,12 +76,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         )
         .prepare(Editor::ask_for_past)
         .waiting(|ask| format!("[Asking {}]", name(ask))),
-        yes_or_no(|ask| format!("{} is still working: stop it and open this one? (y or n) ", name(ask)))
-            .needed(|ask| {
-                let chosen = ask.args.first().zip(about(ask));
-                ask.editor.is_agent_busy()
-                    && !chosen.is_some_and(|(id, launch)| ask.editor.is_open_already(id, launch))
-            }),
     ]),
 ];
 
@@ -95,27 +88,24 @@ fn name<'a>(ask: &Ask<'a>) -> &'a str {
 }
 
 fn open(c: &mut Context<'_>) -> CommandResult {
-    if c.arg(1) == "n" {
-        return Ok(());
-    }
     let launch = c.subject.as_ref().and_then(Target::get::<Launch>).ok_or(GONE)?.clone();
     if !c.editor.trusts_launch(&launch) {
         return Err(REFUSED.into());
     }
     let all = &c.editor.features.agent_past.found;
     let past = all.iter().find(|one| one.past.id == c.arg(0)).ok_or(GONE)?.past.clone();
+    let open = c.editor.features.agent.iter().find(|agent| agent.is_about(&past.id, &launch));
+    let open = open.map(|agent| (agent.shown, agent.is_half_read()));
+    open.into_iter().for_each(|(id, _)| c.editor.show_conversation(id));
     c.editor.open_panel(&PANEL);
-    if !c.editor.is_open_already(&past.id, &launch) {
-        c.editor.renew_agent(launch, Some(&past));
+    match open {
+        Some((_, false)) => Ok(()),
+        // 読み込みの途中で落ちたものは、その場で読み直す
+        _ => c.editor.open_conversation(launch, Some(&past)),
     }
-    Ok(())
 }
 
 impl Editor {
-    fn is_open_already(&self, id: &str, launch: &Launch) -> bool {
-        self.features.agent.as_ref().is_some_and(|agent| agent.is_open(id, launch))
-    }
-
     fn ask_for_past(&mut self) -> Option<Request> {
         let Launch { connection, dir, .. } = self.features.agent_past.launch.clone()?;
         let task = Task::AgentPast { connection, dir };
@@ -200,7 +190,8 @@ impl Editor {
         let Some(launch) = self.features.agent_past.launch.clone() else { return };
         self.open_panel(&PANEL);
         if self.is_agent_fresh() && !self.is_agent_running() {
-            return self.renew_agent(launch, None);
+            let opened = self.open_conversation(launch, None);
+            return opened.err().into_iter().for_each(|why| self.echo(why));
         }
         // 今の会話は残すので、方法はここで伝える
         let how = sign_in_line(&launch.connection).map(|line| format!("run `{line}` in a terminal"));

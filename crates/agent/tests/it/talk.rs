@@ -146,7 +146,7 @@ fn loading() -> Talk {
 }
 
 fn opened(remembers: bool) -> Event {
-    Event::Opened { id: "s".into(), remembers, holds: None }
+    Event::Opened { id: "s".into(), remembers, holds: None, later: agent::Later::Listed }
 }
 
 /// 開き終わった所までが、前の話。続かないなら、届いた分だけを捨てる。

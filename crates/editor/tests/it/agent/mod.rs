@@ -2,13 +2,17 @@
 
 mod care;
 mod changes;
+mod closing;
 mod compose;
 mod folder;
+mod limits;
 mod mention;
+mod mixed;
 mod notice;
 mod options;
 mod panel;
 mod past;
+mod several;
 mod talk;
 
 use agent::{Answer, AnswerKind, Event, Order as Wish, Question, Rest, Speaker, ToolChange, ToolKind};
@@ -85,7 +89,8 @@ pub fn said(h: &Harness) -> String {
     let all = talk(h);
     let (folder, said) = all.split_once("\n\n").unwrap_or((&all, ""));
     assert!(folder.starts_with("Works in "), "{all}");
-    said.into()
+    let caution = said.strip_prefix("Another conversation is open").and_then(|rest| rest.split_once("\n\n"));
+    caution.map_or(said, |(_, said)| said).into()
 }
 
 pub fn message(h: &Harness) -> String {

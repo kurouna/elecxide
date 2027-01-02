@@ -43,6 +43,17 @@ pub struct Past {
     pub updated: Option<String>,
 }
 
+/// 相手が終わった後で、同じ会話をもう 1 度開けるか。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Later {
+    #[default]
+    Never,
+    /// 番号を覚えていれば開ける。
+    ById,
+    /// 過去の会話の一覧からも選べる。
+    Listed,
+}
+
 /// エージェントの側で起きたこと。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -53,6 +64,7 @@ pub enum Event {
         remembers: bool,
         /// 頼まれたとおりには開けなかったので、待たせた依頼を送ってはいけない、そのわけ。
         holds: Option<String>,
+        later: Later,
     },
     /// 会話の題。無くなったら空。
     Titled(String),

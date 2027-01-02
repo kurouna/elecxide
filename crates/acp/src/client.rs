@@ -184,7 +184,7 @@ impl Client {
             }
         }
         let id = self.session.clone().unwrap_or_default();
-        let opened = Event::Opened { id, remembers: self.way != Way::New, holds };
+        let opened = Event::Opened { id, remembers: self.way != Way::New, holds, later: self.can.later() };
         let notes = notes.into_iter().map(Event::Failed);
         [opened].into_iter().chain(notes).chain([Event::Ready]).map(Act::Report).collect()
     }

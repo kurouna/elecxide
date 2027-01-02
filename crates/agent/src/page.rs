@@ -35,10 +35,9 @@ pub fn document(talk: &Talk, read: Read<'_>) -> Document {
     page.queue();
     page.state();
     // 何も話していないかは、上で見る。フォルダの行は、話したうちに入らない
-    if !talk.folder.is_empty() {
-        let line = quiet(&format!("Works in {}", one_line(&talk.folder)));
-        page.blocks.insert(0, Block::new(0, line));
-    }
+    let folder = (!talk.folder.is_empty()).then(|| format!("Works in {}", one_line(&talk.folder)));
+    let caution = Some(&talk.caution).filter(|caution| !caution.is_empty()).cloned();
+    page.blocks.splice(0..0, folder.into_iter().chain(caution).map(|line| Block::new(0, quiet(&line))));
     Document { blocks: page.blocks }
 }
 

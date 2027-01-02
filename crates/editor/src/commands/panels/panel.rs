@@ -265,6 +265,30 @@ impl Editor {
         last
     }
 
+    /// 出ていれば、何を見せるかを尋ね直す。幅も、留めてあることも、選んでいるペインも、そのまま。
+    pub(in crate::commands) fn reseat_panel(&mut self, spec: &'static PanelSpec) {
+        let Body::Kept(open) = spec.body else { return };
+        if !self.features.panels.is_shown(spec) {
+            return;
+        }
+        let new = open(self);
+        let Some(panel) = self.features.panels.all.get_mut(spec.name) else { return };
+        for ((window, shown), (new, _)) in panel.panes.iter_mut().zip(new) {
+            let old = std::mem::replace(shown, new);
+            if old == new {
+                continue;
+            }
+            let cursor = self.windows.view(*window).map(|view| view.cursor);
+            if let Some((buffer, cursor)) = self.buffers.get_mut(old).zip(cursor) {
+                buffer.last_point = cursor;
+            }
+            let buffer = &self.buffers[new];
+            self.windows.show(*window, new, buffer);
+            self.windows.view_mut(*window).into_iter().for_each(|view| view.cursor = buffer.last_point);
+            self.display.reveals.push(*window);
+        }
+    }
+
     fn hide_panel(&mut self, window: WindowId) {
         let Some(panel) = self.features.panels.at_mut(window) else { return };
         let (panes, is_list) = (std::mem::take(&mut panel.panes), matches!(panel.spec.body, Body::List(_)));

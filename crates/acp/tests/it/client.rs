@@ -19,7 +19,7 @@ fn it_greets_then_opens_a_session() {
     assert_eq!(peer.last()["method"], "session/new");
     assert_eq!(peer.last()["params"], json!({ "cwd": "/work", "mcpServers": [] }));
     peer.reply(session());
-    let opened = Event::Opened { id: "s1".into(), remembers: false, holds: None };
+    let opened = Event::Opened { id: "s1".into(), remembers: false, holds: None, later: agent::Later::Never };
     assert_eq!(peer.events, [Event::Knobs(Vec::new()), opened, Event::Ready]);
 }
 

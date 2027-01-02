@@ -447,6 +447,7 @@
     "C-c C-r": "agent-reject",
     "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation",
+    "C-c C-b": "agent-switch-conversation",
     "C-c C-l": "agent-resume-conversation",
     "@": "agent-type-at-sign",
     "/": "agent-type-slash",
@@ -473,6 +474,7 @@
     "C-c C-c": "agent-stop",
     "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation",
+    "C-c C-b": "agent-switch-conversation",
     "C-c C-l": "agent-resume-conversation"
   },
   "git-diff": {

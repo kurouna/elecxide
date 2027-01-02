@@ -26,6 +26,8 @@ pub struct Talk {
     pub sign_in: Vec<Choice>,
     /// 仕事をするフォルダの、人に見せる形。
     pub folder: String,
+    /// 会話の頭に出す断り。話したことにはならない。
+    pub caution: String,
     /// サインインの要るわけ。相手の書いたもの。
     pub sign_in_reason: String,
     /// 手元の端末で打つ行。分からなければ `None`。

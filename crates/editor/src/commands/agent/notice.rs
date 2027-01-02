@@ -74,6 +74,17 @@ impl Conversation {
         asked.then_some(Status::Asks).or(ended)?.news()
     }
 
+    /// 一覧に出す様子。印と同じ言葉に、印の出ないものを足す。
+    pub(super) fn state_shown(&self) -> &'static str {
+        match self.status() {
+            // 印は、見ていない終わり方のまま。どれを休ませたかは、ここでだけ分かる
+            _ if self.is_paused => "paused",
+            Some(status) => status.mark(),
+            None if self.is_running() => "idle",
+            None => "exited",
+        }
+    }
+
     fn status(&self) -> Option<Status> {
         let asks = self.talk.is_asking() || self.talk.state == State::SigningIn;
         let working = self.is_working().then_some(Status::Working);
@@ -85,31 +96,35 @@ impl Conversation {
 impl Editor {
     /// 様子が変わっていれば知らせ、会話が見えていれば、終わり方を見たことにする。
     pub(super) fn tell_news(&mut self) {
-        let Some(agent) = &mut self.features.agent else { return };
-        let news = agent.take_news().map(|what| (agent.name.clone(), what));
-        let shown = agent.shown;
-        let is_shown = self.panel_showing(shown).is_some();
-        if let Some(agent) = self.features.agent.as_mut().filter(|_| is_shown) {
-            agent.ending = None;
+        let now = self.features.agent.current().map(|agent| agent.shown);
+        let visible = now.filter(|id| self.panel_showing(*id).is_some());
+        let mut news = Vec::new();
+        for agent in self.features.agent.iter_mut() {
+            let is_visible = visible == Some(agent.shown);
+            news.extend(agent.take_news().map(|what| (agent.name.clone(), what, is_visible)));
+            agent.ending.take_if(|_| is_visible);
         }
-        let Some((who, what)) = news else { return };
-        // 見えているなら、会話を見れば分かる
-        if !is_shown {
-            self.echo(format!("{who} {what}"));
-        }
-        // 別のアプリを使っていれば、見えている会話にも気付かない
-        if self.settings().agent_notifications {
-            self.effects.push(Effect::Notify { who, what });
+        for (who, what, is_visible) in news {
+            // 見えているなら、会話を見れば分かる
+            if !is_visible {
+                self.echo(format!("{who} {what}"));
+            }
+            // 別のアプリを使っていれば、見えている会話にも気付かない
+            if self.settings().agent_notifications {
+                self.effects.push(Effect::Notify { who, what });
+            }
         }
     }
 
-    /// 本文のモードラインに出す印。会話が見えていれば `None`。
+    /// 見えていない会話のうち、いちばん急ぐもの。
+    fn urgent_conversation(&self) -> Option<(Status, &Conversation)> {
+        let hidden = self.features.agent.iter().filter(|agent| self.panel_showing(agent.shown).is_none());
+        hidden.filter_map(|agent| Some((agent.status()?, agent))).min_by_key(|(status, _)| *status)
+    }
+
+    /// 本文のモードラインに出す印。知らせることのある会話がどれも見えていれば `None`。
     pub(crate) fn agent_notice(&self) -> Option<Notice> {
-        let agent = self.features.agent.as_ref()?;
-        if self.panel_showing(agent.shown).is_some() {
-            return None;
-        }
-        let status = agent.status()?;
+        let (status, agent) = self.urgent_conversation()?;
         Some(Notice {
             command: SHOW_NOTICE,
             text: format!("{} {}", agent.name, status.mark()),
@@ -120,7 +135,10 @@ impl Editor {
 
     /// 印の会話を出す。隠すことはしない。
     pub(super) fn show_notice(&mut self) -> Result<(), String> {
-        self.features.agent.as_ref().ok_or("No conversation yet")?;
+        self.features.agent.current().ok_or("No conversation yet")?;
+        if let Some(id) = self.urgent_conversation().map(|(_, agent)| agent.shown) {
+            self.show_conversation(id);
+        }
         self.open_panel(&PANEL);
         Ok(())
     }

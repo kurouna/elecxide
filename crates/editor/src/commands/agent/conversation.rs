@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::agent::{Choice, Event, Knob, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
+use ::agent::{Choice, Event, Knob, Later, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
 use constants::agent::TITLE_CHARS;
 use document::Drawings;
 
@@ -27,7 +27,7 @@ pub(super) fn title_of(title: &str) -> String {
     }
 }
 
-/// サイドバーに出すエージェントとの会話。1 度に 1 つ。
+/// エージェントとの会話 1 つ。
 #[derive(Debug)]
 pub(in crate::commands) struct Conversation {
     /// 会話を見せるバッファと、依頼を書くバッファ。
@@ -66,6 +66,12 @@ pub(in crate::commands) struct Conversation {
     pub(super) title: String,
     /// 続きから起こすためのもの。まだ 1 度も開いていなければ `None`。
     kept: Option<Kept>,
+    /// 見せていたときに、設定で選んであったエージェント。今の設定と違うなら、この会話のために選び直した。
+    pub(super) chosen: String,
+    /// 最後に見せた順。送れるのは、見せているものだけ。
+    pub(super) used: u64,
+    /// ほかの会話のために休ませた。落ちたのではない。
+    pub(super) is_paused: bool,
     /// 依頼に足したファイル。
     pub(super) added: Vec<Added>,
     /// `@` で選べるファイル。
@@ -84,6 +90,7 @@ struct Kept {
     is_recorded: bool,
     /// 前の話が、もう見えている。
     is_shown: bool,
+    later: Later,
 }
 
 /// 裏で並べている会話。
@@ -111,6 +118,9 @@ impl Conversation {
         Self {
             shown,
             composer,
+            chosen: name.clone(),
+            used: 0,
+            is_paused: false,
             name,
             talk,
             version: 0,
@@ -172,14 +182,43 @@ impl Conversation {
             knobs: Vec::new(),
             is_recorded: true,
             is_shown: false,
+            // 一覧から選んだもの
+            later: Later::Listed,
         });
         self.launch = Some(launch);
     }
 
-    /// この会話を `launch` で開いているか。落ちた後でも、話したことが見えていれば、開いているうち。
-    pub(super) fn is_open(&self, id: &str, launch: &Launch) -> bool {
-        let is_it = |kept: &Kept| kept.id == id && (kept.is_shown || self.is_running());
-        self.launch.as_ref() == Some(launch) && self.kept.as_ref().is_some_and(is_it)
+    /// 相手が `id` と呼ぶ、`launch` で起こした会話か。
+    pub(super) fn is_about(&self, id: &str, launch: &Launch) -> bool {
+        self.launch.as_ref() == Some(launch) && self.kept.as_ref().is_some_and(|kept| kept.id == id)
+    }
+
+    /// 同じ会話が 2 つあると、同じ記録に 2 つの相手が書く。
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        self.launch
+            .as_ref()
+            .zip(self.kept.as_ref())
+            .is_some_and(|(launch, kept)| other.is_about(&kept.id, launch))
+    }
+
+    /// 前の話を読み込む途中で、相手が終わった。見えているのは、その一部だけ。
+    pub(super) fn is_half_read(&self) -> bool {
+        !self.is_running() && self.kept.as_ref().is_some_and(|kept| !kept.is_shown)
+    }
+
+    /// 相手の記録にある話の続き。
+    pub(super) fn goes_on(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| kept.is_recorded)
+    }
+
+    /// 相手が終わった後で、続きから起こせる。記録は、初めの依頼で作られる。
+    pub(super) fn can_go_on_later(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| kept.is_recorded && kept.later >= Later::ById)
+    }
+
+    /// 閉じても、過去の会話の一覧から選んで開ける。
+    pub(super) fn is_listed_later(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| kept.is_recorded && kept.later == Later::Listed)
     }
 
     /// `launch` で起こすなら、どう始めるか。相手かフォルダが替われば、続きではない。
@@ -209,6 +248,7 @@ impl Conversation {
         self.talk.start(matches!(opening, Opening::Again { replays: true, .. }));
         self.talk.sign_in_line = sign_in_line(&launch.connection);
         (self.ending, self.news, self.told_asking) = (None, None, false);
+        self.is_paused = false;
         self.launch = Some(launch);
         self.talk.folder = folder;
     }
@@ -226,9 +266,9 @@ impl Conversation {
     pub(super) fn take(&mut self, event: Event) -> bool {
         let mut is_held = false;
         match event {
-            Event::Opened { id, remembers, holds } => {
+            Event::Opened { id, remembers, holds, later } => {
                 let before = self.kept.take();
-                self.talk.take(Event::Opened { id: id.clone(), remembers, holds: None });
+                self.talk.take(Event::Opened { id: id.clone(), remembers, holds: None, later });
                 is_held = holds.is_some();
                 holds.into_iter().for_each(|why| self.talk.note(why));
                 if before.as_ref().is_some_and(|kept| kept.is_recorded) && !remembers {
@@ -236,7 +276,7 @@ impl Conversation {
                     self.talk.note(FORGOTTEN);
                 }
                 let knobs = before.map(|kept| kept.knobs).unwrap_or_default();
-                self.kept = Some(Kept { id, knobs, is_recorded: remembers, is_shown: true });
+                self.kept = Some(Kept { id, knobs, is_recorded: remembers, is_shown: true, later });
             }
             Event::Titled(title) => self.title = title_of(&title),
             Event::Commands(all) => self.commands = mention::usable(all),

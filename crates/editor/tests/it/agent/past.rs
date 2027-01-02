@@ -1,6 +1,6 @@
 //! 過去の会話と、落ちた後の続き。
 
-use agent::{Choice, Event, Knob, Opening, Order as Wish, Past, Role, ToolChange};
+use agent::{Choice, Event, Knob, Later, Opening, Order as Wish, Past, Role, ToolChange};
 use editor::{Bottom, Effect, Reply, Request, Task};
 use testkit::{Harness, root};
 
@@ -74,7 +74,7 @@ fn label(h: &Harness) -> String {
 }
 
 fn opened(id: &str, remembers: bool, holds: Option<&str>) -> Event {
-    Event::Opened { id: id.into(), remembers, holds: holds.map(str::to_owned) }
+    Event::Opened { id: id.into(), remembers, holds: holds.map(str::to_owned), later: Later::Listed }
 }
 
 fn mode(value: &str) -> Event {
@@ -384,19 +384,16 @@ fn a_past_that_cannot_be_opened_starts_anew() {
     assert_eq!(told(&h), [Wish::Say("do that".into())], "もう 1 度送れば届く");
 }
 
-/// 働いていれば、選んだ後に尋ねる。今の会話を選んだら、起こさずに見せる。
+/// 働いていれば、止めずに残す。今の会話を選んだら、起こさずに見せる。
 #[test]
 fn a_working_agent_is_not_stopped_silently() {
     let mut h = talked();
     h.type_text("more").keys("Enter");
     choosing(&mut h);
     h.keys("Enter");
-    assert_eq!(label(&h), "Claude is still working: stop it and open this one? (y or n) ");
-    h.keys("n");
-    assert_eq!(started(&h).len(), 1);
-    choosing(&mut h);
-    h.keys("Enter y");
     assert_eq!(openings(&h).last(), Some(&again("new", true)));
+    assert!(!is_cancelled(&h, started(&h)[0].0));
+    assert_eq!(h.message(), "Claude keeps working: C-c C-b goes back to it");
     let mut h = talked();
     h.type_text("more").keys("Enter").command(TOGGLE).command(RESUME);
     found(&mut h, vec![Event::Past { found: vec![past("s1", "This one", "")], is_cut: false }]);
@@ -404,14 +401,17 @@ fn a_working_agent_is_not_stopped_silently() {
     assert_eq!((label(&h).as_str(), started(&h).len(), panes(&h).len()), ("", 1, 2));
 }
 
-/// 書きかけは残り、待たせた依頼は書く所に戻る。
+/// 書きかけは持って行く。待たせた依頼は、残した会話が送る。
 #[test]
 fn unsent_words_stay() {
     let mut h = talked();
     h.type_text("one").keys("Enter").type_text("two").keys("Enter").type_text("half");
     choosing(&mut h);
-    h.keys("Enter y");
-    assert_eq!(message(&h), "two\n\nhalf");
+    h.keys("Enter");
+    assert_eq!(message(&h), "half");
+    let first = started(&h)[0].0;
+    h.answer_to(first, Reply::Agent(vec![finished()]), false);
+    assert_eq!((told(&h).last(), message(&h).as_str()), (Some(&Wish::Say("two".into())), "half"));
 }
 
 /// 落ちたか、自分で終わらせた後は、同じ会話を、話せていたときの設定で開く。

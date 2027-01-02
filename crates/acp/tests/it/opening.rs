@@ -1,11 +1,11 @@
 //! 前の会話の続きを開く。
 
-use agent::{Choice, Event, Knob, Opening, Order, Role, Speaker};
+use agent::{Choice, Event, Knob, Later, Opening, Order, Role, Speaker};
 use serde_json::{Value, json};
 
 use crate::{Peer, session};
 
-const KEYS: [&str; 3] = ["load", "resume", "options"];
+const KEYS: [&str; 4] = ["load", "resume", "options", "list"];
 
 /// できることを名乗って挨拶した所。
 fn greeted(opening: Opening, can: &[&str]) -> Peer {
@@ -48,11 +48,34 @@ fn options(values: &[(&str, &str)]) -> Value {
 }
 
 fn opened(remembers: bool, holds: Option<&str>) -> Event {
-    Event::Opened { id: "s1".into(), remembers, holds: holds.map(str::to_owned) }
+    Event::Opened { id: "s1".into(), remembers, holds: holds.map(str::to_owned), later: Later::ById }
 }
 
 fn said(kind: &str) -> Value {
     json!({ "sessionUpdate": kind, "content": { "type": "text", "text": "x" } })
+}
+
+/// 終わった後で、もう 1 度開けるか。一覧に出ても、開けなければ意味が無い。
+#[test]
+fn whether_it_can_be_opened_again_is_told() {
+    let cases: &[(&[&str], Later)] = &[
+        (&[], Later::Never),
+        (&["list"], Later::Never),
+        (&["options"], Later::Never),
+        (&["load"], Later::ById),
+        (&["resume"], Later::ById),
+        (&["load", "list"], Later::Listed),
+        (&["resume", "list"], Later::Listed),
+    ];
+    for (can, expected) in cases {
+        let mut peer = greeted(Opening::default(), can);
+        peer.reply(json!({ "sessionId": "s1" }));
+        let told = peer.events.iter().find_map(|event| match event {
+            Event::Opened { later, .. } => Some(*later),
+            _ => None,
+        });
+        assert_eq!(told, Some(*expected), "{can:?}");
+    }
 }
 
 #[test]
@@ -184,7 +207,10 @@ fn a_conversation_that_is_gone_starts_anew() {
     assert_eq!(peer.update(said("agent_message_chunk")), []);
     peer.reply(json!({ "sessionId": "s2" }));
     let holds = Some("Not found".into());
-    assert_eq!(peer.events[1..], [Event::Opened { id: "s2".into(), remembers: false, holds }, Event::Ready]);
+    assert_eq!(
+        peer.events[1..],
+        [Event::Opened { id: "s2".into(), remembers: false, holds, later: Later::ById }, Event::Ready]
+    );
     // 続ける口が無いとき
     let mut peer = greeted(again(true, Vec::new()), &[]);
     peer.reply(json!({ "sessionId": "s2" }));

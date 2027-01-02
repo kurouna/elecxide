@@ -79,11 +79,11 @@ fn another_folder_can_be_chosen() {
     // 始まる前にやめて送っても、選んだフォルダのまま
     h.command("agent-stop").type_text("go").keys("Enter");
     assert_eq!((started(&h).len(), last_dir(&h)), (2, root().join("lib")));
-    // 働いている間に選べば、やめてよいかも尋ねる
+    // 働いている間に選べば、残して、別に始める
     hear(&mut h, vec![Event::Ready]);
-    choose(&mut h).type_text("lib").keys("Enter");
-    assert!(label(&h).contains("still working"), "{}", label(&h));
-    h.keys("C-g");
+    choose(&mut h).type_text("app").keys("Enter y");
+    assert_eq!((started(&h).len(), last_dir(&h)), (3, root().join("app")));
+    assert!(h.message().contains("keeps working"), "{}", h.message());
 }
 
 /// 使うはずのフォルダがネットワークの上でも、ほかを選べる。
@@ -151,19 +151,19 @@ fn a_folder_still_being_looked_at_is_not_kept() {
 #[test]
 fn names_follow_the_folder() {
     let outside = root().join("app").join("a.rs").to_string_lossy().replace('\\', "/");
-    for is_queued in [false, true] {
+    for is_running in [false, true] {
         let mut h = workspace(&["app", "lib"]);
         h.open("app/a.rs", "|");
-        h.command("agent-add-context").type_text("see a.rs, data.rs, x/a.rs");
-        if is_queued {
-            h.keys("Enter y");
+        if is_running {
+            h.command(TOGGLE).keys("y");
         }
+        h.command("agent-add-context").type_text("see a.rs, data.rs, x/a.rs");
         h.keys("C-x o");
         h.open("lib/b.rs", "|");
         h.command(NEW).keys("y");
-        assert_eq!(last_dir(&h), root().join("lib"), "{is_queued}");
+        assert_eq!(last_dir(&h), root().join("lib"), "{is_running}");
         let text = message(&h);
-        assert_eq!(text, format!("{outside}\nsee {outside}, data.rs, x/a.rs"), "{is_queued}");
+        assert_eq!(text, format!("{outside}\nsee {outside}, data.rs, x/a.rs"), "{is_running}");
         // 戻れば、また短くなる
         h.keys("C-x o");
         h.open("app/a.rs", "|");
@@ -171,7 +171,7 @@ fn names_follow_the_folder() {
         if h.editor.prompt().is_some() {
             h.keys("y");
         }
-        assert_eq!(message(&h), "a.rs\nsee a.rs, data.rs, x/a.rs", "{is_queued}");
+        assert_eq!(message(&h), "a.rs\nsee a.rs, data.rs, x/a.rs", "{is_running}");
     }
 }
 

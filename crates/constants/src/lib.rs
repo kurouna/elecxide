@@ -256,6 +256,10 @@ pub mod agent {
     pub const ERRORS_KEPT: usize = 2 * 1024;
     /// 番の終わりに名前を並べる、変えたファイルの数。
     pub const EDITED_MAX: usize = 10;
+    /// 同時に動かすエージェントのプロセスの数。越えるなら、手の空いた会話を休ませる。
+    pub const RUNNING_MAX: usize = 4;
+    /// 開いておける会話の数。休んでいるものも数える。
+    pub const TALKS_MAX: usize = 16;
     /// 一覧に並べる過去の会話の数。
     pub const PAST_MAX: usize = 500;
     /// 見せる題の長さ。

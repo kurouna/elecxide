@@ -104,7 +104,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。`pub(crate)` のものは、口になる関数だけを外に見せる。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
-    agent: Option<agent::Conversation>,
+    agent: agent::Conversations,
     agent_past: agent::PastTalks,
     calc: calc::Calc,
     candidates: candidates::Candidates,

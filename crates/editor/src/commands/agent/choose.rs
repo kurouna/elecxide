@@ -87,7 +87,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
 ];
 
 fn knobs(editor: &Editor) -> &[Knob] {
-    editor.features.agent.as_ref().map_or(&[], |a| &a.talk.knobs)
+    editor.features.agent.current().map_or(&[], |a| &a.talk.knobs)
 }
 
 fn chosen<'a>(ask: &Ask<'a>) -> Option<&'a Knob> {
@@ -116,7 +116,7 @@ impl Editor {
     /// モードラインに出す、モデルと、どこまで尋ねずに働くか。値だけでは何か分からないものは、選ぶときに名前と一緒に見せる。
     pub(crate) fn agent_choices(&self, buffer: crate::model::buffer::BufferId) -> Vec<Choice> {
         // 答えを待っている間は、答え方のほうを見せる
-        let agent = self.features.agent.as_ref();
+        let agent = self.features.agent.current();
         let agent = agent.filter(|a| a.composer == buffer && !a.talk.is_asking());
         let knobs = agent.map_or(&[][..], |a| &a.talk.knobs);
         let of = |role: Role| knobs.iter().find(move |k| k.role == role);
@@ -131,10 +131,13 @@ impl Editor {
 
     /// モードラインに出す、会話の名前。
     pub(crate) fn agent_title(&self, buffer: crate::model::buffer::BufferId) -> Option<String> {
-        let agent = self.features.agent.as_ref().filter(|a| a.shown == buffer)?;
+        let agent = self.features.agent.current().filter(|a| a.shown == buffer)?;
         let used = agent.talk.usage.filter(|(_, size)| *size > 0);
         let used = used.map(|(used, size)| format!("  {}%", used.saturating_mul(100) / size));
+        let all = self.features.agent.len();
+        let place = self.features.agent.place_of(buffer).filter(|_| all > 1);
+        let place = place.map(|at| format!("  {at}/{all}")).unwrap_or_default();
         let gap = if agent.title.is_empty() { "" } else { "  " };
-        Some(format!("{}{gap}{}{}", agent.name, agent.title, used.unwrap_or_default()))
+        Some(format!("{}{place}{gap}{}{}", agent.name, agent.title, used.unwrap_or_default()))
     }
 }

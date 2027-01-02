@@ -39,6 +39,7 @@ const USES: &[&str] = &[
     ".open_link",
     ".open_panel",
     ".panel_showing",
+    ".reseat_panel",
     ".show_repository_of",
     "features.panels",
     "history::Sent",

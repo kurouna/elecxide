@@ -462,6 +462,6 @@ fn commands_are_of_the_agent_now_running() {
     offer(&mut h, &["plan"]);
     h.keys("/").type_text("rev").keys("Enter");
     assert_eq!((label(&h), message(&h).as_str()), (None, "/rev "), "もう無いので、打ったまま");
-    h.keys("C-x h Delete").command("agent-new-conversation").keys("/");
+    h.keys("C-x h Delete").execute("set-agent", &["Codex"]).command("agent-new-conversation").keys("/");
     assert_eq!((label(&h), message(&h).as_str()), (None, "/"));
 }

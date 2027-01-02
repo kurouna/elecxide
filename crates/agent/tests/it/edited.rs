@@ -117,7 +117,7 @@ fn what_was_done_before_is_not_listed() {
     talk.root = root();
     talk.start(true);
     talk.take(touches("1", ToolKind::Edit, ToolState::Done, &["a.rs"]));
-    talk.take(Event::Opened { id: "s".into(), remembers: true, holds: None });
+    talk.take(Event::Opened { id: "s".into(), remembers: true, holds: None, later: agent::Later::Listed });
     talk.take(Event::Ready);
     talk.asked("go".into());
     talk.take(touches("2", ToolKind::Edit, ToolState::Done, &["b.rs"]));

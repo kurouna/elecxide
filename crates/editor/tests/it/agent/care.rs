@@ -205,7 +205,10 @@ fn a_new_conversation_loses_nothing_that_was_not_sent() {
     let mut h = trusting();
     h.command(TOGGLE).type_text("early").keys("Enter");
     h.command("agent-new-conversation");
-    assert_eq!((started(&h).len(), message(&h).as_str()), (2, "early"));
+    // 起こしている間に待たせた依頼は、その会話に残る
+    assert_eq!((started(&h).len(), message(&h).as_str()), (2, ""));
+    h.command("agent-switch-conversation").type_text("working").keys("Enter");
+    assert!(talk(&h).contains("early"), "{}", talk(&h));
 
     let mut h = ready();
     hear(&mut h, vec![says("old")]);

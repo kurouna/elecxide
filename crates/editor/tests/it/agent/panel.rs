@@ -84,14 +84,13 @@ fn hiding_it_ends_nothing() {
 #[test]
 fn a_new_conversation_forgets_the_old_one() {
     let mut h = ready();
+    let later = agent::Later::Listed;
+    let opened = Event::Opened { id: "s1".into(), remembers: false, holds: None, later };
+    hear(&mut h, vec![opened, Event::Ready]);
     h.type_text("a").keys("Enter");
-    hear(&mut h, vec![says("old")]);
-    h.command("agent-new-conversation");
-    assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("still working")));
-    h.keys("n");
-    assert_eq!(started(&h).len(), 1);
+    hear(&mut h, vec![says("old"), super::finished()]);
     let old = started(&h)[0].0;
-    h.command("agent-new-conversation").keys("y");
+    h.command("agent-new-conversation");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == old)));
     assert_eq!((started(&h).len(), said(&h).as_str()), (2, "Starting…"));
 }

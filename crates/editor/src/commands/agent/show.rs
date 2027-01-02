@@ -7,13 +7,14 @@ use crate::commands::preview::looks::{Looks, ink};
 use crate::display;
 use crate::editor::Editor;
 use crate::event::{Manuscript, Reply, Task};
+use crate::model::buffer::BufferId;
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
 
 impl Editor {
     /// 出ている会話か配色が変わっていれば、並べ直す。
     pub(super) fn draw_agent(&mut self) {
-        let Some(agent) = &self.features.agent else { return };
+        let Some(agent) = self.features.agent.current() else { return };
         let (shown, settings) = (agent.shown, self.settings());
         let dir = Some(&*agent.talk.root);
         let is_now =
@@ -30,12 +31,14 @@ impl Editor {
         };
         self.start(task, Some(shown), |e, answer, host| e.agent_drawn(answer, host));
         let drawing = |talk: &Talk| Drawing { version, looks: looks.clone(), talk: talk.clone() };
-        self.features.agent.iter_mut().for_each(|a| a.drawing = Some(drawing(&a.talk)));
+        self.features.agent.current_mut().into_iter().for_each(|a| a.drawing = Some(drawing(&a.talk)));
     }
 
     /// 終わりを見ていれば、続きを見せる。読み返していれば、動かさない。
     fn agent_drawn(&mut self, answer: Answer, host: &mut dyn Host) {
-        let Some(agent) = &mut self.features.agent else { return };
+        // 並べている間に、別の会話に替わったかもしれない
+        let owner = answer.owner.and_then(|id| self.features.agent.get_mut(id));
+        let Some(agent) = owner else { return };
         let Reply::Typeset { sheet, drawings } = answer.reply else { return };
         agent.drawings = drawings;
         if let Some(drawing) = &agent.drawing {
@@ -58,12 +61,16 @@ impl Editor {
         }
         self.follow_edits();
         if follows.is_some() {
-            self.show_end_of_talk();
+            self.show_end_of(shown);
         }
     }
 
     pub(super) fn show_end_of_talk(&mut self) {
-        let Some(shown) = self.features.agent.as_ref().map(|a| a.shown) else { return };
+        let now = self.features.agent.current().map(|agent| agent.shown);
+        now.into_iter().for_each(|shown| self.show_end_of(shown));
+    }
+
+    fn show_end_of(&mut self, shown: BufferId) {
         let end = self.buffers[shown].text().len();
         let windows = self.windows.place_cursors(shown, &self.buffers[shown], end);
         self.display.reveals.extend(windows);

@@ -12,20 +12,20 @@ mod mention;
 mod notice;
 mod past;
 mod session;
+mod several;
 mod show;
 
 use ::agent::AnswerKind;
-use launch::{FOLDER, TRUST, ask_about, subject, trusted};
+use launch::{TRUST, subject, trusted};
 
 use crate::command::CommandSpec;
 use crate::commands::panels::panel::{self, Body, PanelSpec};
-use crate::commands::prompt::yes_or_no;
-use crate::commands::{INTERNAL, LAYOUT, NONE};
+use crate::commands::{INTERNAL, NONE};
 use crate::model::layer::Layer;
 use crate::window::windows::Edge;
 
-pub(super) use conversation::Conversation;
 pub(super) use past::PastTalks;
+pub(super) use several::Conversations;
 
 /// 会話のキーと、依頼を書く所のキー。
 pub(super) const TALK_LAYER: Layer = Layer("agent-talk");
@@ -40,6 +40,8 @@ const STOP: &str = "agent-stop";
 const ALLOW: &str = "agent-allow";
 const REJECT: &str = "agent-reject";
 const NEW: &str = "agent-new-conversation";
+const SWITCH: &str = "agent-switch-conversation";
+const CLOSE: &str = "agent-close-conversation";
 const RESUME: &str = "agent-resume-conversation";
 const OPEN_PAST: &str = "agent-open-past-conversation";
 const SHOW_NOTICE: &str = "agent-show-notice";
@@ -63,41 +65,10 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
             if launch.is_ok() || c.arg(0).is_empty() {
                 panel::toggle(c, &PANEL)?;
             }
-            c.editor.start_agent(launch?);
-            Ok(())
+            c.editor.start_agent(launch?)
         })
         .subject(|e| subject(e, TOGGLE))
         .args(&[TRUST]),
-        CommandSpec::new(
-            NEW,
-            "Start a new conversation with the agent; C-u asks for the folder",
-            LAYOUT,
-            |c| {
-                if c.prefix.is_some() {
-                    let dir = c.arg(2).to_owned();
-                    return ask_about(c, &dir);
-                }
-                if c.arg(1) == "n" {
-                    return Ok(());
-                }
-                // 起こせないなら、前の話を残す
-                let launch = trusted(c)?;
-                c.editor.open_panel(&PANEL);
-                c.editor.renew_agent(launch, None);
-                Ok(())
-            },
-        )
-        .subject(|e| subject(e, NEW))
-        .args(&[
-            TRUST,
-            yes_or_no(|_| "The agent is still working: stop it and start again? (y or n) ".into()).needed(
-                |ask| {
-                    let is_refused = ask.args.first().is_some_and(|a| a == "n");
-                    ask.prefix.is_none() && ask.editor.is_agent_busy() && !is_refused
-                },
-            ),
-            FOLDER,
-        ]),
         CommandSpec::new(STOP, "Stop what the coding agent is doing", NONE, |c| c.editor.stop_agent()),
         CommandSpec::new(ALLOW, "Allow what the coding agent asks to do", NONE, |c| {
             c.editor.answer_agent(AnswerKind::AllowOnce, c.host)
@@ -115,6 +86,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     ],
     choose::COMMANDS,
     compose::COMMANDS,
+    several::COMMANDS,
     past::COMMANDS,
     mention::COMMANDS,
 ];

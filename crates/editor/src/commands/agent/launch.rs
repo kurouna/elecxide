@@ -123,7 +123,7 @@ fn usable(dir: &Path) -> Result<PathBuf, String> {
 impl Editor {
     /// 始め直すまで留めるフォルダ。起こしたことがあるか、依頼に名前を足してあるとき。
     fn kept_dir(&self) -> Option<&Path> {
-        let agent = self.features.agent.as_ref()?;
+        let agent = self.features.agent.current()?;
         // 依頼は undo で戻せるので、消えたかどうかを覚えずに、そのつど見る
         let named = || agent.named_in.as_deref().filter(|_| self.names_added_file());
         agent.dir().or_else(named)
@@ -163,25 +163,29 @@ impl Editor {
     }
 
     fn launch(&self, command: &str) -> Result<Launch, String> {
-        let dir = if [NEW, RESUME].contains(&command) { self.dir_to_start_in() } else { self.agent_dir() };
+        let is_new = [NEW, RESUME].contains(&command);
+        let dir = if is_new { self.dir_to_start_in() } else { self.agent_dir() };
+        // 別の会話のために選び直したエージェントに、この会話を渡さない
+        let now = self.features.agent.current().filter(|a| !is_new && a.chosen == self.settings().agent);
+        let own = now.and_then(|agent| agent.launch.as_ref()).map(|launch| &launch.name);
+        let wanted = own.unwrap_or(&self.settings().agent);
         // エージェントの名前が違うことは、フォルダより先に伝える
-        self.launch_in(PathBuf::new())?;
-        self.launch_in(dir?)
+        self.launch_in(wanted, PathBuf::new())?;
+        self.launch_in(wanted, dir?)
     }
 
     /// `dir` は、選んだフォルダ。
     pub(super) fn launch_chosen(&self, dir: &str) -> Result<Launch, String> {
-        self.launch_in(usable(Path::new(dir))?)
+        self.launch_in(&self.settings().agent, usable(Path::new(dir))?)
     }
 
-    fn launch_in(&self, dir: PathBuf) -> Result<Launch, String> {
-        let wanted = &self.settings().agent;
+    fn launch_in(&self, wanted: &str, dir: PathBuf) -> Result<Launch, String> {
         let mut all = connections(self.settings());
         // 書いたとおりの名前があれば、それ
-        let exact = all.iter().position(|(name, _)| name == wanted);
+        let exact = all.iter().position(|(name, _)| *name == wanted);
         let at = exact.or_else(|| all.iter().position(|(name, _)| name.eq_ignore_ascii_case(wanted)));
         // 大文字と小文字だけが違うなら、今の会話と同じフォルダ
-        let now = self.features.agent.as_ref().and_then(Conversation::dir);
+        let now = self.features.agent.current().and_then(Conversation::dir);
         let dir =
             now.filter(|now| paths::same_file(now, &dir, &self.env)).map_or(dir.clone(), Path::to_owned);
         let (name, connection) = at
