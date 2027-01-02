@@ -95,8 +95,10 @@ pub fn put(
         if now.is_some() {
             return platform::replace_file(new, target, ready);
         }
-        ready()?;
-        platform::rename(new, target)
+        platform::patiently(|| {
+            ready()?;
+            fs::rename(new, target)
+        })
     };
     match replace(path, &bytes, now.as_ref(), put) {
         Ok(meta) => Ok(SavedFile { stamp: stamp(&meta) }),

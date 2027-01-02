@@ -13,6 +13,9 @@ use crate::input::mode::Mode;
 use crate::model::view::View;
 use crate::search::jump::{Jump, Place};
 
+/// はみ出した段の、見えている幅を分けて見る数。
+const SAMPLES: usize = 16;
+
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("avy-goto-char-timer", "Jump to visible text by typing its label", WINDOWS, |c| {
         let query = c.arg(0).to_owned();
@@ -58,15 +61,20 @@ fn seen(rows: &Rows<'_>, row: &VisualRow, view: &View) -> Range<usize> {
     if rows.is_wrapping() {
         return all;
     }
-    // 端には、切れた印がかぶさる
-    let mark = rows.measure.advance(CUT);
     let left = if rows.row_at(view.cursor) == *row { view.scroll_x } else { 0. };
-    let from = if left > 0. { left + mark * 2. } else { 0. };
     let (width, right) = (rows.width_of(row, view.cursor), left + rows.screen.width);
-    let to = if width > right { right - mark * 2. } else { width - mark / 2. };
-    // 画面の左から右が、本文の始まりから終わりとは限らない
-    let [a, b] = [from, to].map(|x| rows.byte_at(row, view.cursor, x));
-    a.min(b)..a.max(b) + 1
+    if left <= 0. && width <= right {
+        return all;
+    }
+    // 端には、切れた印がかぶさる
+    let mark = rows.measure.advance(CUT) * 2.;
+    let from = if left > 0. { left + mark } else { 0. };
+    let to = if width > right { right - mark } else { width };
+    // 左右の向きが混じると、本文の端の字が画面の途中に来る。間も見て、見えるものをほぼ落とさない
+    let step = (to - from) / SAMPLES as f32;
+    let seen = (0..=SAMPLES).map(|n| rows.byte_at(row, view.cursor, from + step * n as f32));
+    let (start, end) = seen.fold((all.end, all.start), |(a, b), at| (a.min(at), b.max(at)));
+    start..(end + 1).min(all.end)
 }
 
 /// 見えている一致。1 文字ならすべて、2 文字以上なら語の先頭だけ。

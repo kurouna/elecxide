@@ -210,7 +210,7 @@ fn state_that_cannot_be_read_is_not_lost() {
         let release = (!lasts).then(|| {
             let held = held.take();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(30));
+                std::thread::sleep(constants::files::BUSY_WAIT);
                 drop(held);
             })
         });

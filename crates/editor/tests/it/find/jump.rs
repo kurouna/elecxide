@@ -198,3 +198,36 @@ fn letters_from_right_to_left_are_labelled_where_they_are_seen() {
     let found = labels(&h);
     assert!(!found.is_empty() && found.iter().all(|(row, byte, _)| *row == 1 && *byte > 1_500), "{found:?}");
 }
+
+/// 左右の向きが混じっていても、収まっている行の字にはすべて付ける。本文の端の字は、行の途中にあることがある。
+#[test]
+fn letters_of_both_directions_are_labelled() {
+    for line in ["abc אבגד", "אבגד abc"] {
+        for letter in ["א", "ב", "ד", "a", "c"] {
+            let mut h = Harness::new(&format!("x|\n{line}"));
+            h.host.is_leftward = true;
+            h.keys("C-'").type_text(letter);
+            h.elapse();
+            let at = line.find(letter).expect("letter");
+            assert!(labels(&h).iter().any(|(row, byte, _)| (*row, *byte) == (1, at)), "{line} {letter}");
+        }
+    }
+}
+
+/// 切れた長い行でも、向きの変わり目が途中にあれば、そこまで付ける。
+#[test]
+fn a_cut_row_of_both_directions_is_labelled_over_its_width() {
+    let settings = settings::Settings { line_wrapping: false, ..settings::Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    h.open("long.txt", "x|");
+    let width = h.frame().windows[0].body.width as usize;
+    // 画面の左端にあるのは、ヘブライ文字の終わり。始まりは、画面の真ん中にある
+    let line = format!("{}{}", "א".repeat(width / 2), "q".repeat(width));
+    h.open("b.txt", &format!("x|\n{line}"));
+    h.host.is_leftward = true;
+    h.keys("C-'").type_text("א");
+    h.elapse();
+    // 左の端は切れていない
+    let found = labels(&h).len();
+    assert!(found + width / 16 > width / 2, "{found} {width}");
+}

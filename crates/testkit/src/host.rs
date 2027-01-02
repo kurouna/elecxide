@@ -21,7 +21,7 @@ pub struct FakeHost {
     measure: Cells,
     /// 幅を測った回数。本物は、測るたびに文字を並べるので遅い。
     pub measured: Cell<usize>,
-    /// どの行も、右から左へ書く。
+    /// ヘブライ文字を、右から左へ並べる (`Leftward`)。
     pub is_leftward: bool,
 }
 
@@ -172,12 +172,41 @@ impl TextMeasure for WideBands {
     }
 }
 
-/// 右から左へ書く行の測り方。
+/// 続いたヘブライ文字を右から左へ並べる測り方。本文の端の字が、行の端に来るとは限らない。
 pub struct Leftward(pub Cells);
+
+impl Leftward {
+    /// 字ごとの、本文の範囲と、行の中の場所。
+    fn places(&self, line: &str) -> Vec<(Range<usize>, (f32, f32))> {
+        let (mut all, mut x) = (Vec::new(), 0.);
+        for run in line.split_inclusive(|c| !is_leftward(c)) {
+            // 続きの終わりに付いた、ほかの字は動かさない
+            let turned = run.trim_end_matches(|c| !is_leftward(c)).len();
+            let from = run.as_ptr() as usize - line.as_ptr() as usize;
+            let end = self.0.width(&run[..turned]);
+            for (at, c) in run.char_indices() {
+                let (a, b) = (self.0.x_at(run, at), self.0.x_at(run, at + c.len_utf8()));
+                let (a, b) = if at < turned { (end - b, end - a) } else { (a, b) };
+                all.push((from + at..from + at + c.len_utf8(), (x + a, x + b)));
+            }
+            x += self.0.width(run);
+        }
+        all
+    }
+}
+
+fn is_leftward(c: char) -> bool {
+    ('א'..='ת').contains(&c)
+}
 
 impl TextMeasure for Leftward {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
-        self.width(line) - self.0.x_at(line, byte)
+        let places = self.places(line);
+        let found = places.iter().find(|(range, _)| range.contains(&byte));
+        let edge = |range: &Range<usize>, (a, b): (f32, f32)| {
+            if line[range.clone()].starts_with(is_leftward) { b } else { a }
+        };
+        found.map_or_else(|| self.width(line), |(range, x)| edge(range, *x))
     }
 
     fn width(&self, line: &str) -> f32 {
@@ -185,12 +214,16 @@ impl TextMeasure for Leftward {
     }
 
     fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
-        (self.x_at(line, range.end), self.x_at(line, range.start))
+        let places = self.places(line);
+        let inside = places.iter().filter(|(one, _)| range.contains(&one.start)).map(|(_, x)| *x);
+        inside.reduce(|(a, b), (c, d)| (a.min(c), b.max(d))).unwrap_or_else(|| {
+            let x = self.x_at(line, range.start);
+            (x, x)
+        })
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {
-        let from_right = self.width(line) - x;
-        // 右端の文字は行の始まり。その右を押すと、本物は行末と答える
-        if from_right <= 0. { line.len() } else { self.0.byte_at(line, from_right - 0.5) }
+        let places = self.places(line);
+        places.iter().find(|(_, (a, b))| (*a..*b).contains(&x)).map_or(line.len(), |(range, _)| range.start)
     }
 }
