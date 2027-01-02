@@ -1,0 +1,86 @@
+name: ime
+
+on:
+  push:
+    branches: [check-ime]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONUTF8: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  ime:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install libraries for the window
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
+          xvfb openbox xdotool imagemagick mesa-vulkan-drivers ibus ibus-anthy fonts-noto-cjk
+      - name: Look around
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -c '[Environment]::UserInteractive; (Get-Process -Id $PID).SessionId; Get-WinUserLanguageList; query user; Get-Process explorer,ctfmon -ErrorAction SilentlyContinue'
+          elif [ "$RUNNER_OS" = Linux ]; then
+            dpkg -L ibus ibus-gtk ibus-gtk3 2>/dev/null | grep -i x11; ls /usr/libexec | grep ibus
+          fi
+      - name: Install the Japanese IME
+        if: runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 30
+        run: |
+          Measure-Command { Add-WindowsCapability -Online -Name 'Language.Basic~~~ja-JP~0.0.1.0' } | % TotalSeconds
+          Set-WinUserLanguageList ja-JP -Force
+          Get-WinUserLanguageList
+          Start-Process ctfmon.exe
+      - id: built
+        uses: actions/cache@v5
+        with:
+          path: built
+          key: ime-trial-${{ runner.os }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          [ "$RUNNER_OS" != Windows ] || python scripts/fetch-mozc.py
+          cargo build -p app
+          mkdir built; cp target/debug/elecxide* built/; cp -r vendor built/ 2>/dev/null || true
+      - if: runner.os == 'Windows'
+        run: cp -r built/vendor . 2>/dev/null; mkdir -p target/debug; cp built/elecxide.exe target/debug/; python scripts/check-ime.py mozc target/debug/elecxide.exe
+      - if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: python scripts/check-ime.py os target/debug/elecxide.exe
+      - if: runner.os == 'macOS'
+        run: python3 scripts/check-ime.py os built/elecxide
+      - if: runner.os == 'Linux'
+        run: |
+          cat > /tmp/go.sh <<'SH'
+          export XMODIFIERS=@im=ibus
+          openbox & 
+          ibus-daemon -drx; sleep 3
+          ibus list-engine | grep -i -A3 japan; ibus engine anthy; ibus engine; ps aux | grep ibus
+          python3 scripts/check-ime.py os built/elecxide
+          SH
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash /tmp/go.sh
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: ime-${{ matrix.os }}
+          path: target/ime
+          retention-days: 3
