@@ -109,8 +109,15 @@ impl Editor {
         kept.map_or_else(|| self.dir_to_start_in().0, Path::to_owned)
     }
 
-    /// 新しく始めるときのフォルダ。本文のファイルのプロジェクトで、まだ調べ終わっていなければ偽を添える。
+    /// 新しく始めるときのフォルダ。ワークスペースのフォルダのうち、見ているものの入っている、いちばん内側のもの。どれにも入っていなければ、初めのもの。
+    /// ワークスペースが空なら、本文のファイルのプロジェクトで、まだ調べ終わっていなければ偽を添える。
     fn dir_to_start_in(&self) -> (PathBuf, bool) {
+        let here = self.buffers[self.windows.target_view().buffer].dir();
+        let holds = |dir: &&Path| here.is_some_and(|here| paths::below(here, dir, &self.env).is_some());
+        let inner = self.added_folders().filter(holds).max_by_key(|dir| dir.components().count());
+        if let Some(dir) = inner.or_else(|| self.added_folders().next()) {
+            return (dir.to_owned(), true);
+        }
         let dir = self.dir_shown();
         let project = self.projects.get(dir);
         (project.map_or(dir, |project| &project.root).to_owned(), project.is_some())

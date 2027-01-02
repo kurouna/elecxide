@@ -156,3 +156,74 @@ fn a_named_file_outside_is_saved_too() {
     assert_eq!(label(&h), "", "名前を消せば、関わりが無い");
     assert_eq!(panes(&h).len(), 2);
 }
+
+/// ワークスペースのフォルダが先。無ければ、見ているファイルの保管庫。
+#[test]
+fn the_workspace_decides_where_to_work() {
+    type Case = (&'static [&'static str], &'static str, &'static str);
+    let cases: &[Case] = &[
+        (&["app", "lib"], "lib/src/a.rs", "lib"),
+        (&["app", "lib"], "app/a.rs", "app"),
+        (&["app", "app/inner"], "app/inner/x/a.rs", "app/inner"),
+        (&["app/inner", "app"], "app/inner/x/a.rs", "app/inner"),
+        (&["app", "app/inner"], "app/a.rs", "app"),
+        (&["app", "lib"], "application/a.rs", "app"),
+        (&["lib", "app"], "out/a.rs", "lib"),
+        (&[], "out/a.rs", ""),
+    ];
+    for (folders, file, expected) in cases {
+        let mut h = workspace(folders);
+        h.open(file, "|");
+        h.command(NEW).keys("y");
+        let expected = if expected.is_empty() { root() } else { editor::join(&root(), expected.as_ref()) };
+        assert_eq!(last_dir(&h), expected, "{folders:?} {file}");
+    }
+    // ファイルでないものを見ている
+    let mut h = workspace(&["app", "lib"]);
+    h.command("scratch-buffer").command(NEW).keys("y");
+    assert_eq!(last_dir(&h), root().join("app"));
+}
+
+#[test]
+fn case_does_not_matter_where_the_system_ignores_it() {
+    for (ignores, expected) in [(true, "lib"), (false, "app")] {
+        let mut h = Harness::with_environment(Settings::default(), |env| env.ignore_path_case = ignores);
+        for name in ["app", "lib"] {
+            h.execute("add-folder-to-workspace", &[&root().join(name).to_string_lossy()]);
+        }
+        h.open("LIB/a.rs", "|");
+        h.command(NEW).keys("y");
+        assert_eq!(last_dir(&h), root().join(expected), "{ignores}");
+    }
+}
+
+/// 見に行っただけのフォルダは、ワークスペースに入らない。
+#[test]
+fn a_visited_folder_is_not_worked_in() {
+    let mut h = workspace(&[]);
+    h.execute("dired", &[&root().join("other").to_string_lossy()]);
+    h.command(NEW).keys("y");
+    assert_eq!(last_dir(&h), root());
+}
+
+/// ワークスペースで決まるなら、保管庫を調べ終わるのを待たない。尋ねた後に替えても、尋ねたフォルダで起こす。
+#[test]
+fn the_folder_asked_about_is_the_one_used() {
+    let mut h = workspace(&["app"]);
+    h.hold = true;
+    h.write("app/new/a.rs", "x");
+    h.execute("find-file", &["app/new/a.rs"]);
+    h.reply_once();
+    h.command(NEW);
+    assert_eq!(asked_folder(&h), root().join("app").display().to_string());
+    h.reply();
+    h.keys("y");
+    assert_eq!(last_dir(&h), root().join("app"));
+    // 始めた後にワークスペースを替えても、動いている会話はそのまま
+    h.execute("add-folder-to-workspace", &[&root().join("app").join("new").to_string_lossy()]);
+    hear(&mut h, vec![Event::Ready]);
+    h.command("agent-add-context");
+    assert_eq!(message(&h), "new/a.rs\n");
+    h.keys("C-x h Delete").command(NEW);
+    assert_eq!(asked_folder(&h), root().join("app").join("new").display().to_string());
+}
