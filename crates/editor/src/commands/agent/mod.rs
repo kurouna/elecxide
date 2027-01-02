@@ -13,13 +13,14 @@ mod session;
 mod show;
 
 use ::agent::AnswerKind;
-use launch::{TRUST, subject, trusted};
+use launch::{FOLDER, TRUST, subject, trusted};
 
 use crate::command::CommandSpec;
 use crate::commands::panels::panel::{self, Body, PanelSpec};
 use crate::commands::prompt::yes_or_no;
 use crate::commands::{INTERNAL, LAYOUT, NONE};
 use crate::model::layer::Layer;
+use crate::model::listing::Target;
 use crate::window::windows::Edge;
 
 pub(super) use conversation::Conversation;
@@ -58,6 +59,13 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
         .subject(|e| subject(e, TOGGLE))
         .args(&[TRUST]),
         CommandSpec::new(NEW, "Start a new conversation with the coding agent", LAYOUT, |c| {
+            if c.prefix.is_some() {
+                // 選んだフォルダについて、初めから頼み直す。信頼も、そこについて尋ねる
+                let about = Target::own(c.editor.launch_chosen(c.arg(2))?);
+                let spec = c.editor.commands().get(NEW).ok_or(NOT_RUNNING)?;
+                c.editor.go_on(Some(about), spec, None, Vec::new(), c.host);
+                return Ok(());
+            }
             if c.arg(1) == "n" {
                 return Ok(());
             }
@@ -70,8 +78,13 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
         .subject(|e| subject(e, NEW))
         .args(&[
             TRUST,
-            yes_or_no(|_| "The agent is still working: stop it and start again? (y or n) ".into())
-                .needed(|ask| ask.editor.is_agent_busy() && ask.args.first().is_none_or(|a| a != "n")),
+            yes_or_no(|_| "The agent is still working: stop it and start again? (y or n) ".into()).needed(
+                |ask| {
+                    let is_refused = ask.args.first().is_some_and(|a| a == "n");
+                    ask.prefix.is_none() && ask.editor.is_agent_busy() && !is_refused
+                },
+            ),
+            FOLDER,
         ]),
         CommandSpec::new(STOP, "Stop what the coding agent is doing", NONE, |c| c.editor.stop_agent()),
         CommandSpec::new(ALLOW, "Allow what the coding agent asks to do", NONE, |c| {

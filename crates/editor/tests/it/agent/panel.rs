@@ -5,7 +5,7 @@ use editor::{Bottom, Effect, HostEvent, Input};
 use serde_json::json;
 use testkit::{Harness, SIZES, root};
 
-use super::{TOGGLE, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
+use super::{TOGGLE, end, finished, hear, message, panes, ready, said, says, started, talk, told, trusting};
 
 #[test]
 fn it_opens_beside_the_text_with_the_message_below_the_talk() {
@@ -18,7 +18,7 @@ fn it_opens_beside_the_text_with_the_message_below_the_talk() {
     assert_eq!((above.mode_line.pinned, below.mode_line.pinned), (Some(false), None));
     assert!(h.editor.accepts_text());
     assert_eq!(started(&h)[0].2, root());
-    assert!(talk(&h).starts_with("Ready."));
+    assert!(said(&h).starts_with("Ready."));
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn hiding_it_ends_nothing() {
     hear(&mut h, vec![says(" again"), finished()]);
     assert_eq!(h.message(), "Claude has finished", "見えない間は、知らせる");
     h.command(TOGGLE);
-    assert_eq!((talk(&h).as_str(), message(&h).as_str(), started(&h).len()), ("hello again", "draft", 1));
+    assert_eq!((said(&h).as_str(), message(&h).as_str(), started(&h).len()), ("hello again", "draft", 1));
     h.type_text("s");
     assert_eq!(message(&h), "drafts", "カーソルも残る");
     let names: Vec<_> = h.editor.buffers().map(|(_, b)| b.name.clone()).collect();
@@ -93,7 +93,7 @@ fn a_new_conversation_forgets_the_old_one() {
     let old = started(&h)[0].0;
     h.command("agent-new-conversation").keys("y");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Cancel(r) if *r == old)));
-    assert_eq!((started(&h).len(), talk(&h).as_str()), (2, "Starting…"));
+    assert_eq!((started(&h).len(), said(&h).as_str()), (2, "Starting…"));
 }
 
 /// 相手が終わっても、書いてあるものは無くならず、次に送れば起き直す。

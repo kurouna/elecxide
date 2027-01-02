@@ -4,7 +4,7 @@ use agent::{Change, Choice, Event, Order as Wish, Place, Press, ToolChange, Tool
 use editor::{Action, Effect, Input};
 use testkit::{Harness, root};
 
-use super::{asks, finished, hear, panes, ready, says, talk, told};
+use super::{asks, finished, hear, panes, ready, said, says, talk, told};
 
 /// 会話の中の、`text` を押す。
 fn press(h: &mut Harness, text: &str) {
@@ -138,7 +138,7 @@ fn the_talk_is_read_with_keys() {
     h.keys("Tab Enter");
     assert!(h.effects.iter().any(|e| matches!(e, Effect::Browse(to) if to == "https://b")));
     h.type_text("z");
-    assert!(talk(&h).starts_with("a x"), "書き換えられない");
+    assert!(said(&h).starts_with("a x"), "書き換えられない");
     h.keys("q");
     assert!(panes(&h).is_empty());
 }

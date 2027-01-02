@@ -24,6 +24,8 @@ pub struct Talk {
     pub usage: Option<(u64, u64)>,
     /// サインインの方法。空のまま待っていれば、手元の端末でしてもらう。
     pub sign_in: Vec<Choice>,
+    /// 仕事をするフォルダの、人に見せる形。
+    pub folder: String,
     /// サインインの要るわけ。相手の書いたもの。
     pub sign_in_reason: String,
     /// 手元の端末で打つ行。分からなければ `None`。

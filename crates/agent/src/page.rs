@@ -31,6 +31,11 @@ pub fn document(talk: &Talk, read: Read<'_>) -> Document {
     page.sign_in();
     page.queue();
     page.state();
+    // 何も話していないかは、上で見る。フォルダの行は、話したうちに入らない
+    if !talk.folder.is_empty() {
+        let line = quiet(&format!("Works in {}", one_line(&talk.folder)));
+        page.blocks.insert(0, Block::new(0, line));
+    }
     Document { blocks: page.blocks }
 }
 

@@ -9,6 +9,7 @@ use super::notice::Status;
 use super::{ALLOW, COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, REJECT, SEND, STOP, TALK_LAYER};
 use crate::command::CommandResult;
 use crate::editor::Editor;
+use crate::environment::paths;
 use crate::event::{Effect, Order, Reply, Task};
 use crate::model::buffer::{Buffer, BufferId};
 use crate::outside::jobs::Answer;
@@ -68,11 +69,12 @@ impl Editor {
         let Some(shown) = self.features.agent.as_ref().map(|a| a.shown) else { return };
         let task = Task::Agent { connection: launch.connection.clone(), dir: launch.dir.clone() };
         let request = self.start(task, Some(shown), |e, answer, _| e.agent_answered(answer));
+        let folder = paths::abbreviate(&launch.dir, &self.env);
         if let Some(buffer) = self.buffers.get_mut(shown) {
             buffer.folder = Some(launch.dir.clone());
         }
         if let Some(agent) = &mut self.features.agent {
-            agent.begin(request, launch);
+            agent.begin(request, launch, folder);
         }
     }
 
@@ -213,6 +215,7 @@ impl Editor {
     pub(crate) fn keep_agent(&mut self) {
         let is_told_the_same = |a: &Conversation| !a.is_running() == (a.talk.state == State::Over);
         debug_assert!(self.features.agent.as_ref().is_none_or(is_told_the_same), "動いているかが食い違う");
+        self.forget_names();
         self.send_queued();
         self.tell_news();
         self.show_what_can_be_done();

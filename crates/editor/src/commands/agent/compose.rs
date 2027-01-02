@@ -1,5 +1,6 @@
 //! 依頼を書く所。
 
+use super::conversation::Conversation;
 use super::launch::{TRUST, subject, trusted};
 use super::{NOT_RUNNING, PANEL, SEND};
 use crate::command::{CommandResult, CommandSpec, Context};
@@ -73,7 +74,8 @@ fn recall(c: &mut Context<'_>, direction: isize) -> CommandResult {
 /// 選んでいる所か、ファイルの名前を書き足す。エージェントが読めないものは、中身を書く。
 fn add_context(c: &mut Context<'_>) -> CommandResult {
     let e = &mut *c.editor;
-    let (view, dir) = (e.windows.target_view(), e.agent_dir(false));
+    let (view, dir) = (e.windows.target_view(), e.agent_dir());
+    let id = view.buffer;
     let buffer = &e.buffers[view.buffer];
     let text = buffer.text();
     let region = view.region(text).filter(|r| !r.is_empty());
@@ -81,6 +83,7 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
         let inside = paths::below(path, &dir, &e.env);
         inside.unwrap_or_else(|| path.clone()).to_string_lossy().replace('\\', "/")
     });
+    let named = name.clone();
     let added = match (name, region) {
         (None, None) => return Err("Select some text first: this buffer has no file".into()),
         (Some(name), None) => name,
@@ -101,6 +104,12 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
     };
     if !e.features.panels.is_shown(&PANEL) {
         e.open_panel(&PANEL);
+    }
+    if let Some((agent, name)) = e.features.agent.as_mut().zip(named) {
+        agent.named_in.get_or_insert(dir);
+        if !agent.added.contains(&(id, name.clone())) {
+            agent.added.push((id, name));
+        }
     }
     let before = e.composed();
     let gap = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
@@ -155,8 +164,26 @@ impl Editor {
         self.compose(&all.join("\n\n"));
     }
 
-    /// エージェントの仕事をするフォルダにある、書き換えて保存していないファイル。
+    /// 書いた名前を消したら、始める前のフォルダを留めておくわけも無くなる。
+    pub(super) fn forget_names(&mut self) {
+        let is_named = |agent: &Conversation| agent.named_in.is_some();
+        if self.features.agent.as_ref().is_some_and(is_named)
+            && self.composed().trim().is_empty()
+            && let Some(agent) = &mut self.features.agent
+        {
+            agent.named_in = None;
+        }
+    }
+
+    /// 書き換えて保存していない、エージェントが読みそうなファイル。仕事をするフォルダにあるものと、依頼に名前を書いたもの。
     pub(super) fn modified_for_agent(&self) -> Vec<BufferId> {
-        self.modified_below(&self.agent_dir(false))
+        let (dir, text) = (self.agent_dir(), self.composed());
+        let added = self.features.agent.as_ref().map_or(&[][..], |agent| &agent.added);
+        let is_named = |id: &BufferId| added.iter().any(|(b, name)| b == id && text.contains(name.as_str()));
+        let is_below = |id: &BufferId| {
+            let path = self.buffers.get(*id).and_then(|buffer| buffer.path.as_ref());
+            path.is_some_and(|path| paths::below(path, &dir, &self.env).is_some())
+        };
+        self.modified().into_iter().filter(|id| is_below(id) || is_named(id)).collect()
     }
 }

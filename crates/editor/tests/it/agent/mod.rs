@@ -2,6 +2,7 @@
 
 mod care;
 mod compose;
+mod folder;
 mod notice;
 mod options;
 mod panel;
@@ -74,6 +75,14 @@ fn text_of(h: &Harness, name: &str) -> String {
 
 pub fn talk(h: &Harness) -> String {
     text_of(h, "Claude")
+}
+
+/// 頭の、フォルダの行を除いた会話。
+pub fn said(h: &Harness) -> String {
+    let all = talk(h);
+    let (folder, said) = all.split_once("\n\n").unwrap_or((&all, ""));
+    assert!(folder.starts_with("Works in "), "{all}");
+    said.into()
 }
 
 pub fn message(h: &Harness) -> String {

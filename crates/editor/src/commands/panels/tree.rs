@@ -386,6 +386,11 @@ impl Editor {
         self.features.tree.dirs.iter().filter(move |_| is_shown).map(PathBuf::as_path)
     }
 
+    /// 使う人が足したフォルダ。見に行っただけのものは含めない。
+    pub(crate) fn added_folders(&self) -> impl Iterator<Item = &Path> {
+        self.features.tree.folders.iter().filter(|root| !root.is_visited).map(|root| &*root.path)
+    }
+
     pub(super) fn set_folders(&mut self, folders: Vec<Root>) {
         self.remember_state(FOLDERS, folders.iter().map(Root::kept).collect());
         let tree = &mut self.features.tree;

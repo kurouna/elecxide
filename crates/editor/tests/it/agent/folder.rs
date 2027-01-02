@@ -1,0 +1,158 @@
+//! どのフォルダで働くか。
+
+use agent::{Event, Order as Wish};
+use editor::Bottom;
+use settings::Settings;
+use testkit::{Harness, root};
+
+use super::{TOGGLE, end, hear, message, panes, started, talk, told, trusting};
+
+const NEW: &str = "agent-new-conversation";
+
+/// `app` と `lib` をワークスペースに足し、保管庫の中の `a.rs` を見ている所。
+pub fn workspace(folders: &[&str]) -> Harness {
+    let mut h = Harness::with_settings(Settings::default());
+    h.open("a.rs", "one|\n");
+    for name in folders {
+        h.execute("add-folder-to-workspace", &[&root().join(name).to_string_lossy()]);
+    }
+    h
+}
+
+fn label(h: &Harness) -> String {
+    h.editor.prompt().map(|(label, _)| label.to_owned()).unwrap_or_default()
+}
+
+/// フォルダを選ぶ問いを開く。
+fn choose(h: &mut Harness) -> &mut Harness {
+    h.keys("C-u M-x").type_text(NEW).keys("Enter")
+}
+
+fn asked_folder(h: &Harness) -> String {
+    let Bottom::Prompt { popup, .. } = h.frame().bottom else { panic!("no question") };
+    popup.items[0].trim_start_matches("Folder:").trim().to_owned()
+}
+
+fn last_dir(h: &Harness) -> std::path::PathBuf {
+    started(h).last().expect("an agent").2.clone()
+}
+
+/// 見えるだけで、話したうちには入らない。
+#[test]
+fn the_folder_is_shown_at_the_top() {
+    let mut h = trusting();
+    h.command(TOGGLE);
+    assert_eq!(talk(&h), format!("Works in {}\n\nStarting…", root().display()));
+    hear(&mut h, vec![Event::Ready]);
+    end(&mut h, Ok(()));
+    h.type_text("go").keys("Enter");
+    hear(&mut h, vec![Event::Ready]);
+    assert!(!talk(&h).contains("does not remember"), "{}", talk(&h));
+}
+
+/// 家の中なら `~` に縮める。パスに、使う人の名前が入っている。
+#[test]
+fn the_home_folder_is_not_written_out() {
+    let mut h = Harness::with_environment(Settings::default(), |env| env.home = root());
+    h.inner_tree = Some(root().join("inner"));
+    h.open("inner/a.rs", "|");
+    h.command(TOGGLE);
+    let short = std::path::Path::new("~").join("inner").display().to_string();
+    assert_eq!(asked_folder(&h), short);
+    h.keys("y");
+    assert!(talk(&h).starts_with(&format!("Works in {short}\n")), "{}", talk(&h));
+}
+
+/// 選んだ先の信頼を尋ねて、そこで起こす。
+#[test]
+fn another_folder_can_be_chosen() {
+    let mut h = workspace(&["app", "lib"]);
+    choose(&mut h);
+    assert_eq!(label(&h), "Work in folder: ");
+    h.type_text("lib").keys("Enter");
+    assert!(label(&h).starts_with("Let Claude read"), "{}", label(&h));
+    assert_eq!(asked_folder(&h), root().join("lib").display().to_string());
+    // 尋ねている間に、ほかのファイルを見ても変わらない
+    h.keys("n");
+    assert!(started(&h).is_empty());
+    choose(&mut h).type_text("lib").keys("Enter y");
+    assert_eq!(last_dir(&h), root().join("lib"));
+    // 始まる前にやめて送っても、選んだフォルダのまま
+    h.command("agent-stop").type_text("go").keys("Enter");
+    assert_eq!((started(&h).len(), last_dir(&h)), (2, root().join("lib")));
+    // 働いている間に選べば、やめてよいかも尋ねる
+    hear(&mut h, vec![Event::Ready]);
+    choose(&mut h).type_text("lib").keys("Enter");
+    assert!(label(&h).contains("still working"), "{}", label(&h));
+    h.keys("C-g");
+}
+
+/// 使うはずのフォルダがネットワークの上でも、ほかを選べる。
+#[cfg(windows)]
+#[test]
+fn a_network_folder_does_not_stop_the_choice() {
+    let mut h = workspace(&["lib"]);
+    h.open("//server/share/a.rs", "|");
+    choose(&mut h).type_text("server").keys("Enter");
+    assert_eq!(label(&h), "Work in folder: ", "並ばない");
+    h.keys("C-a C-k").type_text("lib").keys("Enter y");
+    assert_eq!(last_dir(&h), root().join("lib"));
+}
+
+/// 始めた後に、見ているファイルを替えても変わらない。
+#[test]
+fn it_stays_where_it_was_started() {
+    let mut h = trusting();
+    h.command(TOGGLE).command("agent-stop").keys("C-x o");
+    h.inner_tree = Some(root().join("inner"));
+    h.open("inner/b.rs", "|");
+    h.command("agent-add-context").keys("Enter");
+    assert_eq!((started(&h).len(), last_dir(&h)), (2, root()));
+    hear(&mut h, vec![Event::Ready]);
+    assert_eq!(told(&h), [Wish::Say("inner/b.rs\n".into())]);
+}
+
+/// 始める前に名前を足したら、その名前の通じるフォルダで始める。消せば、また見ているものに従う。
+#[test]
+fn a_name_in_the_message_keeps_the_folder() {
+    for is_erased in [false, true] {
+        let mut h = trusting();
+        h.command("agent-add-context");
+        assert_eq!((message(&h).as_str(), started(&h).len()), ("a.rs\n", 0));
+        if is_erased {
+            h.keys("C-x h Delete");
+        }
+        h.keys("C-x o");
+        h.inner_tree = Some(root().join("inner"));
+        h.open("inner/b.rs", "|");
+        h.command("agent-add-context").keys("Enter");
+        if is_erased {
+            h.keys("y");
+        }
+        let expected = if is_erased { root().join("inner") } else { root() };
+        assert_eq!(last_dir(&h), expected, "{is_erased}");
+    }
+}
+
+/// 名前を書いたファイルは、フォルダの外にあっても、送る前に保存するか尋ねる。
+#[test]
+fn a_named_file_outside_is_saved_too() {
+    let mut h = Harness::default();
+    h.inner_tree = Some(root().join("inner"));
+    h.open("inner/a.rs", "|");
+    h.command(TOGGLE).keys("y");
+    hear(&mut h, vec![Event::Ready]);
+    h.keys("C-x o");
+    h.open("out.rs", "x|");
+    h.type_text("!");
+    let wants = |h: &Harness| label(h).starts_with("Save out.rs first");
+    h.command("agent-add-context").keys("Enter");
+    assert!(wants(&h), "{}", label(&h));
+    h.keys("n");
+    // 送ったものを戻して、もう 1 度送るときも
+    h.keys("M-p Enter");
+    assert!(wants(&h), "{}", label(&h));
+    h.keys("C-g C-x h Delete").type_text("other").keys("Enter");
+    assert_eq!(label(&h), "", "名前を消せば、関わりが無い");
+    assert_eq!(panes(&h).len(), 2);
+}

@@ -388,3 +388,11 @@ fn the_reason_to_sign_in_is_shown_on_one_line() {
     talk.take(Event::Ready);
     assert!(!sheet(&talk).text.contains("foo login"));
 }
+
+#[test]
+fn the_folder_comes_first() {
+    let mut talk = Talk::default();
+    talk.folder = "~/a\nb".into();
+    talk.take(Event::Ready);
+    assert_eq!(sheet(&talk).text, "Works in ~/a b\n\nReady. Type below, and press Enter to send.");
+}

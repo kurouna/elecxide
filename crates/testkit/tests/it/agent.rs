@@ -32,6 +32,7 @@ const KNOWS: &[(&str, &[&str])] = &[
 
 /// サイドバーが使う、ほかの機能のもの。`.` で始まるものは、ほかの機能が `Editor` に足したメソッド。
 const USES: &[&str] = &[
+    ".added_folders",
     ".chosen",
     ".follow_link",
     ".open_link",
@@ -106,7 +107,10 @@ fn absolute(path: &str, at: &Path) -> String {
 fn features_named(at: &Path, source: &str) -> BTreeSet<String> {
     let code = code(source);
     let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == ':';
-    let direct = code.split(|c| !is_part(c)).filter(|path| path.contains("::")).map(str::to_owned);
+    let direct = code
+        .split(|c| !is_part(c))
+        .filter(|path| path.contains("::") && !path.ends_with("::"))
+        .map(str::to_owned);
     let all = imports(&code).into_iter().chain(direct);
     let named = all.filter_map(|path| {
         let path = absolute(&path, at);

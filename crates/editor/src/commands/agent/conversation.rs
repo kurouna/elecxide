@@ -1,5 +1,6 @@
 //! 1 つの会話の状態。始めることと終えることは、必ずここを通る。
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::agent::{State, Talk, sign_in_line};
@@ -44,6 +45,10 @@ pub(in crate::commands) struct Conversation {
     pub(super) told_asking: bool,
     /// 今の相手を起こしたときのもの。
     pub(super) launch: Option<Launch>,
+    /// 始める前に、依頼に名前を足したときのフォルダ。後で決め直すと、その名前が別のファイルを指す。
+    pub(super) named_in: Option<PathBuf>,
+    /// 依頼に足したファイルと、書いた名前。
+    pub(super) added: Vec<(BufferId, String)>,
 }
 
 /// 裏で並べている会話。
@@ -86,6 +91,8 @@ impl Conversation {
             news: None,
             told_asking: false,
             launch: None,
+            named_in: None,
+            added: Vec::new(),
         }
     }
 
@@ -111,13 +118,19 @@ impl Conversation {
         self.talk.entries().next().is_none()
     }
 
+    /// 次に選び直すまで留めるフォルダ。まだ決まっていなければ `None`。
+    pub(super) fn dir(&self) -> Option<&Path> {
+        self.launch.as_ref().map(|launch| &launch.dir).or(self.named_in.as_ref()).map(PathBuf::as_path)
+    }
+
     /// 起こした。話の続きなら、相手は前の話を覚えていない。
-    pub(super) fn begin(&mut self, request: Request, launch: Launch) {
+    pub(super) fn begin(&mut self, request: Request, launch: Launch, folder: String) {
         let is_fresh = self.is_fresh();
         (self.request, self.version) = (Some(request), self.version + 1);
         (self.name, self.talk.root) = (launch.name.clone(), launch.dir.clone());
         (self.talk.state, self.talk.sign_in_line) = (State::Starting, sign_in_line(&launch.connection));
         (self.ending, self.news, self.launch) = (None, None, Some(launch));
+        self.talk.folder = folder;
         if !is_fresh {
             self.talk.note("Started again. The agent does not remember what was said above.");
         }

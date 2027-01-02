@@ -4,7 +4,7 @@ use agent::{Event, Order as Wish};
 use editor::{Effect, Task};
 use testkit::Harness;
 
-use super::{asks, finished, hear, message, panes, ready, says, talk, told, trusting};
+use super::{asks, finished, hear, message, panes, ready, said, says, talk, told, trusting};
 
 fn say(text: &str) -> Wish {
     Wish::Say(text.into())
@@ -17,9 +17,9 @@ fn enter_sends_and_shift_enter_breaks_the_line() {
     assert_eq!((h.message(), told(&h).len()), ("Type a message first", 0));
     h.type_text("one").keys("S-Enter").type_text("two").keys("C-j").type_text("三").keys("Enter");
     assert_eq!((told(&h), message(&h).as_str()), (vec![say("one\ntwo\n三")], ""));
-    assert_eq!(talk(&h), "one\ntwo\n三\n\nWorking…");
+    assert_eq!(said(&h), "one\ntwo\n三\n\nWorking…");
     hear(&mut h, vec![says("# Done\n\nok"), finished()]);
-    assert_eq!(talk(&h), "one\ntwo\n三\n\nDone\n\nok");
+    assert_eq!(said(&h), "one\ntwo\n三\n\nDone\n\nok");
 }
 
 /// 仕事の途中に送ったものは、終わってから順に届く。
@@ -30,7 +30,7 @@ fn messages_wait_for_their_turn() {
         h.type_text(text).keys("Enter");
     }
     assert_eq!(told(&h), [say("a")]);
-    assert_eq!(talk(&h), "a\n\nNext  [take back]\n\nb\n\nNext  [take back]\n\nc\n\nWorking…");
+    assert_eq!(said(&h), "a\n\nNext  [take back]\n\nb\n\nNext  [take back]\n\nc\n\nWorking…");
     hear(&mut h, vec![finished()]);
     assert_eq!(told(&h), [say("a"), say("b")]);
     hear(&mut h, vec![finished(), finished()]);
@@ -122,9 +122,9 @@ fn it_is_laid_out_one_at_a_time() {
     }
     assert_eq!(count(&h), 1);
     h.reply_once();
-    assert_eq!((count(&h), talk(&h).as_str()), (1, "a"));
+    assert_eq!((count(&h), said(&h).as_str()), (1, "a"));
     h.reply();
-    assert_eq!(talk(&h), "abc");
+    assert_eq!(said(&h), "abc");
 }
 
 #[test]

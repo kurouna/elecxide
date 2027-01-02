@@ -1,14 +1,15 @@
 //! どのエージェントを、どこで起こすか。使う人に尋ねてから起こすので、尋ねたとおりのものを起こす。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ::agent::{Connection, PRESETS};
 use serde_json::json;
 use settings::{Setting, Settings};
 
+use super::conversation::Conversation;
 use super::{NEW, SEND, TOGGLE};
-use crate::command::{ArgSpec, Ask, CommandResult, Context};
-use crate::commands::prompt::yes_or_no;
+use crate::command::{Accepts, ArgSpec, Ask, CommandResult, Context, Picker, Source};
+use crate::commands::prompt::{matching, yes_or_no};
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::model::listing::{Target, Thing};
@@ -34,7 +35,7 @@ pub(super) const TRUST: ArgSpec = yes_or_no(|ask| {
 .details(|ask| {
     let about = |launch: Launch| {
         vec![
-            format!("Folder:   {}", launch.dir.display()),
+            format!("Folder:   {}", ::agent::visible(&paths::abbreviate(&launch.dir, &ask.editor.env))),
             format!("Command:  {}", ::agent::visible(launch.connection.about())),
         ]
     };
@@ -48,9 +49,26 @@ fn starts(ask: &Ask<'_>) -> bool {
     match ask.command.name {
         TOGGLE => e.opening_starts_agent(),
         SEND => !e.is_agent_running() && !e.composed().trim().is_empty(),
-        _ => true,
+        // `C-u` なら、フォルダを選んでから、それについて尋ねる
+        _ => ask.prefix.is_none(),
     }
 }
+
+/// 仕事をさせるフォルダを選ぶ。
+pub(super) const FOLDER: ArgSpec = ArgSpec::new(
+    Source::Pick(&Picker {
+        history: "",
+        candidates: |ask, typed| {
+            let e = ask.editor;
+            let all: Vec<_> = e.agent_folders().iter().map(|dir| paths::abbreviate(dir, &e.env)).collect();
+            matching(all.iter().map(String::as_str), typed)
+        },
+        accepts: Accepts::One,
+        select: |_, _, all| (!all.is_empty()).then_some(0),
+    }),
+    |_| "Work in folder: ".into(),
+)
+.needed(|ask| ask.prefix.is_some());
 
 fn of_ask(ask: &Ask<'_>) -> Result<Launch, String> {
     ask.editor.launch_for(ask.subject, ask.command.name)
@@ -58,7 +76,7 @@ fn of_ask(ask: &Ask<'_>) -> Result<Launch, String> {
 
 /// 何を起こすことについての頼みか。
 pub(super) fn subject(editor: &Editor, command: &str) -> Option<Target> {
-    editor.launch(command == NEW).ok().map(Target::own)
+    editor.launch(command).ok().map(Target::own)
 }
 
 /// 起こしてよいことを確かめ、起こすものを返す。信頼すると答えたら、覚える。
@@ -85,17 +103,41 @@ pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
 }
 
 impl Editor {
-    /// 仕事をさせるフォルダ。動いているか、話した跡があれば、そのフォルダのまま。でなければ、本文のファイルのプロジェクト。
-    pub(super) fn agent_dir(&self, is_new: bool) -> PathBuf {
-        let kept = self.features.agent.as_ref().filter(|_| !is_new);
-        if let Some(agent) = kept.filter(|_| self.is_agent_running() || !self.is_agent_fresh()) {
-            return agent.talk.root.clone();
-        }
-        let dir = self.dir_shown();
-        self.projects.get(dir).map_or(dir, |project| &project.root).to_owned()
+    /// 仕事をさせるフォルダ。1 度決めたら、始め直すまで変えない。
+    pub(super) fn agent_dir(&self) -> PathBuf {
+        let kept = self.features.agent.as_ref().and_then(Conversation::dir);
+        kept.map_or_else(|| self.dir_to_start_in().0, Path::to_owned)
     }
 
-    fn launch(&self, is_new: bool) -> Result<Launch, String> {
+    /// 新しく始めるときのフォルダ。本文のファイルのプロジェクトで、まだ調べ終わっていなければ偽を添える。
+    fn dir_to_start_in(&self) -> (PathBuf, bool) {
+        let dir = self.dir_shown();
+        let project = self.projects.get(dir);
+        (project.map_or(dir, |project| &project.root).to_owned(), project.is_some())
+    }
+
+    /// 選べるフォルダ。初めのものは、選ばなければ使うもの。
+    fn agent_folders(&self) -> Vec<PathBuf> {
+        let project = self.projects.get(self.dir_shown()).map(|project| project.root.clone());
+        let mut all = vec![self.dir_to_start_in().0];
+        for dir in self.added_folders().map(Path::to_owned).chain(project) {
+            if !all.iter().any(|known| paths::same_file(known, &dir, &self.env)) {
+                all.push(dir);
+            }
+        }
+        all.retain(|dir| !paths::is_network(dir));
+        all
+    }
+
+    fn launch(&self, command: &str) -> Result<Launch, String> {
+        let kept = self.features.agent.as_ref().filter(|_| command != NEW).and_then(Conversation::dir);
+        let (dir, is_known) = kept.map_or_else(|| self.dir_to_start_in(), |dir| (dir.to_owned(), true));
+        let launch = self.launch_in(dir)?;
+        // 調べ終わる前に決めると、プロジェクトの中の 1 つのフォルダで働かせてしまう
+        if is_known { Ok(launch) } else { Err("Still looking at this folder: try again".into()) }
+    }
+
+    fn launch_in(&self, dir: PathBuf) -> Result<Launch, String> {
         let wanted = &self.settings().agent;
         let mut all = connections(self.settings());
         // 書いたとおりの名前があれば、それ
@@ -104,21 +146,23 @@ impl Editor {
         let (name, connection) = at
             .map(|at| all.swap_remove(at))
             .ok_or_else(|| format!("No agent is called {wanted}: choose one with M-x agent-select"))?;
-        let dir = self.agent_dir(is_new);
         if paths::is_network(&dir) {
             return Err("Agents do not work in network folders".into());
         }
-        // 調べ終わる前に決めると、プロジェクトの中の 1 つのフォルダで働かせてしまう
-        if dir == self.dir_shown() && self.projects.get(&dir).is_none() {
-            return Err("Still looking at this folder: try again".into());
-        }
         Ok(Launch { name: name.into(), connection, dir })
+    }
+
+    /// `shown` は、選んだフォルダの、見せた形。
+    pub(super) fn launch_chosen(&self, shown: &str) -> Result<Launch, String> {
+        let all = self.agent_folders();
+        let dir = all.into_iter().find(|dir| paths::abbreviate(dir, &self.env) == shown);
+        self.launch_in(dir.ok_or("That folder is not open any more")?)
     }
 
     /// 尋ねたときに決めたもの。尋ねていなければ、今のもの。
     fn launch_for(&self, subject: Option<&Target>, command: &str) -> Result<Launch, String> {
         let asked = subject.and_then(Target::get::<Launch>);
-        asked.map_or_else(|| self.launch(command == NEW), |launch| Ok(launch.clone()))
+        asked.map_or_else(|| self.launch(command), |launch| Ok(launch.clone()))
     }
 
     pub(super) fn trusts_launch(&self, launch: &Launch) -> bool {

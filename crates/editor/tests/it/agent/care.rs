@@ -5,7 +5,9 @@ use editor::{Action, Effect, HostEvent, Input, SaveError, SavedFile, Task};
 use serde_json::json;
 use testkit::{Harness, SIZES, root};
 
-use super::{TOGGLE, asks, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
+use super::{
+    TOGGLE, asks, end, finished, hear, message, panes, ready, said, says, started, talk, told, trusting,
+};
 
 fn answers(h: &Harness) -> Vec<(u64, String)> {
     let answer = |wish| match wish {
@@ -209,7 +211,7 @@ fn a_new_conversation_loses_nothing_that_was_not_sent() {
     hear(&mut h, vec![says("old")]);
     h.execute("set-agent", &["Nobody"]).command("agent-new-conversation");
     assert!(h.message().contains("No agent is called Nobody"));
-    assert_eq!((started(&h).len(), talk(&h).as_str()), (1, "old"));
+    assert_eq!((started(&h).len(), said(&h).as_str()), (1, "old"));
 }
 
 /// 描き直す前に押しても、押したものだけが戻る。
