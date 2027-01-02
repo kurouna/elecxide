@@ -349,6 +349,7 @@ enum Act {
         at: (f32, f32),
     },
     Release,
+    ClickField(f32),
     Scroll {
         window: usize,
         rows: f64,
@@ -393,6 +394,7 @@ fn act() -> impl Strategy<Value = Act> {
             .prop_map(|(window, at, extend, clicks)| Act::Click { window, at, extend, clicks }),
         6 => (window.clone(), point()).prop_map(|(window, at)| Act::Drag { window, at }),
         1 => Just(Act::Release),
+        2 => (-0.5f32..1.5).prop_map(Act::ClickField),
         2 => (window.clone(), -40f64..40.).prop_map(|(window, rows)| Act::Scroll { window, rows }),
         1 => (window, -0.5..1.5).prop_map(|(window, progress)| Act::ScrollTo { window, progress }),
         2 => (0..3usize, -0.5f32..1.5, any::<bool>())
@@ -442,6 +444,7 @@ fn perform(h: &mut Harness, act: &Act) {
             Input::Drag { window: pane(window).id, x, y }
         }
         Act::Release => Input::Release,
+        Act::ClickField(at) => Input::ClickField { x: frame.bottom_rect.width * at },
         Act::Scroll { window, rows } => Input::Scroll { window: pane(window).id, rows },
         Act::ScrollTo { window, progress } => Input::ScrollTo { window: pane(window).id, progress },
         Act::Border { border: n, at, is_done } => {

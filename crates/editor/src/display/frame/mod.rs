@@ -237,6 +237,15 @@ pub fn notice_room(notice: &str, room: f32, measure: &dyn TextMeasure) -> f32 {
     (measure.width(NOTICE_GAP) + measure.width(notice)).min(room / 2.)
 }
 
+/// 入力欄を左へ送る幅。長く打っても、カーソルはいつも見える。
+pub(crate) fn field_scroll(field: &Rows<'_>, cursor: usize) -> f32 {
+    let row = field.row_at(cursor);
+    let shown = field.shown(&row, cursor);
+    let (text, width) = (field.slice(&row, &shown), field.screen.width);
+    let past = field.measure.x_at(&text, field.caret_in(&row, &shown, cursor)) - width;
+    if past > 0. { past + width * PROMPT_MARGIN } else { 0. }
+}
+
 impl Popup {
     /// 選んだものが見えるように、一度に見せる分を切り出す。
     fn new<'a>(all: impl ExactSizeIterator<Item = &'a str>, selected: Option<usize>, rows: usize) -> Self {
@@ -560,10 +569,7 @@ impl Editor {
             let marks = Marks::of_region(mb.view.region(mb.buffer.text()));
             let mut input = self.row(&visual, &at, &shown, &mb.buffer, &marks);
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
-            // 長く打っても、カーソルはいつも見える
-            let (_, width) = self.field(measure);
-            let past = visual.measure.x_at(&input.text, cursor) - width;
-            input.scroll_x = if past > 0. { past + width * PROMPT_MARGIN } else { 0. };
+            input.scroll_x = field_scroll(&visual, mb.view.cursor);
             let mut popup =
                 Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected, self.candidate_rows());
             popup.is_choice = true;

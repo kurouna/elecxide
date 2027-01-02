@@ -51,6 +51,10 @@ pub enum Input {
         extend: bool,
         clicks: usize,
     },
+    /// ミニバッファの入力欄を押した。`x` はペインの並びと同じ座標で、欄の外なら端になる。
+    ClickField {
+        x: f32,
+    },
     /// 押したまま動かした。ペインの外に出ていれば、`Release` まで、止めていても画面が動き続ける。
     Drag {
         window: WindowId,

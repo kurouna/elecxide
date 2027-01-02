@@ -313,6 +313,7 @@ fn settles(input: &Input) -> bool {
     matches!(
         input,
         Input::Click { .. }
+            | Input::ClickField { .. }
             | Input::Press { .. }
             | Input::Drop { .. }
             | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested)

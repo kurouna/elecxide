@@ -151,6 +151,18 @@ fn whatever_commits_first_keeps_the_text_of_a_dead_engine() {
     }
 }
 
+/// 入力欄を押したら、変換中の文字を確定してから、カーソルを動かす。
+#[test]
+fn words_being_converted_in_the_field_are_kept() {
+    let mut r = start_with(&[("a.txt", "")], &["a.txt"], Box::new(|_, _| Ok(None)));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("M-s o");
+    send(&mut r, Input::Preedit(Preedit { text: "漢字".into(), ..Preedit::default() }));
+    send(&mut r, Input::ClickField { x: 0. });
+    send(&mut r, Input::Text("a".into()));
+    assert_eq!(r.session.editor().prompt().map(|(_, input)| input).as_deref(), Some("a漢字"));
+}
+
 /// OS の IME で変換している途中でも、同じ。見えている文字で確定し、IME には捨てさせる。
 #[test]
 fn the_system_input_method_is_settled_first() {

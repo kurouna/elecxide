@@ -255,6 +255,7 @@ impl Editor {
             Input::Drag { window, x, y } => self.drag(window, (x, y), host),
             Input::Release => self.display.reveal |= self.keyboard.grab.take().is_some(),
             Input::Click { window, x, y, extend, clicks } => self.click(window, (x, y), extend, clicks, host),
+            Input::ClickField { x } => self.click_field(x, host),
             Input::Press { window, action } => self.press(window, action, host),
             Input::Candidate(pick) => self.pick(pick, host),
             Input::Drop { window, paths } => self.dropped(window, paths),

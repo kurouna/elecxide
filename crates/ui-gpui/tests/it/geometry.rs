@@ -712,3 +712,20 @@ fn a_row_from_right_to_left_is_cut_too() {
     w.rows[0].text = "א".repeat(200);
     assert_eq!(G.row_clip(w, &w.rows[0], 2., &testkit::Leftward(CELLS)).1, [false, true]);
 }
+
+/// 入力欄は、問いが出ている間だけ押せる。
+#[test]
+fn the_field_is_pressed_while_asking() {
+    let mut h = Harness::new("|test");
+    let hit = |h: &Harness| {
+        let f = h.frame();
+        let line = f.bottom_rect;
+        let shapes = G.pointers(&f, false);
+        let is_text = shapes.iter().any(|(rect, shape)| *rect == line && *shape == Pointer::Text);
+        (G.hit(&f, &CELLS, line.x + 9., line.y + line.height / 2.), is_text)
+    };
+    assert_eq!(hit(&h), (None, false));
+    h.keys("M-x");
+    assert_eq!(hit(&h), (Some(Hit::Field), true));
+    assert!(!Hit::Field.is_pressable());
+}

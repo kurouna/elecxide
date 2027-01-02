@@ -152,6 +152,7 @@ impl Editor {
             | Input::Preedit(_)
             | Input::Drag { .. }
             | Input::Click { .. }
+            | Input::ClickField { .. }
             | Input::Press { .. }
             | Input::Candidate(_)
             | Input::MoveTab { .. } => false,

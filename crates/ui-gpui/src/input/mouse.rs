@@ -52,6 +52,7 @@ impl Press {
                 act(None, Action::Close(buffer))
             }
             (MouseButton::Left, Hit::Candidate(n)) => (None, Some(Input::Candidate(Pick::Accept(n)))),
+            (MouseButton::Left, Hit::Field) => (None, Some(Input::ClickField { x })),
             (MouseButton::Left, Hit::Press { window, action }) => act(Some(window), action),
             (MouseButton::Right, Hit::Text(id)) => act(Some(id), Action::Command(PASTE)),
             _ => (None, None),

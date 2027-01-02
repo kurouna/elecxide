@@ -40,6 +40,8 @@ pub enum Hit {
         action: Action,
     },
     Text(WindowId),
+    /// ミニバッファの入力欄。
+    Field,
     /// つまみと、つかんだ所からつまみの上端までの距離。
     Thumb {
         window: WindowId,
@@ -242,7 +244,8 @@ impl Geometry {
             .iter()
             .map(|b| (self.grip(b), if b.axis == Axis::Row { Pointer::Row } else { Pointer::Column }));
         let whole = Rect { x: 0., y: 0., width: self.width, height: self.height };
-        text.chain(borders).chain(is_on_button.then_some((whole, Pointer::Button))).collect()
+        let field = field(frame).map(|rect| (rect, Pointer::Text));
+        text.chain(borders).chain(field).chain(is_on_button.then_some((whole, Pointer::Button))).collect()
     }
 
     /// 境目をつかめる範囲。
@@ -300,6 +303,9 @@ impl Geometry {
         let inside = |r: Rect| contains(r, x, y);
         if let Some(choice) = self.choice_at(frame, x, y) {
             return choice.map(Hit::Candidate);
+        }
+        if field(frame).is_some_and(inside) {
+            return Some(Hit::Field);
         }
         if let Some(border) = frame.borders.iter().find(|b| inside(self.grip(b))) {
             return Some(Hit::Border(border.clone()));
@@ -526,6 +532,11 @@ impl Geometry {
         }
         self.cursor_row(frame.windows.iter().find(|w| w.is_active)?)
     }
+}
+
+/// 問いと入力欄の行。尋ねていなければ、無い。
+fn field(frame: &Frame) -> Option<Rect> {
+    matches!(frame.bottom, Bottom::Prompt { .. }).then_some(frame.bottom_rect)
 }
 
 /// 切れた印を出す横の範囲。`clip` は `row_clip` の答え。

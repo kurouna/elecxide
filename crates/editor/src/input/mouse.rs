@@ -10,6 +10,7 @@ use text::Text;
 use crate::commands::PANEL_WIDTHS;
 
 use crate::display::Rows;
+use crate::display::frame::field_scroll;
 use crate::display::place::Place;
 use crate::editor::Editor;
 use crate::event::{Action, Request};
@@ -20,6 +21,8 @@ use crate::outside::files::OpenPlan;
 use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
+
+const UNANSWERED: &str = "Answer this first (C-g to cancel)";
 
 #[derive(Clone, Copy, Debug)]
 enum Unit {
@@ -77,11 +80,12 @@ fn set_cursor_in_place(doc: &mut Doc<'_>, cursor: usize) {
 }
 
 impl Editor {
-    /// マウスで別のことを始める。打ちかけのキーと検索は、そこで終える。問いの途中なら何もさせない。
+    /// マウスで別のことを始める。打ちかけのキーと検索は、そこで終える。問いの途中なら何もさせず、そう伝える。
     fn interrupt(&mut self) -> bool {
         self.keyboard.cancel();
         self.notes.echo = None;
         if self.mode.prompt().is_some() {
+            self.notice(UNANSWERED);
             return false;
         }
         self.finish_mode();
@@ -123,6 +127,24 @@ impl Editor {
             Action::CopyCode(_) => return,
         };
         self.run_named(name, args, host);
+    }
+
+    /// 入力欄を押した。
+    pub(crate) fn click_field(&mut self, x: f32, measure: &dyn TextMeasure) {
+        let Some(mb) = self.mode.prompt() else { return };
+        let (left, width) = self.field(measure);
+        let (rows, cursor) =
+            (Rows::new(mb.buffer.text(), self.layout(Place::Field, measure)), mb.view.cursor);
+        // 欄の右には、知らせなどが並ぶ
+        let x = (x - left).clamp(0., width) + field_scroll(&rows, cursor);
+        let at = rows.byte_at(&rows.row_at(cursor), cursor, x);
+        self.keyboard.cancel();
+        self.keyboard.last_command = None;
+        self.mode.prompt_mut().into_iter().for_each(|mb| mb.notice = None);
+        let mut doc = self.doc();
+        doc.clear_mark();
+        doc.view.forget_column();
+        doc.set_cursor(at);
     }
 
     /// 落としたファイルを順に開く。最後のものが残って見える。

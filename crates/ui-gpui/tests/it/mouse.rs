@@ -44,6 +44,8 @@ fn a_press_becomes_an_input() {
     }
     assert_eq!(press(Left, 1, Hit::Candidate(7)), (None, "Candidate(Accept(7))".into()));
     assert_eq!(press(Right, 1, Hit::Candidate(7)), (None, String::new()));
+    assert_eq!(press(Left, 1, Hit::Field), (None, text(Input::ClickField { x: 1. })));
+    assert_eq!(press(Right, 1, Hit::Field), (None, String::new()));
     // 切れた印、リンク、写すボタン、モードライン
     for action in [Action::Expand(3), Action::Command("undo")] {
         let hit = || Hit::Press { window: W, action: action.clone() };

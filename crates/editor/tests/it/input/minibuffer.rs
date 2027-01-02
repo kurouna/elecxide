@@ -1,7 +1,8 @@
 //! 元: elecxzy `utils/{minibufferCandidateUtils,commandFilter,minibufferEditUtils}.test.ts`、`hooks/useMinibuffer.dom.test.ts`
 
 use editor::{
-    Bottom, Effect, Input, Jump, Pick, Popup, common_prefix, filter_candidates, jump, resolve_candidate,
+    Action, Bottom, Effect, Input, Jump, Pick, Popup, common_prefix, filter_candidates, jump,
+    resolve_candidate,
 };
 use proptest::prelude::*;
 use serde_json::json;
@@ -594,4 +595,78 @@ fn a_macro_does_not_take_the_mouse() {
     assert_eq!(notice.as_deref(), Some("Choose with the keys while recording a macro"));
     h.keys("C-g C-x )");
     assert_eq!(h.state(), "a\nb|");
+}
+
+/// 入力欄の、画面の左端から `x` 文字の所を押した。
+fn click_field(h: &mut Harness, x: f32) {
+    let _ = h.send(Input::ClickField { x });
+}
+
+/// 入力欄を押すと、そこへカーソルが動く。左や右の外なら、端になる。
+#[test]
+fn a_click_moves_the_cursor_in_the_field() {
+    for (x, expected) in
+        [(0., "-日本ab"), (2.1, "日-本ab"), (4.1, "日本-ab"), (5.1, "日本a-b"), (60., "日本ab-")]
+    {
+        let mut h = Harness::default();
+        h.keys("M-x").type_text("日本ab");
+        let Bottom::Prompt { label, .. } = h.frame().bottom else { panic!("no prompt") };
+        let left = h.frame().bottom_margin + label.chars().count() as f32;
+        click_field(&mut h, if x == 0. { 0. } else { left + x });
+        h.type_text("-");
+        assert_eq!(input(&h), expected, "{x}");
+    }
+}
+
+/// 長く打って左へ送ってあれば、見えている文字の所に置く。
+#[test]
+fn a_click_lands_on_the_letter_that_is_seen() {
+    let mut h = Harness::default();
+    let typed: String = (0..300).map(|n| char::from(b'a' + (n % 26) as u8)).collect();
+    h.keys("M-x").type_text(&typed);
+    let Bottom::Prompt { label, input: row, .. } = h.frame().bottom else { panic!("no prompt") };
+    assert!(row.scroll_x > 0.);
+    let left = h.frame().bottom_margin + label.len() as f32;
+    click_field(&mut h, left + 3.);
+    let Bottom::Prompt { cursor, .. } = h.frame().bottom else { panic!("no prompt") };
+    assert!((cursor as f32 - row.scroll_x - 3.).abs() <= 1., "{cursor} {}", row.scroll_x);
+}
+
+/// 選んであった所と、断られた理由と、打ちかけのキーは、押したら消える。
+#[test]
+fn a_click_in_the_field_starts_afresh() {
+    let mut h = Harness::new("|test");
+    h.keys("M-x").type_text("zzz").keys("Enter C-a C-Space C-e C-x");
+    click_field(&mut h, 60.);
+    assert!(matches!(h.frame().bottom, Bottom::Prompt { notice: None, .. }));
+    h.type_text("h");
+    assert_eq!((input(&h).as_str(), h.text().as_str()), ("zzzh", "test"));
+    // 問いが無ければ、何も起きない
+    h.keys("C-g");
+    click_field(&mut h, 3.);
+    h.type_text("h");
+    assert_eq!(h.state(), "h|test");
+}
+
+/// 答えるまでできないことは、黙って捨てずに、そう伝える。
+#[test]
+fn what_waits_for_the_answer_says_so() {
+    let mut h = Harness::new("one|\ntwo");
+    h.write("a.txt", "a");
+    let window = h.window();
+    for refused in [
+        Input::Click { window, x: 1., y: 1.5, extend: false, clicks: 1 },
+        Input::Press { window: Some(window), action: Action::Command("undo") },
+        Input::Drop { window: None, paths: vec![root().join("a.txt")] },
+    ] {
+        h.keys("M-x").type_text("zz");
+        let _ = h.send(refused.clone());
+        let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("the question is gone") };
+        assert_eq!(notice.as_deref(), Some("Answer this first (C-g to cancel)"), "{refused:?}");
+        h.type_text("z");
+        assert!(matches!(h.frame().bottom, Bottom::Prompt { notice: None, .. }), "打てば消える");
+        assert_eq!(input(&h), "zzz");
+        h.keys("C-g");
+        assert_eq!(h.state(), "one|\ntwo");
+    }
 }

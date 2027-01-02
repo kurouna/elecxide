@@ -43,7 +43,7 @@ fn a_candidate_is_hit_by_its_number() {
     let hit = |x, y| G.hit(&f, &CELLS, x, y);
     assert_eq!(hit(0., TOP), Some(Hit::Candidate(12)));
     assert_eq!(hit(99., TOP + FIELD_LINE_HEIGHT), Some(Hit::Candidate(13)));
-    assert_eq!((hit(5., TOP - 1.), hit(5., 201.)), (None, None));
+    assert_eq!((hit(5., TOP - 1.), hit(5., 201.)), (None, Some(Hit::Field)), "下は入力欄");
     assert!(hit(0., TOP).expect("hit").is_pressable(), "手の形になる");
     // 問いに添えた説明は、選べない
     let told = asking(Popup { is_choice: false, ..second_page() });
