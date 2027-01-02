@@ -2,7 +2,7 @@
 
     python scripts/check-start.py
 
-画面の写しを `target/dist/screen.png` に残す。見て確かめるためのもので、撮れなくても落とさない。
+画面の写しを `target/dist/screen.png` に残す。Linux では、何かを描いたことも確かめる。macOS は、写す許可が無いことがある。
 """
 
 import platform
@@ -35,15 +35,17 @@ def main():
             time.sleep(SECONDS)
             ended = running.poll()
             shoot = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
-            try:
-                subprocess.run([*shoot, DIST / "screen.png"], check=False, timeout=60)
-            except (OSError, subprocess.TimeoutExpired) as error:
-                print(f"画面は撮れなかった: {error}")
+            subprocess.run([*shoot, DIST / "screen.png"], check=not IS_MAC, timeout=60)
             running.kill()
             running.wait()
         print((DIST / "start.log").read_text("utf-8", "replace"))
         if ended is not None:
             sys.exit(f"{SECONDS} 秒のうちに終わった: {ended}")
+        if not IS_MAC:
+            count = ["identify", "-format", "%k", DIST / "screen.png"]
+            colors = int(subprocess.run(count, check=True, capture_output=True, text=True).stdout)
+            # 動いていても、何も描けないことがある。文字をなめらかに描けば、色はもっと多い
+            assert colors > 10, f"画面が空のまま: {colors} 色"
         # 設定のフォルダができていれば、ウィンドウを開く所まで進んでいる
         assert (temp / "config").is_dir(), "設定のフォルダが無い"
     print("起こして、動き続ける: 良い")

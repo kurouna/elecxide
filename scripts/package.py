@@ -27,8 +27,11 @@ NAME = "elecxide"
 # 手元の組み立てとは分ける。渡すものが違うので、混ぜると行き来のたびにすべて組み立て直すことになる
 BUILD = "target/package"
 SYSTEM = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}[platform.system()]
-# これより古い macOS では動かない
-OLDEST_MACOS = "11.0"
+if SYSTEM == "macos":
+    # 画面を描くもの (Metal のシェーダー) には、組み立てた場所が必ず書き込まれ、消す方法が無い。ホームの外で組み立てる
+    BUILD = "/tmp/elecxide-package"
+# これより古い macOS では動かない。GPUI のシェーダーが 12 から
+OLDEST_MACOS = "12.0"
 LICENSES = {"LICENSE": "LICENSE", "LICENSES-THIRD-PARTY.txt": "LICENSES-THIRD-PARTY.txt"}
 
 
@@ -60,10 +63,12 @@ def build(target):
     if SYSTEM != "windows":
         # 関数の名前の表。動くのには要らない
         subprocess.run(["strip", program], check=True)
-    content = program.read_bytes().lower()
+    content = program.read_bytes()
     for home in {str(Path.home()), Path.home().as_posix()}:
-        if any(home.lower().encode(code) in content for code in ("utf-8", "utf-16-le")):
-            sys.exit(f"実行ファイルに {home} が残っている")
+        for name in (home.encode(code) for code in ("utf-8", "utf-16-le")):
+            found = re.search(re.escape(name) + rb"[\x00\x20-\x7e]{0,200}", content, re.I)
+            if found:
+                sys.exit(f"実行ファイルに {home} が残っている: {found[0]}")
     return program
 
 

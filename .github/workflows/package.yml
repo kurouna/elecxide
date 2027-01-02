@@ -40,7 +40,6 @@ jobs:
         run: >-
           sudo apt-get update && sudo apt-get install -y
           libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
-          xvfb imagemagick mesa-vulkan-drivers
       - if: matrix.target
         run: rustup target add ${{ matrix.target }}
       - run: python3 scripts/package.py ${{ matrix.target && format('--target {0}', matrix.target) }}
@@ -54,11 +53,8 @@ jobs:
       - name: Start it
         if: runner.os == 'macOS'
         run: python3 scripts/check-start.py
-      - name: Start it on a virtual screen
-        if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
       - name: Keep the picture of the screen
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
@@ -78,9 +74,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # 作る所の古い Ubuntu では、GPU の無い計算機で描くもの (Mesa) も古く、ウィンドウが黒いままになる
+  start-linux:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: dist-linux-x64
+          path: target/dist
+      - run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick mesa-vulkan-drivers libxkbcommon-x11-0
+      - run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
+      - name: Keep the picture of the screen
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: screen-linux-x64
+          path: |
+            target/dist/screen.png
+            target/dist/start.log
+          retention-days: 7
+
   # 書き込める鍵は、下書きを作る所にだけ渡す。どれか 1 つでも作れなければ、下書きは作らない
   draft:
-    needs: build
+    needs: [build, start-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
