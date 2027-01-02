@@ -96,8 +96,21 @@ fn is_device(name: &str) -> bool {
     DEVICES.contains(&&*lower) || port.is_some_and(|n| PORTS.contains(&n))
 }
 
+/// 名前ごとに比べる。区切りは、書いたものによって `/` のことも `\` のこともある。`//host/share` は 1 つの名前に数える。
 pub(crate) fn same_file(a: &Path, b: &Path, env: &Environment) -> bool {
-    a == b || env.ignore_path_case && is_same_ignoring_case(&a.to_string_lossy(), &b.to_string_lossy())
+    let is_same = |(a, b): (Component<'_>, Component<'_>)| {
+        let (a_name, b_name) = (a.as_os_str().to_string_lossy(), b.as_os_str().to_string_lossy());
+        match (a, b) {
+            (Component::Prefix(_), Component::Prefix(_)) => {
+                is_same_ignoring_case(&a_name.replace('/', "\\"), &b_name.replace('/', "\\"))
+            }
+            _ => is_same_ignoring_case(&a_name, &b_name),
+        }
+    };
+    a == b
+        || env.ignore_path_case
+            && a.components().count() == b.components().count()
+            && a.components().zip(b.components()).all(is_same)
 }
 
 /// 大文字と小文字を区別しないファイルシステムで、同じ名前になるか。

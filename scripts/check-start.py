@@ -31,13 +31,27 @@ def unpacked(temp):
         assert (disk / "Applications").is_symlink(), "入れる先が無い"
         subprocess.run(["ditto", disk / "elecxide.app", temp / "elecxide.app"], check=True)
     finally:
-        # 調べているものがあると、すぐには外せない
-        subprocess.run(["hdiutil", "detach", disk, "-force"], check=True)
+        # 調べているものがあると、すぐには外せない。外せなくても、中の失敗を隠さない
+        for wait in (1, 3, 10):
+            if subprocess.run(["hdiutil", "detach", disk, "-force"]).returncode == 0:
+                break
+            time.sleep(wait)
     return temp / "elecxide.app/Contents/MacOS/elecxide"
 
 
+def shoot():
+    """画面を写す。macOS は、写す許可を待ったまま返らないこともあるので、撮れなくてもよい。"""
+    command = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
+    try:
+        subprocess.run([*command, DIST / "screen.png"], check=True, timeout=60)
+    except subprocess.SubprocessError as error:
+        if not IS_MAC:
+            raise
+        print(f"画面を写せない: {error}", file=sys.stderr)
+
+
 def main():
-    with tempfile.TemporaryDirectory() as temp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         temp = Path(temp)
         if len(sys.argv) > 1:
             program = sys.argv[1]
@@ -62,14 +76,13 @@ def main():
                     ended = running.wait(SECONDS)
                 except subprocess.TimeoutExpired:
                     ended = None
-                shoot = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
-                # 終わっていたら、写しが撮れなくても、そちらのわけを伝える
-                subprocess.run([*shoot, DIST / "screen.png"], check=ended is None and not IS_MAC, timeout=60)
+                if ended is None:
+                    shoot()
             finally:
                 # 途中で落ちても、動かしたままにしない。展開した所も消せなくなる
                 running.kill()
                 running.wait()
-        print((DIST / "start.log").read_text("utf-8", "replace"))
+                print((DIST / "start.log").read_text("utf-8", "replace"), flush=True)
         if ended is not None:
             sys.exit(f"ひとりでに終わった: {ended}")
         if not IS_MAC:

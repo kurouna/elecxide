@@ -319,6 +319,7 @@ fn short_western_words_are_not_kanji() {
         "Yes, ma’am. Shi’ite, Xi’an, Ba’ath, ne’er, o’er the land",
         "today’s1 news, don’t2, l’Euro2024, aujourd’hui1, l’article2",
         "quest’anno, rock ’n’ roll",
+        "l’école, d’été, dell’età, qu’étant",
     ] {
         let text = format!("{text}\n");
         assert_eq!(exact(&text, "windows-1252"), decode(encoded(&text, "windows-1252")), "{text}");
@@ -340,6 +341,9 @@ fn many_quotation_marks_take_time_in_proportion() {
 #[test]
 fn short_japanese_words_are_not_western() {
     for text in [
+        // `定` は `’è` とも読める
+        "a定a",
+        "data定data",
         "Windows版",
         "API仕様 v2",
         "Excel用",

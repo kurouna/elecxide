@@ -173,7 +173,9 @@ impl Page<'_> {
             match content {
                 ToolContent::Change(change) => {
                     // 題の行から開けるので、繰り返さない。2 つ以上あれば、どれの書き換えかを示す
-                    let is_named = matches!(&tool.places[..], [place] if place.path == change.path);
+                    let whole = self.talk.root.join(&change.path);
+                    let mut places = tool.places.iter().map(|place| self.talk.root.join(&place.path));
+                    let is_named = !tool.places.is_empty() && places.all(|place| place == whole);
                     self.change((i, tool), change, is_folded, is_named);
                 }
                 ToolContent::Text(text) if !is_folded => self.read(&beginning(text)),
@@ -221,9 +223,11 @@ impl Page<'_> {
 
         let (mut inside, mut after) = (Vec::<(Range<usize>, Press)>::new(), Vec::<(String, Press)>::new());
         let mut known = HashSet::new();
-        for place in tool.places.iter().filter(|place| known.insert(*place)) {
+        let is_new = |place: &&Place| known.insert((self.talk.root.join(&place.path), place.line));
+        for place in tool.places.iter().filter(is_new) {
             let open = Press::Open { path: place.path.clone(), line: place.line };
-            let (name, whole) = (self.place_name(place), numbered(&place.path, place.line));
+            let whole = numbered(&self.talk.root.join(&place.path), place.line);
+            let name = self.place_name(place);
             let is_free =
                 |at: &Range<usize>| inside.iter().all(|(o, _)| at.end <= o.start || o.end <= at.start);
             let found = names_in(title, &whole).chain(names_in(title, &name)).find(is_free);

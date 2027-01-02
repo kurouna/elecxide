@@ -251,6 +251,29 @@ fn every_file_of_a_tool_can_be_opened() {
     // 同じものを 2 度は出さない
     let (line, all) = presses("x", &[("a.rs", None), ("a.rs", None)], read());
     assert_eq!((&*line, all.len()), ("✓ Read x  a.rs", 1));
+    // 相対パスでも、同じファイル
+    let short = Some(vec![
+        Place { path: "a.rs".into(), line: None },
+        Place { path: root().join("a.rs"), line: None },
+    ]);
+    let mut talk = talk();
+    talk.take(Event::Tool(ToolChange { title: Some("x".into()), places: short, ..read() }));
+    assert_eq!(sheet(&talk).text.lines().next(), Some("✓ Read x  a.rs"));
+    let place = Some(vec![Place { path: "a.rs".into(), line: None }]);
+    talk.take(Event::Tool(ToolChange { title: Some("x".into()), places: place, ..edit(None, "new") }));
+    assert_eq!(sheet(&talk).text.matches("a.rs").count(), 1, "題の行にあるので、書き換えには繰り返さない");
+    // 書き方の違うものが並んでいても、全体の名前で題にあっても
+    let whole = root().join("a.rs");
+    let both = || Some(["a.rs".into(), whole.clone()].map(|path| Place { path, line: None }).to_vec());
+    for (title, line) in [
+        ("x", "✓ Edit x  a.rs".to_owned()),
+        (&*format!("{}", whole.display()), format!("✓ Edit {}", whole.display())),
+    ] {
+        let mut talk = self::talk();
+        talk.take(Event::Tool(ToolChange { title: Some(title.into()), places: both(), ..edit(None, "new") }));
+        assert_eq!(sheet(&talk).text.lines().next(), Some(&*line));
+        assert_eq!(sheet(&talk).text.matches("a.rs").count(), 1, "{title}");
+    }
 }
 
 /// 大きすぎる行の番号でも、落ちない。

@@ -2,14 +2,14 @@
 //!
 //! リンクはたどらない。保管庫と、取り寄せた部品のフォルダは見ない。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use constants::compare::{MAX_FOLDER_FILES, READ_BYTES};
 use constants::search::SKIPPED_DIRS;
-use editor::{FolderComparison, Likeness};
+use editor::{FolderComparison, Likeness, is_same_ignoring_case};
 
 use crate::process::control::Control;
 
@@ -35,6 +35,42 @@ impl Listing {
         self.is_cut || is_closed("") || is_closed(name) || dirs.any(is_closed)
     }
 
+    /// `other` と大文字と小文字だけが違う名前を、`other` の書き方にそろえる。同じ書き方のものどうしを、先に組にする。
+    pub fn spelled_as(self, other: &Self) -> Self {
+        let mut known = HashMap::new();
+        for name in other.found.keys().chain(&other.closed) {
+            for part in parts(name) {
+                known.entry(part.to_lowercase()).or_insert(part);
+            }
+        }
+        let exact: HashSet<&str> =
+            other.found.keys().chain(&other.closed).flat_map(|name| parts(name)).collect();
+        // いちばん深くまで `other` にもあるところを替え、残りはそのまま
+        let spelled = |name: &str| {
+            let same = |part: &&str| {
+                let found = known.get(&part.to_lowercase())?;
+                is_same_ignoring_case(found, part).then_some(*found)
+            };
+            let all: Vec<_> = parts(name).collect();
+            let found = all.iter().rev().find_map(|part| {
+                let as_is = exact.contains(part).then_some(*part);
+                Some((part.len(), as_is.or_else(|| same(part))?))
+            });
+            found.map_or_else(|| name.to_owned(), |(len, known)| format!("{known}{}", &name[len..]))
+        };
+        let (as_is, rest): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            self.found.into_iter().partition(|(name, _)| other.found.contains_key(name));
+        let mut found = as_is;
+        for (name, size) in rest {
+            let new = spelled(&name);
+            // 2 つの書き方が並ぶフォルダでは、後のものは元の名前のまま
+            let name = if found.contains_key(&new) { name } else { new };
+            found.insert(name, size);
+        }
+        let closed = self.closed.iter().map(|name| spelled(name)).collect();
+        Self { found, closed, ..self }
+    }
+
     /// 読み切れなかったフォルダ。`prefix` は、`/` で終わるか、空。
     fn close(&mut self, prefix: String) {
         self.closed.insert(prefix.trim_end_matches('/').to_owned());
@@ -42,10 +78,18 @@ impl Listing {
     }
 }
 
+/// 名前と、それの入っているフォルダ。上のものから。
+fn parts(name: &str) -> impl Iterator<Item = &str> {
+    let whole = name.trim_end_matches('/');
+    whole.match_indices('/').map(|(at, _)| &whole[..at]).chain([whole]).filter(|part| !part.is_empty())
+}
+
 pub fn compare(old: &Path, new: &Path, control: &Control) -> Result<FolderComparison, String> {
     let [a, b] =
         [old, new].map(|dir| list(dir, control).map_err(|e| format!("Cannot read {}: {e}", dir.display())));
     let (a, b) = (a?, b?);
+    // どちらの書き方でも、同じファイルを開ける
+    let b = if platform::IGNORE_PATH_CASE { b.spelled_as(&a) } else { b };
     let mut found = FolderComparison { files: Vec::new(), is_cut: a.is_cut || b.is_cut };
     let names: BTreeSet<_> = a.found.keys().chain(b.found.keys()).collect();
     for name in names {

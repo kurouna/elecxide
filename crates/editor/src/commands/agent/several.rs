@@ -326,7 +326,9 @@ impl Editor {
         let named = self.rename_added(from, dir);
         let text = self.composed_in(from);
         // 前に送った依頼を戻したときのために、元の名前も残す
-        self.features.agent.get_mut(from).into_iter().for_each(|agent| agent.added = added.clone());
+        if let Some(agent) = self.features.agent.get_mut(from) {
+            agent.added = added;
+        }
         self.compose(from, "");
         if !text.is_empty() {
             self.put_before(to, vec![text.clone()]);

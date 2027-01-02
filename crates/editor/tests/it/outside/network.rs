@@ -224,3 +224,15 @@ fn shares_are_told_from_drives() {
         assert!(!is_network(near), "{near}");
     }
 }
+
+/// `//host/share` と `\\HOST\Share` は、同じ所。
+#[cfg(windows)]
+#[test]
+fn a_share_is_the_same_however_it_is_written() {
+    let mut h = Harness::new("|test");
+    h.execute("find-file", &["//host/share/a.txt"]).type_text("mine");
+    for (path, text) in [(r"\\HOST\Share\A.txt", "mine"), (r"\\host\other\a.txt", "")] {
+        h.execute("find-file", &[path]);
+        assert_eq!(h.text(), text, "{path}");
+    }
+}

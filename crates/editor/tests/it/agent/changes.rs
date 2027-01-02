@@ -461,3 +461,18 @@ fn many_folders_are_not_all_asked_about() {
         h.effects.iter().filter(|e| matches!(e, editor::Effect::Start(_, editor::Task::Project { .. })));
     assert!(asked.count() < 30);
 }
+
+/// git は区切りをいつも `/` で、名前を記録したときの大文字と小文字で言う。道具の書くパスは、そのどちらとも違うことがある。
+#[test]
+fn a_path_is_found_by_its_parts() {
+    if !cfg!(windows) {
+        return;
+    }
+    let mut h = ready();
+    h.write("src/One.rs", "after");
+    let repository = with_git(&mut h, "1 .M N... 1 1 1 a a src/One.rs\0");
+    repository.borrow_mut().head.insert("src/One.rs".into(), "before".into());
+    edited(&mut h, &[root().join("SRC").join("one.rs")]);
+    press(&mut h, "SRC\\one.rs");
+    assert_eq!(names(&h), ["One.rs <HEAD>", "One.rs"], "{}", h.message());
+}

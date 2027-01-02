@@ -227,6 +227,14 @@ fn those_before_are_waited_for() {
     assert!(have_ended(before(), Duration::from_millis(50)).is_err(), "動いている");
     talk.control.stop();
     assert_eq!(have_ended(before(), crate::LIMIT), Ok(()));
+    // 待った口を持ち続けると、次のものも、終わったものをまた待つ
+    let (stopped, _) = running.add(Request(6), &task("a"));
+    stopped.stop();
+    let (_next, after) = running.add(Request(7), &task("a"));
+    assert_eq!(after.len(), 1);
+    drop(stopped);
+    assert!(have_ended(after, Duration::ZERO).is_ok());
+    assert!(running.add(Request(8), &task("a")).1.is_empty());
     assert_eq!(have_ended(Vec::new(), Duration::ZERO), Ok(()));
 }
 

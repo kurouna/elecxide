@@ -130,3 +130,45 @@ fn a_file_named_like_a_skipped_folder_is_not_known() {
     assert_eq!(marks(&compare(b.path(), a.path())), expected);
     assert_eq!(marks(&compare(a.path(), tree(&[]).path())), [(".git", Likeness::OnlyOld)]);
 }
+
+/// 大文字と小文字を区別しない OS では、違う書き方でも同じファイル。中身を比べ、片方にしか無いとは言わない。
+#[test]
+fn names_are_paired_as_the_system_tells_them_apart() {
+    let a = tree(&[("README.md", b"1"), ("Src/a.rs", b"1"), ("Src/Old.rs", b"")]);
+    let b = tree(&[("Readme.md", b"2"), ("src/A.rs", b"1"), ("src/New.rs", b"")]);
+    let found = compare(a.path(), b.path());
+    if platform::IGNORE_PATH_CASE {
+        let expected = [
+            ("README.md", Likeness::Differs),
+            ("Src/New.rs", Likeness::OnlyNew),
+            ("Src/Old.rs", Likeness::OnlyOld),
+            ("Src/a.rs", Likeness::Same),
+        ];
+        assert_eq!(marks(&found), expected);
+    } else {
+        assert_eq!(found.files.len(), 6);
+    }
+}
+
+/// 2 つの書き方が並んでいれば、同じ書き方のものどうしを先に組にする。見られなかった所も、書き方によらない。
+#[test]
+fn spellings_are_matched_one_to_one() {
+    let listing = |found: &[&str], closed: &[&str]| Listing {
+        found: found.iter().map(|name| ((*name).to_owned(), Some(1))).collect(),
+        closed: closed.iter().map(|name| (*name).to_owned()).collect(),
+        is_cut: false,
+    };
+    let names = |listing: Listing| listing.found.into_keys().collect::<Vec<_>>();
+    let a = listing(&["a.txt", "B/c.txt"], &["Shut"]);
+    assert_eq!(names(listing(&["A.txt", "a.txt"], &[]).spelled_as(&a)), ["A.txt", "a.txt"]);
+    assert_eq!(names(listing(&["A.TXT", "A.txt"], &[]).spelled_as(&a)), ["A.txt", "a.txt"]);
+    assert_eq!(
+        names(listing(&["b/C.txt", "b/d/E.txt", "b2"], &[]).spelled_as(&a)),
+        ["B/c.txt", "B/d/E.txt", "b2"]
+    );
+    // ケルビン記号は、小文字にすると `k` だが、別の名前
+    assert_eq!(names(listing(&["\u{212a}"], &[]).spelled_as(&listing(&["k"], &[]))), ["\u{212a}"]);
+    let b = listing(&["shut/x.txt"], &["b"]).spelled_as(&a);
+    assert!(a.may_hide("Shut/x.txt") && b.may_hide("B/c.txt"));
+    assert_eq!(names(b), ["Shut/x.txt"]);
+}

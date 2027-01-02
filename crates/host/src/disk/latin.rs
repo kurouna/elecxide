@@ -35,7 +35,10 @@ impl Place<'_> {
         // l’été d’un aujourd’hui dell’arte
         // `Windows段a`。子音と s の後では、母音を略さない
         let is_plural = matches!(one, b's' | b'S') && letter(two) && !b"aeiouyAEIOUY".contains(&two);
-        let has_vowel = !is_name && !is_plural && (b"aeiouhy".contains(&next) || is_accent(next)) && goes_on;
+        // `a定a` は `a’èa`。母音を略した後 (c’è、l’été) には、略さなかった母音は残らない。qu’à の u は別
+        let is_elided = !b"aeioAEIO".contains(&one);
+        let is_vowel = b"aeiouhy".contains(&next) || (is_accent(next) && is_elided);
+        let has_vowel = !is_name && !is_plural && is_vowel && goes_on;
         letter(one)
             && (short
                 || has_vowel

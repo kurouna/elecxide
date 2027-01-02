@@ -10,6 +10,7 @@
 
 import argparse
 import hashlib
+import http.client
 import os
 import platform
 import plistlib
@@ -20,6 +21,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -98,7 +100,10 @@ def build(target):
 
 
 def staged(folder, files):
-    """`files` (左が元、右が配布物の中) を 1 つのフォルダに並べ、その中のファイルを返す。"""
+    """`files` (左が元、右が配布物の中) を 1 つのフォルダに並べ、その中のファイルを返す。
+
+    だれが書いてよいかは、作る人の設定 (`umask`) によらず、いつも同じにする。
+    """
     shutil.rmtree(folder, ignore_errors=True)
     for source, target in files.items():
         source, target = ROOT / source, folder / target
@@ -108,7 +113,11 @@ def staged(folder, files):
             shutil.copytree(source, target, ignore=shutil.ignore_patterns("README.md"))
         else:
             shutil.copy2(source, target)
-    return sorted(path for path in folder.rglob("*") if path.is_file())
+    files = sorted(path for path in folder.rglob("*") if path.is_file())
+    if SYSTEM != "windows":
+        for path in files:
+            path.chmod(0o755 if path.name == NAME else 0o644)
+    return files
 
 
 def makensis(asked):
@@ -218,8 +227,6 @@ def linux_files(program):
 def deb(program, title, version, cpu):
     folder = DIST / "deb" / title
     files = staged(folder, linux_files(program) | {"LICENSE": f"usr/share/doc/{NAME}/copyright"})
-    for path in files:
-        path.chmod(0o755 if path.name == NAME else 0o644)
     (folder / "usr/bin").mkdir(parents=True)
     (folder / "usr/bin" / NAME).symlink_to(f"../lib/{NAME}/{NAME}")
     # つなぐライブラリと版は、プログラムから調べさせる。調べる道具は、`debian/control` のある所でしか動かない
@@ -245,6 +252,10 @@ def deb(program, title, version, cpu):
         "Description": "Emacs-like text editor\n A native text editor with Emacs key bindings, drawn with the GPU.",
     }
     (folder / "DEBIAN").mkdir()
+    for path in folder.rglob("*"):
+        # 親のフォルダの設定を受け継いだものがあると、`dpkg-deb` が断る
+        if path.is_dir() and not path.is_symlink():
+            path.chmod(0o755)
     (folder / "DEBIAN/control").write_text("".join(f"{key}: {value}\n" for key, value in about.items()))
     package = DIST / f"{title}.deb"
     subprocess.run(["dpkg-deb", "--root-owner-group", "--build", folder, package], check=True)
@@ -255,8 +266,18 @@ def fetched(address, digest):
     """取ってきたファイル。中身が、決めたものと 1 バイトでも違えば止まる。"""
     path = DIST / "appimage" / address.rsplit("/", 1)[1]
     path.parent.mkdir(parents=True, exist_ok=True)
-    with urllib.request.urlopen(f"{APPIMAGE}/{address}", timeout=120) as answer:
-        content = answer.read()
+    for wait in (5, 15, 30, None):
+        try:
+            with urllib.request.urlopen(f"{APPIMAGE}/{address}", timeout=120) as answer:
+                content = answer.read()
+            break
+        except (OSError, http.client.HTTPException) as error:
+            # 相手が一時的に断ることがある。無いと言われたのなら、待っても変わらない
+            is_refused = isinstance(error, urllib.error.HTTPError) and error.code in (403, 404, 410)
+            if wait is None or is_refused:
+                raise
+            print(f"{address}: {error}。{wait} 秒待ってやり直す", file=sys.stderr)
+            time.sleep(wait)
     found = hashlib.sha256(content).hexdigest()
     if found != digest:
         sys.exit(f"{address} の中身が、決めたものと違う: {found}")
@@ -307,12 +328,15 @@ def main():
     words.add_argument("--target", help="組み立てる先。言わなければ、この PC のもの")
     words.add_argument("--nsis", help="makensis.exe の場所")
     options = words.parse_args()
+    # 作るフォルダとファイルを、だれでも読めて、作った人だけが書けるものにする
+    os.umask(0o022)
     about = subprocess.run(["rustc", "-vV"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
     target = options.target or re.search(r"^host: (.+)$", about, re.M)[1]
     cpu = {"x86_64": "x64", "aarch64": "arm64"}[target.split("-")[0]]
     version = re.search(r'^version = "(.+)"', (ROOT / "Cargo.toml").read_text("utf-8"), re.M)[1]
     # 途中で止まったときに、前のものを新しいものと取り違えない
-    shutil.rmtree(DIST, ignore_errors=True)
+    if DIST.exists():
+        shutil.rmtree(DIST)
     program = build(target)
     make = {"windows": for_windows, "macos": for_macos, "linux": for_linux}[SYSTEM]
     for path in make(program, f"{NAME}-{version}-{SYSTEM}-{cpu}", version, options):

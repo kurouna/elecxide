@@ -51,13 +51,15 @@ fn a_forged_answer_allows_nothing() {
 #[test]
 fn files_are_opened_in_the_text() {
     let mut h = ready();
-    let place = Place { path: root().join("a.rs"), line: Some(1) };
+    // 2 つ触っていれば、どれの書き換えかも名前で示し、そこからも開ける
+    let places = [("a.rs", Some(1)), ("b.rs", None)];
+    let places = places.map(|(name, line)| Place { path: root().join(name), line });
     let change = Change::new("a.rs", Some("x"), "y");
     let tool = ToolChange {
         id: "t".into(),
         title: Some("Edit".into()),
         state: Some(ToolState::Done),
-        places: Some(vec![place]),
+        places: Some(places.into()),
         content: Some(vec![ToolContent::Change(change)]),
         ..ToolChange::default()
     };
