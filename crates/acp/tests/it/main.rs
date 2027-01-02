@@ -1,11 +1,13 @@
 //! 相手の言葉との行き来。仕様: <https://agentclientprotocol.com/protocol/v1/overview.md>
 
 mod client;
+mod historian;
 mod message;
+mod opening;
 mod read;
 
 use acp::Client;
-use agent::{Act, Driver, Event, Order};
+use agent::{Act, Driver, Event, Opening, Order};
 use serde_json::{Value, json};
 
 struct Peer {
@@ -18,7 +20,11 @@ struct Peer {
 
 impl Peer {
     fn new() -> Self {
-        let mut client = Client::new("/work", "elecxide", "0.1.0");
+        Self::with(Opening::default())
+    }
+
+    fn with(opening: Opening) -> Self {
+        let mut client = Client::new("/work", "elecxide", "0.1.0", opening);
         let acts = client.begin();
         let mut peer = Self { client, sent: Vec::new(), events: Vec::new(), gave_up: None };
         peer.run(acts);
@@ -44,6 +50,7 @@ impl Peer {
                 }
                 Act::Report(event) => self.events.push(event),
                 Act::GiveUp(reason) => self.gave_up = Some(reason),
+                Act::Done => panic!("会話は、自分からは済まない"),
             }
         }
     }

@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::agent::{State, Talk, sign_in_line};
+use ::agent::{Event, Knob, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
+use constants::agent::TITLE_CHARS;
 use document::Drawings;
 
 use super::NOT_RUNNING;
@@ -13,6 +14,17 @@ use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
 use crate::event::Request;
 use crate::model::buffer::BufferId;
+
+const FORGOTTEN: &str = "This is a new conversation. The agent does not remember what was said before.";
+
+/// 1 行に収めた題。相手の書いたものなので、見えない文字も見せる。
+pub(super) fn title_of(title: &str) -> String {
+    let title = one_line(title);
+    match title.char_indices().nth(TITLE_CHARS) {
+        Some((end, _)) => format!("{}…", &title[..end]),
+        None => title,
+    }
+}
 
 /// サイドバーに出すエージェントとの会話。1 度に 1 つ。
 #[derive(Debug)]
@@ -47,8 +59,26 @@ pub(in crate::commands) struct Conversation {
     pub(super) launch: Option<Launch>,
     /// 依頼に名前を足したときのフォルダ。始める前に決め直すと、その名前が別のファイルを指す。依頼が空なら、意味が無い。
     pub(super) named_in: Option<PathBuf>,
+    /// 起こすのに時間が掛かっていると伝える時を待っている。
+    pub(super) slow: Option<Request>,
+    /// 相手の付けた題。見せる形。
+    pub(super) title: String,
+    /// 続きから起こすためのもの。まだ 1 度も開いていなければ `None`。
+    kept: Option<Kept>,
     /// 依頼に足したファイルと、書いた名前。
     pub(super) added: Vec<(BufferId, String)>,
+}
+
+/// 同じ会話を、もう 1 度開くためのもの。
+#[derive(Clone, Debug)]
+struct Kept {
+    id: String,
+    /// 話せていたときの設定。起こし直した相手は、標準の値から始める。
+    knobs: Vec<Knob>,
+    /// 相手の記録に残っている。記録は、初めの依頼で作られる。
+    is_recorded: bool,
+    /// 前の話が、もう見えている。
+    is_shown: bool,
 }
 
 /// 裏で並べている会話。
@@ -92,6 +122,9 @@ impl Conversation {
             told_asking: false,
             launch: None,
             named_in: None,
+            slow: None,
+            title: String::new(),
+            kept: None,
             added: Vec::new(),
         }
     }
@@ -123,18 +156,99 @@ impl Conversation {
         self.launch.as_ref().map(|launch| &*launch.dir)
     }
 
-    /// 起こした。話の続きなら、相手は前の話を覚えていない。
-    pub(super) fn begin(&mut self, request: Request, launch: Launch, folder: String) {
-        let is_fresh = self.is_fresh();
+    /// 話していたものを捨てる。`past` なら、次に起こすときは、その続きを開く。
+    pub(super) fn clear(&mut self, launch: Launch, past: Option<&Past>) {
+        self.talk = Talk::default();
+        self.title = past.map(|past| title_of(&past.title)).unwrap_or_default();
+        self.kept = past.map(|past| Kept {
+            id: past.id.clone(),
+            knobs: Vec::new(),
+            is_recorded: true,
+            is_shown: false,
+        });
+        self.launch = Some(launch);
+    }
+
+    /// この会話を `launch` で開いているか。落ちた後でも、話したことが見えていれば、開いているうち。
+    pub(super) fn is_open(&self, id: &str, launch: &Launch) -> bool {
+        let is_it = |kept: &Kept| kept.id == id && (kept.is_shown || self.is_running());
+        self.launch.as_ref() == Some(launch) && self.kept.as_ref().is_some_and(is_it)
+    }
+
+    /// `launch` で起こすなら、どう始めるか。相手かフォルダが替われば、続きではない。
+    pub(super) fn opening(&self, launch: &Launch) -> Opening {
+        let Some(kept) = self.kept.as_ref().filter(|_| self.launch.as_ref() == Some(launch)) else {
+            return Opening::default();
+        };
+        let knobs = kept.knobs.clone();
+        if !kept.is_recorded {
+            return Opening::New { knobs };
+        }
+        Opening::Again { id: kept.id.clone(), replays: !kept.is_shown, knobs }
+    }
+
+    /// `opening` で起こした。
+    pub(super) fn begin(&mut self, request: Request, launch: Launch, folder: String, opening: &Opening) {
+        if matches!(opening, Opening::New { .. }) {
+            // 開き終わる前に落ちても、戻す設定は忘れない
+            self.kept.take_if(|_| self.launch.as_ref() != Some(&launch));
+            self.title.clear();
+            if self.talk.has_words() {
+                self.talk.note(FORGOTTEN);
+            }
+        }
         (self.request, self.version) = (Some(request), self.version + 1);
         (self.name, self.talk.root) = (launch.name.clone(), launch.dir.clone());
-        (self.talk.state, self.talk.sign_in_line) = (State::Starting, sign_in_line(&launch.connection));
+        self.talk.start(matches!(opening, Opening::Again { replays: true, .. }));
+        self.talk.sign_in_line = sign_in_line(&launch.connection);
         (self.ending, self.news, self.told_asking) = (None, None, false);
         self.launch = Some(launch);
         self.talk.folder = folder;
-        if !is_fresh {
-            self.talk.note("Started again. The agent does not remember what was said above.");
+    }
+
+    /// 依頼を送った。相手の記録に残る。
+    pub(super) fn asked(&mut self, text: String) {
+        self.version += 1;
+        self.talk.asked(text);
+        self.kept.iter_mut().for_each(|kept| kept.is_recorded = true);
+        // 誤りは、見るまで残す
+        self.ending.take_if(|ending| *ending == Status::Done);
+    }
+
+    /// 相手から届いたことを取り込む。待たせた依頼を送ってはいけなくなったら真。
+    pub(super) fn take(&mut self, event: Event) -> bool {
+        let mut is_held = false;
+        match event {
+            Event::Opened { id, remembers, holds } => {
+                let before = self.kept.take();
+                self.talk.take(Event::Opened { id: id.clone(), remembers, holds: None });
+                is_held = holds.is_some();
+                holds.into_iter().for_each(|why| self.talk.note(why));
+                if before.as_ref().is_some_and(|kept| kept.is_recorded) && !remembers {
+                    self.title.clear();
+                    self.talk.note(FORGOTTEN);
+                }
+                let knobs = before.map(|kept| kept.knobs).unwrap_or_default();
+                self.kept = Some(Kept { id, knobs, is_recorded: remembers, is_shown: true });
+            }
+            Event::Titled(title) => self.title = title_of(&title),
+            event => {
+                let has_knobs = matches!(event, Event::Ready | Event::Knobs(_));
+                match &event {
+                    Event::Rested(Rest::Finished) => self.ended(Status::Done),
+                    Event::Rested(Rest::CutShort(_)) => self.ended(Status::Failed),
+                    // 自分でやめたことは、知らせるまでもない
+                    _ => {}
+                }
+                self.talk.take(event);
+                // 話せるようになる前のものは、戻し終わっていない標準の値
+                let is_ready = !matches!(self.talk.state, State::Starting | State::SigningIn | State::Over);
+                if let Some(kept) = self.kept.as_mut().filter(|_| has_knobs && is_ready) {
+                    kept.knobs.clone_from(&self.talk.knobs);
+                }
+            }
         }
+        is_held
     }
 
     /// もう話せない。やめるときも、相手が自分から終わったときも、片付けはここだけ。返すのは、話していた仕事。

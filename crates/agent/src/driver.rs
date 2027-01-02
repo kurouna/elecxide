@@ -22,4 +22,6 @@ pub enum Act {
     Report(Event),
     /// 話を続けられない理由。
     GiveUp(String),
+    /// 用が済んだ。誤りではない。
+    Done,
 }

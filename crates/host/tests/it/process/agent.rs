@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 use agent::{Act, Driver, Event};
 use constants::agent::{ERRORS_KEPT, LINE_MAX_BYTES};
 use constants::process::BATCH_BYTES;
-use editor::{Order, Reply};
+use editor::{Order, Reply, Request, Task};
 use host::process::agent::run;
 use host::process::control::Control;
+use host::worker::running::Running;
+use host::worker::tasks::have_ended;
 
 /// 届いた行を、そのまま報告する。`stop` で始まる行なら、続きをわけにして、話すのをやめる。
 struct Echo;
@@ -23,7 +25,9 @@ impl Driver for Echo {
     }
 
     fn hear(&mut self, line: &str) -> Vec<Act> {
-        if let Some(reason) = line.strip_prefix("stop ") {
+        if line == "done" {
+            vec![Act::Done, Act::Report(Event::Failed("too late".into()))]
+        } else if let Some(reason) = line.strip_prefix("stop ") {
             vec![Act::GiveUp(reason.into()), Act::Report(Event::Failed("too late".into()))]
         } else {
             vec![Act::Report(Event::Failed(line.into()))]
@@ -181,6 +185,49 @@ fn what_cannot_be_started_tells_why() {
         talk.until(|t| t.ended.is_some());
         assert_eq!(talk.lines, Vec::<String>::new());
     }
+}
+
+/// 用が済めば、誤りなしに終わる。相手が終わるのは待たない。
+#[test]
+fn a_driver_that_is_done_ends_without_an_error() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    fs::write(dir.path().join("said.txt"), "a\ndone\nb\n").expect("write");
+    let line =
+        if cfg!(windows) { "type said.txt&ping -n 300 127.0.0.1 >nul" } else { "cat said.txt; sleep 300" };
+    let mut talk = Talk::start(dir.path(), line.into());
+    talk.until(|t| t.ended.is_some());
+    assert_eq!((talk.lines, talk.ended), (vec!["a".to_owned()], Some(Ok(()))));
+}
+
+/// 同じ会話の記録に 2 つが書かないよう、次を起こす前に、止めたものの後始末を、すべて待つ。
+#[test]
+fn those_before_are_waited_for() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let task = |line: &'static str| Task::Agent {
+        connection: agent::Connection::Acp { line: line.into() },
+        dir: dir.path().into(),
+        opening: agent::Opening::default(),
+    };
+    let mut running = Running::default();
+    let (first, after) = running.add(Request(1), &task("a"));
+    assert!(after.is_empty());
+    let (second, after) = running.add(Request(2), &task("a"));
+    assert!(after.is_empty(), "止めていないものは、待たない");
+    first.stop();
+    second.stop();
+    let (_third, after) = running.add(Request(3), &task("a"));
+    assert_eq!(after.len(), 2, "待っている間にやめて、また始めても、初めのものを忘れない");
+    assert!(running.add(Request(4), &Task::Translator).1.is_empty(), "ほかの仕事は待たない");
+    drop((first, second, after));
+    assert!(running.add(Request(5), &task("a")).1.is_empty(), "終わったものは、もう無い");
+
+    let mut talk = Talk::script(dir.path(), SCRIPT);
+    talk.until(|t| !t.lines.is_empty());
+    let before = [talk.control.clone()];
+    assert!(have_ended(&before, Duration::from_millis(50)).is_err(), "動いている");
+    talk.control.stop();
+    assert_eq!(have_ended(&before, crate::LIMIT), Ok(()));
+    assert_eq!(have_ended(&[], Duration::ZERO), Ok(()));
 }
 
 /// 一緒に届いた続きの行を、話すのをやめた後まで読まない。

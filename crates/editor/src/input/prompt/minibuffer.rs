@@ -48,6 +48,8 @@ pub(crate) struct Minibuffer {
     pub listing: Option<Listing>,
     /// 受け付けなかった理由。次の打鍵で消える。
     pub notice: Option<String>,
+    /// 初めの候補を待っている間の言葉。`notice` と違い、打っても消えない。
+    pub waiting: Option<String>,
     /// 履歴の何番目を見ているか。
     pub history_at: Option<usize>,
     /// 履歴をたどり始める前に打ってあった文字。
@@ -89,6 +91,7 @@ impl Minibuffer {
             selected: None,
             listing: None,
             notice: None,
+            waiting: None,
             history_at: None,
             unsent: String::new(),
             completed_at: None,

@@ -35,6 +35,10 @@ pub struct Talk {
     /// 最後に待たせた依頼の番号。
     last_queued: u64,
     pub state: State,
+    /// 起こすのに時間が掛かっている。
+    pub is_slow: bool,
+    /// 前に話したことを届けてもらっている間の、その始まり。開き終わるまで見せない。
+    loading_from: Option<usize>,
     /// 答えを待っている問いの数。打つたびに尋ねられるので、会話を読み直さない。
     waiting: usize,
 }
@@ -177,6 +181,35 @@ impl Talk {
         self.entries.push(Item::new(Entry::Note(text.into())));
     }
 
+    /// 起こした。`replays` なら、前に話したことが届く。
+    pub fn start(&mut self, replays: bool) {
+        (self.state, self.is_slow) = (State::Starting, false);
+        self.loading_from = replays.then_some(self.entries.len());
+    }
+
+    /// 前に話したことを届けてもらっている。
+    pub fn is_loading(&self) -> bool {
+        self.state == State::Starting && self.loading_from.is_some()
+    }
+
+    /// 見せてよい項目の数。
+    pub(crate) fn shown(&self) -> usize {
+        self.loading_from.filter(|_| self.is_loading()).unwrap_or(self.entries.len())
+    }
+
+    /// 届いた前の話を捨てる。途中までのものを、全部だと思わせない。
+    fn forget_loaded(&mut self) {
+        if let Some(from) = self.loading_from {
+            self.entries.truncate(from);
+            self.folds.retain(|entry| *entry < from);
+        }
+    }
+
+    /// 使う人かエージェントが、何か話した。落ちたわけのような断りだけなら偽。
+    pub fn has_words(&self) -> bool {
+        self.entries().any(|entry| matches!(entry, Entry::Said { .. }))
+    }
+
     /// 依頼を送った。
     pub fn asked(&mut self, text: String) {
         self.entries.push(Item::new(Entry::Said { who: Speaker::User, message: None, text }));
@@ -228,6 +261,8 @@ impl Talk {
     /// 話せなくなった。待っていたものは、もう来ない。相手が教えたことも、もう当てはまらない。
     pub fn end(&mut self) {
         self.settle();
+        self.forget_loaded();
+        self.loading_from = None;
         self.sign_in.clear();
         self.plan.clear();
         self.knobs.clear();
@@ -273,11 +308,25 @@ impl Talk {
             return;
         }
         match event {
+            Event::Opened { remembers, .. } => {
+                // ここまでは前の話。その中の道具も計画も、もう動かない
+                self.settle();
+                self.plan.clear();
+                if !remembers {
+                    self.forget_loaded();
+                    self.usage = None;
+                }
+                self.loading_from = None;
+            }
+            // 会話を並べるのに要らないので、編集器が受け取る
+            Event::Titled(_) | Event::Past { .. } => {}
             Event::Ready => {
                 self.sign_in.clear();
                 self.state = State::Idle;
             }
             Event::SignIn { methods, reason } => {
+                // 済んだら、同じ頼みをやり直すので、初めから届く
+                self.forget_loaded();
                 (self.sign_in, self.sign_in_reason) = (methods, reason);
                 self.state = State::SigningIn;
             }

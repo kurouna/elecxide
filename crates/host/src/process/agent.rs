@@ -20,8 +20,8 @@ struct Talk<'a> {
     running: &'a Running<'a>,
     /// まだ編集器に渡していないこと。
     events: Vec<Event>,
-    /// 話を続けられない理由。決まったら、もう何も聞かず、何も送らない。
-    gave_up: Option<String>,
+    /// 話の終わり方。続けられないなら、その理由。決まったら、もう何も聞かず、何も送らない。
+    end: Option<Result<(), String>>,
 }
 
 impl Talk<'_> {
@@ -38,13 +38,17 @@ impl Talk<'_> {
                 }
                 Act::Report(event) => self.events.push(event),
                 Act::GiveUp(reason) => return self.give_up(reason),
+                Act::Done => {
+                    self.end = Some(Ok(()));
+                    return ControlFlow::Break(());
+                }
             }
         }
         ControlFlow::Continue(())
     }
 
     fn give_up(&mut self, reason: impl Into<String>) -> ControlFlow<()> {
-        self.gave_up = Some(reason.into());
+        self.end = Some(Err(reason.into()));
         ControlFlow::Break(())
     }
 
@@ -72,25 +76,25 @@ pub fn run(line: &str, dir: &Path, driver: &mut dyn Driver, control: &Control, s
 }
 
 fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bool)) -> Result<(), String> {
-    let mut talk = Talk { driver, running, events: Vec::new(), gave_up: None };
+    let mut talk = Talk { driver, running, events: Vec::new(), end: None };
     let (mut lines, mut errors) = (Lines::new(LINE_MAX_BYTES), Latest::new(ERRORS_KEPT));
     let (mut open, mut pace, mut exited) = (2, Pace::default(), None::<(Option<i32>, Tail)>);
     // 頼みを読まなくなったので、終わるのを待っている
     let mut deaf = None::<Instant>;
     _ = talk.act(|d| d.begin());
-    let reason = loop {
+    let how = loop {
         let tail = exited.as_mut().map(|(_, tail)| tail);
         let due = pace.keep(!talk.events.is_empty(), tail, || {
             send(Reply::Agent(std::mem::take(&mut talk.events)), false);
         });
-        if let Some(reason) = talk.gave_up.take() {
-            break reason;
+        if let Some(how) = talk.end.take() {
+            break how;
         }
         if let Some((code, _)) = exited.as_ref().filter(|(_, tail)| open == 0 || tail.is_full()) {
-            break ended(*code, &errors);
+            break Err(ended(*code, &errors));
         }
         if exited.is_none() && deaf.is_some_and(|due| due <= Instant::now()) {
-            break "The agent closed its input".into();
+            break Err("The agent closed its input".into());
         }
         let ending = exited.as_ref().map_or(deaf, |(_, tail)| Some(tail.due));
         match running.next([due, ending].into_iter().flatten().min()) {
@@ -115,7 +119,7 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
             // 渡していないものがあれば、渡してから待ち直す
             None => match &exited {
                 Some((code, tail)) if talk.events.is_empty() && tail.due <= Instant::now() => {
-                    break ended(*code, &errors);
+                    break Err(ended(*code, &errors));
                 }
                 _ => {}
             },
@@ -124,7 +128,7 @@ fn talk(running: &Running<'_>, driver: &mut dyn Driver, send: &impl Fn(Reply, bo
     if !talk.events.is_empty() {
         send(Reply::Agent(talk.events), false);
     }
-    Err(reason)
+    how
 }
 
 /// 頼んでいないのに終わったことの、説明。起こせなかったなら、わけはエラー出力にある。

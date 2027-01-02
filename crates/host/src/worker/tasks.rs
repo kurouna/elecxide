@@ -3,6 +3,8 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ::agent::Connection;
 use compare::Comparison;
@@ -53,6 +55,13 @@ fn tools<'a>(
     control: &'a Control,
 ) -> (Apart<'a>, Folder<'a>) {
     (Apart { program, control, limit: DIAGRAM_TIMEOUT }, Folder(dir))
+}
+
+/// `before` の仕事がどれも終わるのを、合わせて `patience` まで待つ。
+pub fn have_ended(before: &[Arc<Control>], patience: Duration) -> Result<(), String> {
+    let limit = Instant::now() + patience;
+    let have_ended = before.iter().all(|control| control.wait(limit));
+    have_ended.then_some(()).ok_or_else(|| "The one before this has not ended yet: try again".into())
 }
 
 /// 終わるまで動かす。`send` には、途中の返事と、最後に 1 つだけ `true` を付けた返事を渡す。
@@ -114,9 +123,14 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
         }
         Task::CompareFolders { old, new } => send(Reply::Folders(folders::compare(old, new, control)), true),
         // 新しいつなぎ方は、ここで、つなぎ役と通り道を選ぶ
-        Task::Agent { connection: Connection::Acp { line }, dir } => {
-            let mut client = acp::Client::new(dir.to_string_lossy(), APP_NAME, env!("CARGO_PKG_VERSION"));
+        Task::Agent { connection: Connection::Acp { line }, dir, opening } => {
+            let (at, version) = (dir.to_string_lossy(), env!("CARGO_PKG_VERSION"));
+            let mut client = acp::Client::new(at, APP_NAME, version, opening.clone());
             agent::run(line, dir, &mut client, control, send);
+        }
+        Task::AgentPast { connection: Connection::Acp { line }, dir } => {
+            let (at, version) = (dir.to_string_lossy(), env!("CARGO_PKG_VERSION"));
+            agent::run(line, dir, &mut acp::Historian::new(at, APP_NAME, version), control, send);
         }
         Task::Translator => translation::run(control, send),
         Task::Typeset { manuscript, ink, dir, drawings } => {

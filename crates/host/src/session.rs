@@ -24,6 +24,7 @@ use crate::placement::Placement;
 use crate::process::control::Control;
 use crate::timers::Timers;
 use crate::watcher::Watcher;
+use crate::worker::running::Running;
 use crate::worker::{self, Job, Worker};
 
 /// 裏の仕事が終わったことを UI に知らせる。どのスレッドからも呼ばれる。
@@ -97,8 +98,7 @@ pub struct Session {
     told_hidden: bool,
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
-    /// 走っている仕事と、それに伝える口。
-    tasks: Vec<(editor::Request, Arc<Control>)>,
+    tasks: Running,
 }
 
 impl Session {
@@ -187,7 +187,7 @@ impl Session {
             requests: Vec::new(),
             os_input_method: None,
             input_method: None,
-            tasks: Vec::new(),
+            tasks: Running::default(),
         };
         for file in files {
             session.editor.open(editor::join(&paths.current, &file));
@@ -270,11 +270,11 @@ impl Session {
     /// 上限までに終わらなかったものがあれば `false`。もう 1 度呼べば、続きを待つ。
     #[must_use]
     pub fn shut_down(&mut self) -> bool {
-        self.tasks.iter().for_each(|(_, control)| control.stop());
+        self.tasks.stop();
         let is_written = self.jobs.finish();
         // 待たずに終わると、子の起こしたものが残る OS がある
         let limit = Instant::now() + EXIT_TIMEOUT;
-        let is_clear = self.tasks.iter().fold(true, |all, (_, control)| control.wait(limit) && all);
+        let is_clear = self.tasks.wait(limit);
         let is_learned = self.conversion.shut_down();
         is_written && is_clear && is_learned
     }
@@ -523,10 +523,6 @@ impl Session {
         }
     }
 
-    fn controls(&self, request: editor::Request) -> impl Iterator<Item = &Control> {
-        self.tasks.iter().filter(move |(r, _)| *r == request).map(|(_, control)| &**control)
-    }
-
     /// 裏の仕事と UI に渡す。
     fn run_effect(&mut self, effect: Effect) {
         let job = match effect {
@@ -542,18 +538,15 @@ impl Session {
             }
             Effect::Include { key, item } => Job::Include { path: self.config_file.clone(), key, item },
             Effect::Start(request, task) => {
-                let control = Arc::new(Control::default());
-                // 終わった仕事は、もう誰も聞いていない
-                self.tasks.retain(|(_, control)| Arc::strong_count(control) > 1);
-                self.tasks.push((request, control.clone()));
-                Job::Start { request, task, control }
+                let (control, after) = self.tasks.add(request, &task);
+                Job::Start { request, task, control, after }
             }
             Effect::Cancel(request) => {
                 self.timers.cancel(request);
-                return self.controls(request).for_each(Control::stop);
+                return self.tasks.of(request).for_each(Control::stop);
             }
             Effect::Tell(request, order) => {
-                return self.controls(request).for_each(|control| control.tell(order.clone()));
+                return self.tasks.of(request).for_each(|control| control.tell(order.clone()));
             }
             Effect::Timer { request, after } => {
                 return self.timers.set(request, after);

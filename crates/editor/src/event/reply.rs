@@ -52,13 +52,13 @@ pub enum Reply {
     Ran(Result<Ran, String>),
     /// `Task::Shell` の、届いた分の出力。
     Said(String),
-    /// `Task::Agent` で、エージェントの側に起きたこと。
+    /// `Task::Agent` で、エージェントの側に起きたこと。`Task::AgentPast` で見つかった会話も。
     Agent(Vec<agent::Event>),
     /// `Task::Translator` で、翻訳に起きたこと。
     Translation(Vec<translate::Report>),
     /// `Order::Candidates` の答え。頼んだ読みと、その文節。
     Candidates(String, Vec<migemo::Segment>),
-    /// `Task::Shell`、`Task::Agent`、`Task::Translator`、`Task::Candidates` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
+    /// `Task::Shell`、`Task::Agent`、`Task::AgentPast`、`Task::Translator`、`Task::Candidates` が終わった。始められなければ、その理由。頼まずに終わったエージェントも。
     Ended(Result<(), String>),
     /// `Task::Plugin` の返事。
     Plugin(plugin::Answer),

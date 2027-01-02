@@ -6,6 +6,7 @@
 
 pub mod paper;
 pub mod preview;
+pub mod running;
 pub mod tasks;
 
 use std::path::PathBuf;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 
-use constants::files::EXIT_TIMEOUT;
+use constants::files::{EXIT_TIMEOUT, TURN_TIMEOUT};
 use editor::{HostEvent, OpenError, Request, SaveError, SaveRequest, Store, Task};
 use serde_json::Value;
 
@@ -24,10 +25,29 @@ use crate::session::Wake;
 pub(crate) enum Job {
     Open(Request, PathBuf),
     Save(Request, SaveRequest),
-    Rename { request: Request, from: PathBuf, to: PathBuf },
-    Start { request: Request, task: Task, control: Arc<Control> },
-    Remember { path: PathBuf, store: Store, key: &'static str, value: Value },
-    Include { path: PathBuf, key: &'static str, item: Value },
+    Rename {
+        request: Request,
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// `after` の仕事が終わってから始める。
+    Start {
+        request: Request,
+        task: Task,
+        control: Arc<Control>,
+        after: Vec<Arc<Control>>,
+    },
+    Remember {
+        path: PathBuf,
+        store: Store,
+        key: &'static str,
+        value: Value,
+    },
+    Include {
+        path: PathBuf,
+        key: &'static str,
+        item: Value,
+    },
 }
 
 pub(crate) struct Worker {
@@ -78,7 +98,7 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                 Job::Rename { request, from, to } => {
                     HostEvent::Renamed(request, tasks::answer_of(|| files::rename(&from, &to), Err))
                 }
-                Job::Start { request, task, control } => {
+                Job::Start { request, task, control, after } => {
                     let (events, wake, program) = (events.clone(), wake.clone(), program.clone());
                     thread::spawn(move || {
                         let send = |reply, done| {
@@ -87,6 +107,9 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                             wake();
                         };
                         tasks::to_the_end(&task, send, |send| {
+                            if let Err(why) = tasks::have_ended(&after, TURN_TIMEOUT) {
+                                return send(task.broken(why), true);
+                            }
                             tasks::run(&task, program.as_deref(), &control, send);
                         });
                     });

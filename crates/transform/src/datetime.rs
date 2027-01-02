@@ -1,7 +1,7 @@
 //! 日時の書式。`YYYY YY MM M DD D HH H hh h mm m ss s a` を置き換え、`[...]` の中はそのまま出す。
 
 /// その土地の時刻。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DateTime {
     pub year: i32,
     pub month: u8,

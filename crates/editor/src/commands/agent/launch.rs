@@ -7,7 +7,8 @@ use serde_json::json;
 use settings::{Setting, Settings};
 
 use super::choose::labelled;
-use super::{NEW, SEND, TOGGLE};
+use super::conversation::Conversation;
+use super::{NEW, NOT_RUNNING, RESUME, SEND, TOGGLE};
 use crate::command::{Accepts, ArgSpec, Ask, CommandResult, Context, Picker, Source};
 use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
@@ -92,6 +93,14 @@ pub(super) fn trusted(c: &mut Context<'_>) -> Result<Launch, String> {
     Ok(launch)
 }
 
+/// 選んだフォルダについて、初めから頼み直す。信頼も、そこについて尋ねる。
+pub(super) fn ask_about(c: &mut Context<'_>, dir: &str) -> CommandResult {
+    let about = Target::own(c.editor.launch_chosen(dir)?);
+    let spec = c.editor.commands().get(c.command).ok_or(NOT_RUNNING)?;
+    c.editor.go_on(Some(about), spec, None, Vec::new(), c.host);
+    Ok(())
+}
+
 /// 名前と、つなぎ方。使う人が足したものが先。
 pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
     let own = settings.agents.iter().map(|(name, line)| {
@@ -106,7 +115,7 @@ pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
 /// ほかの PC に名乗らせない。
 fn usable(dir: &Path) -> Result<PathBuf, String> {
     if paths::is_network(dir) {
-        return Err("Agents do not work in network folders: C-u C-c C-n chooses another folder".into());
+        return Err("Agents do not work in network folders: C-u before the key chooses another folder".into());
     }
     Ok(dir.to_owned())
 }
@@ -154,10 +163,10 @@ impl Editor {
     }
 
     fn launch(&self, command: &str) -> Result<Launch, String> {
-        let dir = if command == NEW { self.dir_to_start_in() } else { self.agent_dir() };
+        let dir = if [NEW, RESUME].contains(&command) { self.dir_to_start_in() } else { self.agent_dir() };
         // エージェントの名前が違うことは、フォルダより先に伝える
-        let launch = self.launch_in(PathBuf::new())?;
-        Ok(Launch { dir: dir?, ..launch })
+        self.launch_in(PathBuf::new())?;
+        self.launch_in(dir?)
     }
 
     /// `dir` は、選んだフォルダ。
@@ -171,6 +180,10 @@ impl Editor {
         // 書いたとおりの名前があれば、それ
         let exact = all.iter().position(|(name, _)| name == wanted);
         let at = exact.or_else(|| all.iter().position(|(name, _)| name.eq_ignore_ascii_case(wanted)));
+        // 大文字と小文字だけが違うなら、今の会話と同じフォルダ
+        let now = self.features.agent.as_ref().and_then(Conversation::dir);
+        let dir =
+            now.filter(|now| paths::same_file(now, &dir, &self.env)).map_or(dir.clone(), Path::to_owned);
         let (name, connection) = at
             .map(|at| all.swap_remove(at))
             .ok_or_else(|| format!("No agent is called {wanted}: choose one with M-x agent-select"))?;

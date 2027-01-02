@@ -1,8 +1,8 @@
 //! 届いた JSON を読む。欠けているものや、知らない種類のものは `None` にする。
 
 use agent::{
-    Answer, AnswerKind, Change, Choice, Event, Knob, Place, Rest, Role, Speaker, Step, StepState, ToolChange,
-    ToolContent, ToolKind, ToolState,
+    Answer, AnswerKind, Change, Choice, Event, Knob, Past, Place, Rest, Role, Speaker, Step, StepState,
+    ToolChange, ToolContent, ToolKind, ToolState,
 };
 use serde_json::Value;
 
@@ -34,11 +34,16 @@ pub fn update(value: &Value) -> Option<Event> {
         Some(Event::Said { who, message, text: block(value.get("content")?)? })
     };
     match value.get("sessionUpdate")?.as_str()? {
+        "user_message_chunk" => said(Speaker::User),
         "agent_message_chunk" => said(Speaker::Agent),
         "agent_thought_chunk" => said(Speaker::Thought),
         "tool_call" | "tool_call_update" => tool(value).map(Event::Tool),
         "plan" => Some(Event::Plan(list(value, "entries").filter_map(step).collect())),
         "config_option_update" => Some(Event::Knobs(knobs(value))),
+        // `null` なら、題は無くなった。欄が無ければ、前のまま
+        "session_info_update" => {
+            value.get("title").map(|title| Event::Titled(title.as_str().unwrap_or_default().into()))
+        }
         "usage_update" => {
             Some(Event::Usage { used: value.get("used")?.as_u64()?, size: value.get("size")?.as_u64()? })
         }
@@ -222,8 +227,27 @@ pub fn knobs(value: &Value) -> Vec<Knob> {
     list(value, "configOptions").filter_map(knob).collect()
 }
 
+/// 会話を開いた返事にある、選べる設定のすべて。
+pub fn offered(value: &Value, modes_id: &str) -> Vec<Knob> {
+    let knobs = knobs(value);
+    if knobs.is_empty() { modes(value, modes_id).into_iter().collect() } else { knobs }
+}
+
+/// 過去の会話。
+pub fn past(value: &Value) -> Vec<Past> {
+    let past = |value: &Value| {
+        Some(Past {
+            id: text(value, "sessionId")?,
+            dir: text(value, "cwd")?.into(),
+            title: text(value, "title").unwrap_or_default(),
+            updated: text(value, "updatedAt"),
+        })
+    };
+    list(value, "sessions").filter_map(past).collect()
+}
+
 /// 前からある `modes`。`configOptions` の無い相手だけが使う。
-pub fn modes(value: &Value, id: &str) -> Option<Knob> {
+fn modes(value: &Value, id: &str) -> Option<Knob> {
     let modes = value.get("modes")?;
     let choices = list(modes, "availableModes").filter_map(|m| choice(m, "id")).collect();
     Some(Knob {

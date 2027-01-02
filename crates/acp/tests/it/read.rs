@@ -100,7 +100,9 @@ fn the_reply_of_the_real_claude_adapter_is_read() {
         "modes": { "currentModeId": "auto", "availableModes": [{ "id": "auto", "name": "Auto" }] },
         "configOptions": [option("model", "model", "opus"), option("effort", "thought_level", "default"),
             option("ultracode", "model_config", "off"), option("mode", "mode", "auto")] }));
-    let [Event::Knobs(knobs), Event::Ready] = &peer.events[..] else { panic!("{:?}", peer.events) };
+    let [Event::Knobs(knobs), Event::Opened { .. }, Event::Ready] = &peer.events[..] else {
+        panic!("{:?}", peer.events)
+    };
     let roles: Vec<_> = knobs.iter().map(|k| (&*k.id, k.role)).collect();
     let other = Role::Other;
     assert_eq!(

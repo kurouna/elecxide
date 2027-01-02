@@ -242,6 +242,16 @@ fn answer_tasks(h: &mut Harness) {
                 };
                 [false, true].map(|is_last| (Reply::Ran(Ok(ran.clone())), is_last))
             }
+            Task::AgentPast { dir, .. } => {
+                let past = |id: &str| agent::Past {
+                    id: id.into(),
+                    dir: dir.clone(),
+                    title: "t".into(),
+                    updated: Some("2027-01-02T03:04:05Z".into()),
+                };
+                let found = Event::Past { found: vec![past("a"), past("b")], is_cut: false };
+                [(Reply::Agent(vec![found]), false), (Reply::Ended(Ok(())), true)]
+            }
             Task::Agent { .. } => {
                 let tool = ToolChange { id: "t".into(), ..ToolChange::default() };
                 let answer = |id: &str, kind| agent::Answer { id: id.into(), name: "a".into(), kind };

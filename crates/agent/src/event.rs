@@ -4,9 +4,60 @@ use std::path::PathBuf;
 
 use crate::Change;
 
+/// 会話の始め方。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opening {
+    /// `knobs` は、依頼を受ける前に戻す設定。何も送らないうちに落ちても、選んであったモードを失わない。
+    New { knobs: Vec<Knob> },
+    /// 前の会話の続き。
+    Again {
+        id: String,
+        /// 前に話したことも届けてもらう。
+        replays: bool,
+        /// 依頼を受ける前に戻す設定。戻す先が無ければ空。
+        knobs: Vec<Knob>,
+    },
+}
+
+impl Default for Opening {
+    fn default() -> Self {
+        Self::New { knobs: Vec::new() }
+    }
+}
+
+impl Opening {
+    pub fn knobs(&self) -> &[Knob] {
+        let (Self::New { knobs } | Self::Again { knobs, .. }) = self;
+        knobs
+    }
+}
+
+/// 過去の会話。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Past {
+    pub id: String,
+    pub dir: PathBuf,
+    /// 相手の付けた題。無ければ空。
+    pub title: String,
+    /// 最後に話した時刻。ISO 8601。
+    pub updated: Option<String>,
+}
+
 /// エージェントの側で起きたこと。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// 会話を開き終わった。設定も戻し終えている。続けて、`Ready` が届く。
+    Opened {
+        id: String,
+        /// 前の話の続き。新しく始めたなら偽。
+        remembers: bool,
+        /// 頼まれたとおりには開けなかったので、待たせた依頼を送ってはいけない、そのわけ。
+        holds: Option<String>,
+    },
+    /// 会話の題。無くなったら空。
+    Titled(String),
+    /// 見つかった過去の会話。何度かに分けて届く。`is_cut` なら、まだあるが、ここでやめた。
+    Past { found: Vec<Past>, is_cut: bool },
     /// 依頼を受けられるようになった。
     Ready,
     /// 使う前に、どれかの方法でサインインが要る。

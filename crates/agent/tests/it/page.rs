@@ -394,5 +394,5 @@ fn the_folder_comes_first() {
     let mut talk = Talk::default();
     talk.folder = "~/a\nb".into();
     talk.take(Event::Ready);
-    assert_eq!(sheet(&talk).text, "Works in ~/a b\n\nReady. Type below, and press Enter to send.");
+    assert!(sheet(&talk).text.starts_with("Works in ~/a b\n\nReady. Type below, and press Enter to send.\n"));
 }

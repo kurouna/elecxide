@@ -20,10 +20,10 @@ mod visible;
 pub use changes::Change;
 pub use driver::{Act, Driver};
 pub use event::{
-    Answer, AnswerKind, Choice, Event, Knob, Order, Place, Question, Rest, Role, Speaker, Step, StepState,
-    ToolChange, ToolContent, ToolKind, ToolState,
+    Answer, AnswerKind, Choice, Event, Knob, Opening, Order, Past, Place, Question, Rest, Role, Speaker,
+    Step, StepState, ToolChange, ToolContent, ToolKind, ToolState,
 };
-pub use page::{document, names_in, question_name};
+pub use page::{document, names_in, one_line, question_name};
 pub use preset::{Connection, PRESETS, Preset, sign_in_line};
 pub use press::Press;
 pub use talk::{Entry, Queued, State, Talk, Tool};

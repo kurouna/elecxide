@@ -199,7 +199,7 @@ fn the_agent_sidebar_uses_only_what_is_listed() {
         found.extend(features_named(path, source));
         for (at, _) in joined.match_indices("features.") {
             let field = words(&joined[at + "features.".len()..]).next().expect("a field");
-            if field != "agent" {
+            if !["agent", "agent_past"].contains(&field) {
                 found.insert(format!("features.{field}"));
             }
         }

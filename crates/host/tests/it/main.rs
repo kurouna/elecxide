@@ -1,8 +1,10 @@
+mod agent_talk;
 mod analyst;
 mod arguments;
 mod background;
 mod bundled;
 mod clipboard;
+mod clock;
 mod composing;
 mod disk;
 mod figures;

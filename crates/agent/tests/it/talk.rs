@@ -133,3 +133,44 @@ proptest! {
         prop_assert_eq!(one, many);
     }
 }
+
+fn loading() -> Talk {
+    let mut talk = Talk::default();
+    talk.take(Event::Failed("mine".into()));
+    talk.start(true);
+    talk.take(agent_says("before"));
+    talk.take(Event::Asked(question(1, tool("t", ToolState::Running))));
+    talk.take(Event::Plan(vec![agent::Step { text: "step".into(), state: agent::StepState::Running }]));
+    talk
+}
+
+fn opened(remembers: bool) -> Event {
+    Event::Opened { id: "s".into(), remembers, holds: None }
+}
+
+/// 開き終わった所までが、前の話。続かないなら、届いた分だけを捨てる。
+#[test]
+fn opening_ends_what_was_said_before() {
+    for (remembers, left) in [(true, &["mine", "before", "t:Failed"][..]), (false, &["mine"])] {
+        let mut talk = loading();
+        talk.take(opened(remembers));
+        assert_eq!(said(&talk), left);
+        assert!(!talk.is_loading() && !talk.is_asking() && talk.plan.is_empty());
+    }
+    let mut talk = loading();
+    talk.end();
+    assert_eq!(said(&talk), ["mine"], "途中までのものを、全部だと思わせない");
+}
+
+/// サインインの後は、初めから届き直す。
+#[test]
+fn signing_in_while_loading_starts_over() {
+    let mut talk = loading();
+    talk.take(Event::SignIn { methods: Vec::new(), reason: String::new() });
+    assert_eq!(said(&talk), ["mine"]);
+    talk.state = State::Starting;
+    assert!(talk.is_loading());
+    talk.take(agent_says("before"));
+    talk.take(opened(true));
+    assert_eq!(said(&talk), ["mine", "before"]);
+}

@@ -369,6 +369,10 @@ impl Host for UiHost<'_> {
         host::now()
     }
 
+    fn local_time(&self, time: &str) -> Option<DateTime> {
+        host::local_time(time)
+    }
+
     fn uptime(&self) -> Duration {
         host::uptime()
     }

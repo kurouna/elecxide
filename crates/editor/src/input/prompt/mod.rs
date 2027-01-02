@@ -67,11 +67,13 @@ impl Editor {
         let arg = &spec.args[args.len()];
         let asking = Ask { editor: self, command: spec, prefix, args: &args, subject: subject.as_ref() };
         let (label, initial) = ((arg.label)(&asking), (arg.initial)(&asking));
+        let waiting = arg.waiting.map(|waiting| waiting(&asking));
         let task = arg.prepare.and_then(|prepare| prepare(self));
         self.mode = Mode::Prompt(Box::new(Minibuffer {
             prefix,
             subject,
             task,
+            waiting,
             previous: self.keyboard.last_command,
             recorded_at: self.keyboard.macros.sequence_start(),
             ..Minibuffer::new(spec, args, label, initial)
@@ -116,6 +118,20 @@ impl Editor {
     pub(crate) fn notice(&mut self, message: impl Into<String>) {
         if let Some(mb) = self.mode.prompt_mut() {
             mb.notice = Some(message.into());
+        }
+    }
+
+    /// 候補を集めている仕事 `task` を待つ間の言葉を替える。もう届き始めていれば、替えない。
+    pub(crate) fn still_waiting(&mut self, task: Request, words: String) {
+        if let Some(mb) = self.mode.prompt_mut().filter(|mb| mb.task == Some(task) && mb.waiting.is_some()) {
+            mb.waiting = Some(words);
+        }
+    }
+
+    /// 仕事 `task` から候補が届いた。その問いがもう閉じていれば、何もしない。
+    pub(crate) fn candidates_came(&mut self, task: Request, notice: Option<String>) {
+        if let Some(mb) = self.mode.prompt_mut().filter(|mb| mb.task == Some(task)) {
+            (mb.completed_at, mb.waiting, mb.notice) = (None, None, notice);
         }
     }
 

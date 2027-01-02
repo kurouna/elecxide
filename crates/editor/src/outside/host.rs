@@ -76,6 +76,8 @@ pub trait Host: TextMeasure {
     fn set_clipboard(&mut self, text: &str);
     /// その土地の今の時刻。
     fn now(&self) -> DateTime;
+    /// ISO 8601 の時刻を、その土地の時刻に直す。読めなければ `None`。
+    fn local_time(&self, time: &str) -> Option<DateTime>;
     /// 起動してからの時間。
     fn uptime(&self) -> Duration;
     /// 乱数の種。呼ぶたびに違う。

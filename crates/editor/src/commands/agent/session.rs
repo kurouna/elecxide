@@ -1,6 +1,7 @@
 //! 会話の始まりと終わり、相手とのやり取り。
 
-use ::agent::{Event, Order as Wish, Rest, State, Talk};
+use ::agent::{Order as Wish, Past, State};
+use constants::agent::SLOW_START;
 
 use super::answer::NO_SIGN_IN;
 use super::conversation::{Conversation, Line};
@@ -67,24 +68,38 @@ impl Editor {
     /// 起こして、挨拶を待つ。
     pub(super) fn start_agent(&mut self, launch: Launch) {
         let Some(shown) = self.features.agent.as_ref().map(|a| a.shown) else { return };
-        let task = Task::Agent { connection: launch.connection.clone(), dir: launch.dir.clone() };
+        let opening = self.features.agent.as_ref().map(|agent| agent.opening(&launch)).unwrap_or_default();
+        let task = Task::Agent {
+            connection: launch.connection.clone(),
+            dir: launch.dir.clone(),
+            opening: opening.clone(),
+        };
         let request = self.start(task, Some(shown), |e, answer, _| e.agent_answered(answer));
+        let slow = self.wait(SLOW_START, |e, answer, _| {
+            let waiting =
+                |a: &&mut Conversation| a.slow == Some(answer.request) && a.talk.state == State::Starting;
+            if let Some(agent) = e.features.agent.as_mut().filter(waiting) {
+                agent.talk.is_slow = true;
+                agent.version += 1;
+            }
+        });
         let folder = paths::abbreviate(&launch.dir, &self.env);
         if let Some(buffer) = self.buffers.get_mut(shown) {
             buffer.folder = Some(launch.dir.clone());
         }
         if let Some(agent) = &mut self.features.agent {
-            agent.begin(request, launch, folder);
+            agent.begin(request, launch, folder, &opening);
+            agent.slow = Some(slow);
         }
     }
 
-    /// 前の話を捨てて、始め直す。送っていない依頼は、書く所に戻す。
-    pub(super) fn renew_agent(&mut self, launch: Launch) {
+    /// 前の話を捨てて、始め直すか、`past` を開く。送っていない依頼は、書く所に戻す。
+    pub(super) fn renew_agent(&mut self, launch: Launch, past: Option<&Past>) {
         self.unqueue_all();
         self.end_agent();
         self.rename_added(&launch.dir);
         if let Some(agent) = &mut self.features.agent {
-            agent.talk = Talk::default();
+            agent.clear(launch.clone(), past);
         }
         self.start_agent(launch);
     }
@@ -106,11 +121,11 @@ impl Editor {
     }
 
     fn end_agent(&mut self) {
-        let request = self.features.agent.as_mut().and_then(|agent| {
+        let request = self.features.agent.as_mut().map(|agent| {
             (agent.ending, agent.news) = (None, None);
-            agent.finish()
+            [agent.finish(), agent.slow.take()]
         });
-        request.into_iter().for_each(|request| self.cancel(request));
+        request.into_iter().flatten().flatten().for_each(|request| self.cancel(request));
     }
 
     pub(super) fn tell_agent(&mut self, order: Wish) -> CommandResult {
@@ -147,18 +162,17 @@ impl Editor {
         let Some(agent) = self.features.agent.as_mut().filter(|a| a.is_of(answer.request)) else {
             return;
         };
-        agent.version += 1;
+        let mut is_held = false;
         match answer.reply {
             Reply::Agent(events) => {
+                // 何か届いたなら、取り寄せは済んでいる
+                agent.slow = None;
+                let was_slow = std::mem::take(&mut agent.talk.is_slow);
                 for event in events {
-                    match &event {
-                        Event::Rested(Rest::Finished) => agent.ended(Status::Done),
-                        Event::Rested(Rest::CutShort(_)) => agent.ended(Status::Failed),
-                        // 自分でやめたことは、知らせるまでもない
-                        _ => {}
-                    }
-                    agent.talk.take(event);
+                    is_held |= agent.take(event);
                 }
+                // 前の話が届くたびに並べ直すと、長さの 2 乗の手間になる
+                agent.version += u64::from(was_slow || !agent.talk.is_loading());
             }
             Reply::Ended(how) => {
                 agent.finish();
@@ -167,6 +181,20 @@ impl Editor {
                 self.unqueue_all();
             }
             _ => {}
+        }
+        if is_held {
+            self.hold_back("Not sent: read the above, then send again", Status::Failed);
+        }
+    }
+
+    /// 待たせた依頼を送らずに書く所へ戻し、そのわけを会話に書く。
+    fn hold_back(&mut self, why: &str, how: Status) {
+        if self.unqueue_all()
+            && let Some(agent) = &mut self.features.agent
+        {
+            agent.talk.note(why);
+            agent.ended(how);
+            agent.version += 1;
         }
     }
 
@@ -187,14 +215,7 @@ impl Editor {
         if self.features.agent.as_ref().is_some_and(|a| a.saves.iter().any(|(_, before)| *before != failures))
         {
             // 前の中身を見て働かせない
-            if self.unqueue_all()
-                && let Some(agent) = &mut self.features.agent
-            {
-                agent.talk.note("Not sent: a file could not be saved first");
-                agent.ended(Status::Unsent);
-                agent.version += 1;
-            }
-            return;
+            return self.hold_back("Not sent: a file could not be saved first", Status::Unsent);
         }
         if self.files.is_saving() {
             return;
@@ -206,10 +227,7 @@ impl Editor {
         }
         let Ok(line) = agent.line() else { return };
         let Some(text) = agent.talk.dequeue() else { return };
-        agent.version += 1;
-        agent.talk.asked(text.clone());
-        // 誤りは、見るまで残す
-        agent.ending.take_if(|ending| *ending == Status::Done);
+        agent.asked(text.clone());
         self.tell_on(line, Wish::Say(text));
     }
 

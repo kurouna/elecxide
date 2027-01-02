@@ -117,6 +117,19 @@ impl Host for FakeHost {
         self.now
     }
 
+    /// 協定世界時のまま読む。
+    fn local_time(&self, time: &str) -> Option<DateTime> {
+        let number = |at: std::ops::Range<usize>| time.get(at)?.parse::<u8>().ok();
+        Some(DateTime {
+            year: time.get(0..4)?.parse().ok()?,
+            month: number(5..7)?,
+            day: number(8..10)?,
+            hour: number(11..13)?,
+            minute: number(14..16)?,
+            ..DateTime::default()
+        })
+    }
+
     fn uptime(&self) -> Duration {
         self.uptime
     }

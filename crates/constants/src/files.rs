@@ -24,6 +24,8 @@ pub const WATCH_RETRY_MAX: Duration = Duration::from_secs(60);
 pub const WATCH_LIMIT: Duration = Duration::from_millis(1000);
 /// 終えるとき、書き込みを待つ上限。
 pub const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// 1 つずつ動かす仕事が、止めた前のものの終わりを待つ上限。
+pub const TURN_TIMEOUT: Duration = Duration::from_secs(5);
 /// 最近のファイルを覚える数。
 pub const RECENT_MAX: usize = 20;
 /// 前にいた位置を覚えるファイルの数。

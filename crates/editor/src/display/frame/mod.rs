@@ -574,7 +574,7 @@ impl Editor {
                 input: Box::new(input),
                 cursor,
                 shape: self.cursor_shape(Place::Field),
-                notice: mb.notice.clone(),
+                notice: mb.notice.as_ref().or(mb.waiting.as_ref()).cloned(),
                 popup: Box::new(popup),
                 count: mb.count(),
             };

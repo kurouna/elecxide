@@ -92,6 +92,12 @@ pub enum Task {
     Agent {
         connection: agent::Connection,
         dir: PathBuf,
+        opening: agent::Opening,
+    },
+    /// `dir` での過去の会話を尋ねる。`Reply::Agent` で届く。
+    AgentPast {
+        connection: agent::Connection,
+        dir: PathBuf,
     },
     /// 翻訳のエンジンを受け持つ。`Effect::Tell` で頼みを伝える。しばらく使わなければ、自分で終わる。
     Translator,
@@ -122,12 +128,18 @@ pub enum Task {
 }
 
 impl Task {
+    /// 止めた同じ仕事が終わってから始める。エージェント 2 つに、同じ会話の記録へ書かせない。
+    pub fn is_one_at_a_time(&self) -> bool {
+        matches!(self, Self::Agent { .. })
+    }
+
     /// 仕事が途中で落ちたときの、最後の返事。受け手がいつも待っている形で返すので、待ち続けも、頼み直し続けもしない。
     pub fn broken(&self, reason: String) -> Reply {
         match self {
             Self::Run(_) => Reply::Ran(Err(reason)),
             Self::Shell { .. }
             | Self::Agent { .. }
+            | Self::AgentPast { .. }
             | Self::Translator
             | Self::Candidates { .. }
             | Self::Plugin(_) => Reply::Ended(Err(reason)),

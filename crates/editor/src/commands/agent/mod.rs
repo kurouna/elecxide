@@ -9,21 +9,22 @@ mod compose;
 mod conversation;
 mod launch;
 mod notice;
+mod past;
 mod session;
 mod show;
 
 use ::agent::AnswerKind;
-use launch::{FOLDER, TRUST, subject, trusted};
+use launch::{FOLDER, TRUST, ask_about, subject, trusted};
 
 use crate::command::CommandSpec;
 use crate::commands::panels::panel::{self, Body, PanelSpec};
 use crate::commands::prompt::yes_or_no;
 use crate::commands::{INTERNAL, LAYOUT, NONE};
 use crate::model::layer::Layer;
-use crate::model::listing::Target;
 use crate::window::windows::Edge;
 
 pub(super) use conversation::Conversation;
+pub(super) use past::PastTalks;
 
 /// 会話のキーと、依頼を書く所のキー。
 pub(super) const TALK_LAYER: Layer = Layer("agent-talk");
@@ -38,6 +39,8 @@ const STOP: &str = "agent-stop";
 const ALLOW: &str = "agent-allow";
 const REJECT: &str = "agent-reject";
 const NEW: &str = "agent-new-conversation";
+const RESUME: &str = "agent-resume-conversation";
+const OPEN_PAST: &str = "agent-open-past-conversation";
 const SHOW_NOTICE: &str = "agent-show-notice";
 const SET_OPTION: &str = "agent-set-option";
 
@@ -64,11 +67,8 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
             LAYOUT,
             |c| {
                 if c.prefix.is_some() {
-                    // 選んだフォルダについて、初めから頼み直す。信頼も、そこについて尋ねる
-                    let about = Target::own(c.editor.launch_chosen(c.arg(2))?);
-                    let spec = c.editor.commands().get(NEW).ok_or(NOT_RUNNING)?;
-                    c.editor.go_on(Some(about), spec, None, Vec::new(), c.host);
-                    return Ok(());
+                    let dir = c.arg(2).to_owned();
+                    return ask_about(c, &dir);
                 }
                 if c.arg(1) == "n" {
                     return Ok(());
@@ -76,7 +76,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
                 // 起こせないなら、前の話を残す
                 let launch = trusted(c)?;
                 c.editor.open_panel(&PANEL);
-                c.editor.renew_agent(launch);
+                c.editor.renew_agent(launch, None);
                 Ok(())
             },
         )
@@ -108,4 +108,5 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     ],
     choose::COMMANDS,
     compose::COMMANDS,
+    past::COMMANDS,
 ];

@@ -13,12 +13,15 @@ use crate::{
     visible,
 };
 
+/// まだ何も話していないときに教える、ほかのキー。
+const HINTS: &str = "C-c I adds the region or the file. C-c C-l opens a past conversation.";
+
 /// Markdown を読む所。
 type Read<'a> = &'a dyn Fn(&str) -> Document;
 
 pub fn document(talk: &Talk, read: Read<'_>) -> Document {
     let mut page = Page { talk, read, blocks: Vec::new() };
-    for (i, item) in talk.entries.iter().enumerate() {
+    for (i, item) in talk.entries.iter().enumerate().take(talk.shown()) {
         // 畳んだときと開いたときのほかは、項目だけで決まる
         let drawn = item.drawn[usize::from(talk.is_folded(i))].get_or_init(|| {
             let mut one = Page { talk, read, blocks: Vec::new() };
@@ -83,7 +86,7 @@ fn quiet(text: &str) -> Content {
 }
 
 /// 名前を 1 行に収める。
-fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     visible(&text.split_whitespace().collect::<Vec<_>>().join(" ")).into_owned()
 }
 
@@ -328,15 +331,21 @@ impl Page<'_> {
     fn state(&mut self) {
         let is_waiting = self.talk.is_asking();
         match self.talk.state {
+            State::Starting if self.talk.is_slow => self.add(quiet(
+                "Starting… The first start may take a while to download the agent. C-c C-c to cancel",
+            )),
+            State::Starting if self.talk.is_loading() => self.add(quiet("Loading the conversation…")),
             State::Starting => self.add(quiet("Starting…")),
             State::Working if is_waiting => self.add(quiet("Waiting for your answer")),
             State::Working => self.add(quiet("Working…")),
             State::Stopping => self.add(quiet("Stopping…")),
             State::Idle if self.blocks.is_empty() => {
-                self.add(quiet("Ready. Type below, and press Enter to send."))
+                self.add(quiet("Ready. Type below, and press Enter to send."));
+                self.add(quiet(HINTS));
             }
             State::Over if self.blocks.is_empty() => {
-                self.add(quiet("Not running. Send a message to start the agent."))
+                self.add(quiet("Not running. Send a message to start the agent."));
+                self.add(quiet(HINTS));
             }
             State::SigningIn | State::Idle | State::Over => {}
         }

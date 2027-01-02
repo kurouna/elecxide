@@ -7,7 +7,7 @@ use constants::listing::CANDIDATE_MAX;
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Source};
 use crate::commands::TEXT;
 use crate::editor::Editor;
-use crate::event::{FileList, Reply, Task};
+use crate::event::{FileList, Reply, Request, Task};
 use crate::input::prompt::completion;
 use crate::outside::files::OpenPlan;
 
@@ -35,7 +35,7 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
     Some(e.start(Task::ListFiles { dir }, None, |e, answer, _| {
         if let Reply::Files(list) = answer.reply {
             let is_last = !e.jobs.is_running(answer.request);
-            e.files_found(list, is_last);
+            e.files_found(answer.request, list, is_last);
         }
     }))
 })])];
@@ -52,17 +52,15 @@ const FILES: Picker = Picker {
 };
 
 impl Editor {
-    fn files_found(&mut self, list: FileList, is_last: bool) {
+    fn files_found(&mut self, request: Request, list: FileList, is_last: bool) {
         let project = &mut self.features.project;
         project.root = list.root;
         project.files.extend(list.files);
-        if let Some(mb) = self.mode.prompt_mut() {
-            mb.completed_at = None;
-            mb.notice = match project.files.len() {
-                0 if is_last => Some("[No files found in the project]".into()),
-                n if list.is_cut => Some(format!("[first {n} files]")),
-                _ => None,
-            };
-        }
+        let notice = match project.files.len() {
+            0 if is_last => Some("[No files found in the project]".into()),
+            n if list.is_cut => Some(format!("[first {n} files]")),
+            _ => None,
+        };
+        self.candidates_came(request, notice);
     }
 }

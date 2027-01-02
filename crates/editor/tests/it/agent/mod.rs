@@ -6,6 +6,7 @@ mod folder;
 mod notice;
 mod options;
 mod panel;
+mod past;
 mod talk;
 
 use agent::{Answer, AnswerKind, Event, Order as Wish, Question, Rest, Speaker, ToolChange, ToolKind};
@@ -36,7 +37,7 @@ pub fn ready() -> Harness {
 
 pub fn started(h: &Harness) -> Vec<(Request, String, std::path::PathBuf)> {
     let start = |effect: &Effect| match effect {
-        Effect::Start(request, Task::Agent { connection, dir }) => {
+        Effect::Start(request, Task::Agent { connection, dir, .. }) => {
             Some((*request, connection.about().to_owned(), dir.clone()))
         }
         _ => None,

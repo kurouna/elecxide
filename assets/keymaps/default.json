@@ -447,6 +447,7 @@
     "C-c C-r": "agent-reject",
     "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation",
+    "C-c C-l": "agent-resume-conversation",
     "M-p": "agent-previous-message",
     "M-n": "agent-next-message"
   },
@@ -467,7 +468,8 @@
     "C-g": "panel-leave",
     "C-c C-c": "agent-stop",
     "C-c C-o": "agent-set-option",
-    "C-c C-n": "agent-new-conversation"
+    "C-c C-n": "agent-new-conversation",
+    "C-c C-l": "agent-resume-conversation"
   },
   "git-diff": {
     "Enter": "listing-visit",

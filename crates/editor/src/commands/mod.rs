@@ -103,6 +103,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     agent: Option<agent::Conversation>,
+    agent_past: agent::PastTalks,
     calc: calc::Calc,
     candidates: candidates::Candidates,
     dabbrev: Option<completion::Dabbrev>,

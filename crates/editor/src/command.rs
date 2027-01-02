@@ -190,6 +190,8 @@ pub struct ArgSpec {
     pub(crate) needed: fn(&Ask<'_>) -> bool,
     /// 尋ね始めるときに、候補を集める仕事を始める。閉じれば止める。
     pub(crate) prepare: Option<fn(&mut Editor) -> Option<Request>>,
+    /// 初めの候補が届くまで見せておく言葉。
+    pub(crate) waiting: Option<fn(&Ask<'_>) -> String>,
     /// 選んでいる候補を、確定する前に見せる。やめたら元の所へ戻る。
     pub(crate) preview: Option<fn(&mut Editor, &str)>,
     /// 候補の値の横に添える、説明と、右端に寄せる文字。見えている候補についてだけ求める。
@@ -230,6 +232,7 @@ impl ArgSpec {
             check: |_, s| Ok(s),
             needed: |_| true,
             prepare: None,
+            waiting: None,
             preview: None,
             about: None,
             details: None,
@@ -256,6 +259,11 @@ impl ArgSpec {
 
     pub(crate) const fn prepare(mut self, prepare: fn(&mut Editor) -> Option<Request>) -> Self {
         self.prepare = Some(prepare);
+        self
+    }
+
+    pub(crate) const fn waiting(mut self, waiting: fn(&Ask<'_>) -> String) -> Self {
+        self.waiting = Some(waiting);
         self
     }
 

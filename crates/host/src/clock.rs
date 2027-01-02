@@ -6,7 +6,16 @@ use editor::DateTime;
 
 /// その土地の今の時刻。
 pub fn now() -> DateTime {
-    let now = jiff::Zoned::now();
+    local(&jiff::Zoned::now())
+}
+
+/// ISO 8601 の時刻を、その土地の時刻に直す。
+pub fn local_time(time: &str) -> Option<DateTime> {
+    let time: jiff::Timestamp = time.parse().ok()?;
+    Some(local(&time.to_zoned(jiff::tz::TimeZone::system())))
+}
+
+fn local(now: &jiff::Zoned) -> DateTime {
     let small = |n: i8| u8::try_from(n).unwrap_or(0);
     DateTime {
         year: now.year().into(),

@@ -134,6 +134,7 @@ impl Editor {
         let agent = self.features.agent.as_ref().filter(|a| a.shown == buffer)?;
         let used = agent.talk.usage.filter(|(_, size)| *size > 0);
         let used = used.map(|(used, size)| format!("  {}%", used.saturating_mul(100) / size));
-        Some(format!("{}{}", agent.name, used.unwrap_or_default()))
+        let gap = if agent.title.is_empty() { "" } else { "  " };
+        Some(format!("{}{gap}{}{}", agent.name, agent.title, used.unwrap_or_default()))
     }
 }

@@ -8,6 +8,8 @@ use testkit::Harness;
 /// 日本語を答えうる問い。ここに無いものは、変換を通さずに打つ。
 const WORDS: &[&str] = &[
     "add-folder-to-workspace",
+    // 題は、会話の中身から付く
+    "agent-open-past-conversation",
     // 名前は、設定 `agentServers` で付けられる
     "agent-select",
     "agy-cli",

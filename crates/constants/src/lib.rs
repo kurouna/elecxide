@@ -236,6 +236,8 @@ pub mod process {
 
 /// サイドバーで話すエージェント。
 pub mod agent {
+    use std::time::Duration;
+
     /// 初めに使うエージェントの名前。
     pub const DEFAULT: &str = "Claude";
     /// 書き換えの、変わった所の前後に見せる行の数。
@@ -252,6 +254,12 @@ pub mod agent {
     pub const UNREAD_MAX_BYTES: usize = 64 * 1024 * 1024;
     /// 起こせなかった理由として見せる、エラー出力の終わりの量。
     pub const ERRORS_KEPT: usize = 2 * 1024;
+    /// 一覧に並べる過去の会話の数。
+    pub const PAST_MAX: usize = 500;
+    /// 見せる題の長さ。
+    pub const TITLE_CHARS: usize = 80;
+    /// エージェントのプログラムを取り寄せているかもしれないと伝えるまでの時間。
+    pub const SLOW_START: Duration = Duration::from_secs(5);
     /// 依頼を書く所の高さ。会話と合わせた高さに対する割合。
     pub const COMPOSER_SHARE: f32 = 0.22;
 }
