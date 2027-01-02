@@ -331,3 +331,15 @@ fn a_click_ends_what_was_started() {
         }
     }
 }
+
+/// 改行などの名前は、一覧の行を崩し、次に起動したときに残らない。
+#[test]
+fn a_register_is_named_by_a_visible_letter() {
+    let mut h = Harness::new("a|b");
+    for name in ["\n", "\t", "\u{1}"] {
+        h.execute("point-to-register", &[name]);
+        assert_eq!(h.message(), "Type a visible character to name the register", "{name:?}");
+    }
+    h.execute("point-to-register", &["あ"]);
+    assert_eq!(h.message(), "Saved to register あ");
+}

@@ -49,6 +49,9 @@ fn a_mozc_that_died_can_be_started_again() {
     assert!(app.actor.kill_children().expect("kill") > 0);
     app.type_text("a");
     app.run("mozc-restart");
-    app.keys("C-a C-k C-\\").type_text("kisha").keys("Space Enter");
+    // 1 度保存する。変わった印が前から出ていると、後の変換を待たずに保存を待ってしまう
+    app.keys("C-a C-k");
+    assert_eq!(app.saved(), "");
+    app.keys("C-\\").type_text("kisha").keys("Space Enter");
     assert_eq!(app.saved(), text);
 }

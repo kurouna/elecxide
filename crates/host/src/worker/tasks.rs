@@ -58,7 +58,9 @@ fn tools<'a>(
 }
 
 /// `before` の仕事がどれも終わるのを、合わせて `patience` まで待つ。
-pub fn have_ended(before: &[Arc<Control>], patience: Duration) -> Result<(), String> {
+///
+/// 口は、待ち終えたら手放す。持ち続けると、終わったものが終わっていないように見え、次のものもまた待つ。
+pub fn have_ended(before: Vec<Arc<Control>>, patience: Duration) -> Result<(), String> {
     let limit = Instant::now() + patience;
     let have_ended = before.iter().all(|control| control.wait(limit));
     have_ended.then_some(()).ok_or_else(|| "The one before this has not ended yet: try again".into())

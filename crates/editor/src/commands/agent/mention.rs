@@ -2,12 +2,13 @@
 //!
 //! 先に `@` か `/` を本文に入れてから尋ねる。やめれば、打った文字だけが残る。
 
+use std::collections::HashSet;
 use std::path::{MAIN_SEPARATOR_STR, PathBuf};
 
 use ::agent::{Choice, visible};
 use constants::agent::TITLE_CHARS;
 
-use super::conversation::title_of;
+use super::intake::title_of;
 use super::{COMMAND, MENTION, NOT_RUNNING, PICK_COMMAND, PICK_FILE, TYPE_COMMAND, TYPE_MENTION};
 use crate::command::{Accepts, ArgSpec, Candidate, CommandResult, CommandSpec, Context, Picker, Source};
 use crate::commands::prompt::{files_came, matching, narrowed};
@@ -90,7 +91,6 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::new(PICK_FILE, "Write the name of this file in the message", INTERNAL, |c| {
         let agent = c.editor.features.agent.current_mut().ok_or(NOT_RUNNING)?;
-        // 大きなフォルダの名前を、持ち続けない
         let Files { dir, found, .. } = std::mem::take(&mut agent.files);
         let name = c.arg(0);
         if name.is_empty() {
@@ -122,7 +122,11 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         let is_known = files.is_complete || files.found.contains(&name);
         is_known.then_some(name).ok_or_else(|| "Still looking for files: try again".into())
     })
-    .prepare(Editor::list_mentions)]),
+    .prepare(Editor::list_mentions)])
+    .aborted(|e| {
+        // 大きなフォルダの名前を、持ち続けない
+        e.features.agent.iter_mut().for_each(|agent| agent.files = Files::default());
+    }),
     CommandSpec::new(PICK_COMMAND, "Write this command in the message", INTERNAL, |c| {
         if c.arg(0).is_empty() {
             return Ok(());
@@ -161,11 +165,11 @@ pub(super) fn mention_of(name: &str) -> String {
 
 /// 選べるもの。名前は依頼にそのまま入るので、見えない文字や空白のあるものと、長すぎるものは除く。
 pub(super) fn usable(all: Vec<Choice>) -> Vec<Choice> {
-    let mut kept: Vec<Choice> = Vec::new();
+    let (mut kept, mut known) = (Vec::new(), HashSet::new());
     for one in all {
         let is_plain =
             (1..=TITLE_CHARS).contains(&one.name.chars().count()) && !one.name.contains(char::is_whitespace);
-        if is_plain && visible(&one.name) == one.name && !kept.iter().any(|known| known.name == one.name) {
+        if is_plain && visible(&one.name) == one.name && known.insert(one.name.clone()) {
             kept.push(Choice { about: title_of(&one.about), ..one });
         }
     }
@@ -237,10 +241,12 @@ impl Editor {
     }
 
     fn list_mentions(&mut self) -> Option<Request> {
-        let dir = self.features.agent.current()?.files.dir.clone();
+        let agent = self.features.agent.current()?;
+        let (shown, dir) = (agent.shown, agent.files.dir.clone());
         let task = Task::ListFiles { dir, is_whole_project: false };
-        Some(self.start(task, None, |e, answer, _| {
-            let Some(agent) = e.features.agent.current_mut() else { return };
+        Some(self.start(task, Some(shown), |e, answer, _| {
+            let asked = answer.owner.and_then(|id| e.features.agent.get_mut(id));
+            let Some(agent) = asked else { return };
             agent.files.is_complete = answer.is_last;
             if let Reply::Files(list) = answer.reply {
                 let notice = files_came(&mut agent.files.found, list, answer.is_last, "in this folder");

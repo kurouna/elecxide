@@ -480,3 +480,68 @@ fn a_file_renamed_after_it_was_mentioned_is_sent_by_its_new_name() {
         h.message()
     );
 }
+
+/// 待たせている間に名前を変えても、送るのは今の名前。取り戻しても、後を追う。
+#[test]
+fn a_waiting_message_follows_the_file() {
+    for is_taken_back in [false, true] {
+        let mut h = workspace(&["my dir"]);
+        h.open("my dir/a.rs", "|");
+        h.command(TOGGLE).keys("y");
+        hear(&mut h, vec![Event::Ready]);
+        h.type_text("first").keys("Enter C-c @");
+        h.write("my dir/c.rs", "x");
+        listed(&mut h, &["c.rs"]);
+        h.keys("Enter").type_text("go").keys("Enter");
+        // 後から書いたものに名前が無くても、忘れない
+        h.type_text("more").keys("Enter C-x o");
+        h.open("my dir/c.rs", "|x");
+        h.execute("rename-visited-file", &[&root().join("my dir").join("d.rs").to_string_lossy()]);
+        h.keys("C-c i");
+        if is_taken_back {
+            h.command("agent-stop");
+            assert!(message(&h).contains("go"), "{}", message(&h));
+        }
+        hear(&mut h, vec![super::finished()]);
+        if is_taken_back {
+            h.command("agent-send");
+        }
+        let sent = format!("{:?}", super::told(&h).last());
+        assert!(sent.contains("@d.rs go") && !sent.contains("c.rs"), "{is_taken_back} {sent}");
+    }
+}
+
+/// 名前を変えた後に、同じ名前の別のファイルができても、それぞれの依頼が選んだものを指す。
+#[test]
+fn each_waiting_message_keeps_its_own_file() {
+    for is_taken_back in [false, true] {
+        let mut h = workspace(&["my dir"]);
+        h.open("my dir/a.rs", "|");
+        h.command(TOGGLE).keys("y");
+        hear(&mut h, vec![Event::Ready]);
+        h.type_text("first").keys("Enter");
+        let pick = |h: &mut Harness, then: &str| {
+            h.keys("C-c @");
+            h.write("my dir/c.rs", "x");
+            listed(h, &["c.rs"]);
+            h.keys("Enter").type_text(then).keys("Enter");
+        };
+        pick(&mut h, "one");
+        h.keys("C-x o");
+        h.open("my dir/c.rs", "|x");
+        h.execute("rename-visited-file", &[&root().join("my dir").join("d.rs").to_string_lossy()]);
+        h.keys("C-c i");
+        pick(&mut h, "two");
+        if is_taken_back {
+            h.command("agent-stop");
+            assert_eq!(message(&h), "@d.rs one\n\n@c.rs two");
+            hear(&mut h, vec![super::finished()]);
+            h.command("agent-send");
+        } else {
+            hear(&mut h, vec![super::finished()]);
+            hear(&mut h, vec![super::finished()]);
+        }
+        let sent = format!("{:?}", super::told(&h));
+        assert!(sent.contains("@d.rs one") && sent.contains("@c.rs two"), "{is_taken_back} {sent}");
+    }
+}

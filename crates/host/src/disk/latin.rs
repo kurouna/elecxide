@@ -49,8 +49,8 @@ impl Place<'_> {
                 || (is_initial && b"ay".contains(&next) && !letter(then)))
     }
 
-    /// 半角のカナに読める 1 バイトが、西欧の文字か記号として自然か。
-    fn is_natural_sign(&self, b: u8) -> bool {
+    /// 半角のカナに読める 1 バイトが、西欧の文字か記号として自然か。`opened` は、初めの `«` の所。
+    fn is_natural_sign(&self, b: u8, opened: Option<usize>) -> bool {
         let (before, next) = (self.before(1), self.after(1));
         match b {
             0xDF => true, // ß
@@ -62,7 +62,7 @@ impl Place<'_> {
             0xA3 => next.is_ascii_digit(), // £
             // § © « ® °
             0xA7 | 0xA9 | 0xAB | 0xAE | 0xB0 => !(before.is_ascii_alphabetic() && next.is_ascii_alphabetic()),
-            0xBB => self.bytes[..self.at].contains(&0xAB), // »
+            0xBB => opened.is_some_and(|at| at < self.at), // »
             // ² ³
             0xB2 | 0xB3 => before == b'm' && !next.is_ascii_alphabetic(),
             // ¼ ½ ¾
@@ -84,6 +84,7 @@ fn is_accent(b: u8) -> bool {
 pub(super) fn is_western(bytes: &[u8], name: &str) -> bool {
     let is_sjis = name == "shift_jis";
     let is_half_kana = |b: u8| is_sjis && (0xA1..=0xDF).contains(&b);
+    let opened = bytes.iter().position(|b| *b == 0xAB);
     let (mut at, mut needs_words) = (0, false);
     while let Some(&b) = bytes.get(at) {
         let place = Place { bytes, at };
@@ -94,7 +95,7 @@ pub(super) fn is_western(bytes: &[u8], name: &str) -> bool {
             0x92 if is_sjis => (place.is_apostrophe(), 2),
             // 半角のカナは続けて書く
             _ if is_half_kana(b) => {
-                (!is_half_kana(before) && !is_half_kana(next) && place.is_natural_sign(b), 1)
+                (!is_half_kana(before) && !is_half_kana(next) && place.is_natural_sign(b, opened), 1)
             }
             _ if next.is_ascii_lowercase() => (is_accent(b), 2),
             // EUC-JP では、2 つ続けば読める。英単語の中に、漢字は来ない

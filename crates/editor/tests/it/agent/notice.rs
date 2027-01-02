@@ -59,6 +59,7 @@ fn the_mark_tells_what_the_hidden_conversation_is_doing() {
         ("終わった", Some("[Claude done]"), false, |h| hear(h, vec![finished()])),
         ("誤り", Some("[Claude failed]"), true, |h| hear(h, vec![cut_short()])),
         ("プロセスの終わり", Some("[Claude exited]"), true, |h| end(h, Ok(()))),
+        ("落ちた", Some("[Claude failed]"), true, |h| end(h, Err("crashed".into()))),
         ("答えた", Some("[Claude working]"), false, |h| hear(h, vec![asks(1), Event::Withdrawn(1)])),
         ("自分でやめた", None, false, |h| {
             h.command("agent-stop");
@@ -179,7 +180,8 @@ fn another_application_is_told_once() {
         ("is asking you something", |h| hear(h, vec![sign_in()])),
         ("has finished", |h| hear(h, vec![finished()])),
         ("has stopped with an error", |h| hear(h, vec![cut_short()])),
-        ("has ended", |h| end(h, Err("SECRET".into()))),
+        ("has stopped with an error", |h| end(h, Err("SECRET".into()))),
+        ("has ended", |h| end(h, Ok(()))),
     ];
     for (what, happen) in cases {
         for is_hidden in [true, false] {

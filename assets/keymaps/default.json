@@ -472,6 +472,8 @@
     "Escape": "panel-leave",
     "C-g": "panel-leave",
     "C-c C-c": "agent-stop",
+    "C-c C-a": "agent-allow",
+    "C-c C-r": "agent-reject",
     "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation",
     "C-c C-b": "agent-switch-conversation",

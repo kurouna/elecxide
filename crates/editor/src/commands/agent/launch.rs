@@ -112,15 +112,23 @@ pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
     own.chain(known.map(|p| (p.name, p.connection.clone()))).collect()
 }
 
-/// ほかの PC に名乗らせない。
-fn usable(dir: &Path) -> Result<PathBuf, String> {
-    if paths::is_network(dir) {
-        return Err("Agents do not work in network folders: C-u before the key chooses another folder".into());
-    }
-    Ok(dir.to_owned())
-}
-
 impl Editor {
+    /// ほかの PC に名乗らせない。
+    fn usable(&self, dir: &Path) -> Result<PathBuf, String> {
+        if !paths::is_network(dir) {
+            return Ok(dir.to_owned());
+        }
+        // 選べるものが無いのに、選ぶキーを勧めない
+        let project = self.projects.get(self.dir_shown()).map(|project| &*project.root);
+        let has_local = self.added_folders().chain(project).any(|dir| !paths::is_network(dir));
+        let how = if has_local {
+            "C-u before the key chooses another folder"
+        } else {
+            "add a local one with M-x add-folder-to-workspace first"
+        };
+        Err(format!("Agents do not work in network folders: {how}"))
+    }
+
     /// 始め直すまで留めるフォルダ。起こしたことがあるか、依頼に名前を足してあるとき。
     fn kept_dir(&self) -> Option<&Path> {
         let agent = self.features.agent.current()?;
@@ -141,12 +149,12 @@ impl Editor {
         let holds = |dir: &&Path| here.is_some_and(|here| paths::below(here, dir, &self.env).is_some());
         let inner = self.added_folders().filter(holds).max_by_key(|dir| dir.components().count());
         if let Some(dir) = inner.or_else(|| self.added_folders().next()) {
-            return usable(dir);
+            return self.usable(dir);
         }
         // ネットワークの上は調べないので、待っても分からない
-        let dir = usable(self.dir_shown())?;
+        let dir = self.usable(self.dir_shown())?;
         let project = self.projects.get(&dir);
-        usable(&project.ok_or("Still looking at this folder: try again")?.root)
+        self.usable(&project.ok_or("Still looking at this folder: try again")?.root)
     }
 
     /// 選べるフォルダ。初めのものは、選ばなければ使うもの。
@@ -162,7 +170,7 @@ impl Editor {
         all
     }
 
-    fn launch(&self, command: &str) -> Result<Launch, String> {
+    pub(super) fn launch(&self, command: &str) -> Result<Launch, String> {
         let is_new = [NEW, RESUME].contains(&command);
         let dir = if is_new { self.dir_to_start_in() } else { self.agent_dir() };
         // 別の会話のために選び直したエージェントに、この会話を渡さない
@@ -176,7 +184,7 @@ impl Editor {
 
     /// `dir` は、選んだフォルダ。
     pub(super) fn launch_chosen(&self, dir: &str) -> Result<Launch, String> {
-        self.launch_in(&self.settings().agent, usable(Path::new(dir))?)
+        self.launch_in(&self.settings().agent, self.usable(Path::new(dir))?)
     }
 
     fn launch_in(&self, wanted: &str, dir: PathBuf) -> Result<Launch, String> {
@@ -184,10 +192,10 @@ impl Editor {
         // 書いたとおりの名前があれば、それ
         let exact = all.iter().position(|(name, _)| *name == wanted);
         let at = exact.or_else(|| all.iter().position(|(name, _)| name.eq_ignore_ascii_case(wanted)));
-        // 大文字と小文字だけが違うなら、今の会話と同じフォルダ
-        let now = self.features.agent.current().and_then(Conversation::dir);
-        let dir =
-            now.filter(|now| paths::same_file(now, &dir, &self.env)).map_or(dir.clone(), Path::to_owned);
+        // 大文字と小文字だけが違うなら、開いている会話と同じフォルダ。書き方をそろえておけば、起こすものは `==` で比べられる
+        let mut known = self.features.agent.iter().filter_map(Conversation::dir);
+        let known = known.find(|known| paths::same_file(known, &dir, &self.env)).map(Path::to_owned);
+        let dir = known.unwrap_or(dir);
         let (name, connection) = at
             .map(|at| all.swap_remove(at))
             .ok_or_else(|| format!("No agent is called {wanted}: choose one with M-x agent-select"))?;

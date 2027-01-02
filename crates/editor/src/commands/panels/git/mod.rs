@@ -4,6 +4,7 @@
 
 pub(in crate::commands) mod actions;
 
+use std::collections::{HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -32,14 +33,17 @@ pub(in crate::commands) const LAYER: Layer = Layer("git-panel");
 /// git の答えか、1 行で伝える失敗の理由。
 type Answer<T> = Result<T, String>;
 
+/// 保管庫に入っているかを尋ねる、フォルダの数。
+const FOLDERS_MAX: usize = 16;
+
 #[derive(Debug, Default)]
 pub(crate) struct Git {
     /// 最後に見ていた保管庫。
     root: Option<PathBuf>,
     /// 頼まれて `root` を見せている間だけある。
     held: Option<Held>,
-    /// 頼まれて探している保管庫と、頼んだときに選んでいたペイン。
-    seeking: Option<(Request, WindowId)>,
+    /// 頼まれて、見せるものを探している所。
+    seeking: Option<Seeking>,
     status: Lookup<Answer<Status>>,
     log: Lookup<Answer<Vec<Commit>>>,
     /// 開いたコミットで変わったファイル。コミットの中身は変わらないので、調べ直さない。履歴から外れたら忘れる。
@@ -61,6 +65,16 @@ struct Held {
     window: WindowId,
     /// 頼んだときに見ていたファイル。
     file: Option<PathBuf>,
+}
+
+/// 保管庫に入っているかを、フォルダごとに尋ねている所。
+#[derive(Debug)]
+struct Seeking {
+    request: Request,
+    /// 頼んだときに選んでいたペイン。
+    from: WindowId,
+    /// まだ尋ねていないフォルダ。
+    rest: VecDeque<PathBuf>,
 }
 
 impl Git {
@@ -353,22 +367,36 @@ impl Editor {
         self.features.panels.is_in(&GIT, held.window) && (here.is_none() || here == held.file.as_deref())
     }
 
-    /// `file` の保管庫を、サイドバーに見せる。見ているファイルのものでなくてもよい。
-    pub(in crate::commands) fn show_repository_of(&mut self, file: &Path) -> CommandResult {
-        if paths::is_network(file) {
-            return Err(format!("Not opened: {}", file.display()));
+    /// `files` の入っている保管庫のうち、初めのものを、サイドバーに見せる。見ているファイルのものでなくてもよい。
+    pub(in crate::commands) fn show_repository_of(&mut self, files: &[PathBuf]) -> CommandResult {
+        let mut known = HashSet::new();
+        let near = files.iter().filter(|file| !paths::is_network(file));
+        let dirs = near.map(|file| file.parent().unwrap_or(file)).filter(|dir| known.insert(*dir));
+        // ほとんどは 1 つ目で見つかる。見つからないものを、いつまでも探さない
+        let dirs: VecDeque<_> = dirs.take(FOLDERS_MAX).map(Path::to_owned).collect();
+        if let Some(far) = files.first().filter(|_| dirs.is_empty()) {
+            return Err(format!("Not opened: {}", far.display()));
         }
-        let dir = file.parent().unwrap_or(file).to_owned();
+        self.seek_repository(dirs);
+        Ok(())
+    }
+
+    /// `dirs` を前から順に調べる。
+    fn seek_repository(&mut self, mut dirs: VecDeque<PathBuf>) {
+        if let Some(before) = self.features.git.seeking.take() {
+            self.cancel(before.request);
+        }
+        let Some(dir) = dirs.pop_front() else { return self.echo("Not in a Git repository") };
         let request = self.start(Task::Project { dir }, None, |e, answer, _| {
-            let asked = e.features.git.seeking.take_if(|(request, _)| *request == answer.request);
-            let Some((_, from)) = asked else { return };
+            let asked = e.features.git.seeking.take_if(|seeking| seeking.request == answer.request);
+            let Some(Seeking { from, rest, .. }) = asked else { return };
             let Reply::Project(project) = answer.reply else { return };
             // 待つ間に、頼んだ所を離れていたら、もう要らない
             if e.windows.focus() != from || e.mode.prompt().is_some() {
                 return;
             }
             if project.git_dir.is_none() {
-                return e.echo("Not in a Git repository");
+                return e.seek_repository(rest);
             }
             e.open_panel(&GIT);
             let Some(window) = e.windows.focused_dock() else { return };
@@ -378,8 +406,7 @@ impl Editor {
             e.features.git.version += 1;
         });
         self.waits_for_conversion(request);
-        self.features.git.seeking = Some((request, self.windows.focus()));
-        Ok(())
+        self.features.git.seeking = Some(Seeking { request, from: self.windows.focus(), rest: dirs });
     }
 
     fn file_shown(&self) -> Option<&Path> {

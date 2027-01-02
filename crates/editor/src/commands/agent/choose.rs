@@ -4,6 +4,7 @@ use ::agent::{Knob, Order as Wish, Role};
 use serde_json::json;
 use settings::Setting;
 
+use super::intake::title_of;
 use super::launch::connections;
 use super::{NOT_RUNNING, PANEL, SET_OPTION};
 use crate::command::{
@@ -50,7 +51,9 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                     history: "",
                     candidates: |ask, typed| {
                         labelled(
-                            knobs(ask.editor).iter().map(|k| (&*k.id, format!("{}: {}", k.name, k.shown()))),
+                            knobs(ask.editor)
+                                .iter()
+                                .map(|k| (&*k.id, format!("{}: {}", k.name, value_shown(k)))),
                             typed,
                         )
                     },
@@ -90,6 +93,11 @@ fn knobs(editor: &Editor) -> &[Knob] {
     editor.features.agent.current().map_or(&[], |a| &a.talk.knobs)
 }
 
+/// 今の値の名前。選べるものの中に無ければ、相手の書いた値のまま。
+fn value_shown(knob: &Knob) -> String {
+    title_of(knob.shown())
+}
+
 fn chosen<'a>(ask: &Ask<'a>) -> Option<&'a Knob> {
     knobs(ask.editor).iter().find(|k| ask.args.first() == Some(&k.id))
 }
@@ -121,12 +129,8 @@ impl Editor {
         let knobs = agent.map_or(&[][..], |a| &a.talk.knobs);
         let of = |role: Role| knobs.iter().find(move |k| k.role == role);
         let main = of(Role::Model).into_iter().chain(of(Role::Mode));
-        main.map(|k| Choice {
-            command: SET_OPTION,
-            text: k.shown().to_owned(),
-            is_vital: k.role == Role::Mode,
-        })
-        .collect()
+        main.map(|k| Choice { command: SET_OPTION, text: value_shown(k), is_vital: k.role == Role::Mode })
+            .collect()
     }
 
     /// モードラインに出す、会話の名前。

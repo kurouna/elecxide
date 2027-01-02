@@ -7,6 +7,7 @@ mod answer;
 mod choose;
 mod compose;
 mod conversation;
+mod intake;
 mod launch;
 mod mention;
 mod notice;

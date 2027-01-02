@@ -421,3 +421,21 @@ fn what_the_agent_wrote_has_no_names_and_no_pictures() {
     assert_eq!((names, figures), (Vec::new(), 0));
     assert_eq!(typeset(&document).text.matches("look").count(), 2);
 }
+
+/// 道具は、触った所をいくつでも知らせてくる。
+#[test]
+fn many_places_take_time_in_proportion() {
+    let place = |n: usize| Place { path: root().join(format!("{n}.rs")), line: None };
+    let places = (0..10_000).chain(0..10_000).map(place).collect();
+    let (mut talk, kind) = (talk(), Some(ToolKind::Delete));
+    talk.asked("go".into());
+    stopwatch::within(std::time::Duration::from_secs(5), || {
+        talk.take(Event::Tool(ToolChange { kind, places: Some(places), ..tool("t", ToolState::Done) }));
+        talk.take(Event::Rested(Rest::Finished));
+        sheet(&talk).text.len()
+    });
+    let pressed = presses(&talk);
+    let named = |name: &str| pressed.iter().filter(|(text, _)| text == name).count();
+    assert_eq!((named("0.rs"), named("9999.rs")), (2, 1), "触った所に 1 度ずつ。まとめは、初めの方だけ");
+    assert!(sheet(&talk).text.contains(&format!("and {} more", 10_000 - constants::agent::EDITED_MAX)));
+}

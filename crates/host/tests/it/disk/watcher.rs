@@ -67,10 +67,7 @@ fn changes_in_a_folder_are_told_once() {
     });
     assert!(is_once, "1 度にまとめる");
     watcher.watch(Vec::new());
-    std::thread::sleep(QUIET);
-    while told.try_recv().is_ok() {}
-    fs::write(&file, "y").expect("write");
-    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "もう見張らない");
+    assert!(tells_nothing(&told, || fs::write(&file, "y").expect("write")), "もう見張らない");
 }
 
 #[test]
@@ -82,7 +79,6 @@ fn watched_folders_can_still_be_renamed() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
-    settle(&told);
     let write = || fs::write(other.join("x.txt"), "xy").expect("write");
     assert!(tells_nothing(&told, write), "頼んでいないフォルダ");
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");

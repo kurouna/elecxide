@@ -279,14 +279,14 @@ impl Talk {
     }
 
     /// 次に送るもの。
-    pub fn dequeue(&mut self) -> Option<String> {
-        self.queue.pop_front().map(|queued| queued.text)
+    pub fn dequeue(&mut self) -> Option<Queued> {
+        self.queue.pop_front()
     }
 
     /// 番号のものを取り戻す。もう送っていれば `None`。
-    pub fn unqueue(&mut self, id: u64) -> Option<String> {
+    pub fn unqueue(&mut self, id: u64) -> Option<Queued> {
         let at = self.queue.iter().position(|queued| queued.id == id)?;
-        self.queue.remove(at).map(|queued| queued.text)
+        self.queue.remove(at)
     }
 
     /// 話せなくなった。待っていたものは、もう来ない。相手が教えたことも、もう当てはまらない。
@@ -343,12 +343,12 @@ impl Talk {
     /// 番が終わった。道具が変えたファイルを並べる。
     fn list_edited(&mut self) {
         let Some(from) = self.turn.take() else { return };
-        let mut files: Vec<PathBuf> = Vec::new();
+        let (mut files, mut known) = (Vec::new(), HashSet::new());
         for item in self.entries.iter().skip(from) {
             let Entry::Tool(tool) = &item.entry else { continue };
             for path in tool.edited() {
                 let path = self.root.join(path);
-                if !files.contains(&path) {
+                if known.insert(path.clone()) {
                     files.push(path);
                 }
             }

@@ -31,6 +31,28 @@ fn no_default_key_hides_another() {
     assert_eq!(kept, written);
 }
 
+/// 端末と同じで、`C-m` は `Enter`。シェルや一覧で、改行を入れるキーになってしまわない。
+#[test]
+fn control_m_is_enter() {
+    let maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
+    for &layer in LAYERS {
+        let stack = [Layer::GLOBAL, layer];
+        let found = |key: &str| maps.lookup(&stack, &keys(key));
+        assert_eq!(found("C-m"), found("Enter"), "{layer:?}");
+    }
+    // 割り当てがあれば、そちら
+    let maps =
+        Keymaps::from_json(r#"{"global": {"Enter": "a", "C-m": "b"}, "x": {"Enter": "c", "C-m": "d"}}"#);
+    let maps = maps.expect("json");
+    let found = |stack: &[Layer]| maps.lookup(stack, &keys("C-m")).0;
+    assert_eq!(found(&[Layer::GLOBAL]), Lookup::Command("b"));
+    assert_eq!(found(&[Layer::GLOBAL, Layer("x")]), Lookup::Command("d"));
+    // 使う人が消したものを、戻さない
+    let mut maps = Keymaps::from_json(DEFAULT_KEYMAP).expect("json");
+    assert!(maps.apply_user(r#"{"C-m": ""}"#, |_| true).is_empty());
+    assert_eq!(maps.lookup(&[Layer::GLOBAL], &keys("C-m")).0, Lookup::Unbound);
+}
+
 #[test]
 fn commands_are_described() {
     let h = Harness::default();

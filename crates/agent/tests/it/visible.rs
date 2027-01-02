@@ -33,3 +33,16 @@ fn what_cannot_be_seen_is_shown_as_a_number() {
         assert_eq!(visible(text), shown, "{}", text.escape_unicode());
     }
 }
+
+/// 止まったわけは、相手の書いたもの。会話に並べるときも、見えない文字を見せる。
+#[test]
+fn what_went_wrong_is_shown_as_it_is() {
+    use agent::{Event, Rest, State, Talk};
+    let mut talk = Talk::default();
+    talk.state = State::Idle;
+    talk.asked("go".into());
+    talk.take(Event::Rested(Rest::CutShort("bad\u{202e}txt".into())));
+    talk.note("note\u{200b}d");
+    let text = crate::sheet(&talk).text;
+    assert!(text.contains("bad<U+202E>txt") && text.contains("note<U+200B>d"), "{text}");
+}

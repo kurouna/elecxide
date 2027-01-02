@@ -400,3 +400,64 @@ fn a_network_path_of_a_tool_is_not_opened() {
     press(&mut h, "a.rs");
     assert!(h.message().starts_with("Not opened:"), "{}", h.message());
 }
+
+/// 道具が書いたままのパスは、`..` を含むことがある。同じファイルは 1 つに数え、git の言う名前と比べられる。
+#[test]
+fn a_path_that_goes_up_is_the_same_file() {
+    let (mut h, _) = harness();
+    let (up, absolute) = (PathBuf::from("sub/../a.rs"), root().join("sub").join("..").join("a.rs"));
+    edited(&mut h, &[up, absolute, root().join("a.rs")]);
+    assert!(said(&h).contains("Edited with tools: a.rs  ·"), "{}", said(&h));
+    press(&mut h, "a.rs");
+    assert_eq!(names(&h), ["a.rs <HEAD>", "a.rs"], "{}", h.message());
+
+    let mut h = ready();
+    h.inner_tree = Some(root().join("inner"));
+    h.open("out.rs", "|");
+    with_git(&mut h, CHANGED);
+    h.command(TOGGLE);
+    edited(&mut h, &[root().join("out").join("..").join("inner").join("a.rs")]);
+    press(&mut h, "See all changes");
+    h.keys("P y");
+    assert_eq!(h.git_wrote, [root().join("inner")]);
+}
+
+/// 初めのファイルが保管庫の外でも、ほかのものの保管庫を見せる。
+#[test]
+fn the_first_repository_of_the_files_is_shown() {
+    let mut h = ready();
+    with_git(&mut h, CHANGED);
+    let outside = root().parent().expect("a parent").join("elsewhere");
+    edited(&mut h, &[outside.join("plan.md"), outside.join("b.md"), root().join("a.rs")]);
+    press(&mut h, "See all changes");
+    assert!(repository(&h).is_some(), "{}", h.message());
+}
+
+/// 続けて頼んだら、前のものはやめる。
+#[test]
+fn asking_again_cancels_the_one_before() {
+    let (mut h, _) = harness();
+    h.hold = true;
+    let cancelled = |h: &Harness| h.effects.iter().filter(|e| matches!(e, editor::Effect::Cancel(_))).count();
+    press(&mut h, "See all changes");
+    let before = cancelled(&h);
+    press(&mut h, "See all changes");
+    assert_eq!(cancelled(&h), before + 1);
+    h.reply();
+    assert!(repository(&h).is_some());
+}
+
+/// 道具は、いくつのフォルダでも触れる。数だけ git に尋ねたり、待たせたりしない。
+#[test]
+fn many_folders_are_not_all_asked_about() {
+    let mut h = ready();
+    with_git(&mut h, CHANGED);
+    let outside = root().parent().expect("a parent").join("elsewhere");
+    let files: Vec<PathBuf> = (0..10_000).map(|n| outside.join(n.to_string()).join("a.md")).collect();
+    edited(&mut h, &files);
+    stopwatch::within(std::time::Duration::from_secs(2), || press(&mut h, "See all changes"));
+    assert_eq!(h.message(), "Not in a Git repository");
+    let asked =
+        h.effects.iter().filter(|e| matches!(e, editor::Effect::Start(_, editor::Task::Project { .. })));
+    assert!(asked.count() < 30);
+}

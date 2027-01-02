@@ -131,7 +131,7 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
 - **複数の会話**: 仕事中に `C-c C-n` で新しい会話を始めると、前の会話は裏で仕事を続けます。`C-c C-b` で会話を切り替え、`M-x agent-close-conversation` で閉じます。同時に動くのは 4 つまでで、足りなくなると、手の空いた会話を休ませます（依頼を送れば続きから再開します）。同じフォルダで複数の会話を動かすと、互いの変更を上書きすることがあります。
 - **`@` と `/`**: 依頼の行の先頭か空白の後で `@` を打つとファイルの名前を、先頭で `/` を打つとエージェントのコマンドを選べます（日本語入力中は `C-c @` と `C-c /`）。
 - **変更の見直し**: 応答が終わると、エージェントがツールで変更したファイルを会話に表示します。クリックすると最後のコミットとの左右比較が開き、`diff-next-file` で次のファイルへ進めます（エージェントに頼む前からあった自分の変更も含みます。コマンドで変更されたファイルは `See all changes in Git` から確認してください）。
-- **隠している間の知らせ**: 確認待ち・完了・エラーをモードラインに `[Claude asks]` のように表示し、クリックで会話を開きます。別のアプリを使っている間はタスクバーで知らせます（`agentNotifications` を `false` にすると止まります）。
+- **隠している間の知らせ**: 確認待ち・完了・エラーをモードラインに `[Claude asks]` のように表示し、クリックで会話を開きます。Windows では、別のアプリを使っている間はタスクバーで知らせます（`agentNotifications` を `false` にすると止まります）。
 
 ## ドキュメント
 
@@ -161,10 +161,15 @@ bash scripts/check-other-systems.sh
 
 - `ELECXIDE_ELECDEX`: セットアップ済みの elecdex ディレクトリパス
 
-Windows の配布物（zip とインストーラー）は `target/dist` に作ります。インストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
+配布物は `target/dist` に作ります。作れるのは、実行した OS のものだけです（Windows は zip とインストーラー、macOS は zip、Linux は tar.gz）。Windows のインストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
 
 ```powershell
 python scripts/package.py
+```
+
+Windows のインストーラーは、次のコマンドで確かめます。
+
+```powershell
 python scripts/windows/check-installer.py
 ```
 

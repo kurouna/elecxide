@@ -3,13 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::agent::{
-    Choice, Entry, Event, Knob, Later, Opening, Past, Rest, Speaker, State, Talk, one_line, sign_in_line,
-};
-use constants::agent::TITLE_CHARS;
+use ::agent::{Choice, Entry, Event, Knob, Later, Opening, Past, Rest, Speaker, State, Talk, sign_in_line};
 use document::Drawings;
 
 use super::compose::Added;
+use super::intake::{plain, title_of};
 use super::launch::Launch;
 use super::notice::Status;
 use super::{NOT_RUNNING, mention};
@@ -19,15 +17,6 @@ use crate::event::Request;
 use crate::model::buffer::BufferId;
 
 const FORGOTTEN: &str = "This is a new conversation. The agent does not remember what was said before.";
-
-/// 1 行に収めた題。相手の書いたものなので、見えない文字も見せる。
-pub(super) fn title_of(title: &str) -> String {
-    let title = one_line(title);
-    match title.char_indices().nth(TITLE_CHARS) {
-        Some((end, _)) => format!("{}…", &title[..end]),
-        None => title,
-    }
-}
 
 /// エージェントとの会話 1 つ。
 #[derive(Debug)]
@@ -76,6 +65,8 @@ pub(in crate::commands) struct Conversation {
     pub(super) is_paused: bool,
     /// 依頼に足したファイル。
     pub(super) added: Vec<Added>,
+    /// 待たせている依頼と、それに名前を足したファイル。別々のときに書くので、同じ名前が別のファイルのことがある。
+    pub(super) waiting: Vec<(u64, Vec<Added>)>,
     /// `@` で選べるファイル。
     pub(super) files: mention::Files,
     /// 相手の教えた、`/` で選べるコマンド。
@@ -143,6 +134,7 @@ impl Conversation {
             title: String::new(),
             kept: None,
             added: Vec::new(),
+            waiting: Vec::new(),
             files: mention::Files::default(),
             commands: Vec::new(),
         }
@@ -203,6 +195,7 @@ impl Conversation {
             later: Later::Listed,
         });
         self.launch = Some(launch);
+        (self.drawings, self.files) = Default::default();
     }
 
     /// 相手が `id` と呼ぶ、`launch` で起こした会話か。
@@ -282,7 +275,7 @@ impl Conversation {
     /// 相手から届いたことを取り込む。待たせた依頼を送ってはいけなくなったら真。
     pub(super) fn take(&mut self, event: Event) -> bool {
         let mut is_held = false;
-        match event {
+        match plain(event, &self.talk.root) {
             Event::Opened { id, remembers, holds, later } => {
                 let before = self.kept.take();
                 self.talk.take(Event::Opened { id: id.clone(), remembers, holds: None, later });
@@ -325,6 +318,8 @@ impl Conversation {
         self.version += 1;
         self.talk.end();
         self.commands.clear();
+        // 問いの番号は相手ごとに付くので、次の相手の問いを、読んだことにしない
+        self.read = None;
         self.request.take()
     }
 }

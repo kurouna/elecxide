@@ -37,6 +37,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         c.editor.open_conversation(launch, None)
     })
     .subject(|e| subject(e, NEW))
+    // 断られるなら、信頼してよいかを尋ねる前に。起こすものが決まらなければ、そのわけを後で伝える
+    .requires(|e| e.launch(NEW).map_or(Ok(()), |launch| e.fate_to_open(&launch, None).map(|_| ())))
     .args(&[TRUST, FOLDER]),
     CommandSpec::new(SWITCH, "Go to another open conversation with the coding agent", WINDOWS, |c| {
         let all = c.editor.features.agent.iter();
@@ -258,19 +260,30 @@ impl Editor {
         self.reseat_panel(&PANEL);
     }
 
+    /// 別の会話を始めるとき、今のものをどうするか。始められないなら、何も変えずに断る。
+    fn fate_to_open(&self, launch: &Launch, past: Option<&Past>) -> Result<Fate, String> {
+        let agents = &self.features.agent;
+        let Some(now) = agents.current() else { return Ok(Fate::Replaced) };
+        let fate = now.fate(launch, past);
+        match fate {
+            Fate::Used => {}
+            Fate::Replaced => _ = agents.to_pause(Some(now.shown))?,
+            Fate::Kept(_) if agents.len() >= TALKS_MAX => {
+                return Err(format!("{TALKS_MAX} conversations are open: close one with M-x {CLOSE}"));
+            }
+            Fate::Kept(_) => _ = agents.to_pause(None)?,
+        }
+        Ok(fate)
+    }
+
     /// 新しい会話か、`past` の続きを始める。今の会話は、失うものがあれば残す。書きかけは持って行く。
     pub(super) fn open_conversation(&mut self, launch: Launch, past: Option<&Past>) -> CommandResult {
-        let now = self.features.agent.current().ok_or(NO_TALK)?;
-        let (id, fate) = (now.shown, now.fate(&launch, past));
-        let kept = match fate {
+        let id = self.features.agent.current().ok_or(NO_TALK)?.shown;
+        let kept = match self.fate_to_open(&launch, past)? {
             Fate::Used => return Ok(()),
             Fate::Replaced => None,
             Fate::Kept(why) => Some(why),
         };
-        // 断られることは、何かを変える前に済ませる
-        if kept.is_some() && self.features.agent.len() >= TALKS_MAX {
-            return Err(format!("{TALKS_MAX} conversations are open: close one with M-x {CLOSE}"));
-        }
         let paused = self.make_room(kept.is_none().then_some(id))?;
         if kept.is_some() {
             let new = self.add_conversation();
@@ -310,16 +323,16 @@ impl Editor {
     /// 書きかけと、それに名前を足したファイルを、`dir` で働く別の会話へ移す。返すのは、移した文。
     fn move_draft(&mut self, from: BufferId, to: BufferId, dir: &Path) -> String {
         let added = self.features.agent.get(from).map(|agent| agent.added.clone()).unwrap_or_default();
-        self.rename_added(from, dir);
+        let named = self.rename_added(from, dir);
         let text = self.composed_in(from);
         // 前に送った依頼を戻したときのために、元の名前も残す
-        let named = self.features.agent.get_mut(from).map(|agent| std::mem::replace(&mut agent.added, added));
+        self.features.agent.get_mut(from).into_iter().for_each(|agent| agent.added = added.clone());
         self.compose(from, "");
         if !text.is_empty() {
-            self.give_back(to, vec![text.clone()]);
+            self.put_before(to, vec![text.clone()]);
         }
         if let Some(agent) = self.features.agent.get_mut(to) {
-            named.into_iter().flatten().for_each(|one| agent.add(one, dir.to_owned()));
+            named.into_iter().for_each(|one| agent.add(one, dir.to_owned()));
         }
         text
     }

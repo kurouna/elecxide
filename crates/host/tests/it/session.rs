@@ -888,6 +888,6 @@ fn another_application_is_told_what_the_agent_did() {
         r.session.poll(&mut r.host);
         requests.extend(r.session.take_requests());
     }
-    assert_eq!(requests, [Request::Notify("Fake has ended".into())]);
+    assert_eq!(requests, [Request::Notify("Fake has stopped with an error".into())]);
     r.end();
 }

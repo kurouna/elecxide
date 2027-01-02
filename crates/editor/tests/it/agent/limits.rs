@@ -191,10 +191,27 @@ fn nothing_is_saved_when_no_agent_can_start() {
     h.keys("C-x o").type_text("edited");
     switch(&mut h, "exited");
     h.type_text("go").keys("Enter");
-    if label(&h).is_some() {
-        h.keys("y");
-    }
+    assert_eq!(label(&h), None, "尋ねる前に断る");
     assert!(h.message().starts_with("4 conversations are running"), "{}", h.message());
     assert_eq!(message(&h), "go");
     assert!(h.editor.buffers().any(|(_, buffer)| buffer.is_modified()), "保存していない");
+}
+
+/// 始められないなら、信頼してよいかを尋ねる前に断る。空けば、尋ねる。
+#[test]
+fn nothing_is_asked_when_no_conversation_can_start() {
+    let mut h = trusting();
+    h.command(TOGGLE);
+    for n in 0..4 {
+        if n > 0 {
+            h.command(NEW);
+        }
+        work(&mut h, n, false);
+    }
+    h.execute("add-folder-to-workspace", &[&testkit::root().join("new").to_string_lossy()]);
+    h.command(NEW);
+    assert_eq!(label(&h), None);
+    assert!(h.message().starts_with("4 conversations are running"), "{}", h.message());
+    h.command(CLOSE).keys("y").command(NEW);
+    assert!(label(&h).is_some_and(|label| label.starts_with("Let Claude")), "{}", h.message());
 }

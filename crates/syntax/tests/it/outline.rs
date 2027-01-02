@@ -39,6 +39,11 @@ fn html_headings() {
     assert_eq!(of("<H2>x</H2><h7>no</h7><p>a</p>"), ["h2 x"]);
     assert_eq!(of("<h2><h3>deep</h3></h2>"), ["h2 deep"], "中の見出しは、外の名前になる");
     assert_eq!(of("<h2><div><h3>a</h3></div><h4>b</h4></h2><h5>c</h5>"), ["h2 ab", "  h5 c"]);
+    assert_eq!(
+        of("<h1>open\n<h2>a</h2>\n<p>b</p>\n<h3>c</h3>"),
+        ["h2 a", "  h3 c"],
+        "閉じ忘れは、後ろを隠さない"
+    );
     let hidden =
         "<!-- <h1>old</h1> --><script>\"<h2>x</h2>\"</script><style>/*<h3>y</h3>*/</style><h2>real</h2>";
     assert_eq!(of(hidden), ["h2 real"]);

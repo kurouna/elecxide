@@ -34,16 +34,22 @@ def main():
             running = subprocess.Popen(
                 [program, "--config-dir", temp / "config", file], stdout=log, stderr=log, cwd=temp
             )
-            # 設定のフォルダができれば、始まっている
-            limit = time.monotonic() + SLOWEST
-            while not (temp / "config").is_dir() and running.poll() is None and time.monotonic() < limit:
-                time.sleep(1)
-            time.sleep(SECONDS)
-            ended = running.poll()
-            shoot = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
-            subprocess.run([*shoot, DIST / "screen.png"], check=not IS_MAC, timeout=60)
-            running.kill()
-            running.wait()
+            try:
+                # 設定のフォルダができれば、始まっている
+                limit = time.monotonic() + SLOWEST
+                while not (temp / "config").is_dir() and running.poll() is None and time.monotonic() < limit:
+                    time.sleep(1)
+                try:
+                    ended = running.wait(SECONDS)
+                except subprocess.TimeoutExpired:
+                    ended = None
+                shoot = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
+                # 終わっていたら、写しが撮れなくても、そちらのわけを伝える
+                subprocess.run([*shoot, DIST / "screen.png"], check=ended is None and not IS_MAC, timeout=60)
+            finally:
+                # 途中で落ちても、動かしたままにしない。展開した所も消せなくなる
+                running.kill()
+                running.wait()
         print((DIST / "start.log").read_text("utf-8", "replace"))
         if ended is not None:
             sys.exit(f"ひとりでに終わった: {ended}")

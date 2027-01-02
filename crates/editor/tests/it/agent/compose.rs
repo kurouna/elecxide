@@ -11,6 +11,13 @@ fn say(text: &str) -> Wish {
 }
 
 #[test]
+fn control_m_sends_too() {
+    let mut h = ready();
+    h.type_text("go").keys("C-m");
+    assert_eq!((told(&h), message(&h)), (vec![say("go")], String::new()));
+}
+
+#[test]
 fn enter_sends_and_shift_enter_breaks_the_line() {
     let mut h = ready();
     h.keys("Enter");

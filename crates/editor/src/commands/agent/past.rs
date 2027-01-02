@@ -9,7 +9,7 @@ use constants::agent::{PAST_MAX, SLOW_START};
 use transform::{DateTime, format_datetime};
 
 use super::choose::labelled;
-use super::conversation::title_of;
+use super::intake::title_of;
 use super::launch::{FOLDER, Launch, REFUSED, TRUST, ask_about, subject, trusted};
 use super::{OPEN_PAST, PANEL, RESUME};
 use crate::command::{Accepts, ArgSpec, Ask, CommandResult, CommandSpec, Context, Picker, Source};

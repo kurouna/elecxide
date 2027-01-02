@@ -359,6 +359,36 @@ fn a_command_longer_than_the_screen_is_shown_from_its_beginning() {
     assert_eq!(answers(&h), [(1, "once".into())]);
 }
 
+/// 問いの番号は、起こした相手ごとに付く。前の相手の問いの始まりを読んだことは、次の相手の問いを読んだことにはならない。
+#[test]
+fn reading_a_question_ends_with_its_agent() {
+    let ask = |h: &mut Harness| {
+        h.type_text("go").keys("Enter");
+        hear(h, vec![Event::Ready]);
+        let Event::Asked(mut question) = asks(1) else { unreachable!() };
+        question.tool.command = Some(format!("rm -rf /\n{}echo ok", "\n".repeat(100)));
+        hear(h, vec![Event::Asked(question)]);
+    };
+    for crashes in [true, false] {
+        let mut h = ready();
+        ask(&mut h);
+        h.keys("C-c C-a");
+        if crashes {
+            end(&mut h, Err("crashed".into()));
+        } else {
+            h.command("agent-stop").command("agent-stop").command("agent-new-conversation");
+        }
+        h.keys("C-x h Delete");
+        ask(&mut h);
+        h.keys("C-c C-a");
+        assert_eq!(
+            (answers(&h).len(), h.message()),
+            (0, "Read what is asked, then answer again"),
+            "{crashes}"
+        );
+    }
+}
+
 /// 保存できないと分かってから起こすと、頼んでいないのに動いているものが残る。
 #[test]
 fn nobody_is_started_when_a_file_cannot_be_saved() {

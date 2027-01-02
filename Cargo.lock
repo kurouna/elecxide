@@ -144,6 +144,7 @@ dependencies = [
  "document",
  "proptest",
  "serde_json",
+ "stopwatch",
  "style",
 ]
 
@@ -2796,6 +2797,7 @@ dependencies = [
  "serde_json",
  "settings",
  "shell",
+ "stopwatch",
  "style",
  "syntax",
  "tempfile",

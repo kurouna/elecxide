@@ -107,7 +107,7 @@ pub(crate) fn start(events: Sender<HostEvent>, wake: Wake, program: Option<PathB
                             wake();
                         };
                         tasks::to_the_end(&task, send, |send| {
-                            if let Err(why) = tasks::have_ended(&after, TURN_TIMEOUT) {
+                            if let Err(why) = tasks::have_ended(after, TURN_TIMEOUT) {
                                 return send(task.broken(why), true);
                             }
                             tasks::run(&task, program.as_deref(), &control, send);

@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use ::agent::names_in;
+use ::agent::{Queued, names_in};
 
 use super::conversation::Conversation;
 use super::launch::{TRUST, subject, trusted};
@@ -31,7 +31,15 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
                 !is_refused && !e.composed().trim().is_empty() && !e.modified_for_agent().is_empty()
             }),
         ])
-        .subject(|e| subject(e, SEND)),
+        .subject(|e| subject(e, SEND))
+        // 断られるなら、信頼してよいかや、保存するかを尋ねる前に
+        .requires(|e| {
+            let agents = &e.features.agent;
+            if e.is_agent_running() || e.composed().trim().is_empty() {
+                return Ok(());
+            }
+            agents.to_pause(agents.current().map(|agent| agent.shown)).map(|_| ())
+        }),
     CommandSpec::new("agent-previous-message", "Bring back the message sent before", NONE, |c| recall(c, -1)),
     CommandSpec::new("agent-next-message", "Bring back the message sent after", NONE, |c| recall(c, 1)),
     CommandSpec::new(
@@ -57,14 +65,7 @@ fn send(c: &mut Context<'_>) -> CommandResult {
     if c.editor.composed().trim().is_empty() {
         return Err("Type a message first".into());
     }
-    let launch = if c.editor.is_agent_running() {
-        None
-    } else {
-        // 断られるなら、信頼を覚える前、保存する前に
-        let agents = &c.editor.features.agent;
-        agents.to_pause(agents.current().map(|agent| agent.shown))?;
-        Some(trusted(c)?)
-    };
+    let launch = if c.editor.is_agent_running() { None } else { Some(trusted(c)?) };
     let failures = c.editor.files.failures;
     let is_saving = c.arg(1) == "y";
     if is_saving {
@@ -73,15 +74,13 @@ fn send(c: &mut Context<'_>) -> CommandResult {
     }
     launch.map_or(Ok(()), |launch| c.editor.start_agent(launch))?;
     // 書いた後に、ファイルの名前が変わったかもしれない
-    if let Some((id, dir)) =
-        c.editor.features.agent.current().and_then(|a| Some((a.shown, a.dir()?.to_owned())))
-    {
-        c.editor.rename_added(id, &dir);
-    }
+    let now = c.editor.features.agent.current().and_then(|a| Some((a.shown, a.dir()?.to_owned())));
+    let added = now.map(|(id, dir)| c.editor.rename_added(id, &dir)).unwrap_or_default();
     let text = c.editor.composed();
     let agent = c.editor.features.agent.current_mut().ok_or(NOT_RUNNING)?;
     agent.sent.push(&text);
     let id = agent.talk.enqueue(text);
+    agent.waiting.push((id, added));
     if is_saving {
         agent.saves.push((id, failures));
     }
@@ -146,14 +145,15 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
 impl Conversation {
     pub(super) fn add(&mut self, added: Added, dir: PathBuf) {
         self.named_in = Some(dir);
-        if !self.added.contains(&added) {
-            self.added.push(added);
-        }
+        // 名前を変えた後に、同じ名前の別のファイルができることがある。書いてあるのは、後のもの
+        self.added.retain(|known| known.written != added.written);
+        self.added.push(added);
     }
 
     /// ファイルかフォルダの名前が変わった。足したファイルは、後を追う。
     pub(in crate::commands) fn files_moved(&mut self, from: &Path, to: &Path, env: &Environment) {
-        for added in &mut self.added {
+        let waiting = self.waiting.iter_mut().flat_map(|(_, added)| added);
+        for added in self.added.iter_mut().chain(waiting) {
             if let Some(path) = paths::moved(&added.path, from, to, env) {
                 added.path = path;
             }
@@ -213,7 +213,17 @@ impl Editor {
     }
 
     /// 送るのをやめた依頼を、書きかけのものの前に戻す。
-    pub(super) fn give_back(&mut self, id: BufferId, texts: Vec<String>) {
+    pub(super) fn give_back(&mut self, id: BufferId, taken: Vec<Queued>) {
+        let (texts, added): (Vec<_>, Vec<_>) =
+            taken.into_iter().map(|one| self.with_names_now(id, one)).unzip();
+        self.put_before(id, texts);
+        let dir = self.features.agent.get(id).and_then(|agent| agent.dir().map(Path::to_owned));
+        if let Some((agent, dir)) = self.features.agent.get_mut(id).zip(dir) {
+            added.into_iter().flatten().for_each(|one| agent.add(one, dir.clone()));
+        }
+    }
+
+    pub(super) fn put_before(&mut self, id: BufferId, texts: Vec<String>) {
         let Some(agent) = self.features.agent.get_mut(id).filter(|_| !texts.is_empty()) else { return };
         agent.version += 1;
         let gap = if self.composed_in(id).is_empty() { "" } else { "\n\n" };
@@ -227,13 +237,36 @@ impl Editor {
         inside.as_deref().unwrap_or(path).to_string_lossy().replace('\\', "/")
     }
 
-    /// 依頼に足した名前を、`dir` で始める相手にも同じファイルを指すように書き直す。
-    pub(super) fn rename_added(&mut self, id: BufferId, dir: &Path) {
-        let Some(agent) = self.features.agent.get(id) else { return };
+    /// 書きかけに足した名前を、`dir` で始める相手にも同じファイルを指すように書き直す。返すのは、書きかけに残っている名前。
+    pub(super) fn rename_added(&mut self, id: BufferId, dir: &Path) -> Vec<Added> {
+        let Some(agent) = self.features.agent.get(id) else { return Vec::new() };
         let before = self.composed_in(id);
+        let (text, named) = self.named_from(&before, &agent.added, dir);
+        if let Some(agent) = self.features.agent.get_mut(id) {
+            agent.added.clone_from(&named);
+        }
+        if text != before {
+            self.compose(id, &text);
+        }
+        named
+    }
+
+    /// 待たせるのをやめた依頼を、足したファイルの今の名前で書き直す。待つ間に変わったかもしれない。
+    pub(super) fn with_names_now(&mut self, id: BufferId, taken: Queued) -> (String, Vec<Added>) {
+        let Some(agent) = self.features.agent.get_mut(id) else { return (taken.text, Vec::new()) };
+        let at = agent.waiting.iter().position(|(waiting, _)| *waiting == taken.id);
+        let added = at.map(|at| agent.waiting.remove(at).1).unwrap_or_default();
+        match agent.dir().map(Path::to_owned) {
+            Some(dir) => self.named_from(&taken.text, &added, &dir),
+            None => (taken.text, added),
+        }
+    }
+
+    /// `before` の中の `added` の名前を、`dir` からの今の名前に替えた文と、その中にあった名前。
+    fn named_from(&self, before: &str, added: &[Added], dir: &Path) -> (String, Vec<Added>) {
         let (mut named, mut places) = (Vec::new(), Vec::new());
-        for added in &agent.added {
-            let found: Vec<_> = names_in(&before, &added.written).collect();
+        for added in added {
+            let found: Vec<_> = names_in(before, &added.written).collect();
             if !found.is_empty() {
                 let name = self.name_for_agent(&added.path, dir);
                 let written = if added.is_mention { mention_of(&name) } else { name };
@@ -252,12 +285,7 @@ impl Editor {
             }
         }
         text += &before[from..];
-        if let Some(agent) = self.features.agent.get_mut(id) {
-            agent.added = named;
-        }
-        if text != before {
-            self.compose(id, &text);
-        }
+        (text, named)
     }
 
     /// 依頼に、足したファイルの名前が残っている。

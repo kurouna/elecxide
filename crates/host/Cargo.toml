@@ -42,6 +42,7 @@ wasm.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+stopwatch.workspace = true
 tempfile.workspace = true
 testkit.workspace = true
 

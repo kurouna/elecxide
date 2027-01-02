@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::input::keys::{Chord, describe};
+use crate::input::keys::{Chord, Key, describe};
 use crate::model::layer::Layer;
 
 /// 1 つの層のキー割り当て。あるキー列に割り当てがあれば、それより長いキー列には割り当てられない。
@@ -57,6 +57,9 @@ impl Keymap {
         keys.into_iter().map(describe).collect()
     }
 }
+
+/// 端末と同じで、`Enter` と同じキー。層ごとに書かせると、書き忘れた所で、下の層の改行が効いてしまう。
+const CONTROL_M: Chord = Chord { ctrl: true, ..Chord::plain(Key::Char('m')) };
 
 #[derive(Clone, Debug, Default)]
 pub struct Keymaps {
@@ -168,7 +171,14 @@ impl Keymaps {
     /// 上の層から順に引く。返す層は、割り当てが見つかった層。
     pub fn lookup(&self, stack: &[Layer], keys: &[Chord]) -> (Lookup<'_>, Layer) {
         for &layer in stack.iter().rev() {
-            let found = self.layer(layer).lookup(keys);
+            let map = self.layer(layer);
+            let found = match map.lookup(keys) {
+                // 消したものを戻さないよう、いちばん下の層は、書いてあるとおりに読む
+                Lookup::Unbound if keys == [CONTROL_M] && layer != Layer::GLOBAL => {
+                    map.lookup(&[Chord::plain(Key::Enter)])
+                }
+                found => found,
+            };
             if found != Lookup::Unbound {
                 return (found, layer);
             }

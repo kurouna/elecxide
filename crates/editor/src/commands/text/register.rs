@@ -93,15 +93,21 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
     .args(REGISTER),
 ];
 
+/// 改行などの名前は、一覧の行を崩し、書き残しても読めない。
+fn name(c: &Context<'_>) -> Result<char, String> {
+    let name = c.arg(0).chars().next().filter(|c| !c.is_control());
+    name.ok_or_else(|| "Type a visible character to name the register".into())
+}
+
 fn store(c: &mut Context<'_>, value: Register) -> CommandResult {
-    let name = c.arg(0).chars().next().ok_or("Type a register")?;
+    let name = name(c)?;
     let limit = c.editor.store_register(name, value).map(|why| format!(" ({why})")).unwrap_or_default();
     c.echo(format!("Saved to register {name}{limit}"));
     Ok(())
 }
 
 fn register(c: &Context<'_>) -> Result<Register, String> {
-    let name = c.arg(0).chars().next().ok_or("Type a register")?;
+    let name = name(c)?;
     c.editor.registers.get(name).cloned().ok_or(format!("Register {name} is empty"))
 }
 

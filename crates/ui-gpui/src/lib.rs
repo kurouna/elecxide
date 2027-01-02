@@ -43,6 +43,8 @@ pub fn run(paths: Paths, files: Vec<PathBuf>) {
         let options = WindowOptions {
             display_id,
             window_bounds,
+            // Linux では、これで `.desktop` と結び付けて、アイコンと名前を出す
+            app_id: Some(WINDOW_TITLE.into()),
             titlebar: Some(TitlebarOptions { title: Some(WINDOW_TITLE.into()), ..Default::default() }),
             ..Default::default()
         };

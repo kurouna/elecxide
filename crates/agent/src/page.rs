@@ -1,5 +1,6 @@
 //! 会話を、文書の木にする。
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -106,7 +107,7 @@ impl Page<'_> {
             Entry::Said { who: Speaker::Agent, text, .. } => self.read(text),
             Entry::Said { who: Speaker::Thought, text, .. } => self.thought(i, text),
             Entry::Tool(tool) => self.tool(i, tool),
-            Entry::Note(text) => self.add(Content::Notice(text.clone())),
+            Entry::Note(text) => self.add(Content::Notice(visible(text).into_owned())),
             Entry::Edited(files) => self.edited(i, files),
         }
     }
@@ -219,10 +220,8 @@ impl Page<'_> {
         let has_more = !tool.content.is_empty() || tool.command.is_some() || tool.input.is_some();
 
         let (mut inside, mut after) = (Vec::<(Range<usize>, Press)>::new(), Vec::<(String, Press)>::new());
-        for (n, place) in tool.places.iter().enumerate() {
-            if tool.places[..n].contains(place) {
-                continue;
-            }
+        let mut known = HashSet::new();
+        for place in tool.places.iter().filter(|place| known.insert(*place)) {
             let open = Press::Open { path: place.path.clone(), line: place.line };
             let (name, whole) = (self.place_name(place), numbered(&place.path, place.line));
             let is_free =

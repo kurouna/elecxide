@@ -132,3 +132,32 @@ fn a_model_alone_gives_way_to_what_can_be_done() {
     editor::drop_segments(&mut right, 3);
     assert_eq!(right.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["Enter send"]);
 }
+
+/// 設定の名前も説明も、相手の書いたもの。行を崩さず、見えない文字を見せ、長さを限る。値は、そのまま返す。
+#[test]
+fn what_the_agent_calls_its_options_is_made_safe_to_show() {
+    let odd = |text: &str| format!("{text}\n\u{202e}{}", "x".repeat(300));
+    let choice = Choice { id: "raw\nid".into(), name: odd("Value"), about: odd("About") };
+    let knob = Knob { name: odd("Name"), choices: vec![choice], ..knob("model", "raw\nid") };
+    let unknown = Knob { value: odd("gone"), ..self::knob("mode", "x") };
+    let mut h = ready();
+    hear(&mut h, vec![Event::Knobs(vec![knob, unknown])]);
+    let is_safe = |text: &str| {
+        !text.contains(['\n', '\u{202e}']) && text.chars().count() <= 2 * (constants::agent::TITLE_CHARS + 2)
+    };
+    let all = panes(&h)[1].mode_line.choices.clone();
+    assert!(all.len() == 2 && all.iter().all(|c| is_safe(&c.text)), "{all:?}");
+    let popup = |h: &Harness| {
+        let editor::Bottom::Prompt { popup, label, .. } = h.frame().bottom else { panic!("no question") };
+        assert!(is_safe(&label), "{label:?}");
+        popup
+    };
+    h.command("agent-set-option");
+    assert!(popup(&h).items.iter().all(|item| is_safe(item)), "{:?}", popup(&h).items);
+    h.type_text("Name").keys("Enter");
+    let shown = popup(&h);
+    assert!(shown.items.iter().all(|item| is_safe(item)), "{:?}", shown.items);
+    assert!(shown.notes.iter().flatten().all(|note| is_safe(note)), "{:?}", shown.notes);
+    h.keys("Enter");
+    assert_eq!(told(&h), [Wish::Turn { knob: "model".into(), value: "raw\nid".into() }]);
+}

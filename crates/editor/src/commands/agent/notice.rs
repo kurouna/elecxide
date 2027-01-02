@@ -16,11 +16,11 @@ use crate::event::Effect;
 pub(super) enum Status {
     /// 使う人の答えか、サインインを待っている。
     Asks,
-    /// 誤りで止まった。
+    /// 番が誤りで止まったか、プロセスが落ちた。
     Failed,
     /// 保存できなかったので、依頼を送らなかった。
     Unsent,
-    /// プロセスが終わった。
+    /// プロセスが、誤りなしに終わった。
     Exited,
     Done,
     Working,

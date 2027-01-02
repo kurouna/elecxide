@@ -177,9 +177,13 @@ fn heading(element: Node<'_>, text: &Text, last: &mut usize) -> Option<(usize, u
     };
     let own = level(element)?;
     let end = element.child(element.child_count().checked_sub(1)?)?;
+    // 閉じ忘れたものは、本文の終わりまで続いて見える
+    if end.kind() != "end_tag" {
+        return None;
+    }
     let is_inside = element.start_byte() < *last;
     *last = element.end_byte().max(*last);
-    if end.kind() != "end_tag" || is_inside {
+    if is_inside {
         return None;
     }
     // 印と印の間の文字だけをつなぐ

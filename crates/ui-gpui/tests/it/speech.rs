@@ -56,3 +56,14 @@ fn a_waiting_agent_is_read_with_the_place() {
     h.keys("C-g");
     assert!(speech(&h).0.ends_with(", Claude exited"));
 }
+
+/// 名前の無い所で、区切りから読み始めない。
+#[test]
+fn a_notice_without_a_place_has_no_gap() {
+    let notice =
+        editor::Notice { command: "x", text: "Claude exited".into(), is_vital: true, is_spoken: true };
+    let mut frame = Harness::new("|").frame();
+    frame.windows.iter_mut().for_each(|w| w.is_active = false);
+    frame.notice = Some(notice);
+    assert_eq!(Speech::of(&frame).place, "Claude exited");
+}

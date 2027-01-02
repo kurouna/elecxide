@@ -90,12 +90,14 @@ jobs:
       - run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
       - name: Keep the picture of the screen
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: screen-linux-x64
           path: |
             target/dist/screen.png
             target/dist/start.log
+          if-no-files-found: ignore
           retention-days: 7
 
   # 書き込める鍵は、下書きを作る所にだけ渡す。どれか 1 つでも作れなければ、下書きは作らない

@@ -193,7 +193,7 @@ impl Editor {
                 let Some(agent) = self.features.agent.get_mut(id) else { return };
                 let needs_node = agent.talk.state == State::Starting && agent.uses_npx();
                 agent.finish();
-                agent.ended(Status::Exited);
+                agent.ended(if how.is_err() { Status::Failed } else { Status::Exited });
                 if let Err(reason) = how {
                     agent.talk.note(reason);
                     needs_node.then(|| agent.talk.note(NODE));
@@ -266,8 +266,9 @@ impl Editor {
             return;
         }
         let Ok(line) = agent.line() else { return };
-        let Some(text) = agent.talk.dequeue() else { return };
-        agent.asked(text.clone());
+        let Some(taken) = agent.talk.dequeue() else { return };
+        let (text, _) = self.with_names_now(id, taken);
+        self.features.agent.get_mut(id).into_iter().for_each(|agent| agent.asked(text.clone()));
         self.tell_on(line, Wish::Say(text));
     }
 

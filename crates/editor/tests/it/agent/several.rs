@@ -207,7 +207,7 @@ fn messages_are_kept_apart() {
     assert_eq!(message(&h), "second");
     h.keys("M-p");
     assert_eq!(h.message(), "No earlier line");
-    switch(&mut h, "exited");
+    switch(&mut h, "failed");
     assert_eq!(message(&h), "next");
     h.keys("M-p M-p");
     assert_eq!(message(&h), "task0");
@@ -569,4 +569,44 @@ fn an_agent_chosen_while_another_runs_is_for_the_next_conversation() {
     h.execute("agent-select", &["Gemini"]);
     h.type_text("go on").keys("Enter");
     assert!(title(&h).starts_with("Gemini"), "{}", title(&h));
+}
+
+/// 大文字と小文字だけが違うフォルダから選んでも、同じ会話。2 つ開くと、同じ記録に 2 つが書く。
+#[test]
+fn a_folder_spelled_otherwise_holds_the_same_conversation() {
+    for shows_another in [false, true] {
+        let folders = ["app", "APP", "lib"].map(|name| root().join(name));
+        let mut settings = settings::Settings::default();
+        let setting = settings::Setting::find("agentTrustedFolders").expect("a setting");
+        setting.set(&mut settings, &serde_json::json!(folders)).expect("a value");
+        let mut h = Harness::with_environment(settings, |env| env.ignore_path_case = true);
+        h.inner_tree = Some(root().join("app"));
+        h.open("app/a.rs", "|x");
+        h.command(TOGGLE);
+        work(&mut h, 0, true);
+        h.keys("C-x o");
+        for name in ["APP", "lib"] {
+            h.execute("add-folder-to-workspace", &[&root().join(name).to_string_lossy()]);
+        }
+        if shows_another {
+            h.open("lib/b.rs", "|x");
+            h.command(NEW);
+            work(&mut h, 1, true);
+            h.keys("C-x o");
+            h.open("app/a.rs", "|x");
+        }
+        let count = started(&h).len();
+        h.command("agent-resume-conversation");
+        let request = h.effects.iter().rev().find_map(|e| match e {
+            Effect::Start(request, Task::AgentPast { .. }) => Some(*request),
+            _ => None,
+        });
+        let past =
+            agent::Past { id: "s0".into(), dir: root().join("app"), title: "one".into(), updated: None };
+        let found = Event::Past { found: vec![past], is_cut: false };
+        h.answer_to(request.expect("a listing"), Reply::Agent(vec![found]), false);
+        h.keys("Enter");
+        assert_eq!(started(&h).len(), count, "{shows_another}: もう開いているものを見せる");
+        assert!(said(&h).contains("task0"), "{shows_another}: {}", said(&h));
+    }
 }

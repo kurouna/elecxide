@@ -6,5 +6,6 @@ Comment[ja]=Emacs ライクなテキストエディタ
 Exec=elecxide %F
 Icon=elecxide
 Terminal=false
+StartupWMClass=elecxide
 Categories=Development;TextEditor;
 MimeType=text/plain;

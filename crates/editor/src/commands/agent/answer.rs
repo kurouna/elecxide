@@ -125,11 +125,11 @@ impl Editor {
                 agent.version += 1;
             }
             Press::Unqueue(id) => {
-                let text = agent.talk.unqueue(id).ok_or("Already sent")?;
+                let taken = agent.talk.unqueue(id).ok_or("Already sent")?;
                 agent.saves.retain(|(waiting, _)| *waiting != id);
                 agent.version += 1;
                 let now = agent.shown;
-                self.give_back(now, vec![text]);
+                self.give_back(now, vec![taken]);
             }
             Press::SignIn(method) => {
                 if agent.talk.state != State::SigningIn {
@@ -148,8 +148,8 @@ impl Editor {
                 return self.compare_with_head(files, file);
             }
             Press::Changes(entry) => {
-                let first = agent.talk.edited(entry).and_then(<[_]>::first).ok_or(NOTHING)?.clone();
-                return self.show_repository_of(&first);
+                let files = agent.talk.edited(entry).ok_or(NOTHING)?.to_vec();
+                return self.show_repository_of(&files);
             }
             Press::Link(to) => {
                 let form = self.buffer().form().cloned().ok_or(NOTHING)?;

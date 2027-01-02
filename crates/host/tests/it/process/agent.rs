@@ -223,11 +223,11 @@ fn those_before_are_waited_for() {
 
     let mut talk = Talk::script(dir.path(), SCRIPT);
     talk.until(|t| !t.lines.is_empty());
-    let before = [talk.control.clone()];
-    assert!(have_ended(&before, Duration::from_millis(50)).is_err(), "動いている");
+    let before = || vec![talk.control.clone()];
+    assert!(have_ended(before(), Duration::from_millis(50)).is_err(), "動いている");
     talk.control.stop();
-    assert_eq!(have_ended(&before, crate::LIMIT), Ok(()));
-    assert_eq!(have_ended(&[], Duration::ZERO), Ok(()));
+    assert_eq!(have_ended(before(), crate::LIMIT), Ok(()));
+    assert_eq!(have_ended(Vec::new(), Duration::ZERO), Ok(()));
 }
 
 /// 一緒に届いた続きの行を、話すのをやめた後まで読まない。

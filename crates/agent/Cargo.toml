@@ -17,6 +17,7 @@ serde_json.workspace = true
 style.workspace = true
 
 [dev-dependencies]
+stopwatch.workspace = true
 proptest.workspace = true
 
 [lints]

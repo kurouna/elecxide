@@ -282,7 +282,10 @@ impl EditorView {
                 Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
                 Request::Hide => self.hide(window, cx),
                 Request::Notify(told) => {
-                    let how = attention(window.is_window_active(), self.tray.is_some());
+                    let how = attention(
+                        window.is_window_active(),
+                        self.tray.as_ref().is_some_and(|tray| tray.is_shown()),
+                    );
                     if how.flashes {
                         platform::attract(window);
                     }

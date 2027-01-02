@@ -1,5 +1,7 @@
 //! 元: elecxzy `electron/main/decodeFile.test.ts`、`utils/encodingUtils.test.ts`
 
+use std::time::Duration;
+
 use host::codec::{Decoded, decode, encode};
 use proptest::prelude::*;
 
@@ -321,6 +323,17 @@ fn short_western_words_are_not_kanji() {
         let text = format!("{text}\n");
         assert_eq!(exact(&text, "windows-1252"), decode(encoded(&text, "windows-1252")), "{text}");
     }
+}
+
+/// `»` ごとに前を初めから探すと、2 乗の時間が掛かる。
+#[test]
+fn many_quotation_marks_take_time_in_proportion() {
+    let text = "oui ".repeat(200_000) + "«oui»" + &" oui»".repeat(200_000) + "\n";
+    let bytes = encoded(&text, "windows-1252");
+    let read = stopwatch::within(Duration::from_secs(2), || decode(bytes));
+    assert_eq!(read.encoding, "windows-1252");
+    // 開いていない `»` は、半角のカナ
+    assert_eq!(decode(encoded("oui» «oui\n", "windows-1252")).encoding, "shift_jis");
 }
 
 /// かなも句読点も無い、短い日本語。

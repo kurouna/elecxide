@@ -202,7 +202,7 @@ pub struct ToolChange {
 }
 
 /// 触っているファイル。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Place {
     pub path: PathBuf,
     /// 0 から始まる行。

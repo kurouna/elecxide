@@ -157,7 +157,8 @@ fn network_folders_are_refused() {
     h.command(TOGGLE);
     assert_eq!(
         (h.message(), started(&h).len()),
-        ("Agents do not work in network folders: C-u before the key chooses another folder", 0)
+        // 選べるフォルダが無い
+        ("Agents do not work in network folders: add a local one with M-x add-folder-to-workspace first", 0)
     );
 }
 
