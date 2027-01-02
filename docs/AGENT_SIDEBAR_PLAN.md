@@ -312,7 +312,7 @@ editor/commands/agent ── agent (言葉と Talk) ── trait Driver ── a
 | 2 | 始め方と、過去の一覧 (`opening`、`Task::AgentPast`)。止めた仕事が終わるのを待つこと | `event`、`host` | `session.rs`、`past.rs` | あり。今ある `Task::Agent` と同じ所 |
 | 2 | 候補を待っている間の言葉 | `input/prompt` | `past.rs` | 無し |
 | 2 | 届いた時刻を土地の時刻に直す口 (`Host::local_time`) | `outside/host` | `past.rs` | 無し |
-| 3 | 1 ファイルを HEAD と比べる口 (`compare_with_head(パス, 離れ方, 移る先の並び)`) | `commands/diff` | `answer.rs` | 無し |
+| 3 | 1 ファイルを HEAD と比べる口 (`compare_with_head(並び, 何番目か)`) | `commands/diff` | `answer.rs` | 無し |
 | 3 | パスを渡して、その保管庫で Git サイドバーを開く口 | `commands/panels/git` | `answer.rs` | 無し |
 | 4 | `Task::ListFiles` に「保管庫の根までさかのぼらない」 | `event`、`host` | `mention.rs` | 無し |
 | 5 | サイドバーのペインの中身を尋ね直す口 (`reseat_panel(&PANEL)`) | `commands/panels/panel.rs` | `several.rs` | 無し |
@@ -343,7 +343,7 @@ Event::SignIn(vec![])                           // サインインが要るが�
 pub struct Past { pub id: String, pub dir: PathBuf, pub title: String, pub updated: Option<String> }
 
 Act::Done                                       // 用が済んだ。誤りではない
-Press::StartAgain, Press::Compare(PathBuf), Press::Changes
+Press::StartAgain, Press::Compare { entry, file }, Press::Changes(entry)   // 番号で指す
 ```
 
 - `Event::Ready` は「依頼を受けられる」のまま。途中のサインインの後にも届くので、`Opened` とは分ける。
@@ -472,6 +472,7 @@ Press::StartAgain, Press::Compare(PathBuf), Press::Changes
 | `files::TURN_TIMEOUT` | 5 秒 | 前のプロセスが終わるのを待つ |
 | `COMMANDS_MAX` | 500 | `/` の候補 |
 | `TITLE_CHARS` | 80 | 題 |
+| `EDITED_MAX` | 10 | 番の終わりに並べるファイル |
 
 会話の長さには上限が無い。段階 2 で 5,000 項目の会話を測ると、1 つ届くたびの裏の並べ直しが 31 ms (初めの 1 度は 57 ms)、画面のスレッドは、
 受け取りが 0.1 ms、並べたものの取り込みが 1 ms だった。目安 (100 ms と 8 ms) の内側なので、古い項目は省かない。
@@ -532,7 +533,7 @@ Press::StartAgain, Press::Compare(PathBuf), Press::Changes
 
 1. 上の 2 つの試験と、`MAY_USE`・`ASKED`・`FOLDERS`・1 フォルダ 15 ファイルの試験が通る。表に足したものは、どれも 5.1 の表にある。
 2. 段階の初めのコミットからの `git diff` で、`commands/agent/`、`agent`、`acp` の外の変更をすべて読む。5.1 の表に無い変更も、エージェントのための分岐も無い。
-3. 新しい口を足した側の試験が、エージェントを使わずに、その口を試している。
+3. 新しい口を足した側の試験が、エージェントを使わずに、その口を試している。`commands` の中だけに見せる口は外から呼べないので、会話の行を押して試す。
 4. サイドバーを 1 度も開かずに打鍵を流すと、`Effect` にエージェントの仕事も、知らせも、タイマーも出ず、`features.agent` は空で、`Frame` に印が無い (試験にする)。
 5. Opus 5.6 のサブエージェントに、機能の確認とは別の頼みとして、つなぎ目だけを見てもらう。
 6. **段階 0・3・5 では、取り外してみる。** 捨てる写し (`git worktree`) で `commands/agent/`、`agent`、`acp` と、それぞれの試験を消し、コンパイラの言う所を、エージェントの行を消すだけで直す。

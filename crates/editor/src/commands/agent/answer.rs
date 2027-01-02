@@ -16,6 +16,7 @@ use crate::model::view::View;
 use crate::outside::files::{OpenPlan, OpenUse, Pane};
 use crate::outside::host::Host;
 
+const NOTHING: &str = "Nothing to press here";
 const CRAMPED: &str = "Widen the sidebar to read what is asked";
 pub(super) const NO_SIGN_IN: &str = "The agent does not wait for a sign-in any more";
 
@@ -113,7 +114,7 @@ impl Editor {
     /// 会話の中の、押せる所を押す。
     pub(in crate::commands) fn press_agent_talk(&mut self, link: &str, host: &mut dyn Host) -> CommandResult {
         let agent = self.features.agent.as_mut().ok_or(NOT_RUNNING)?;
-        match Press::parse(link).ok_or("Nothing to press here")? {
+        match Press::parse(link).ok_or(NOTHING)? {
             Press::Answer { question, answer } => return self.reply_to_agent(question, answer, host),
             Press::Fold(entry) => {
                 agent.talk.fold(entry);
@@ -137,8 +138,16 @@ impl Editor {
             }
             Press::StartAgain => return self.start_agent_again(),
             Press::Open { path, line } => return self.open_from_talk(&path, line),
+            Press::Compare { entry, file } => {
+                let files = agent.talk.edited(entry).ok_or(NOTHING)?.to_vec();
+                return self.compare_with_head(files, file);
+            }
+            Press::Changes(entry) => {
+                let first = agent.talk.edited(entry).and_then(<[_]>::first).ok_or(NOTHING)?.clone();
+                return self.show_repository_of(&first);
+            }
             Press::Link(to) => {
-                let form = self.buffer().form().cloned().ok_or("Nothing to press here")?;
+                let form = self.buffer().form().cloned().ok_or(NOTHING)?;
                 return self.open_link(&to, &form, host);
             }
         }

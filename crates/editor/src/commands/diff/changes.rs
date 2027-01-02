@@ -8,11 +8,13 @@ use constants::git::SHORT_ID_CHARS;
 use git::{Change, Operation};
 
 use super::Origin;
+use super::head::Tour;
 use crate::command::CommandResult;
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Reply, Request};
 use crate::outside::jobs::Answer;
+use crate::window::layout::WindowId;
 
 /// 変わったファイル。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,14 +62,22 @@ enum Half {
 #[derive(Debug)]
 pub(super) struct Waiting {
     file: ChangedFile,
-    /// サイドバーで選んだもの。そこを離れたら、もう要らない。
-    is_from_panel: bool,
+    /// 続けて見ていく並び。あれば、頼んだサイドバーを残す。
+    tour: Option<Tour>,
+    /// 比べている所から、次か前へ動いている向き。選んだものなら `None`。
+    step: Option<i64>,
+    /// 頼んだときに選んでいたペイン。そこを離れたら、もう要らない。
+    from: WindowId,
     halves: [Half; 2],
 }
 
 impl Editor {
     /// 変わったファイルの前と後を比べる。
     pub(in crate::commands) fn compare_change(&mut self, file: ChangedFile) {
+        self.compare_of(file, None, None);
+    }
+
+    pub(super) fn compare_of(&mut self, file: ChangedFile, tour: Option<Tour>, step: Option<i64>) {
         let (old, after) = (file.before(), file.commit.clone());
         let is_gone = file.change == Change::Deleted;
         let halves = [
@@ -80,14 +90,17 @@ impl Editor {
                 }
             },
         ];
-        let is_from_panel = self.windows.focused_dock().is_some();
+        let from = self.windows.focus();
         self.drop_waiting();
-        self.features.diff.waiting = Some(Waiting { file, is_from_panel, halves });
+        self.features.diff.waiting = Some(Waiting { file, tour, step, from, halves });
         self.open_change();
     }
 
     /// 頼んだものを待つのをやめる。
-    fn drop_waiting(&mut self) -> Option<Waiting> {
+    pub(super) fn drop_waiting(&mut self) -> Option<Waiting> {
+        if let Some(seeking) = self.features.diff.seeking.take() {
+            self.cancel(seeking.request());
+        }
         let waiting = self.features.diff.waiting.take()?;
         for half in &waiting.halves {
             if let Half::Asked(request, _) = half {
@@ -121,12 +134,19 @@ impl Editor {
                 self.open_change();
             }
             (_, Reply::Git(Err(reason))) => {
-                let Some(waiting) = self.drop_waiting() else { return };
+                let Some(Waiting { file, tour, step, from, .. }) = self.drop_waiting() else { return };
+                if !self.stays_at(from) {
+                    return;
+                }
                 // 子の保管庫のように、本文の無いものもある
-                if waiting.is_from_panel {
-                    self.ask_unified(&waiting.file, false);
-                } else {
-                    self.echo(reason);
+                match (tour, step) {
+                    (Some(tour), step) => self.skip_change(tour, step, from, &reason),
+                    (None, Some(direction)) => {
+                        self.note_skipped(file.path.as_ref(), &reason);
+                        self.step_change(&file, direction)
+                            .unwrap_or_else(|reason| self.echo_skipped(&reason));
+                    }
+                    (None, None) => self.ask_unified(&file, false),
                 }
             }
             _ => _ = self.drop_waiting(),
@@ -136,16 +156,11 @@ impl Editor {
     /// 両側がそろっていれば見せる。
     fn open_change(&mut self) {
         let is_ready = |w: &mut Waiting| !w.halves.iter().any(|h| matches!(h, Half::Asked(..)));
-        let Some(Waiting { file, is_from_panel, halves }) = self.features.diff.waiting.take_if(is_ready)
+        let Some(Waiting { file, tour, from, halves, .. }) = self.features.diff.waiting.take_if(is_ready)
         else {
             return;
         };
-        let has_left = if is_from_panel {
-            self.windows.focused_dock().is_none()
-        } else {
-            self.features.diff.session.is_none()
-        };
-        if has_left || self.mode.prompt().is_some() {
+        if !self.stays_at(from) {
             return;
         }
         let path = paths::clean(&file.root.join(&file.path));
@@ -158,8 +173,12 @@ impl Editor {
             }
             Half::Working | Half::Asked(..) => self.side_of(&path, &mut guests),
         });
-        self.leave_panel(true);
-        if let Err(reason) = self.compare_sides(buffers, guests, Some(Origin::Change(file))) {
+        if tour.is_some() {
+            self.rest_panel();
+        } else {
+            self.leave_panel(true);
+        }
+        if let Err(reason) = self.compare_sides(buffers, guests, Some(Origin::Change(file, tour))) {
             self.echo(reason);
         }
     }
@@ -172,7 +191,7 @@ impl Editor {
         let next = here.checked_add_signed(direction as isize).and_then(|at| files.get(at));
         let end = if direction > 0 { "No more changed files" } else { "No previous changed files" };
         let next = next.ok_or(end)?.clone();
-        self.compare_change(next);
+        self.compare_of(next, None, Some(direction));
         Ok(())
     }
 }

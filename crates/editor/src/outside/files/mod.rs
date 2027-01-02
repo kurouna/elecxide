@@ -70,6 +70,8 @@ impl OpenPlan {
 pub(crate) struct Opening {
     request: Request,
     plan: OpenPlan,
+    /// 開いた後に伝えること。`Opening…` は、開けば消える。
+    note: Option<String>,
 }
 
 /// 名前を変えている途中のもの。
@@ -177,6 +179,10 @@ impl Editor {
         if let Some(opening) = self.files.opening.take_if(|o| o.request == request) {
             self.display.reveal = true;
             self.opened(opening.plan, result);
+            // 読んでみて分かったことのほうが大事
+            if let Some(note) = opening.note.filter(|_| self.notes.echo.is_none()) {
+                self.echo(note);
+            }
         }
     }
 

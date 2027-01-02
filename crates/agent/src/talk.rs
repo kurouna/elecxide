@@ -1,7 +1,7 @@
 //! 会話の今の様子。届いたことを順に取り込む。
 
 use std::collections::{BTreeSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use document::Block;
@@ -39,6 +39,8 @@ pub struct Talk {
     pub is_slow: bool,
     /// 前に話したことを届けてもらっている間の、その始まり。開き終わるまで見せない。
     loading_from: Option<usize>,
+    /// 今の番の、依頼の次の項目。
+    turn: Option<usize>,
     /// 答えを待っている問いの数。打つたびに尋ねられるので、会話を読み直さない。
     waiting: usize,
 }
@@ -109,6 +111,8 @@ pub enum Entry {
     Tool(Tool),
     /// 編集器からの知らせ。
     Note(String),
+    /// 番の間に、道具が変えたファイル。絶対パス。
+    Edited(Vec<PathBuf>),
 }
 
 /// 道具の使用。
@@ -127,6 +131,27 @@ pub struct Tool {
 }
 
 impl Tool {
+    /// うまくいった道具が変えたファイル。動かしたものは、後の名前。コマンドが変えたものは分からない。
+    fn edited(&self) -> Vec<&Path> {
+        if self.state != ToolState::Done {
+            return Vec::new();
+        }
+        let places = self.places.iter().map(|place| &*place.path);
+        let changes = self.content.iter().filter_map(|content| match content {
+            ToolContent::Change(change) if !change.is_same() => Some(&*change.path),
+            _ => None,
+        });
+        match self.kind {
+            ToolKind::Move => places.rev().take(1).collect(),
+            ToolKind::Delete => places.collect(),
+            // 前と同じ中身を書いたのなら、変えていない
+            ToolKind::Edit if self.content.iter().all(|c| matches!(c, ToolContent::Text(_))) => {
+                places.collect()
+            }
+            _ => changes.collect(),
+        }
+    }
+
     fn take(&mut self, change: ToolChange) {
         fn put<T>(to: &mut T, from: Option<T>) {
             from.into_iter().for_each(|from| *to = from);
@@ -213,6 +238,7 @@ impl Talk {
     /// 依頼を送った。
     pub fn asked(&mut self, text: String) {
         self.entries.push(Item::new(Entry::Said { who: Speaker::User, message: None, text }));
+        self.turn = Some(self.entries.len());
         // 前の仕事の計画は、もう進まない
         self.plan.clear();
         self.state = State::Working;
@@ -261,6 +287,7 @@ impl Talk {
     /// 話せなくなった。待っていたものは、もう来ない。相手が教えたことも、もう当てはまらない。
     pub fn end(&mut self) {
         self.settle();
+        self.list_edited();
         self.forget_loaded();
         self.loading_from = None;
         self.sign_in.clear();
@@ -299,6 +326,32 @@ impl Talk {
             if tool.state != ToolState::Done {
                 tool.state = ToolState::Failed;
             }
+        }
+    }
+
+    /// 番が終わった。道具が変えたファイルを並べる。
+    fn list_edited(&mut self) {
+        let Some(from) = self.turn.take() else { return };
+        let mut files: Vec<PathBuf> = Vec::new();
+        for item in self.entries.iter().skip(from) {
+            let Entry::Tool(tool) = &item.entry else { continue };
+            for path in tool.edited() {
+                let path = self.root.join(path);
+                if !files.contains(&path) {
+                    files.push(path);
+                }
+            }
+        }
+        if !files.is_empty() {
+            self.entries.push(Item::new(Entry::Edited(files)));
+        }
+    }
+
+    /// 番号の項目に並べた、変えたファイル。絶対パス。
+    pub fn edited(&self, entry: usize) -> Option<&[PathBuf]> {
+        match &self.entries.get(entry)?.entry {
+            Entry::Edited(files) => Some(files),
+            _ => None,
         }
     }
 
@@ -350,6 +403,7 @@ impl Talk {
             Event::Usage { used, size } => self.usage = Some((used, size)),
             Event::Rested(how) => {
                 self.settle();
+                self.list_edited();
                 self.state = State::Idle;
                 match how {
                     Rest::Finished => {}

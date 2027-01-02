@@ -77,7 +77,16 @@ impl Editor {
             request
         };
         self.echo(format!("Opening {}…", plan.path.display()));
-        self.files.opening = Some(Opening { request, plan });
+        self.files.opening = Some(Opening { request, plan, note: None });
+    }
+
+    /// 選んでいるペインで開き、開いた後に `note` を伝える。
+    pub(crate) fn open_noting(&mut self, path: PathBuf, note: String) {
+        self.start_opening(OpenPlan::here(path));
+        match &mut self.files.opening {
+            Some(opening) => opening.note = Some(note),
+            None => self.echo(note),
+        }
     }
 
     /// 打ったのに、まだ渡していないものがあるかを知らせる。ある間は、裏で起きたことを尋ねない。

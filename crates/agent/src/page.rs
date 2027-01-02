@@ -1,9 +1,9 @@
 //! 会話を、文書の木にする。
 
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use constants::agent::{CLOSED_DIFF_LINES, OPEN_LINES};
+use constants::agent::{CLOSED_DIFF_LINES, EDITED_MAX, OPEN_LINES};
 use document::{Block, Content, Document, Item, Rich};
 use style::Face;
 
@@ -105,6 +105,7 @@ impl Page<'_> {
             Entry::Said { who: Speaker::Thought, text, .. } => self.thought(i, text),
             Entry::Tool(tool) => self.tool(i, tool),
             Entry::Note(text) => self.add(Content::Notice(text.clone())),
+            Entry::Edited(files) => self.edited(i, files),
         }
     }
 
@@ -185,6 +186,22 @@ impl Page<'_> {
             }
             self.add(line.block());
         }
+    }
+
+    /// 番の間に変えたファイル。押すと比べる。コマンドが変えたものは入らないので、すべてを見る所も添える。
+    fn edited(&mut self, i: usize, files: &[PathBuf]) {
+        let mut line = Line::default().text("Edited with tools: ", Some(Face::Comment));
+        for (file, path) in files.iter().take(EDITED_MAX).enumerate() {
+            let name = self.place_name(&Place { path: path.clone(), line: None });
+            line = line
+                .text(if file > 0 { "  " } else { "" }, None)
+                .press(&name, &Press::Compare { entry: i, file });
+        }
+        if files.len() > EDITED_MAX {
+            line = line.text(&format!("  and {} more", files.len() - EDITED_MAX), Some(Face::Comment));
+        }
+        let line = line.text("  · ", Some(Face::Comment));
+        self.add(line.press("See all changes in Git", &Press::Changes(i)).block());
     }
 
     /// 種類と題と、触っているファイル。

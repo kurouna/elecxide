@@ -1,6 +1,7 @@
 //! コーディングエージェントのサイドバー。相手は、試験が演じる。
 
 mod care;
+mod changes;
 mod compose;
 mod folder;
 mod notice;
@@ -10,7 +11,7 @@ mod past;
 mod talk;
 
 use agent::{Answer, AnswerKind, Event, Order as Wish, Question, Rest, Speaker, ToolChange, ToolKind};
-use editor::{Effect, Order, Reply, Request, Task, WindowFrame};
+use editor::{Action, Effect, Input, Order, Reply, Request, Task, WindowFrame};
 use serde_json::json;
 use settings::{Setting, Settings};
 use testkit::{Harness, root};
@@ -113,4 +114,11 @@ pub fn asks(id: u64) -> Event {
         ..ToolChange::default()
     };
     Event::Asked(Question { id, tool, answers })
+}
+
+/// 会話の中の、`text` を押す。
+pub fn press(h: &mut Harness, text: &str) {
+    let at = talk(h).rfind(text).unwrap_or_else(|| panic!("{text}: {}", talk(h)));
+    let window = Some(panes(h)[0].id);
+    let _ = h.send(Input::Press { window, action: Action::Follow(at) });
 }

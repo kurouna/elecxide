@@ -208,6 +208,11 @@ impl Panels {
         self.all.get(spec.name).is_some_and(|p| !p.panes.is_empty())
     }
 
+    /// 今、`window` に出ているか。閉じて出し直したものは、別のペイン。
+    pub(super) fn is_in(&self, spec: &PanelSpec, window: WindowId) -> bool {
+        self.all.get(spec.name).is_some_and(|p| p.panes.iter().any(|(shown, _)| *shown == window))
+    }
+
     fn at(&self, window: WindowId) -> Option<&Panel> {
         self.all.values().find(|p| p.panes.iter().any(|(w, _)| *w == window))
     }

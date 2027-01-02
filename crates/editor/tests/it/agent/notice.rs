@@ -5,7 +5,9 @@ use editor::{Action, Effect, Input, Segment, WindowFrame};
 use settings::Settings;
 use testkit::{Harness, root};
 
-use super::{TOGGLE, asks, end, finished, hear, message, panes, ready, says, started, talk, told, trusting};
+use super::{
+    TOGGLE, asks, end, finished, hear, message, panes, press, ready, says, started, talk, told, trusting,
+};
 
 fn texts(h: &Harness) -> Vec<WindowFrame> {
     h.frame().windows.into_iter().filter(|w| !w.is_panel).collect()
@@ -310,13 +312,6 @@ fn hiding_the_window_does_not_ask() {
     assert!(h.editor.prompt().is_none() && h.effects.iter().any(|e| matches!(e, Effect::Hide)));
     h.command("save-buffers-kill-emacs");
     assert!(h.editor.prompt().is_some_and(|(label, _)| label.contains("still working")));
-}
-
-/// 会話の中の、`label` を押す。
-fn press(h: &mut Harness, label: &str) {
-    let at = talk(h).find(label).expect(label);
-    let window = Some(panes(h)[0].id);
-    let _ = h.send(Input::Press { window, action: Action::Follow(at) });
 }
 
 /// こちらで選べる方法の無い相手。手元の端末でサインインしてから、起こし直す。

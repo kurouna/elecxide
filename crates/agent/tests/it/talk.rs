@@ -7,6 +7,7 @@ fn said(talk: &Talk) -> Vec<String> {
     let text = |entry: &Entry| match entry {
         Entry::Said { text, .. } | Entry::Note(text) => text.clone(),
         Entry::Tool(tool) => format!("{}:{:?}", tool.id, tool.state),
+        Entry::Edited(files) => format!("{files:?}"),
     };
     talk.entries().map(text).collect()
 }

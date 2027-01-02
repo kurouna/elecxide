@@ -24,6 +24,7 @@ use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Role, Target, Thing};
 use crate::outside::jobs::Receiver;
 use crate::outside::lookup::Lookup;
+use crate::window::layout::WindowId;
 use crate::window::windows::Edge;
 
 pub(in crate::commands) const LAYER: Layer = Layer("git-panel");
@@ -35,6 +36,10 @@ type Answer<T> = Result<T, String>;
 pub(crate) struct Git {
     /// 最後に見ていた保管庫。
     root: Option<PathBuf>,
+    /// 頼まれて `root` を見せている間だけある。
+    held: Option<Held>,
+    /// 頼まれて探している保管庫と、頼んだときに選んでいたペイン。
+    seeking: Option<(Request, WindowId)>,
     status: Lookup<Answer<Status>>,
     log: Lookup<Answer<Vec<Commit>>>,
     /// 開いたコミットで変わったファイル。コミットの中身は変わらないので、調べ直さない。履歴から外れたら忘れる。
@@ -46,6 +51,16 @@ pub(crate) struct Git {
     /// 選んでおく項目の番号。
     at: Option<usize>,
     pub(super) version: u64,
+}
+
+/// 見ているファイルのものでない保管庫を、頼まれて見せている。本文で別のファイルへ移るか、サイドバーを閉じるまでのこと。
+///
+/// いつまでも留めると、戻ったつもりで、別の保管庫に記録してしまう。
+#[derive(Debug)]
+struct Held {
+    window: WindowId,
+    /// 頼んだときに見ていたファイル。
+    file: Option<PathBuf>,
 }
 
 impl Git {
@@ -116,7 +131,7 @@ pub(in crate::commands) const GIT: PanelSpec = PanelSpec {
             let doubts = [git.status.doubts, git.log.doubts, git.version, shown];
             // 保存し直すと、同じバッファでも別の所のファイルになる。`find_repository` の見るものを、すべて入れる
             let mut place = DefaultHasher::new();
-            (e.dir_shown(), e.shows_file()).hash(&mut place);
+            (e.dir_shown(), e.file_shown()).hash(&mut place);
             [&known[..], &doubts, &[place.finish()]].concat()
         },
         build,
@@ -314,8 +329,12 @@ impl Editor {
     ///
     /// 記録したり送ったりする相手になるので、ファイルの保管庫が分からなければ、前のものを使わない。
     fn find_repository(&mut self) -> Option<PathBuf> {
+        if self.holds_repository() {
+            return self.features.git.root.clone();
+        }
+        self.features.git.held = None;
         let dir = self.dir_shown().to_owned();
-        let has_file = self.shows_file();
+        let has_file = self.file_shown().is_some();
         let found = self.projects.get(&*dir).map(|p| p.git_dir.as_ref().map(|_| p.root.clone()));
         let old = self.features.git.root.take();
         self.features.git.root = match found {
@@ -327,8 +346,44 @@ impl Editor {
         self.features.git.root.clone()
     }
 
-    fn shows_file(&self) -> bool {
-        self.buffers[self.windows.target_view().buffer].path.is_some()
+    /// 頼まれた保管庫を、まだ見せているか。差分のように、ファイルでないものを本文に出しても、離れたことにはしない。
+    fn holds_repository(&self) -> bool {
+        let Some(held) = &self.features.git.held else { return false };
+        let here = self.file_shown();
+        self.features.panels.is_in(&GIT, held.window) && (here.is_none() || here == held.file.as_deref())
+    }
+
+    /// `file` の保管庫を、サイドバーに見せる。見ているファイルのものでなくてもよい。
+    pub(in crate::commands) fn show_repository_of(&mut self, file: &Path) -> CommandResult {
+        if paths::is_network(file) {
+            return Err(format!("Not opened: {}", file.display()));
+        }
+        let dir = file.parent().unwrap_or(file).to_owned();
+        let request = self.start(Task::Project { dir }, None, |e, answer, _| {
+            let asked = e.features.git.seeking.take_if(|(request, _)| *request == answer.request);
+            let Some((_, from)) = asked else { return };
+            let Reply::Project(project) = answer.reply else { return };
+            // 待つ間に、頼んだ所を離れていたら、もう要らない
+            if e.windows.focus() != from || e.mode.prompt().is_some() {
+                return;
+            }
+            if project.git_dir.is_none() {
+                return e.echo("Not in a Git repository");
+            }
+            e.open_panel(&GIT);
+            let Some(window) = e.windows.focused_dock() else { return };
+            let file = e.file_shown().map(Path::to_owned);
+            e.features.git.root = Some(project.root);
+            e.features.git.held = Some(Held { window, file });
+            e.features.git.version += 1;
+        });
+        self.waits_for_conversion(request);
+        self.features.git.seeking = Some((request, self.windows.focus()));
+        Ok(())
+    }
+
+    fn file_shown(&self) -> Option<&Path> {
+        self.buffers[self.windows.target_view().buffer].path.as_deref()
     }
 
     /// 出ているサイドバーの保管庫と、その様子。

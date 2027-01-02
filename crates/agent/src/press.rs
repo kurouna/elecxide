@@ -17,6 +17,13 @@ pub enum Press {
         path: PathBuf,
         line: Option<usize>,
     },
+    /// 変えたファイルを、前のものと比べる。どちらも番号。
+    Compare {
+        entry: usize,
+        file: usize,
+    },
+    /// 変えたファイルの保管庫の、すべての変更。会話の中の番号。
+    Changes(usize),
     SignIn(String),
     /// 手元の端末でサインインしたので、起こし直す。
     StartAgain,
@@ -36,6 +43,8 @@ impl Press {
             Self::Answer { question, answer } => json!(["answer", question, answer]),
             Self::Fold(entry) => json!(["fold", entry]),
             Self::Open { path, line } => json!(["open", path.to_string_lossy(), line]),
+            Self::Compare { entry, file } => json!(["compare", entry, file]),
+            Self::Changes(entry) => json!(["changes", entry]),
             Self::SignIn(method) => json!(["sign-in", method]),
             Self::StartAgain => json!(["start-again"]),
             Self::Unqueue(id) => json!(["unqueue", id]),
@@ -52,6 +61,8 @@ impl Press {
             "answer" => Self::Answer { question: parts.get(1)?.as_u64()?, answer: text(2)? },
             "fold" => Self::Fold(number(1)?),
             "open" => Self::Open { path: text(1)?.into(), line: number(2) },
+            "compare" => Self::Compare { entry: number(1)?, file: number(2)? },
+            "changes" => Self::Changes(number(1)?),
             "sign-in" => Self::SignIn(text(1)?),
             "start-again" => Self::StartAgain,
             "unqueue" => Self::Unqueue(parts.get(1)?.as_u64()?),

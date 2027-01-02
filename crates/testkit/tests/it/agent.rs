@@ -34,10 +34,12 @@ const KNOWS: &[(&str, &[&str])] = &[
 const USES: &[&str] = &[
     ".added_folders",
     ".chosen",
+    ".compare_with_head",
     ".follow_link",
     ".open_link",
     ".open_panel",
     ".panel_showing",
+    ".show_repository_of",
     "features.panels",
     "history::Sent",
     "panels::panel",

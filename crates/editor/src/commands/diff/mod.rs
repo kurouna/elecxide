@@ -4,6 +4,7 @@
 
 mod changes;
 mod folders;
+mod head;
 mod session;
 
 use std::path::PathBuf;
@@ -22,6 +23,7 @@ use crate::outside::jobs::Answer;
 pub(in crate::commands) use changes::ChangedFile;
 use changes::Waiting;
 use folders::Folders;
+use head::{Seeking, Tour};
 use session::Session;
 
 /// 比べているペインのキー。文字のキーで動き、本文には入らない。
@@ -41,6 +43,9 @@ pub(crate) struct Diff {
     session: Option<Session>,
     folders: Option<Folders>,
     waiting: Option<Waiting>,
+    seeking: Option<Seeking>,
+    /// 中身を読めずに飛ばしたファイル。次に見せるものと一緒に伝える。
+    skipped: Vec<String>,
     /// 何があるかを調べている、比べる 2 つ。
     asked: Option<Asked>,
     /// 比べているフォルダ。
@@ -68,7 +73,8 @@ impl Asked {
 enum Origin {
     /// フォルダの一覧と、その中の名前。
     Folders(BufferId, String),
-    Change(ChangedFile),
+    /// 渡された並びから選んだのなら、それも。無ければ、Git サイドバーの一覧の中を動く。
+    Change(ChangedFile, Option<Tour>),
 }
 
 /// 比べるファイルかフォルダ。
@@ -210,7 +216,8 @@ impl Editor {
         let origin = self.features.diff.session.as_ref().ok_or(NOT_HERE)?.origin.clone();
         match origin.ok_or("Not opened from a list of files")? {
             Origin::Folders(list, name) => self.step_pair(list, &name, direction),
-            Origin::Change(file) => self.step_change(&file, direction),
+            Origin::Change(_, Some(tour)) => self.step_tour(tour, direction),
+            Origin::Change(file, None) => self.step_change(&file, direction),
         }
     }
 

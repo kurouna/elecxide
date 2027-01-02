@@ -254,6 +254,8 @@ pub mod agent {
     pub const UNREAD_MAX_BYTES: usize = 64 * 1024 * 1024;
     /// 起こせなかった理由として見せる、エラー出力の終わりの量。
     pub const ERRORS_KEPT: usize = 2 * 1024;
+    /// 番の終わりに名前を並べる、変えたファイルの数。
+    pub const EDITED_MAX: usize = 10;
     /// 一覧に並べる過去の会話の数。
     pub const PAST_MAX: usize = 500;
     /// 見せる題の長さ。

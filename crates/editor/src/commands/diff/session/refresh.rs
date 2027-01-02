@@ -103,7 +103,7 @@ impl Editor {
             if count > 0 {
                 self.go_to_difference(0);
             }
-            self.echo(format!("{} ({keys})", number_of(count)));
+            self.echo_skipped(&format!("{} ({keys})", number_of(count)));
         }
     }
 
@@ -119,7 +119,7 @@ impl Editor {
     fn read_sides(&mut self) {
         let Some(session) = &self.features.diff.session else { return };
         let (disk, guests) = (session.disk, session.guests.clone());
-        if let Some(Origin::Change(file)) = &session.origin
+        if let Some(Origin::Change(file, _)) = &session.origin
             && let Some((operation, next)) = file.committed()
         {
             let root = file.root.clone();
@@ -180,7 +180,7 @@ impl Editor {
         let Reply::Git(found) = answer.reply else { return };
         let text = match (found, &session.origin) {
             (Ok(text), _) => text,
-            (Err(reason), Some(Origin::Change(file))) if git::is_missing(&reason) => {
+            (Err(reason), Some(Origin::Change(file, _))) if git::is_missing(&reason) => {
                 if let Some(operation) = next {
                     let root = file.root.clone();
                     return self.ask_committed(&root, operation, None);

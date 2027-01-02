@@ -129,6 +129,8 @@ impl Editor {
 
     /// 印を外し、比べるのをやめる。ペインとバッファには触らない。
     fn end_diff(&mut self) -> Option<Session> {
+        // 比べるものが替わるか、終わる。前の所から頼んだものは、もう要らない
+        self.drop_waiting();
         let mut session = self.features.diff.session.take()?;
         let running = session.running.map(|(request, _)| request);
         let committed = session.committed.take().map(|(request, _)| request);
@@ -161,6 +163,7 @@ impl Editor {
     }
 
     pub(super) fn quit_diff(&mut self) -> CommandResult {
+        self.features.diff.skipped.clear();
         let session = self.end_diff().ok_or(NOT_HERE)?;
         self.restore_windows(session.before);
         self.close_guests(&session.guests);
@@ -199,6 +202,14 @@ impl Editor {
     }
 
     // --- どこにいるか ---
+
+    /// 頼んだ所にまだいるか。比べている 2 つのペインは、1 つの所とみなす。
+    pub(in crate::commands::diff) fn stays_at(&self, from: WindowId) -> bool {
+        let (now, session) = (self.windows.focus(), self.features.diff.session.as_ref());
+        let is_there =
+            now == from || session.is_some_and(|s| [now, from].iter().all(|w| s.windows.contains(w)));
+        is_there && self.mode.prompt().is_none()
+    }
 
     /// 選んでいるペインが、比べているどちら側か。
     fn side_here(&self) -> Result<usize, String> {

@@ -1,17 +1,10 @@
 //! 会話を読むことと、押すこと。
 
 use agent::{Change, Choice, Event, Order as Wish, Place, Press, ToolChange, ToolContent, ToolState};
-use editor::{Action, Effect, Input};
+use editor::{Effect, Input};
 use testkit::{Harness, root};
 
-use super::{asks, finished, hear, panes, ready, said, says, talk, told};
-
-/// 会話の中の、`text` を押す。
-fn press(h: &mut Harness, text: &str) {
-    let at = talk(h).rfind(text).unwrap_or_else(|| panic!("{text}: {}", talk(h)));
-    let window = Some(panes(h)[0].id);
-    let _ = h.send(Input::Press { window, action: Action::Follow(at) });
-}
+use super::{asks, finished, hear, panes, press, ready, said, says, talk, told};
 
 fn answer(question: u64, answer: &str) -> Wish {
     Wish::Answer { question, answer: answer.into() }
