@@ -1,5 +1,7 @@
 # elecxide
 
+[English](README.en.md)
+
 [![最新リリース](https://img.shields.io/github/v/release/kurouna/elecxide?label=release)](https://github.com/kurouna/elecxide/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Platform: Windows / macOS / Linux](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
