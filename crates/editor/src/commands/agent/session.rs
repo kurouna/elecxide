@@ -1,6 +1,6 @@
 //! 会話の始まりと終わり、相手とのやり取り。
 
-use ::agent::{Order as Wish, State};
+use ::agent::{Event, Order as Wish, State};
 use constants::agent::SLOW_START;
 
 use super::answer::NO_SIGN_IN;
@@ -20,6 +20,12 @@ type Actions = &'static [(&'static str, &'static str)];
 const SENDS: Actions = &[(SEND, "send")];
 const STOPS: Actions = &[(STOP, "stop")];
 const ANSWERS: Actions = &[(ALLOW, "allow"), (REJECT, "deny")];
+
+const NOT_SENT: &str = "Not sent: read the above, then send again";
+const CONFUSED: &str =
+    "Ended the agent: it took this for another conversation that is open. Close that one first";
+const NODE: &str =
+    "This agent is started with npx, which comes with Node.js: check that Node.js is installed";
 
 impl Editor {
     /// サイドバーに並べるバッファ。まだ会話が無ければ始める。
@@ -91,10 +97,9 @@ impl Editor {
         if let Some(buffer) = self.buffers.get_mut(shown) {
             buffer.folder = Some(launch.dir.clone());
         }
-        let chosen = self.settings().agent.clone();
         if let Some(agent) = self.features.agent.get_mut(shown) {
             agent.begin(request, launch, folder, &opening);
-            (agent.slow, agent.chosen) = (Some(slow), chosen);
+            agent.slow = Some(slow);
         }
         Ok(())
     }
@@ -162,11 +167,19 @@ impl Editor {
 
     fn agent_answered(&mut self, answer: Answer) {
         // 見せている会話とは限らない
-        let Some(agent) = self.features.agent.of(answer.request) else { return };
-        let id = agent.shown;
+        let Some(id) = self.features.agent.of(answer.request).map(|agent| agent.shown) else { return };
         let mut is_held = false;
         match answer.reply {
+            Reply::Agent(events) if self.is_confused(id, &events) => {
+                self.cancel_agent(id);
+                self.hold_back(id, NOT_SENT, Status::Failed);
+                if let Some(agent) = self.features.agent.get_mut(id) {
+                    agent.talk.note(CONFUSED);
+                    agent.ended(Status::Failed);
+                }
+            }
             Reply::Agent(events) => {
+                let Some(agent) = self.features.agent.get_mut(id) else { return };
                 // 何か届いたなら、取り寄せは済んでいる
                 agent.slow = None;
                 let was_slow = std::mem::take(&mut agent.talk.is_slow);
@@ -177,16 +190,26 @@ impl Editor {
                 agent.version += u64::from(was_slow || !agent.talk.is_loading());
             }
             Reply::Ended(how) => {
+                let Some(agent) = self.features.agent.get_mut(id) else { return };
+                let needs_node = agent.talk.state == State::Starting && agent.uses_npx();
                 agent.finish();
                 agent.ended(Status::Exited);
-                how.err().into_iter().for_each(|reason| agent.talk.note(reason));
+                if let Err(reason) = how {
+                    agent.talk.note(reason);
+                    needs_node.then(|| agent.talk.note(NODE));
+                }
                 self.unqueue_all(id);
             }
             _ => {}
         }
         if is_held {
-            self.hold_back(id, "Not sent: read the above, then send again", Status::Failed);
+            self.hold_back(id, NOT_SENT, Status::Failed);
         }
+    }
+
+    /// 開いた会話に、もう開いている会話と同じ番号を付けてきた。続けると、どちらの話か分からなくなる。
+    fn is_confused(&self, id: BufferId, events: &[Event]) -> bool {
+        events.iter().any(|event| matches!(event, Event::Opened { id: named, .. } if self.features.agent.is_taken(id, named)))
     }
 
     /// 待たせた依頼を送らずに書く所へ戻し、そのわけを会話に書く。
@@ -196,6 +219,21 @@ impl Editor {
         {
             agent.talk.note(why);
             agent.ended(how);
+            agent.version += 1;
+        }
+    }
+
+    /// 見せている会話について、周りが変わっていれば合わせる。
+    fn fit_agent(&mut self) {
+        let Some(agent) = self.features.agent.current() else { return };
+        let is_shared = agent.dir().is_some_and(|dir| self.shares_folder(dir));
+        // 話せる間に選び直したエージェントは、次の会話のもの
+        let chosen = Some(&self.settings().agent).filter(|name| agent.is_running() && agent.chosen != **name);
+        let chosen = chosen.cloned();
+        let Some(agent) = self.features.agent.current_mut() else { return };
+        chosen.into_iter().for_each(|name| agent.chosen = name);
+        if agent.talk.shares_folder != is_shared {
+            agent.talk.shares_folder = is_shared;
             agent.version += 1;
         }
     }
@@ -240,6 +278,7 @@ impl Editor {
         debug_assert!(self.features.agent.is_sound(), "見せるものが無いか、動かしすぎ");
         let all: Vec<_> = self.features.agent.iter().map(|agent| agent.shown).collect();
         all.into_iter().for_each(|id| self.send_queued(id));
+        self.fit_agent();
         self.tell_news();
         self.show_what_can_be_done();
         self.draw_agent();

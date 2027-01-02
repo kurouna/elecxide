@@ -24,8 +24,6 @@ const NO_TALK: &str = "No conversation yet";
 const PAUSED: &str = "Paused an idle conversation to make room: anything it was running has stopped";
 const WAS_PAUSED: &str =
     "Paused to make room: it continues when you send a message. Anything it was running has stopped.";
-const SHARED: &str = "Another conversation is open in this folder. If both change the same file, one can silently \
-    overwrite the other, and Git commands can fail while the other is using Git (index.lock).";
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(NEW, "Start a new conversation with the agent; C-u asks for the folder", WINDOWS, |c| {
@@ -134,6 +132,13 @@ impl Conversations {
 
     pub fn len(&self) -> usize {
         self.all.len()
+    }
+
+    /// `id` の会話に相手の付けた番号 `named` が、開いているほかの会話のもの。
+    pub fn is_taken(&self, id: BufferId, named: &str) -> bool {
+        let launch = self.get(id).and_then(|agent| agent.launch.as_ref());
+        let mut others = self.all.iter().filter(|agent| agent.shown != id);
+        launch.is_some_and(|launch| others.any(|agent| agent.is_about(named, launch)))
     }
 
     /// 何番目か。1 から数える。
@@ -275,11 +280,7 @@ impl Editor {
             self.end_agent(id);
             self.rename_added(id, &launch.dir);
         }
-        let is_shared = self.shares_folder(&launch.dir);
-        if let Some(agent) = self.features.agent.current_mut() {
-            agent.clear(launch.clone(), past);
-            agent.talk.caution = if is_shared { SHARED.into() } else { String::new() };
-        }
+        self.features.agent.current_mut().into_iter().for_each(|agent| agent.clear(launch.clone(), past));
         self.start_agent(launch)?;
         let told: Vec<_> = kept.into_iter().chain(paused.map(str::to_owned)).collect();
         if !told.is_empty() {
@@ -289,7 +290,7 @@ impl Editor {
     }
 
     /// 動いているほかの会話のフォルダが、`dir` と同じか、一方がもう一方の中にある。
-    fn shares_folder(&self, dir: &Path) -> bool {
+    pub(super) fn shares_folder(&self, dir: &Path) -> bool {
         let others = self.features.agent.others().into_iter().filter(|agent| agent.is_running());
         let is_in = |a: &Path, b: &Path| paths::below(a, b, &self.env).is_some();
         others.filter_map(Conversation::dir).any(|other| is_in(other, dir) || is_in(dir, other))
@@ -341,8 +342,7 @@ impl Editor {
         if let Some(closed) = self.features.agent.remove(id) {
             [closed.shown, closed.composer].into_iter().for_each(|buffer| self.remove_buffer(buffer));
             // 隠れていても閉じられるので、どれを閉じたかを言う
-            let title = if closed.title.is_empty() { "the conversation" } else { &closed.title };
-            self.echo(format!("Closed {title}"));
+            self.echo(format!("Closed {}", closed.label()));
         }
     }
 
@@ -350,10 +350,9 @@ impl Editor {
     fn listed_conversations(&self) -> Vec<(String, String)> {
         let agents = &self.features.agent;
         let label = |agent: &Conversation| {
-            let title = if agent.title.is_empty() { "(no title)" } else { &agent.title };
             let dir =
                 agent.dir().map(|dir| ::agent::visible(&paths::abbreviate(dir, &self.env)).into_owned());
-            let parts = [agent.state_shown(), &agent.name, title, &dir.unwrap_or_default()];
+            let parts = [agent.state_shown(), &agent.name, &agent.label(), &dir.unwrap_or_default()];
             (name_of(agent.shown), parts.join("  ").trim_end().to_owned())
         };
         agents.others().into_iter().chain(agents.current()).map(label).collect()

@@ -13,6 +13,9 @@ use crate::{
     visible,
 };
 
+const SHARED: &str = "Another conversation is open in this folder. If both change the same file, one can silently \
+    overwrite the other, and Git commands can fail while the other is using Git (index.lock).";
+
 /// まだ何も話していないときに教える、ほかのキー。
 const HINTS: &str = "@ adds the name of a file, and C-c I the file or the region being viewed. C-c C-l opens a past conversation.";
 
@@ -36,7 +39,7 @@ pub fn document(talk: &Talk, read: Read<'_>) -> Document {
     page.state();
     // 何も話していないかは、上で見る。フォルダの行は、話したうちに入らない
     let folder = (!talk.folder.is_empty()).then(|| format!("Works in {}", one_line(&talk.folder)));
-    let caution = Some(&talk.caution).filter(|caution| !caution.is_empty()).cloned();
+    let caution = talk.shares_folder.then(|| SHARED.to_owned());
     page.blocks.splice(0..0, folder.into_iter().chain(caution).map(|line| Block::new(0, quiet(&line))));
     Document { blocks: page.blocks }
 }

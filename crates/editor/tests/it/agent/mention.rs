@@ -372,13 +372,13 @@ fn another_pane_is_not_written_to() {
     let mut h = ready();
     h.keys("@");
     listed(&mut h, &["a.rs"]);
-    let window = h.frame().windows[0].id;
+    let window = h.frame().windows.iter().find(|w| !w.is_panel).expect("a text").id;
     let _ = h.send(Input::Click { window, x: 0., y: 0.5, extend: false, clicks: 1 });
-    if label(&h).is_some() {
-        h.keys("Enter");
-    }
-    assert_eq!(h.disk("a.rs"), "one\ntwo\n");
-    assert!(!h.text().contains("@a.rs") || message(&h) == "@a.rs ", "{}", h.text());
+    h.keys("Enter");
+    let other = h.editor.windows().view(window).expect("a view").buffer;
+    let text = h.editor.buffer_of(other).expect("a buffer").text().to_string();
+    assert!(!text.contains('@'), "{text}");
+    assert!(["@", "@a.rs "].contains(&&*message(&h)), "{}", message(&h));
 }
 
 /// 折り返しで字下げが付くと、`@` の入る所が動く。
@@ -464,4 +464,19 @@ fn commands_are_of_the_agent_now_running() {
     assert_eq!((label(&h), message(&h).as_str()), (None, "/rev "), "もう無いので、打ったまま");
     h.keys("C-x h Delete").execute("set-agent", &["Codex"]).command("agent-new-conversation").keys("/");
     assert_eq!((label(&h), message(&h).as_str()), (None, "/"));
+}
+
+/// 書いた後に名前を変えたファイルは、送るときの名前で伝える。
+#[test]
+fn a_file_renamed_after_it_was_mentioned_is_sent_by_its_new_name() {
+    let mut h = mentioned("", "c.rs", " go");
+    h.open("my dir/c.rs", "|x");
+    h.execute("rename-visited-file", &[&root().join("my dir").join("d.rs").to_string_lossy()]);
+    h.keys("C-c i C-c i").command("agent-send");
+    let sent = super::told(&h);
+    assert!(
+        format!("{sent:?}").contains("d.rs") && !format!("{sent:?}").contains("c.rs"),
+        "{sent:?} {}",
+        h.message()
+    );
 }

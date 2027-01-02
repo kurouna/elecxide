@@ -32,7 +32,10 @@ fn find(program: &Path, beside: &Path, in_source: &Path) -> Option<PathBuf> {
     let dir = program.parent()?;
     let in_source = repository_of(dir).map(|root| root.join(in_source));
     let in_app = dir.parent().filter(|_| dir.ends_with("Contents/MacOS")).map(|app| app.join("Resources"));
-    [Some(dir.join(beside)), in_app.map(|dir| dir.join(beside)), in_source].into_iter().flatten().find(|path| path.is_file())
+    [Some(dir.join(beside)), in_app.map(|dir| dir.join(beside)), in_source]
+        .into_iter()
+        .flatten()
+        .find(|path| path.is_file())
 }
 
 /// `<リポジトリ>/target/release` か `debug` なら、そのリポジトリ。

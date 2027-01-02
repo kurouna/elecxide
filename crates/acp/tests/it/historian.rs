@@ -140,3 +140,10 @@ fn it_does_nothing_else() {
     asked.say(json!({ "jsonrpc": "2.0", "id": listing["id"], "result": { "sessions": [] } }));
     assert_eq!(asked.end, Some(Ok(())));
 }
+
+#[test]
+fn a_list_that_cannot_be_read_is_told() {
+    let mut asked = Asked::listing();
+    let acts = asked.historian.hear(r#"{"jsonrpc":"2.0","id":1,"result":"#);
+    assert_eq!(acts, [Act::GiveUp("A message from the agent could not be read".into())]);
+}

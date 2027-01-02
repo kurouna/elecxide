@@ -1,6 +1,6 @@
 //! 会話の今の様子。届いたことを順に取り込む。
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -26,8 +26,8 @@ pub struct Talk {
     pub sign_in: Vec<Choice>,
     /// 仕事をするフォルダの、人に見せる形。
     pub folder: String,
-    /// 会話の頭に出す断り。話したことにはならない。
-    pub caution: String,
+    /// 同じフォルダで、別の会話も働ける。
+    pub shares_folder: bool,
     /// サインインの要るわけ。相手の書いたもの。
     pub sign_in_reason: String,
     /// 手元の端末で打つ行。分からなければ `None`。
@@ -41,6 +41,8 @@ pub struct Talk {
     pub is_slow: bool,
     /// 前に話したことを届けてもらっている間の、その始まり。開き終わるまで見せない。
     loading_from: Option<usize>,
+    /// 今の相手と話し始めた所。
+    partner_from: usize,
     /// 今の番の、依頼の次の項目。
     turn: Option<usize>,
     /// 答えを待っている問いの数。打つたびに尋ねられるので、会話を読み直さない。
@@ -211,6 +213,7 @@ impl Talk {
     /// 起こした。`replays` なら、前に話したことが届く。
     pub fn start(&mut self, replays: bool) {
         (self.state, self.is_slow) = (State::Starting, false);
+        self.partner_from = self.entries.len();
         self.loading_from = replays.then_some(self.entries.len());
     }
 
@@ -324,9 +327,15 @@ impl Talk {
     /// 終わっていない道具は、もう動かない。
     fn settle(&mut self) {
         self.withdraw(None);
+        // 2 つの項目に分かれたものは、後のほうにだけ、済んだことが届く
+        let done = self.entries().skip(self.partner_from).filter_map(|entry| match entry {
+            Entry::Tool(tool) if tool.state == ToolState::Done => Some(tool.id.clone()),
+            _ => None,
+        });
+        let done: HashSet<_> = done.collect();
         for tool in self.tools() {
             if tool.state != ToolState::Done {
-                tool.state = ToolState::Failed;
+                tool.state = if done.contains(&tool.id) { ToolState::Done } else { ToolState::Failed };
             }
         }
     }
@@ -389,6 +398,7 @@ impl Talk {
             Event::Tool(change) => _ = self.tool(change),
             Event::Plan(plan) => self.plan = plan,
             Event::Asked(question) => {
+                self.keep_what_is_asked(&question.tool.id);
                 let tool = self.tool(question.tool.clone());
                 // 頼みと入れ違いに来た問いは、つなぎ役が、やめたと答える
                 if self.state != State::Stopping
@@ -427,10 +437,24 @@ impl Talk {
         self.entries.push(Item::new(Entry::Said { who, message, text }));
     }
 
+    /// 答えを待っている道具について、また尋ねられる。前の問いの中身を書き替えると、見ていないものを許すことになるので、続きは別の項目に書く。
+    fn keep_what_is_asked(&mut self, id: &str) {
+        let is_same = |entry: &&Entry| matches!(entry, Entry::Tool(tool) if tool.id == id);
+        if let Some(Entry::Tool(tool)) =
+            self.entries.iter().skip(self.partner_from).rev().map(|item| &item.entry).find(is_same)
+            && !tool.questions.is_empty()
+        {
+            let next = Tool { questions: Vec::new(), ..tool.clone() };
+            self.entries.push(Item::new(Entry::Tool(next)));
+        }
+    }
+
     /// 無ければ加える。会話の中の番号を返す。
     fn tool(&mut self, change: ToolChange) -> usize {
         let is_same = |item: &Arc<Item>| matches!(&item.entry, Entry::Tool(tool) if tool.id == change.id);
-        let at = self.entries.iter().rposition(is_same).unwrap_or_else(|| {
+        // 前の相手が付けた番号とは、重なることがある
+        let from = self.partner_from.min(self.entries.len());
+        let at = self.entries[from..].iter().rposition(is_same).map(|at| from + at).unwrap_or_else(|| {
             let tool = Tool { id: change.id.clone(), ..Tool::default() };
             self.entries.push(Item::new(Entry::Tool(tool)));
             self.entries.len() - 1

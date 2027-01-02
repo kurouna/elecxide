@@ -240,7 +240,7 @@ fn has_changes(ask: &Ask<'_>) -> bool {
 /// 終えると、途中で止まる仕事がある。
 const STOP_FIRST: ArgSpec = prompt::yes_or_no(|ask| match &ask.editor.features.unfinished()[..] {
     [one] => format!("{one} is still working: stop it and exit? (y or n) "),
-    all => format!("{} agents are still working: stop them and exit? (y or n) ", all.len()),
+    all => format!("{} conversations are still working: stop them and exit? (y or n) ", all.len()),
 });
 
 fn has_work(ask: &Ask<'_>) -> bool {

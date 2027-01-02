@@ -217,14 +217,16 @@ pub const SHARED: &str = "Another conversation is open in this folder";
 
 /// 同じフォルダか、親子のフォルダ。
 #[test]
-fn a_shared_folder_is_told_once() {
+fn a_shared_folder_is_told_while_it_is_shared() {
     let mut h = working(1);
     assert!(!talk(&h).contains(SHARED));
     h.command(NEW);
     assert_eq!(talk(&h).matches(SHARED).count(), 1, "{}", talk(&h));
     assert_eq!(said(&h), "Starting…", "断りは、話したことにならない");
     switch(&mut h, "working");
-    assert!(!talk(&h).contains(SHARED), "始めた会話にだけ");
+    assert!(talk(&h).contains(SHARED), "先にあった会話にも");
+    h.command(CLOSE).keys("y");
+    assert!(!talk(&h).contains(SHARED), "1 つになれば、消える");
 }
 
 /// 親子のフォルダも、同じファイルに書ける。隣なら、断らない。動いていない会話とも、ぶつからない。
@@ -331,7 +333,10 @@ fn exiting_counts_every_working_conversation() {
     let mut h = working(3);
     hear(&mut h, 0, vec![finished()]);
     h.command("save-buffers-kill-emacs");
-    assert_eq!(label(&h).as_deref(), Some("2 agents are still working: stop them and exit? (y or n) "));
+    assert_eq!(
+        label(&h).as_deref(),
+        Some("2 conversations are still working: stop them and exit? (y or n) ")
+    );
 }
 
 /// 休んでいる会話は、話していた相手と続ける。その間に選んだエージェントは、新しい会話のもの。
@@ -523,4 +528,45 @@ fn a_file_named_in_a_hidden_conversation_is_followed() {
     switch(&mut h, "(no title)");
     h.command(CLOSE);
     assert_eq!(message(&h), "c.rs\n");
+}
+
+/// どの会話にも同じ番号を付ける相手。続けると、どちらの話か分からなくなる。
+#[test]
+fn an_agent_that_mixes_up_conversations_is_ended() {
+    let mut h = working(1);
+    h.command(NEW).type_text("other").keys("Enter");
+    hear(&mut h, 1, vec![opened("s0", true), Event::Ready]);
+    assert!(is_cancelled(&h, started(&h)[1].0) && !is_cancelled(&h, started(&h)[0].0));
+    assert!(said(&h).contains("it took this for another conversation"), "{}", said(&h));
+    assert_eq!((message(&h).as_str(), told_to(&h).len()), ("other", 1));
+}
+
+/// 題の無い会話は、初めの依頼で見分ける。
+#[test]
+fn a_conversation_without_a_title_is_called_by_its_first_message() {
+    let mut h = working(1);
+    h.type_text("more").keys("Enter").command(NEW);
+    let all = listed(&mut h);
+    assert!(all[0].contains("  task0") && all[1].contains("(no title)"), "{all:?}");
+    switch(&mut h, "task0");
+    h.command(CLOSE).keys("y");
+    assert_eq!(h.message(), "Closed task0");
+}
+
+/// 話せる間に選び直したエージェントは、次の会話のもの。相手が終わった後でも、この会話を渡さない。
+#[test]
+fn an_agent_chosen_while_another_runs_is_for_the_next_conversation() {
+    let mut h = working(1);
+    hear(&mut h, 0, vec![finished()]);
+    h.execute("agent-select", &["Codex"]);
+    assert!(h.message().starts_with("The next conversation will be with Codex"));
+    h.answer_to(started(&h)[0].0, Reply::Ended(Err("crashed".into())), true);
+    h.type_text("go on").keys("Enter");
+    assert!(title(&h).starts_with("Claude"), "{}", title(&h));
+    assert!(matches!(openings(&h).last(), Some(Opening::Again { id, .. }) if id == "s0"));
+    // 終わった後に選び直したなら、この会話のため
+    h.answer_to(started(&h)[1].0, Reply::Ended(Err("crashed".into())), true);
+    h.execute("agent-select", &["Gemini"]);
+    h.type_text("go on").keys("Enter");
+    assert!(title(&h).starts_with("Gemini"), "{}", title(&h));
 }

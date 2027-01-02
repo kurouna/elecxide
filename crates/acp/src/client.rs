@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::greeting::{Can, Me, greeted, hello, needs_sign_in};
 use crate::message::{
-    BAD_PARAMS, INTERNAL, INVALID_REQUEST, Id, Message, NO_SUCH_METHOD, refuse, reply, write,
+    BAD_PARAMS, BROKEN, INTERNAL, INVALID_REQUEST, Id, Message, NO_SUCH_METHOD, refuse, reply, write,
 };
 use crate::read;
 
@@ -312,9 +312,7 @@ impl Client {
             (Call::SignIn, Ok(_)) if self.is_open => vec![Act::Report(Event::Ready)],
             (Call::SignIn, Ok(_)) => vec![self.open()],
             // もう 1 度、方法を選べる
-            (Call::SignIn, Err(error)) => {
-                failed(error).into_iter().chain([self.sign_in(String::new())]).collect()
-            }
+            (Call::SignIn, Err(error)) => vec![self.sign_in(read::reason(error))],
             (Call::Say, result) => {
                 let was_stopping = std::mem::take(&mut self.is_stopping);
                 let rest = match result {
@@ -373,6 +371,7 @@ impl Driver for Client {
                 let call = self.calls.remove(&id);
                 call.map(|call| self.answered(call, result.as_ref())).unwrap_or_default()
             }
+            Some(Message::Broken) => vec![Act::Report(Event::Failed(BROKEN.into()))],
             None => Vec::new(),
         }
     }
@@ -385,7 +384,6 @@ impl Driver for Client {
             }
             (_, None) => vec![Act::Report(Event::Failed("The agent is not ready yet".into()))],
             (Order::Say(text), Some(session)) => {
-                self.is_stopping = false;
                 let prompt = json!([{ "type": "text", "text": text }]);
                 let params = json!({ "sessionId": session, "prompt": prompt });
                 vec![self.call(Call::Say, "session/prompt", params)]

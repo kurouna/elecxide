@@ -41,6 +41,7 @@ const USES: &[&str] = &[
     ".panel_showing",
     ".reseat_panel",
     ".show_repository_of",
+    "SELF_INSERT",
     "features.panels",
     "history::Sent",
     "panels::panel",
@@ -50,6 +51,13 @@ const USES: &[&str] = &[
     "prompt::narrowed",
     "prompt::yes_or_no",
 ];
+
+/// 機能の状態を束ねる所で、サイドバーの状態に触ってよいメソッド。呼ぶ側は、サイドバーのことだとは知らない。
+const BUNDLED: &[&str] = &["files_moved", "unfinished"];
+
+/// つなぎ目の言葉のうち、サイドバーのもの。名指せば、サイドバーを知っている。
+const WORDS: &[&str] =
+    &["Task::Agent", "Task::AgentPast", "Reply::Agent", "Order::Agent", "Manuscript::Talk"];
 
 /// 1 行にしたもの。長い呼び出しは、点の前で折り返してある。
 fn joined(source: &str) -> String {
@@ -92,6 +100,11 @@ fn names_agent(source: &str) -> bool {
     let is_path = |(at, _): (usize, &str)| !code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
     imports(&code).iter().any(|path| parts(path).any(|part| part == "agent"))
         || code.match_indices("agent::").any(is_path)
+        || WORDS.iter().any(|word| {
+            let is_whole =
+                |(at, _): (usize, &str)| !code[at + word.len()..].starts_with(char::is_alphanumeric);
+            code.match_indices(word).any(is_whole)
+        })
 }
 
 /// パスの部分。別名を付けても、元の名前で見る。
@@ -108,7 +121,24 @@ fn absolute(path: &str, at: &Path) -> String {
     if rest == path { path.to_owned() } else { format!("crate::{}::{rest}", module.join("::")) }
 }
 
-/// 本文にあるものも含めて、ほかの機能を名指しているもの。`NONE` などの、命令の性質を表す定数は除く。
+const TRAITS: &[&str] = &["NONE", "INTERNAL", "LAYOUT", "WINDOWS", "TEXT"];
+
+/// 文字で呼んでいるコマンド。
+fn commands_named(joined: &str) -> impl Iterator<Item = String> {
+    let calls = ["run_named(", ".call("].into_iter().flat_map(|call| joined.split(call).skip(1));
+    calls.filter_map(|rest| Some(format!("\"{}\"", rest.trim_start().strip_prefix('"')?.split('"').next()?)))
+}
+
+/// `impl Features` の中で、サイドバーの状態に触るメソッド。
+fn bundled(source: &str) -> BTreeSet<String> {
+    let code = code(source);
+    let blocks = code.split("\nimpl Features {").skip(1).filter_map(|rest| rest.split("\n}").next());
+    let methods = blocks.flat_map(|block| block.split("fn ").skip(1));
+    let touches = methods.filter(|body| joined(body).contains("self.agent"));
+    touches.filter_map(|body| words(body).next()).map(str::to_owned).collect()
+}
+
+/// 本文にあるものも含めて、ほかの機能を名指しているもの。`NONE` などの、命令の性質を表す定数 (`TRAITS`) は除く。
 fn features_named(at: &Path, source: &str) -> BTreeSet<String> {
     let code = code(source);
     let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == ':';
@@ -121,13 +151,19 @@ fn features_named(at: &Path, source: &str) -> BTreeSet<String> {
         let path = absolute(&path, at);
         let inside = path.strip_prefix("crate::commands::")?;
         let parts: Vec<_> = parts(inside).filter(|part| !part.is_empty()).take(2).collect();
-        let is_constant = parts.len() == 1 && parts[0].chars().all(|c| c.is_uppercase() || c == '_');
+        let is_constant = parts.len() == 1 && TRAITS.contains(&parts[0]);
         (!parts.is_empty() && parts[0] != "agent" && !is_constant).then(|| parts.join("::"))
     });
     named.collect()
 }
 
-/// 数えられない書き方。状態の束をまとめて借りる、機能をまとめて持ち込む、コマンドを文字で呼ぶ。
+/// サイドバーのコマンドか、キーの層の名前。
+fn names_command(source: &str) -> bool {
+    let code = code(source);
+    ["\"agent-", "-agent-sidebar\""].iter().any(|name| code.contains(name))
+}
+
+/// 数えられない書き方。状態の束をまとめて借りる、機能をまとめて持ち込む。
 fn hides_what_it_uses(source: &str) -> bool {
     let (joined, code) = (joined(source), code(source));
     let is_whole = |(at, found): (usize, &str)| !joined[at + found.len()..].starts_with(['.', '(', ':']);
@@ -135,7 +171,6 @@ fn hides_what_it_uses(source: &str) -> bool {
         || imports(&code)
             .iter()
             .any(|path| path.ends_with("commands::*") || *path == "crate::commands" || path == "super::*")
-        || ["\"agent-", "-agent-sidebar\""].iter().any(|name| code.contains(name))
 }
 
 /// サイドバーのソースと、そのほかのソース。
@@ -165,6 +200,12 @@ fn only_listed_places_know_the_agent_sidebar() {
         let joined = joined(source);
         let is_state = joined.contains("features.agent") && !path.ends_with("commands/mod.rs");
         assert!(!is_state, "{}: サイドバーの状態に直に触る", path.display());
+        if path.ends_with("commands/mod.rs") {
+            assert_eq!(bundled(source), BUNDLED.iter().map(|name| (*name).to_owned()).collect());
+        }
+        // 設定の名前だけは、表に並ぶ
+        let is_named = names_command(source) && !path.ends_with("settings/src/table.rs");
+        assert!(!is_named, "{}: サイドバーのコマンドを、文字で呼んでいる", path.display());
         let is_editor = path.starts_with("editor/src");
         assert!(
             !is_editor || !hides_what_it_uses(source),
@@ -202,6 +243,7 @@ fn the_agent_sidebar_uses_only_what_is_listed() {
             others.difference(&own).filter(|name| calls(&joined, name)).map(|name| format!(".{name}")),
         );
         found.extend(features_named(path, source));
+        found.extend(commands_named(&joined));
         for (at, _) in joined.match_indices("features.") {
             let field = words(&joined[at + "features.".len()..]).next().expect("a field");
             if !["agent", "agent_past"].contains(&field) {
@@ -226,6 +268,8 @@ fn every_way_to_reach_the_sidebar_is_seen() {
         "fn f() { ::agent::visible(x) }\n",
         "use crate::commands::agent as side;\n",
         "use super::{agent as side};\n",
+        "fn f() { matches!(task, Task::Agent { .. }) }\n",
+        "fn f() { Reply::Agent(x) }\n",
     ] {
         assert!(names_agent(source), "{source}");
     }
@@ -253,11 +297,21 @@ fn every_way_to_reach_the_sidebar_is_seen() {
         "fn f() { let Features { agent, .. } = &mut self.features; }\n",
         "use crate::commands::*;\n",
         "use crate::commands;\n",
-        "fn f() { self.run_named(\"agent-send\") }\n",
-        "fn f() { c.call(\"toggle-agent-sidebar\") }\n",
     ] {
         assert!(hides_what_it_uses(source), "{source}");
     }
+    for source in [
+        "fn f() { self.run_named(\"agent-send\") }\n",
+        "fn f() { c.call(\"toggle-agent-sidebar\") }\n",
+        "fn f() { layer == \"agent-talk\" }\n",
+    ] {
+        assert!(names_command(source), "{source}");
+    }
+    let named: Vec<_> =
+        commands_named(&joined("fn f() { e.run_named(\n \"git-stage-all\", x) }\n")).collect();
+    assert_eq!(named, ["\"git-stage-all\""]);
+    let hub = "\nimpl Features {\n    pub fn a(&self) { self\n        .agent.x() }\n    fn b(&self) { self.tree.x() }\n}\n";
+    assert_eq!(bundled(hub), BTreeSet::from(["a".to_owned()]));
     assert!(!hides_what_it_uses("fn f() { self.features\n    .panels.x() }\n"));
     for (source, found) in [
         ("\nimpl crate::editor::Editor {\n    pub const fn a(&self) {}\n    pub(super) fn d() {}\n}\n", "a"),

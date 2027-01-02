@@ -294,15 +294,15 @@ fn nothing_is_allowed_while_the_sidebar_is_too_narrow_to_read() {
     for width in [24., 12., 6., 1.] {
         let _ = h.send(Input::Resize { width, height: 24., line_height: 1., sizes: SIZES });
         assert!(h.frame().windows.iter().all(|w| w.rect.width >= 0.), "全角があっても描ける");
-        h.keys("C-c C-a");
-        assert_eq!(
-            (answers(&h).len(), h.message()),
-            (0, "Widen the sidebar to read what is asked"),
-            "{width}"
-        );
+        h.command("agent-allow");
+        let cramped = (0, "Widen the sidebar to read what is asked");
+        assert_eq!((answers(&h).len(), h.message()), cramped, "{width}");
+        // 切れて見えるボタンを押しても、同じ
+        press(&mut h, "[once]");
+        assert_eq!((answers(&h).len(), h.message()), cramped, "{width}");
     }
     let _ = h.send(Input::Resize { width: 200., height: 40., line_height: 1., sizes: SIZES });
-    h.keys("C-c C-a C-c C-a");
+    h.command("agent-allow").command("agent-allow");
     assert_eq!(answers(&h).len(), 1);
 }
 
@@ -478,4 +478,83 @@ fn what_is_written_into_the_message_is_shown() {
     h.answer_to(request, editor::Reply::Ran(Ok(said)), true);
     assert!(message(&h).starts_with("abline\n"), "{}", h.message());
     assert!(sees(&h));
+}
+
+/// 誤りで止まったら、待たせた依頼は送らない。前のものが済んだつもりで書いてある。
+#[test]
+fn what_waits_is_not_sent_after_a_failure() {
+    let mut h = ready();
+    h.type_text("fix").keys("Enter").type_text("then commit").keys("Enter");
+    hear(&mut h, vec![Event::Rested(agent::Rest::CutShort("usage limit reached".into()))]);
+    assert_eq!((told(&h).len(), message(&h).as_str()), (1, "then commit"));
+    assert!(said(&h).contains("usage limit reached") && said(&h).contains("Not sent"), "{}", said(&h));
+}
+
+/// 標準のエージェントは `npx` で起こす。Node.js が無いと、シェルの文だけでは分からない。
+#[test]
+fn a_start_without_node_tells_what_is_missing() {
+    let node = "check that Node.js is installed";
+    let mut h = trusting();
+    h.command(TOGGLE);
+    super::end(&mut h, Err("The agent ended (exit code 1)".into()));
+    assert!(talk(&h).contains(node), "{}", talk(&h));
+    // 話せた後なら、そのせいではない
+    let mut h = ready();
+    super::end(&mut h, Err("The agent ended (exit code 1)".into()));
+    assert!(!talk(&h).contains(node));
+}
+
+/// 止まっている間に信頼を取り消したら、送るときに尋ね直す。断れば、起こさず、保存もしない。
+#[test]
+fn a_stopped_agent_is_not_started_in_a_folder_that_is_no_longer_trusted() {
+    let mut h = trusting();
+    h.type_text("!").command(TOGGLE);
+    hear(&mut h, vec![Event::Ready]);
+    end(&mut h, Ok(()));
+    h.execute("set-agent-trusted-folders", &["[]"]);
+    h.type_text("go").keys("Enter");
+    for answer in ["y", "n"] {
+        let label = h.editor.prompt().expect("a question").0.to_owned();
+        let is_about_trust = label.contains("Let ");
+        h.keys(if is_about_trust { "n" } else { answer });
+        if is_about_trust {
+            break;
+        }
+    }
+    assert!(h.editor.prompt().is_none(), "{:?}", h.editor.prompt());
+    assert_eq!((started(&h).len(), message(&h).as_str()), (1, "go"), "{}", h.message());
+    assert_eq!(h.disk("a.rs"), "one\ntwo\n");
+}
+
+/// git の設定を信頼したことは、エージェントを働かせてよいという答えではない。
+#[test]
+fn trusting_a_repository_for_git_does_not_start_an_agent() {
+    let mut settings = settings::Settings::default();
+    let setting = settings::Setting::find("gitTrustedRepositories").expect("a setting");
+    setting.set(&mut settings, &json!([root()])).expect("a value");
+    let mut h = Harness::with_settings(settings);
+    h.open("a.rs", "|");
+    h.command(TOGGLE);
+    assert!(h.editor.prompt().is_some() && started(&h).is_empty());
+}
+
+/// 長い問いが 2 つあるとき、片方の始まりを見ても、もう片方を読んだことにはならない。
+#[test]
+fn reading_one_question_is_not_reading_another() {
+    let mut h = ready();
+    h.type_text("go").keys("Enter");
+    let long = |id| {
+        let Event::Asked(mut question) = asks(id) else { unreachable!() };
+        question.tool.command = Some(format!("step{id}\n").repeat(100));
+        Event::Asked(question)
+    };
+    hear(&mut h, vec![long(1), long(2)]);
+    h.keys("C-c C-a");
+    assert_eq!((answers(&h).len(), h.message()), (0, "Read what is asked, then answer again"));
+    // 2 つ目の答えの所だけを見せる
+    h.command("agent-compose-message");
+    let window = panes(&h)[0].id;
+    let _ = h.send(Input::Scroll { window, rows: 1000. });
+    h.keys("C-c C-a");
+    assert_eq!(answers(&h), [], "2 つ目は、始まりを見ていない");
 }

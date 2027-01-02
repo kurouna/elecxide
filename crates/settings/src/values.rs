@@ -292,9 +292,7 @@ impl Settings {
         };
         let mut wrong = Vec::new();
         for (key, value) in &map {
-            if Setting::find(key).is_some_and(|setting| setting.set(self, value).is_none()) {
-                wrong.push(format!("invalid value for \"{key}\": {value}"));
-            }
+            wrong.extend(Setting::find(key).map(|setting| setting.read(self, value)).unwrap_or_default());
         }
         wrong
     }

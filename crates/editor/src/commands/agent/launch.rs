@@ -104,7 +104,7 @@ pub(super) fn ask_about(c: &mut Context<'_>, dir: &str) -> CommandResult {
 /// 名前と、つなぎ方。使う人が足したものが先。
 pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
     let own = settings.agents.iter().map(|(name, line)| {
-        let connection = Connection::Acp { line: line.clone().into() };
+        let connection = Connection::of_line(line);
         (name.as_str(), connection)
     });
     let is_own = |name: &str| settings.agents.keys().any(|own| own.eq_ignore_ascii_case(name));

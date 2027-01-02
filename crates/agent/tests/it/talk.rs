@@ -175,3 +175,60 @@ fn signing_in_while_loading_starts_over() {
     talk.take(opened(true));
     assert_eq!(said(&talk), ["mine", "before"]);
 }
+
+/// 答える前に同じ道具についてまた尋ねられても、前の問いの中身は、尋ねられたときのまま。
+#[test]
+fn a_second_question_does_not_rewrite_the_first() {
+    let mut talk = Talk::default();
+    talk.asked("go".into());
+    let ask = |id, command: &str| {
+        let tool = ToolChange { command: Some(command.into()), ..tool("t", ToolState::Waiting) };
+        Event::Asked(question(id, tool))
+    };
+    talk.take(ask(1, "rm -rf build"));
+    let seen = talk.clone();
+    talk.take(ask(2, "ls"));
+    let asked: Vec<_> = talk
+        .entries()
+        .filter_map(|entry| match entry {
+            Entry::Tool(tool) => {
+                Some((tool.command.clone()?, tool.questions.iter().map(|q| q.id).collect::<Vec<_>>()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, [("rm -rf build".to_owned(), vec![1]), ("ls".to_owned(), vec![2])]);
+    assert!(talk.asks_as_in(&seen, 1) && !talk.asks_as_in(&seen, 2));
+    assert!(talk.answered(1, "yes") && talk.answered(2, "yes") && !talk.is_asking());
+    // 済んだことは、後の項目にだけ届く
+    talk.take(Event::Tool(tool("t", ToolState::Done)));
+    talk.take(Event::Rested(Rest::Finished));
+    assert_eq!(said(&talk), ["go", "t:Done", "t:Done"]);
+}
+
+/// 過去の会話を開く前のサインインに失敗しても、わけが残る。
+#[test]
+fn why_a_sign_in_failed_is_kept_while_a_past_talk_is_opened() {
+    let mut talk = Talk::default();
+    talk.start(true);
+    talk.take(Event::SignIn { methods: Vec::new(), reason: "the key was refused".into() });
+    assert_eq!((talk.state, &*talk.sign_in_reason), (State::SigningIn, "the key was refused"));
+}
+
+/// 起こし直した相手は、番号を初めから付けるかもしれない。前の相手の道具を書き替えない。
+#[test]
+fn numbers_of_a_former_agent_are_not_taken_over() {
+    let mut talk = Talk::default();
+    talk.start(false);
+    talk.take(Event::Ready);
+    talk.asked("one".into());
+    talk.take(Event::Tool(tool("1", ToolState::Done)));
+    talk.end();
+    talk.start(false);
+    talk.take(Event::Ready);
+    talk.asked("two".into());
+    talk.take(Event::Asked(question(1, tool("1", ToolState::Waiting))));
+    assert_eq!(said(&talk), ["one", "1:Done", "two", "1:Waiting"]);
+    talk.end();
+    assert_eq!(said(&talk), ["one", "1:Done", "two", "1:Failed"]);
+}

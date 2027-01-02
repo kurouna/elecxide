@@ -19,7 +19,9 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
 
 /// 誤りの、人に見せる理由。
 pub fn reason(error: &Value) -> String {
-    let message = text(error, "message").unwrap_or_else(|| "unknown error".into());
+    // 形が違っても、読めるものは見せる
+    let plain = || error.as_str().filter(|text| !text.trim().is_empty()).map(str::to_owned);
+    let message = text(error, "message").or_else(plain).unwrap_or_else(|| "unknown error".into());
     let data = error.get("data");
     let more = data.and_then(|d| {
         d.as_str().map(str::to_owned).or_else(|| text(d, "details")).or_else(|| text(d, "message"))

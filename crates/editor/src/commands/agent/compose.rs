@@ -54,8 +54,7 @@ pub(super) struct Added {
 }
 
 fn send(c: &mut Context<'_>) -> CommandResult {
-    let text = c.editor.composed();
-    if text.trim().is_empty() {
+    if c.editor.composed().trim().is_empty() {
         return Err("Type a message first".into());
     }
     let launch = if c.editor.is_agent_running() {
@@ -73,6 +72,13 @@ fn send(c: &mut Context<'_>) -> CommandResult {
         c.editor.save_buffers(&modified)?;
     }
     launch.map_or(Ok(()), |launch| c.editor.start_agent(launch))?;
+    // 書いた後に、ファイルの名前が変わったかもしれない
+    if let Some((id, dir)) =
+        c.editor.features.agent.current().and_then(|a| Some((a.shown, a.dir()?.to_owned())))
+    {
+        c.editor.rename_added(id, &dir);
+    }
+    let text = c.editor.composed();
     let agent = c.editor.features.agent.current_mut().ok_or(NOT_RUNNING)?;
     agent.sent.push(&text);
     let id = agent.talk.enqueue(text);

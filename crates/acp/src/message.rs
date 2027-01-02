@@ -1,5 +1,7 @@
 //! JSON-RPC 2.0 の 1 通。形の合わないものを、ここから先へ通さない。
 
+use std::borrow::Cow;
+
 use agent::Act;
 use serde_json::{Map, Value, json};
 
@@ -38,12 +40,24 @@ pub enum Message {
         id: u64,
         result: Result<Value, Value>,
     },
+    /// この約束のものらしいが、読めない。何が届いたのかは分からない。黙って捨てると、返事を待ち続ける。
+    Broken,
 }
+
+pub const BROKEN: &str = "A message from the agent could not be read";
 
 impl Message {
     /// 起こすときのプログラムは、JSON でないものも、JSON の記録も書く。版の印が無ければ、この約束のものではない。
     pub fn read(line: &str) -> Option<Self> {
-        let Ok(Value::Object(mut message)) = serde_json::from_str(line) else { return None };
+        let line = line.trim_start_matches('\u{feff}');
+        let mut message = match serde_json::from_str(line).or_else(|_| serde_json::from_str(&mended(line))) {
+            Ok(Value::Object(message)) => message,
+            Ok(_) => return None,
+            Err(_) => {
+                let is_ours = line.trim_start().starts_with('{') && line.contains("\"jsonrpc\"");
+                return is_ours.then_some(Self::Broken);
+            }
+        };
         if message.get("jsonrpc")? != "2.0" {
             return None;
         }
@@ -62,6 +76,31 @@ impl Message {
             }
         })
     }
+}
+
+/// 対にならないサロゲートを、読めない文字の印に替える。JavaScript の相手は、文字列を途中で切ると、絵文字の半分を書く。
+fn mended(line: &str) -> Cow<'_, str> {
+    let unit = |at: usize| {
+        let digits = line.get(at..at + 6)?.strip_prefix("\\u")?;
+        u16::from_str_radix(digits, 16).ok()
+    };
+    let (mut out, mut from, mut at) = (String::new(), 0, 0);
+    while let Some(next) = line[at..].find('\\') {
+        at += next;
+        at = match unit(at) {
+            Some(0xD800..=0xDBFF) if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) => at + 12,
+            Some(0xD800..=0xDFFF) => {
+                out.push_str(&line[from..at]);
+                out.push('\u{fffd}');
+                from = at + 6;
+                from
+            }
+            Some(_) => at + 6,
+            // `\\` のように、次の 1 文字と組になる
+            None => at + 1 + line[at + 1..].chars().next().map_or(0, char::len_utf8),
+        };
+    }
+    if from == 0 { line.into() } else { (out + &line[from..]).into() }
 }
 
 pub fn write(message: &Value) -> Act {

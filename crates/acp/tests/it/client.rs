@@ -51,10 +51,10 @@ fn signing_in_comes_before_the_session() {
     assert_eq!(peer.tell(Order::SignIn("browser".into()))["params"], json!({ "methodId": "browser" }));
     peer.fail(json!({ "code": 1, "message": "Closed" }));
     assert!(
-        matches!(peer.events.pop(), Some(Event::SignIn { methods: all, .. }) if all == methods),
-        "もう 1 度選べる"
+        matches!(&peer.events[..], [Event::SignIn { methods: all, reason }] if *all == methods && reason == "Closed"),
+        "わけと一緒に、もう 1 度選べる"
     );
-    assert_eq!(peer.events.pop(), Some(Event::Failed("Closed".into())));
+    peer.events.clear();
     peer.tell(Order::SignIn("browser".into()));
     peer.reply(json!({}));
     assert_eq!(peer.last()["method"], "session/new");
@@ -318,4 +318,26 @@ fn too_many_questions_are_refused() {
     peer.tell(Order::Answer { question: first.id, answer: "yes".into() });
     peer.ask(json!("next"));
     assert_eq!(peer.events.len(), asked + 1, "1 つ答えれば、また 1 つ尋ねられる");
+}
+
+/// 答えを待たずに番が終わったら、その問いは取り消したと返す。返さないと、相手の側に残り続ける。
+#[test]
+fn a_question_left_when_the_turn_ends_is_cancelled() {
+    let mut peer = Peer::ready(session());
+    peer.tell(Order::Say("x".into()));
+    let turn = peer.last()["id"].clone();
+    peer.ask(json!(7));
+    peer.say(json!({ "jsonrpc": "2.0", "id": turn, "result": { "stopReason": "end_turn" } }));
+    assert_eq!(
+        (&peer.last()["id"], &peer.last()["result"]["outcome"]["outcome"]),
+        (&json!(7), &json!("cancelled"))
+    );
+}
+
+/// 使わない口は、使えないと名乗る。ファイルに触るのは、エージェントの側だけ。
+#[test]
+fn no_files_and_no_terminal_are_offered() {
+    let peer = Peer::new();
+    let can = &peer.sent[0]["params"]["clientCapabilities"];
+    assert_eq!(can, &json!({ "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false }));
 }

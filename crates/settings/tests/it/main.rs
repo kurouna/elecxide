@@ -290,3 +290,14 @@ fn folders_are_written_with_marks_between() {
         assert!(setting.set(&mut settings, &wrong).is_none(), "{wrong}");
     }
 }
+
+/// 1 つの書き間違いで、正しいものまで失わない。どれが悪く、どう書くかを伝える。
+#[test]
+fn one_bad_agent_does_not_hide_the_others() {
+    let mut settings = Settings::default();
+    let told = settings.read(r#"{"agentServers": {"Mine": "mine --acp", "Zed": {"command": "x"}, "": "y"}}"#);
+    assert_eq!(settings.agents, [("Mine".to_owned(), "mine --acp".to_owned())].into());
+    let how = r#"Write it as {"name": "command line"}"#;
+    let expected = ["Zed", ""].map(|name| format!("\"{name}\" of \"agentServers\" is ignored. {how}"));
+    assert_eq!(told, expected);
+}

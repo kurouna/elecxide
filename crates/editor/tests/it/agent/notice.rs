@@ -379,3 +379,15 @@ fn an_old_start_again_does_nothing() {
     press(&mut h, "[Start again]");
     assert_eq!((started(&h).len(), h.message()), (1, "Not allowed: the agent was not started"));
 }
+
+/// 題には、依頼の言葉が入る。頼まれなくても出るものには、書かない。
+#[test]
+fn a_title_is_never_told_unasked() {
+    for event in [finished(), cut_short(), asks(1)] {
+        let mut h = hidden();
+        hear(&mut h, vec![Event::Titled("SECRET title".into()), event]);
+        let shown = format!("{} {:?} {:?}", h.message(), notified(&h), mark(&h));
+        assert!(shown.contains("Claude") && !shown.contains("SECRET"), "{shown}");
+        assert!(marks(&h).iter().all(|mark| !mark.text.contains("SECRET")));
+    }
+}

@@ -64,7 +64,10 @@ fn the_notices_are_found_in_an_application_of_macos() {
         fs::create_dir_all(inside(folder)).expect("dir");
     }
     fs::write(inside("Resources").join("LICENSES-THIRD-PARTY.txt"), "").expect("notices");
-    assert_eq!(notices(&inside("MacOS").join("elecxide")), Some(inside("Resources/LICENSES-THIRD-PARTY.txt")));
+    assert_eq!(
+        notices(&inside("MacOS").join("elecxide")),
+        Some(inside("Resources/LICENSES-THIRD-PARTY.txt"))
+    );
 }
 
 #[test]

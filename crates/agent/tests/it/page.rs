@@ -1,9 +1,11 @@
 use agent::{
     Change, Choice, Event, Place, Press, Rest, Speaker, State, Step, StepState, Talk, ToolChange,
-    ToolContent, ToolKind, ToolState,
+    ToolContent, ToolKind, ToolState, document, question_name,
 };
 use constants::agent::{LINE_CHARS, OPEN_LINES};
 use style::Face;
+
+use ::document::{Block, Content, Document, Rich, typeset};
 
 use crate::{agent_says, question, root, sheet, tool};
 
@@ -395,4 +397,27 @@ fn the_folder_comes_first() {
     talk.folder = "~/a\nb".into();
     talk.take(Event::Ready);
     assert!(sheet(&talk).text.starts_with("Works in ~/a b\n\nReady. Type below, and press Enter to send.\n"));
+}
+
+/// 問いの始まりの名前を、エージェントの書いたものに名乗らせない。画像も読みに行かせない。
+#[test]
+fn what_the_agent_wrote_has_no_names_and_no_pictures() {
+    let read = |text: &str| {
+        let named = Block { ids: vec![question_name(1)], ..Block::new(0, Content::Rule) };
+        let images = vec!["https://a.example/x.png".into()];
+        let figure = Content::Figure { images, text: Rich::plain(text) };
+        Document { blocks: vec![named, Block::new(0, figure)] }
+    };
+    let mut talk = talk();
+    talk.take(agent_says("look"));
+    talk.take(Event::Said { who: Speaker::Thought, message: None, text: "look".into() });
+    talk.fold(1);
+    let mut document = document(&talk, &read);
+    let (mut names, mut figures) = (Vec::new(), 0);
+    document.each_block(&mut |block| {
+        names.append(&mut block.ids);
+        figures += usize::from(matches!(block.content, Content::Figure { .. }));
+    });
+    assert_eq!((names, figures), (Vec::new(), 0));
+    assert_eq!(typeset(&document).text.matches("look").count(), 2);
 }

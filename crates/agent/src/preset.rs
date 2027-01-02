@@ -10,6 +10,11 @@ pub enum Connection {
 }
 
 impl Connection {
+    /// 使う人が設定に書いた、起こす行。
+    pub fn of_line(line: &str) -> Self {
+        Self::Acp { line: line.to_owned().into() }
+    }
+
     /// 使う人に見せる、何をするか。
     pub fn about(&self) -> &str {
         match self {

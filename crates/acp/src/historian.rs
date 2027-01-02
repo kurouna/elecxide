@@ -4,7 +4,7 @@ use agent::{Act, Driver, Event, Order};
 use serde_json::{Value, json};
 
 use crate::greeting::{Me, greeted, hello, needs_sign_in};
-use crate::message::{INVALID_REQUEST, Message, NO_SUCH_METHOD, refuse, write};
+use crate::message::{BROKEN, INVALID_REQUEST, Message, NO_SUCH_METHOD, refuse, write};
 use crate::read;
 
 /// 続きを返し続ける相手で、終わらなくならない。中身が 0 件のページが続く相手がいるので、少なくしない。
@@ -76,6 +76,7 @@ impl Driver for Historian {
             }
             Some(Message::Asked { id, .. }) => vec![refuse(Some(&id), NO_SUCH_METHOD, "Method not found")],
             Some(Message::Unanswerable) => vec![refuse(None, INVALID_REQUEST, "Invalid Request")],
+            Some(Message::Broken) => vec![Act::GiveUp(BROKEN.into())],
             Some(Message::Answered { .. } | Message::Told { .. }) | None => Vec::new(),
         }
     }

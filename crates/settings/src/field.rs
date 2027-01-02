@@ -71,13 +71,16 @@ fn typed_folders(typed: &str) -> Vec<String> {
     serde_json::from_str(typed).unwrap_or_else(|_| names().collect())
 }
 
+const LINES: &str = r#"Write it as {"name": "command line"}"#;
+
 /// 名前も行も、空ではいけない。
+fn is_line((name, line): (&String, &Value)) -> bool {
+    !name.trim().is_empty() && line.as_str().is_some_and(|line| !line.trim().is_empty())
+}
+
 fn lines(value: &Value) -> Option<BTreeMap<String, String>> {
-    let line = |(name, line): (&String, &Value)| {
-        let line = line.as_str().filter(|line| !line.trim().is_empty() && !name.trim().is_empty())?;
-        Some((name.clone(), line.to_owned()))
-    };
-    value.as_object()?.iter().map(line).collect()
+    let line = |(name, line): (&String, &Value)| Some((name.clone(), line.as_str()?.to_owned()));
+    value.as_object().filter(|all| all.iter().all(is_line))?.iter().map(line).collect()
 }
 
 impl Kind {
@@ -98,6 +101,21 @@ impl Kind {
                 (f.get)(settings).as_ref().map_or(String::new(), |p| p.to_string_lossy().into_owned()).into()
             }
         }
+    }
+
+    /// `config.json` に書いてあった値。読めた所は使い、読めなかったものを説明する。
+    pub fn read(&self, settings: &mut Settings, key: &str, value: &Value) -> Vec<String> {
+        if self.set(settings, value).is_some() {
+            return Vec::new();
+        }
+        let (Self::Lines(_), Some(all)) = (self, value.as_object()) else {
+            return vec![format!("invalid value for \"{key}\": {value}")];
+        };
+        let (good, bad): (Map<_, _>, Map<_, _>) =
+            all.clone().into_iter().partition(|(n, line)| is_line((n, line)));
+        // 残りは、どれも読める
+        let _ = self.set(settings, &good.into());
+        bad.keys().map(|name| format!("\"{name}\" of \"{key}\" is ignored. {LINES}")).collect()
     }
 
     pub fn set(&self, settings: &mut Settings, value: &Value) -> Option<()> {
@@ -167,7 +185,7 @@ impl Kind {
             Self::Lines(_) if word == UNSET => Ok(Value::Object(Map::new())),
             Self::Lines(_) => {
                 let value = serde_json::from_str(word).ok().filter(|value| lines(value).is_some());
-                value.ok_or_else(|| r#"Write it as {"name": "command line"}"#.into())
+                value.ok_or_else(|| LINES.into())
             }
         }
     }

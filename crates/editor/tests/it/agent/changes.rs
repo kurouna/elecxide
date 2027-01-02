@@ -384,3 +384,19 @@ fn outside_a_repository_it_says_so() {
     assert_eq!((h.message(), repository(&h)), ("Not in a Git repository", None));
     assert!(said(&h).contains("Edited with tools: a.rs"), "{}", said(&h));
 }
+
+/// 道具の触った所を押しただけで、ほかの PC に名乗らせない。
+#[test]
+fn a_network_path_of_a_tool_is_not_opened() {
+    let mut h = ready();
+    h.type_text("go").keys("Enter");
+    let tool = agent::ToolChange {
+        id: "t".into(),
+        title: Some("Read it".into()),
+        places: Some(vec![agent::Place { path: "//host/share/a.rs".into(), line: None }]),
+        ..agent::ToolChange::default()
+    };
+    hear(&mut h, vec![Event::Tool(tool)]);
+    press(&mut h, "a.rs");
+    assert!(h.message().starts_with("Not opened:"), "{}", h.message());
+}

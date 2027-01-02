@@ -533,3 +533,13 @@ fn an_empty_talk_tells_the_other_keys() {
     let h = ready();
     assert!(said(&h).contains("C-c I") && said(&h).contains("C-c C-l"), "{}", said(&h));
 }
+
+/// 一覧を出している間に信頼を取り消したら、選んでも起こさない。
+#[test]
+fn a_past_conversation_is_not_opened_in_a_folder_that_is_no_longer_trusted() {
+    let mut h = ready();
+    choosing(&mut h);
+    h.editor.configure(settings::Settings::default());
+    h.keys("Enter");
+    assert_eq!(started(&h).len(), 1, "{}", h.message());
+}

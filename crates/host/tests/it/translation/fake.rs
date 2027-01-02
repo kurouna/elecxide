@@ -234,13 +234,14 @@ fn complete(stage: &Stage, stream: &mut TcpStream, prompt: &str) -> io::Result<(
     if text.contains("EMPTY") {
         return say(serde_json::json!({ "content": " ", "stop": true, "stop_type": "eos" }));
     }
-    say(serde_json::json!({ "content": "[", "stop": false }))?;
+    let begun = say(serde_json::json!({ "content": "[", "stop": false }));
     if text.contains("HANG") {
-        // 切られるまで黙る
-        let end = stream.read(&mut [0; 1]);
+        // 切られるまで黙る。上の塊を書き終える前に切られることもある
+        let end = begun.and_then(|()| stream.read(&mut [0; 1]));
         *stage.dropped.lock().expect("dropped") += 1;
         return end.map(|_| ());
     }
+    begun?;
     if text.contains("SNAP") {
         return Ok(());
     }

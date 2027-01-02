@@ -1,4 +1,4 @@
-use agent::Driver;
+use agent::{Driver, Event, Rest};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -102,4 +102,66 @@ proptest! {
             prop_assert_eq!(peer.sent.len() + peer.events.len(), before.0 + before.1 + 1);
         }
     }
+}
+
+/// JavaScript の相手は、文字列を切ると、絵文字の半分を書く。頼みごとも返事も知らせも、失わない。
+#[test]
+fn half_an_emoji_loses_nothing() {
+    for (written, read) in [
+        (r"a\ud83d", "a\u{fffd}"),
+        (r"\ude00b", "\u{fffd}b"),
+        (r"\ud83d\ud83d\ude00", "\u{fffd}😀"),
+        (r"\\ud83d \ud83d", "\\ud83d \u{fffd}"),
+        (r"\ud83d語\n", "\u{fffd}語\n"),
+    ] {
+        let mut peer = Peer::working();
+        let hear = |peer: &mut Peer, line: &str| {
+            let acts = peer.client.hear(&line.replace("TEXT", written));
+            peer.run(acts);
+        };
+        hear(
+            &mut peer,
+            r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":
+            {"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"TEXT"}}}}"#,
+        );
+        assert!(matches!(peer.events.pop(), Some(Event::Said { text, .. }) if text == read), "{written}");
+        hear(
+            &mut peer,
+            r#"{"jsonrpc":"2.0","id":5,"method":"session/request_permission","params":{"sessionId":"s1",
+            "toolCall":{"toolCallId":"t","title":"TEXT"},"options":[{"optionId":"y","name":"Y","kind":"allow_once"}]}}"#,
+        );
+        assert!(matches!(peer.events.pop(), Some(Event::Asked(_))), "{written}");
+        hear(&mut peer, r#"{"jsonrpc":"2.0","id":3,"error":{"code":1,"message":"TEXT"}}"#);
+        assert_eq!(peer.events.pop(), Some(Event::Rested(Rest::CutShort(read.into()))), "{written}");
+    }
+}
+
+/// 読めないものが来たことは、伝える。返事だったかもしれない。関わりの無い記録は、言わない。
+#[test]
+fn what_cannot_be_read_is_told() {
+    let mut peer = Peer::working();
+    for broken in [r#"{"jsonrpc":"2.0","id":3,"result":"#, r#"{"jsonrpc":"2.0","id":3,"result":"\x"}"#] {
+        let acts = peer.client.hear(broken);
+        peer.run(acts);
+        assert_eq!(
+            peer.events.pop(),
+            Some(Event::Failed("A message from the agent could not be read".into()))
+        );
+    }
+    for other in ["{", "{ not json }", "see \"jsonrpc\""] {
+        assert_eq!(peer.client.hear(other), [], "{other}");
+    }
+    // 初めの行に付くことのある印
+    let acts =
+        peer.client.hear("\u{feff}{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}");
+    peer.run(acts);
+    assert_eq!(peer.events, [Event::Rested(Rest::Finished)]);
+}
+
+/// 決まりと違う形でも、わけは見せる。
+#[test]
+fn a_reason_in_plain_text_is_shown() {
+    let mut peer = Peer::new();
+    peer.fail(json!("quota is used up"));
+    assert_eq!(peer.gave_up.as_deref(), Some("quota is used up"));
 }

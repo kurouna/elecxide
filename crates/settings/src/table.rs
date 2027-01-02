@@ -263,6 +263,11 @@ impl Setting {
         self.kind.set(settings, value)
     }
 
+    /// `config.json` に書いてあった値を入れる。返すのは、読めなかったものの説明。
+    pub(crate) fn read(&self, settings: &mut Settings, value: &Value) -> Vec<String> {
+        self.kind.read(settings, self.key, value)
+    }
+
     /// 打ち込まれた文字を値にする。
     pub fn parse(&self, typed: &str) -> Result<Value, String> {
         self.kind.parse(typed)

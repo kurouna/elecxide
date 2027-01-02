@@ -3,7 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::agent::{Choice, Event, Knob, Later, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
+use ::agent::{
+    Choice, Entry, Event, Knob, Later, Opening, Past, Rest, Speaker, State, Talk, one_line, sign_in_line,
+};
 use constants::agent::TITLE_CHARS;
 use document::Drawings;
 
@@ -146,6 +148,16 @@ impl Conversation {
         }
     }
 
+    /// 使う人が見分けるための言葉。相手が題を付けていなければ、初めの依頼。
+    pub(super) fn label(&self) -> String {
+        let asked = self.talk.entries().find_map(|entry| match entry {
+            Entry::Said { who: Speaker::User, text, .. } => Some(title_of(text)),
+            _ => None,
+        });
+        let title = Some(self.title.clone()).filter(|title| !title.is_empty());
+        title.or(asked).filter(|label| !label.is_empty()).unwrap_or_else(|| "(no title)".into())
+    }
+
     pub(super) fn line(&self) -> Result<Line, String> {
         self.request.map(Line).ok_or_else(|| NOT_RUNNING.into())
     }
@@ -156,6 +168,11 @@ impl Conversation {
 
     pub(super) fn is_running(&self) -> bool {
         self.request.is_some()
+    }
+
+    /// 起こすのに Node.js が要る。
+    pub(super) fn uses_npx(&self) -> bool {
+        self.launch.as_ref().is_some_and(|launch| launch.connection.about().starts_with("npx "))
     }
 
     /// この返事は、今の相手からのもの。
@@ -284,7 +301,11 @@ impl Conversation {
                 let has_knobs = matches!(event, Event::Ready | Event::Knobs(_));
                 match &event {
                     Event::Rested(Rest::Finished) => self.ended(Status::Done),
-                    Event::Rested(Rest::CutShort(_)) => self.ended(Status::Failed),
+                    // 待たせた依頼は、これが済んだつもりで書いたもの
+                    Event::Rested(Rest::CutShort(_)) => {
+                        self.ended(Status::Failed);
+                        is_held = true;
+                    }
                     // 自分でやめたことは、知らせるまでもない
                     _ => {}
                 }
