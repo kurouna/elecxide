@@ -3,13 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ::agent::{Event, Knob, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
+use ::agent::{Choice, Event, Knob, Opening, Past, Rest, State, Talk, one_line, sign_in_line};
 use constants::agent::TITLE_CHARS;
 use document::Drawings;
 
-use super::NOT_RUNNING;
+use super::compose::Added;
 use super::launch::Launch;
 use super::notice::Status;
+use super::{NOT_RUNNING, mention};
 use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
 use crate::event::Request;
@@ -57,7 +58,7 @@ pub(in crate::commands) struct Conversation {
     pub(super) told_asking: bool,
     /// 今の相手を起こしたときのもの。
     pub(super) launch: Option<Launch>,
-    /// 依頼に名前を足したときのフォルダ。始める前に決め直すと、その名前が別のファイルを指す。依頼が空なら、意味が無い。
+    /// 依頼に名前を足したときのフォルダ。始める前に決め直すと、その名前が別のファイルを指す。その名前が依頼に残っていなければ、意味が無い。
     pub(super) named_in: Option<PathBuf>,
     /// 起こすのに時間が掛かっていると伝える時を待っている。
     pub(super) slow: Option<Request>,
@@ -65,8 +66,12 @@ pub(in crate::commands) struct Conversation {
     pub(super) title: String,
     /// 続きから起こすためのもの。まだ 1 度も開いていなければ `None`。
     kept: Option<Kept>,
-    /// 依頼に足したファイルと、書いた名前。
-    pub(super) added: Vec<(BufferId, String)>,
+    /// 依頼に足したファイル。
+    pub(super) added: Vec<Added>,
+    /// `@` で選べるファイル。
+    pub(super) files: mention::Files,
+    /// 相手の教えた、`/` で選べるコマンド。
+    pub(super) commands: Vec<Choice>,
 }
 
 /// 同じ会話を、もう 1 度開くためのもの。
@@ -126,6 +131,8 @@ impl Conversation {
             title: String::new(),
             kept: None,
             added: Vec::new(),
+            files: mention::Files::default(),
+            commands: Vec::new(),
         }
     }
 
@@ -232,6 +239,7 @@ impl Conversation {
                 self.kept = Some(Kept { id, knobs, is_recorded: remembers, is_shown: true });
             }
             Event::Titled(title) => self.title = title_of(&title),
+            Event::Commands(all) => self.commands = mention::usable(all),
             event => {
                 let has_knobs = matches!(event, Event::Ready | Event::Knobs(_));
                 match &event {
@@ -255,6 +263,7 @@ impl Conversation {
     pub(super) fn finish(&mut self) -> Option<Request> {
         self.version += 1;
         self.talk.end();
+        self.commands.clear();
         self.request.take()
     }
 }

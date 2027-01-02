@@ -138,8 +138,8 @@ pub fn run(task: &Task, program: Option<&Path>, control: &Control, send: impl Fn
             let (draw, fetch) = tools(program, dir.as_deref(), control);
             preview::show(&source, &Tools { draw: &draw, fetch: &fetch }, control, send);
         }
-        Task::ListFiles { dir } => {
-            let root = repository::root(dir);
+        Task::ListFiles { dir, is_whole_project } => {
+            let root = if *is_whole_project { repository::root(dir) } else { dir.clone() };
             let list = |files, is_cut| Reply::Files(FileList { root: root.clone(), files, is_cut });
             let is_cut = search::list_files(&root, control, |files| send(list(files, false), false));
             send(list(Vec::new(), is_cut), true);

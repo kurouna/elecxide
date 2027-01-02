@@ -185,7 +185,8 @@ Cursor も見たが、外のエージェントをつなぐ話ではないので�
   試すための設定は、公開する版に残さない。
 - 依頼の先頭で `/` を打つと、エージェントの教えたコマンドが説明と並ぶ。選ぶと `/review ` になる。まだ起こしていないか、何も教えられていなければ、ただの `/`。
 - `C-c @` と `C-c /` も、同じ文字を入れてから開く。どちらも `C-g` なら、入れた `@` か `/` だけが残る。
-- `C-c /` は、依頼の先頭でなければ `A command goes at the start of a message`、コマンドが無ければ `Claude has not offered any commands` と伝え、何も入れない。
+- `C-c /` は、依頼の先頭でなければ `A command goes at the start of a message`、コマンドが無ければ `Claude has not offered any commands`、動いていなければ `The agent is not running: …` と伝え、何も入れない。
+- 合う名前が無いまま Enter を押すと、打った文字をそのまま入れる (`@dataclass`、`/usr/bin`)。フォルダを調べ終わる前の `@` は、わけを伝えてただの文字になる。
 - **日本語入力が入の間は、打った文字が変換に渡るので開かない。** 全角の `＠` と `／` でも開かない。`C-c @` と `C-c /` なら、いつでも開ける。
 - 送るのは文字だけで、ファイルの中身もリンクも添えない。エージェントが自分で読む。未保存のファイルは、今と同じに、送る前に保存するか尋ねる。
 
@@ -315,6 +316,7 @@ editor/commands/agent ── agent (言葉と Talk) ── trait Driver ── a
 | 3 | 1 ファイルを HEAD と比べる口 (`compare_with_head(並び, 何番目か)`) | `commands/diff` | `answer.rs` | 無し |
 | 3 | パスを渡して、その保管庫で Git サイドバーを開く口 | `commands/panels/git` | `answer.rs` | 無し |
 | 4 | `Task::ListFiles` に「保管庫の根までさかのぼらない」 | `event`、`host` | `mention.rs` | 無し |
+| 4 | ファイルの名前が変わったことを知らせる口 (`Features::files_moved`) | `commands/mod.rs`、`outside/files` | `compose.rs` | 無し |
 | 5 | サイドバーのペインの中身を尋ね直す口 (`reseat_panel(&PANEL)`) | `commands/panels/panel.rs` | `several.rs` | 無し |
 
 ほかに、設定 `agentNotifications` (`settings`)、上限 (`constants::agent`)、キーの割り当てを足す。
@@ -470,7 +472,7 @@ Press::StartAgain, Press::Compare { entry, file }, Press::Changes(entry)   // �
 | `PAGES_MAX` (`acp/historian.rs`) | 100 | 続きを返し続ける相手で、終わらなくならない。0 件のページが続く相手がいるので、少なくしない |
 | `SLOW_START` | 5 秒 | 取り寄せているかもしれないと伝えるまで。時間では切らず、使う人が `C-g` でやめる |
 | `files::TURN_TIMEOUT` | 5 秒 | 前のプロセスが終わるのを待つ |
-| `COMMANDS_MAX` | 500 | `/` の候補 |
+| `COMMANDS_MAX` (`acp/read.rs`) | 500 | `/` の候補 |
 | `TITLE_CHARS` | 80 | 題 |
 | `EDITED_MAX` | 10 | 番の終わりに並べるファイル |
 

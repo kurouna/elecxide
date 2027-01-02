@@ -2,13 +2,10 @@
 
 use std::path::{MAIN_SEPARATOR_STR, PathBuf};
 
-use constants::listing::CANDIDATE_MAX;
-
-use crate::command::{Accepts, ArgSpec, Ask, Candidate, CommandSpec, Picker, Source};
+use crate::command::{Accepts, ArgSpec, Ask, CommandSpec, Picker, Source};
 use crate::commands::TEXT;
-use crate::editor::Editor;
-use crate::event::{FileList, Reply, Request, Task};
-use crate::input::prompt::completion;
+use crate::commands::prompt::{files_came, narrowed};
+use crate::event::{Reply, Task};
 use crate::outside::files::OpenPlan;
 
 /// 届いているファイル。
@@ -32,35 +29,19 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[CommandSpec::new(
 .args(&[ArgSpec::new(Source::Pick(&FILES), |_| "Find file in project: ".into()).prepare(|e| {
     let dir = e.base_dir();
     e.features.project = Project::default();
-    Some(e.start(Task::ListFiles { dir }, None, |e, answer, _| {
+    Some(e.start(Task::ListFiles { dir, is_whole_project: true }, None, |e, answer, _| {
         if let Reply::Files(list) = answer.reply {
-            let is_last = !e.jobs.is_running(answer.request);
-            e.files_found(answer.request, list, is_last);
+            let project = &mut e.features.project;
+            project.root.clone_from(&list.root);
+            let notice = files_came(&mut project.files, list, answer.is_last, "in the project");
+            e.candidates_came(answer.request, notice);
         }
     }))
 })])];
 
 const FILES: Picker = Picker {
     history: "",
-    candidates: |ask: &Ask<'_>, typed| {
-        let files = ask.editor.features.project.files.iter().map(String::as_str);
-        let found = completion::narrow(files, typed, ask.editor.settings().case_sensitive_search);
-        found.take(CANDIDATE_MAX).map(Candidate::from).collect()
-    },
+    candidates: |ask: &Ask<'_>, typed| narrowed(&ask.editor.features.project.files, ask, typed),
     accepts: Accepts::Selected,
     select: |_, _, _| Some(0),
 };
-
-impl Editor {
-    fn files_found(&mut self, request: Request, list: FileList, is_last: bool) {
-        let project = &mut self.features.project;
-        project.root = list.root;
-        project.files.extend(list.files);
-        let notice = match project.files.len() {
-            0 if is_last => Some("[No files found in the project]".into()),
-            n if list.is_cut => Some(format!("[first {n} files]")),
-            _ => None,
-        };
-        self.candidates_came(request, notice);
-    }
-}

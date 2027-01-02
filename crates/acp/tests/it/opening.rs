@@ -94,6 +94,15 @@ fn what_was_said_arrives_before_the_reply() {
         assert_eq!(peer.update(usage), [Event::Usage { used: 1, size: 2 }]);
         let title = json!({ "sessionUpdate": "session_info_update", "title": "Fix it" });
         assert_eq!(peer.update(title), [Event::Titled("Fix it".into())]);
+        let offer = json!({ "sessionUpdate": "available_commands_update", "availableCommands": [
+            { "name": "review", "description": "Look at the changes", "input": { "hint": "what" } },
+            { "name": "plan" },
+            { "description": "no name" },
+        ] });
+        let choice =
+            |name: &str, about: &str| Choice { id: name.into(), name: name.into(), about: about.into() };
+        let offered = vec![choice("review", "Look at the changes"), choice("plan", "")];
+        assert_eq!(peer.update(offer), [Event::Commands(offered)]);
         peer.reply(json!({}));
         assert_eq!(peer.events, [opened(true, None), Event::Ready]);
         // 開いた後は、自分の依頼のこだまを取り込まない
@@ -108,6 +117,18 @@ fn the_users_own_words_come_back_when_loading() {
     let mut peer = greeted(again(true, Vec::new()), &["load"]);
     let expected = Event::Said { who: Speaker::User, message: None, text: "x".into() };
     assert_eq!(peer.update(said("user_message_chunk")), [expected]);
+}
+
+/// いくら教えられても、選べるだけにする。
+#[test]
+fn commands_are_cut_at_a_limit() {
+    let mut peer = Peer::ready(session());
+    let all: Vec<_> = (0..600).map(|n| json!({ "name": format!("c{n}") })).collect();
+    let told = peer.update(json!({ "sessionUpdate": "available_commands_update", "availableCommands": all }));
+    let [Event::Commands(kept)] = &told[..] else { panic!("{told:?}") };
+    assert_eq!((kept.len(), kept[499].name.as_str()), (500, "c499"));
+    let none = json!({ "sessionUpdate": "available_commands_update", "availableCommands": [] });
+    assert_eq!(peer.update(none), [Event::Commands(Vec::new())]);
 }
 
 #[test]

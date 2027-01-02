@@ -129,6 +129,7 @@ const ASKED: &[(&str, &[&str])] = &[
         &[
             "doubt_changes",
             "end_waiting",
+            "files_moved",
             "is_macro_waiting",
             "keep_origin",
             "opens_as_workspace",

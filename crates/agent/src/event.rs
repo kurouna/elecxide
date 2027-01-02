@@ -56,6 +56,8 @@ pub enum Event {
     },
     /// 会話の題。無くなったら空。
     Titled(String),
+    /// 依頼の初めに `/名前` と書いて使えるもののすべて。前のものと入れ替わる。
+    Commands(Vec<Choice>),
     /// 見つかった過去の会話。何度かに分けて届く。`is_cut` なら、まだあるが、ここでやめた。
     Past { found: Vec<Past>, is_cut: bool },
     /// 依頼を受けられるようになった。

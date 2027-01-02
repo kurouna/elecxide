@@ -29,6 +29,7 @@ mod window;
 
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::path::Path;
 
 use self::text::{completion, indent, kill};
 use files::project;
@@ -40,6 +41,7 @@ use panels::{
 use shell::{interactive, once};
 
 use crate::command::{CommandSpec, Traits};
+use crate::environment::Environment;
 use crate::event::Request;
 use crate::input::keys::{Chord, Key};
 use crate::model::buffer::BufferId;
@@ -147,6 +149,11 @@ impl Features {
     /// ディスクの上で、何かが動いたかもしれない。ツリーを読み直す。
     pub fn tree_moved(&mut self) {
         self.tree.listed.doubt();
+    }
+
+    /// ファイルかフォルダの名前が変わった。
+    pub fn files_moved(&mut self, from: &Path, to: &Path, env: &Environment) {
+        self.agent.iter_mut().for_each(|agent| agent.files_moved(from, to, env));
     }
 
     /// 今のフォルダを決めた。前に見ていたプロジェクトより、そちらを見せる。

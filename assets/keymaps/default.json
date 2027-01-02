@@ -448,6 +448,10 @@
     "C-c C-o": "agent-set-option",
     "C-c C-n": "agent-new-conversation",
     "C-c C-l": "agent-resume-conversation",
+    "@": "agent-type-at-sign",
+    "/": "agent-type-slash",
+    "C-c @": "agent-mention-file",
+    "C-c /": "agent-insert-command",
     "M-p": "agent-previous-message",
     "M-n": "agent-next-message"
   },

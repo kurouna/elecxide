@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// まだ何も話していないときに教える、ほかのキー。
-const HINTS: &str = "C-c I adds the region or the file. C-c C-l opens a past conversation.";
+const HINTS: &str = "@ adds the name of a file, and C-c I the file or the region being viewed. C-c C-l opens a past conversation.";
 
 /// Markdown を読む所。
 type Read<'a> = &'a dyn Fn(&str) -> Document;
@@ -381,13 +381,17 @@ fn numbered(path: &Path, line: Option<usize>) -> String {
 }
 
 /// 文の中の、`name` の書いてある所。`data.rs` や `sub/a.rs` は `a.rs` ではない。
+///
+/// 日本語は、空けずに続けて書く。後ろに続く日本語は、名前ではないと見なす。`@` と `"` は、それだけで境目になる。
 pub fn names_in<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     let goes_on = |c: char| c.is_alphanumeric() || "_-/\\".contains(c);
+    let goes_on_after = move |c: char| c.is_ascii() && goes_on(c);
     let is_whole = move |at: &Range<usize>| {
         let mut next = text[at.end..].chars();
         // 名前の後ろの点は、文の終わりのこともある
         let next = next.next().and_then(|c| if c == '.' { next.next() } else { Some(c) });
-        !text[..at.start].ends_with(|c| goes_on(c) || c == '.') && !next.is_some_and(goes_on)
+        let is_cut = !name.starts_with('@') && text[..at.start].ends_with(|c| goes_on(c) || c == '.');
+        !is_cut && (name.ends_with('"') || !next.is_some_and(goes_on_after))
     };
     let all = text.match_indices(name).map(|(start, name)| start..start + name.len());
     all.filter(|at| !at.is_empty()).filter(is_whole)

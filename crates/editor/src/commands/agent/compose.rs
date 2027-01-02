@@ -1,16 +1,19 @@
 //! 依頼を書く所。
 
-use std::path::Path;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
 
 use ::agent::names_in;
 
+use super::conversation::Conversation;
 use super::launch::{TRUST, subject, trusted};
+use super::mention::mention_of;
 use super::{NOT_RUNNING, PANEL, SEND};
 use crate::command::{CommandResult, CommandSpec, Context};
 use crate::commands::NONE;
 use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
-use crate::environment::paths;
+use crate::environment::{Environment, paths};
 use crate::model::buffer::BufferId;
 use crate::model::undo::EditKind;
 
@@ -38,6 +41,17 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         add_context,
     ),
 ];
+
+/// 依頼に名前を足したファイル。
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Added {
+    /// 名前を変えると、付いて行く。
+    path: PathBuf,
+    /// 依頼に書いた形。
+    written: String,
+    /// `@` で始まる形か。
+    is_mention: bool,
+}
 
 fn send(c: &mut Context<'_>) -> CommandResult {
     let text = c.editor.composed();
@@ -78,12 +92,11 @@ fn recall(c: &mut Context<'_>, direction: isize) -> CommandResult {
 fn add_context(c: &mut Context<'_>) -> CommandResult {
     let e = &mut *c.editor;
     let (view, dir) = (e.windows.target_view(), e.agent_dir()?);
-    let id = view.buffer;
     let buffer = &e.buffers[view.buffer];
     let text = buffer.text();
     let region = view.region(text).filter(|r| !r.is_empty());
     let name = buffer.path.as_ref().map(|path| e.name_for_agent(path, &dir));
-    let named = name.clone();
+    let named = buffer.path.clone().zip(name.clone());
     let added = match (name, region) {
         (None, None) => return Err("Select some text first: this buffer has no file".into()),
         (Some(name), None) => name,
@@ -105,11 +118,8 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
     if !e.features.panels.is_shown(&PANEL) {
         e.open_panel(&PANEL);
     }
-    if let Some((agent, name)) = e.features.agent.as_mut().zip(named) {
-        agent.named_in = Some(dir);
-        if !agent.added.contains(&(id, name.clone())) {
-            agent.added.push((id, name));
-        }
+    if let Some((agent, (path, written))) = e.features.agent.as_mut().zip(named) {
+        agent.add(Added { path, written, is_mention: false }, dir);
     }
     let before = e.composed();
     let gap = if before.is_empty() || before.ends_with('\n') { "" } else { "\n" };
@@ -119,7 +129,32 @@ fn add_context(c: &mut Context<'_>) -> CommandResult {
     Ok(())
 }
 
+impl Conversation {
+    fn add(&mut self, added: Added, dir: PathBuf) {
+        self.named_in = Some(dir);
+        if !self.added.contains(&added) {
+            self.added.push(added);
+        }
+    }
+
+    /// ファイルかフォルダの名前が変わった。足したファイルは、後を追う。
+    pub(in crate::commands) fn files_moved(&mut self, from: &Path, to: &Path, env: &Environment) {
+        for added in &mut self.added {
+            if let Some(path) = paths::moved(&added.path, from, to, env) {
+                added.path = path;
+            }
+        }
+    }
+}
+
 impl Editor {
+    /// `@` で選んだファイルを、`dir` からの名前で依頼に書いた。
+    pub(super) fn note_mention(&mut self, path: PathBuf, written: String, dir: PathBuf) {
+        if let Some(agent) = &mut self.features.agent {
+            agent.add(Added { path, written, is_mention: true }, dir);
+        }
+    }
+
     fn composer(&self) -> Option<BufferId> {
         self.features.agent.as_ref().map(|a| a.composer)
     }
@@ -129,19 +164,26 @@ impl Editor {
         self.composer().and_then(|id| self.buffers.get(id)).map(|b| b.text().to_string()).unwrap_or_default()
     }
 
-    /// 依頼を書き替え、カーソルを終わりに置く。書く所を選んでいれば、undo で戻せる。
+    /// 依頼を書き替え、カーソルを終わりに置く。
     fn compose(&mut self, text: &str) {
+        let end = self.composer().and_then(|id| self.buffers.get(id)).map_or(0, |b| b.text().len());
+        self.rewrite(0..end, text);
+    }
+
+    /// 依頼の `range` を書き替え、後に残るものの終わりに、カーソルを置く。書く所を選んでいれば、カーソルは動かさず、undo で戻せる。
+    fn rewrite(&mut self, range: Range<usize>, text: &str) {
         let Some(id) = self.composer() else { return };
         if self.view().buffer == id {
             // 裏からの返事でも書くので、開いているミニバッファには入れない
-            let mut doc = self.pane();
-            let all = 0..doc.len();
-            return doc.replace_to(all, text, EditKind::Paste, text.len());
+            let after = self.view().cursor.saturating_sub(range.end);
+            let cursor = range.start + text.len() + after;
+            return self.pane().replace_to(range, text, EditKind::Paste, cursor);
         }
         let Some(buffer) = self.buffers.get_mut(id) else { return };
-        buffer.write_as_owner(&[(0..buffer.text().len(), text)]);
-        buffer.last_point = text.len();
-        let shown = self.windows.place_cursors(id, &self.buffers[id], text.len());
+        buffer.write_as_owner(&[(range, text)]);
+        let end = buffer.text().len();
+        buffer.last_point = end;
+        let shown = self.windows.place_cursors(id, &self.buffers[id], end);
         self.display.reveals.extend(shown);
     }
 
@@ -159,9 +201,9 @@ impl Editor {
     pub(super) fn give_back(&mut self, texts: Vec<String>) {
         let Some(agent) = self.features.agent.as_mut().filter(|_| !texts.is_empty()) else { return };
         agent.version += 1;
-        let typed = Some(self.composed()).filter(|typed| !typed.is_empty());
-        let all: Vec<_> = texts.into_iter().chain(typed).collect();
-        self.compose(&all.join("\n\n"));
+        let gap = if self.composed().is_empty() { "" } else { "\n\n" };
+        // 書きかけは動かさない。名前を選んでいる途中のことがある
+        self.rewrite(0..0, &(texts.join("\n\n") + gap));
     }
 
     /// 依頼に書く名前。`dir` の中なら、そこからのパス。
@@ -175,13 +217,13 @@ impl Editor {
         let Some(agent) = &self.features.agent else { return };
         let before = self.composed();
         let (mut named, mut places) = (Vec::new(), Vec::new());
-        for (id, old) in &agent.added {
-            let path = self.buffers.get(*id).and_then(|buffer| buffer.path.as_ref());
-            let found: Vec<_> = names_in(&before, old).collect();
-            if let Some(path) = path.filter(|_| !found.is_empty()) {
-                let new = self.name_for_agent(path, dir);
-                places.extend(found.into_iter().map(|at| (at, new.clone())));
-                named.push((*id, new));
+        for added in &agent.added {
+            let found: Vec<_> = names_in(&before, &added.written).collect();
+            if !found.is_empty() {
+                let name = self.name_for_agent(&added.path, dir);
+                let written = if added.is_mention { mention_of(&name) } else { name };
+                places.extend(found.into_iter().map(|at| (at, written.clone())));
+                named.push(Added { written, ..added.clone() });
             }
         }
         // 短い名前が、長い名前の中にあることがある
@@ -203,10 +245,10 @@ impl Editor {
         }
     }
 
-    /// 依頼が空か。打つたびに見るので、写さない。
-    pub(super) fn is_composer_blank(&self) -> bool {
-        let text = self.composer().and_then(|id| self.buffers.get(id)).map(|buffer| buffer.text());
-        text.is_none_or(|text| text.chunks(0..text.len()).all(|chunk| chunk.trim().is_empty()))
+    /// 依頼に、足したファイルの名前が残っている。
+    pub(super) fn names_added_file(&self) -> bool {
+        let (text, agent) = (self.composed(), self.features.agent.as_ref());
+        agent.is_some_and(|a| a.added.iter().any(|one| names_in(&text, &one.written).next().is_some()))
     }
 
     /// 書き換えて保存していない、エージェントが読みそうなファイル。仕事をするフォルダにあるものと、依頼に名前を書いたもの。
@@ -214,10 +256,9 @@ impl Editor {
         let mut all = self.agent_dir().map_or(Vec::new(), |dir| self.modified_below(&dir));
         let (modified, text) = (self.modified(), self.composed());
         let added = self.features.agent.as_ref().map_or(&[][..], |agent| &agent.added);
-        for (id, name) in added {
-            if !all.contains(id) && modified.contains(id) && names_in(&text, name).next().is_some() {
-                all.push(*id);
-            }
+        for Added { path, written, .. } in added {
+            let is_new = self.buffer_visiting(path).filter(|id| !all.contains(id) && modified.contains(id));
+            all.extend(is_new.filter(|_| names_in(&text, written).next().is_some()));
         }
         all
     }

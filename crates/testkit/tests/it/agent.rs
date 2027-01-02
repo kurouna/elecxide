@@ -44,7 +44,9 @@ const USES: &[&str] = &[
     "history::Sent",
     "panels::panel",
     "preview::looks",
+    "prompt::files_came",
     "prompt::matching",
+    "prompt::narrowed",
     "prompt::yes_or_no",
 ];
 

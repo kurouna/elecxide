@@ -57,6 +57,9 @@ fn run(h: &mut Harness, command: &str, prefix: Option<Prefix>) {
     h.keys("C-g");
 }
 
+/// 文字を打つもの。続けて打った文字と、1 つの編集になる。
+const TYPES: &[&str] = &["agent-type-at-sign", "agent-type-slash"];
+
 /// 本文とカーソル。別のバッファへ移っていれば `None`。
 fn here(h: &Harness, name: &str) -> Option<(String, usize)> {
     (h.editor.buffer().name == name).then(|| (h.text(), h.editor.view().cursor()))
@@ -92,7 +95,7 @@ fn whatever_a_command_writes_is_undone_at_once() {
         }
         let same = |h: &Harness| here(h, name).map(|(text, _)| text) == Some(after.0.clone());
         // 編集のまとまりを閉じ忘れると、次に打つ文字とつながる
-        if prefix.is_none() && !h.editor.buffer().read_only {
+        if prefix.is_none() && !TYPES.contains(&command) && !h.editor.buffer().read_only {
             h.type_text("z");
             if !same(h.command("undo")) {
                 return Some(format!("打った文字と一緒に戻る: {after:?} → {:?}", h.text()));

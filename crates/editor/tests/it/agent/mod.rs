@@ -4,6 +4,7 @@ mod care;
 mod changes;
 mod compose;
 mod folder;
+mod mention;
 mod notice;
 mod options;
 mod panel;

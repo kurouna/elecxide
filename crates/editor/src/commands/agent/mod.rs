@@ -8,6 +8,7 @@ mod choose;
 mod compose;
 mod conversation;
 mod launch;
+mod mention;
 mod notice;
 mod past;
 mod session;
@@ -43,6 +44,12 @@ const RESUME: &str = "agent-resume-conversation";
 const OPEN_PAST: &str = "agent-open-past-conversation";
 const SHOW_NOTICE: &str = "agent-show-notice";
 const SET_OPTION: &str = "agent-set-option";
+const MENTION: &str = "agent-mention-file";
+const COMMAND: &str = "agent-insert-command";
+const TYPE_MENTION: &str = "agent-type-at-sign";
+const TYPE_COMMAND: &str = "agent-type-slash";
+const PICK_FILE: &str = "agent-pick-file";
+const PICK_COMMAND: &str = "agent-pick-command";
 
 const NOT_RUNNING: &str = "The agent is not running: send a message to start it";
 pub(super) const COMMANDS: &[&[CommandSpec]] = &[
@@ -109,4 +116,5 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
     choose::COMMANDS,
     compose::COMMANDS,
     past::COMMANDS,
+    mention::COMMANDS,
 ];

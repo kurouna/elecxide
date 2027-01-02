@@ -253,6 +253,7 @@ impl Editor {
                 for (id, path) in self.buffers.iter().filter_map(inside).collect::<Vec<_>>() {
                     self.set_path(id, path);
                 }
+                self.features.files_moved(from, &path, &self.env);
                 self.tree_renamed(from, &path);
                 if *is_in_tree {
                     self.select_in_tree(path);

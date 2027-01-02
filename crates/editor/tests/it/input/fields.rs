@@ -10,6 +10,8 @@ const WORDS: &[&str] = &[
     "add-folder-to-workspace",
     // 題は、会話の中身から付く
     "agent-open-past-conversation",
+    "agent-pick-command",
+    "agent-pick-file",
     // 名前は、設定 `agentServers` で付けられる
     "agent-select",
     "agy-cli",

@@ -6,6 +6,9 @@ use agent::{
 };
 use serde_json::Value;
 
+/// 依頼の初めに選べるコマンドの数。
+const COMMANDS_MAX: usize = 500;
+
 pub fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key)?.as_str().map(str::to_owned)
 }
@@ -44,11 +47,21 @@ pub fn update(value: &Value) -> Option<Event> {
         "session_info_update" => {
             value.get("title").map(|title| Event::Titled(title.as_str().unwrap_or_default().into()))
         }
+        "available_commands_update" => {
+            let all = list(value, "availableCommands").filter_map(taught);
+            Some(Event::Commands(all.take(COMMANDS_MAX).collect()))
+        }
         "usage_update" => {
             Some(Event::Usage { used: value.get("used")?.as_u64()?, size: value.get("size")?.as_u64()? })
         }
         _ => None,
     }
+}
+
+/// 依頼の初めに書けるコマンド。
+fn taught(value: &Value) -> Option<Choice> {
+    let name = text(value, "name")?;
+    Some(Choice { id: name.clone(), name, about: text(value, "description").unwrap_or_default() })
 }
 
 /// 話の 1 かたまり。文字でないものは、何が来たかだけを見せる。

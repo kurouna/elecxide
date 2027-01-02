@@ -30,9 +30,11 @@ pub enum Task {
         /// 使う人が今選んだものか。そうでなければ、リンクがネットワークへ続くものは調べない。
         is_chosen: bool,
     },
-    /// `dir` を含むプロジェクトのファイルを並べる。
+    /// `dir` の中のファイルを並べる。
     ListFiles {
         dir: PathBuf,
+        /// `dir` を含むプロジェクトのすべて。
+        is_whole_project: bool,
     },
     /// `dir` の属するプロジェクトを調べる。
     Project {
@@ -144,7 +146,7 @@ impl Task {
             | Self::Candidates { .. }
             | Self::Plugin(_) => Reply::Ended(Err(reason)),
             Self::ListDir { .. } => Reply::Entries(Vec::new()),
-            Self::ListFiles { dir } => {
+            Self::ListFiles { dir, .. } => {
                 Reply::Files(FileList { root: dir.clone(), files: Vec::new(), is_cut: true })
             }
             Self::Project { dir } => Reply::Project(Project { root: dir.clone(), ..Project::default() }),

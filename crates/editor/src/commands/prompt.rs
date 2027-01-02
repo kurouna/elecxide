@@ -1,12 +1,14 @@
 //! 引数の宣言でよく使う部品。
 
 use constants::files::ENCODINGS;
+use constants::listing::CANDIDATE_MAX;
 use text::Pattern;
 
 use crate::command::{Accepts, ArgSpec, Ask, Candidate, NOTHING, Picker, Source};
 use crate::environment::paths;
+use crate::event::FileList;
 use crate::input::prompt::COMMANDS;
-use crate::input::prompt::completion::{filter, recent_first};
+use crate::input::prompt::completion::{filter, narrow, recent_first};
 
 /// はいかいいえ。
 pub(super) const fn yes_or_no(label: fn(&Ask<'_>) -> String) -> ArgSpec {
@@ -92,6 +94,28 @@ pub(super) const fn number_of(label: fn(&Ask<'_>) -> String) -> ArgSpec {
 
 pub(super) fn number(typed: &str) -> Result<i64, String> {
     typed.trim().parse().map_err(|_| "Please enter a number".to_owned())
+}
+
+/// 届いたファイルを足す。返すのは、候補に添える言葉。
+pub(super) fn files_came(
+    found: &mut Vec<String>,
+    list: FileList,
+    is_last: bool,
+    place: &str,
+) -> Option<String> {
+    found.extend(list.files);
+    match found.len() {
+        0 if is_last => Some(format!("[No files found {place}]")),
+        n if list.is_cut => Some(format!("[first {n} files]")),
+        _ => None,
+    }
+}
+
+/// 打った語をすべて含む名前を、並べきれる分だけ。
+pub(super) fn narrowed(files: &[String], ask: &Ask<'_>, typed: &str) -> Vec<Candidate> {
+    let files = files.iter().map(String::as_str);
+    let found = narrow(files, typed, ask.editor.settings().case_sensitive_search);
+    found.take(CANDIDATE_MAX).map(Candidate::from).collect()
 }
 
 pub(super) fn matching<'a>(all: impl IntoIterator<Item = &'a str>, typed: &str) -> Vec<Candidate> {

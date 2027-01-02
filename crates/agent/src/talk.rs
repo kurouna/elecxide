@@ -372,7 +372,7 @@ impl Talk {
                 self.loading_from = None;
             }
             // 会話を並べるのに要らないので、編集器が受け取る
-            Event::Titled(_) | Event::Past { .. } => {}
+            Event::Titled(_) | Event::Commands(_) | Event::Past { .. } => {}
             Event::Ready => {
                 self.sign_in.clear();
                 self.state = State::Idle;

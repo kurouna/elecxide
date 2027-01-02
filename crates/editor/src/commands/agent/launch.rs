@@ -125,7 +125,7 @@ impl Editor {
     fn kept_dir(&self) -> Option<&Path> {
         let agent = self.features.agent.as_ref()?;
         // 依頼は undo で戻せるので、消えたかどうかを覚えずに、そのつど見る
-        let named = || agent.named_in.as_deref().filter(|_| !self.is_composer_blank());
+        let named = || agent.named_in.as_deref().filter(|_| self.names_added_file());
         agent.dir().or_else(named)
     }
 

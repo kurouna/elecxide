@@ -45,7 +45,7 @@ fn a_task_stopped_before_it_starts_still_answers_once() {
         },
         Task::AgentPast { connection: agent::Connection::Acp { line: "exit 1".into() }, dir: root.clone() },
         Task::Translator,
-        Task::ListFiles { dir: root.clone() },
+        Task::ListFiles { dir: root.clone(), is_whole_project: true },
         Task::Compare { old: "a".into(), new: "b".into(), options: compare::Options::default() },
         Task::CompareFolders { old: root.clone(), new: root.clone() },
         typeset_task("# a"),

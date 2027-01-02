@@ -620,6 +620,68 @@ fn picking_a_project_file() {
     r.until("読み込み", |s| s.editor().buffer().name == "notes.md");
 }
 
+/// すぐに終わる相手を起こし、依頼を書く所を開く。
+fn with_message(engine: ChooseEngine) -> Running {
+    let dir = tempfile::tempdir().expect("dir");
+    for (name, text) in [("out.txt", "o"), ("work/in.txt", "i"), ("work/deep/more.txt", "m")] {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+        fs::write(path, text).expect("write");
+    }
+    // 仕事のフォルダは、保管庫の途中にある
+    fs::create_dir(dir.path().join(".git")).expect("repository");
+    fs::write(dir.path().join(".git/HEAD"), "ref: refs/heads/main\n").expect("head");
+    let folders = serde_json::json!({ "folders": [{ "path": "work" }] });
+    fs::write(dir.path().join("w.code-workspace"), folders.to_string()).expect("workspace");
+    let settings = serde_json::json!({
+        "agent": "Gone",
+        "agentServers": { "Gone": "exit 1" },
+        "agentTrustedFolders": [dir.path().join("work")],
+    });
+    fs::write(dir.path().join("config.json"), settings.to_string()).expect("config");
+    let mut r = start_in(dir, &["w.code-workspace", "work/in.txt"], engine);
+    // 窓が出れば、必ず届く
+    let _ = r.session.handle(Input::Host(HostEvent::Touched), &mut r.host);
+    r.until("読み込み", |s| s.editor().buffer().name == "in.txt" && !s.editor().is_opening());
+    r.run("toggle-agent-sidebar");
+    assert!(r.session.editor().prompt().is_none(), "{:?}", r.session.editor().prompt());
+    r
+}
+
+/// 会話のフォルダの外のものは、同じ保管庫の中でも並べない。
+#[test]
+fn files_are_mentioned_from_the_folder_of_the_conversation() {
+    let mut r = with_message(Box::new(host::engine_of));
+    r.keys("@");
+    let items = |s: &Session| match s.frame(&editor::Cells { tab_width: 4 }).bottom {
+        Bottom::Prompt { popup, .. } => popup.items,
+        _ => Vec::new(),
+    };
+    r.until("一覧", |s| !items(s).is_empty());
+    let mut names = items(&r.session);
+    names.sort();
+    assert_eq!(names, ["deep/more.txt", "in.txt"]);
+    r.keys("Enter");
+    assert!(r.text().starts_with('@') && r.text().ends_with(".txt "), "{}", r.text());
+}
+
+/// 日本語入力が入の間、`@` は変換に渡る。`C-c @` なら選べる。
+#[test]
+fn a_sign_typed_through_the_engine_opens_nothing() {
+    let (engine, go) = slow_engine();
+    go.send(()).expect("go");
+    let mut r = with_message(engine);
+    r.keys("C-\\");
+    r.until("起動", |s| s.is_composer_on());
+    r.keys("@");
+    assert_eq!((r.session.editor().prompt().is_none(), r.text().as_str()), (true, "@"));
+    r.keys("C-c @");
+    assert_eq!(
+        r.session.editor().prompt().map(|(label, _)| label.to_owned()).as_deref(),
+        Some("Mention file: ")
+    );
+}
+
 #[test]
 fn what_was_learned_is_there_next_time() {
     let mut r = start(&[("a.txt", "one\ntwo\n")], &["a.txt"]);
