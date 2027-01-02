@@ -7,6 +7,16 @@
 Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna/elecxzy) の設計思想を受け継ぎ、Rust と [GPUI](https://www.gpui.rs/) で一から書き直したネイティブテキストエディタです。  
 名前の由来は `elec` + `xyzzy` の `x` + `oxide`（錆）です。
 
+![起動した時の画面。よく使うキーとコマンドの案内が並ぶ](docs/images/welcome.png)
+
+ウィンドウは Emacs と同じキーで、好きなだけ分割できます（`C-x 2` / `C-x 3`）。
+
+![5 つに分割したウィンドウ。バッファ一覧、Markdown、Rust、HTML を並べ、ミニバッファで電卓を使っている](docs/images/windows.png)
+
+`M-x` の補完には、コマンドの説明と割り当てキーが並びます。
+
+![M-x で buffer を検索し、コマンドの説明とキーが並んでいるところ](docs/images/commands.png)
+
 ## 主な機能
 
 - **Emacs 互換の操作体系**: 標準キーバインド、`M-x` コマンドパレット（説明・キー表示付き）、キーボードマクロ、レジスタ、矩形編集、インクリメンタル検索・正規表現置換
@@ -68,8 +78,6 @@ strip target/release/elecxide
 
 キーバインドは Emacs に準拠しています。`M-x` で全コマンドを説明・割り当てキー付きで検索できます。  
 デフォルトのキーマップ全体は [assets/keymaps/default.json](assets/keymaps/default.json) を参照してください。
-
-![M-x で buffer を検索し、コマンドの説明とキーが並んでいるところ](docs/images/commands.png)
 
 | キー | 機能 |
 |:---|:---|

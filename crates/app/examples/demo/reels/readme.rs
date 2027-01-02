@@ -15,6 +15,8 @@ pub(super) const REEL: Reel = Reel {
     needs_log: false,
     setup: |_| Ok(()),
     scenes: &[
+        ("welcome", welcome),
+        ("windows", windows),
         ("commands", commands),
         ("settings", settings),
         ("overview", overview),
@@ -23,6 +25,40 @@ pub(super) const REEL: Reel = Reel {
         ("japanese", japanese),
     ],
 };
+
+/// 起動した時の案内。
+fn welcome(f: &mut Film) -> io::Result<()> {
+    f.still("welcome", ALL)
+}
+
+/// 左に 2 つ、右に 3 つ。
+fn windows(f: &mut Film) -> io::Result<()> {
+    open(f, "README.md")?;
+    open(f, "index.html")?;
+    f.quietly("C-x 3 C-x 2 C-x o")?;
+    switch_to(f, "README.md")?;
+    f.quietly("C-x o")?;
+    open(f, "src/night.rs")?;
+    f.quietly("C-x 2 C-x o")?;
+    open(f, "scale.rs")?;
+    f.quietly("C-x 2 C-x o")?;
+    switch_to(f, "index.html")?;
+    // 一覧は、左上のペインに出る
+    f.quietly("C-x C-b")?;
+    f.wait(500)?;
+    f.quietly("C-x * q")?;
+    f.write("sqrt(2) * 440")?;
+    f.still("windows", ALL)?;
+    f.quietly("C-g")?;
+    f.quietly("C-x 1")?;
+    switch_to(f, "index.html")
+}
+
+fn switch_to(f: &mut Film, buffer: &str) -> io::Result<()> {
+    f.keys("C-x b")?;
+    f.write(buffer)?;
+    f.quietly("Enter")
+}
 
 fn commands(f: &mut Film) -> io::Result<()> {
     open(f, "src/scale.rs")?;
@@ -81,9 +117,7 @@ fn compare(f: &mut Film) -> io::Result<()> {
 }
 
 fn japanese(f: &mut Film) -> io::Result<()> {
-    f.keys("C-x b")?;
-    f.write("*scratch*")?;
-    f.quietly("Enter")?;
+    switch_to(f, "*scratch*")?;
     f.keys("C-\\")?;
     f.write("kishanokishagakishadekishasuru")?;
     f.wait(500)?;
