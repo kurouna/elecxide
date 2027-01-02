@@ -17,14 +17,16 @@ Emacs の操作感を持つ、速くて省メモリなテキストエディタ (
   3. 型、入口の数、試験で、二度と書けないようにできないか。
 - 使うものが無いうちは作らない。
 - elecxzy の仕様のせいで素直に作れないとき、または操作感が大きく変わるときは、案と理由を示して先に相談する。
-- 次の 3 つがすべて通ってから commit する。
+- commit する前に、次を通す。全試験 (`cargo test --workspace`) は、タグを付けてリリースするときと、利用者に指示されたときに走らせる。
 
 ```bash
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings   # 警告も 0
-cargo test --workspace
+cargo test -p <クレート> --test it -- <モジュール>        # 変えた所と、それを使う所
+cargo build --release
 ```
 
+- クレート、依存、ファイルの置き場所を変えたら、`cargo test -p testkit` も走らせる。文書だけの変更なら、どれも要らない。
 - commit の題は `type(scope): english summary / 日本語要約`、本文も英語と日本語。`Co-Authored-By` は付けない。
 
 ## ファイルとフォルダ
@@ -59,5 +61,14 @@ cargo test --workspace
 - UNC パス (`\\host\…`) を、利用者が開くと言う前に触らない。Windows が認証情報を送る。設定やリンクがそこを指していることもある。
   作業ツリーや設定に書いてある先を host から見るときは、`host::local` を通す。
   ひとりでに読む所を足したら、`editor/tests/it/outside/network.rs` にも足す。
+
+## 環境ごとの確認と配布
+
+- `crates/platform` など OS で分かれる所を変えたら、`bash scripts/check-other-systems.sh` で Linux と macOS 向けの型を確かめる。初めに一度 `rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin`。
+- 依存を変えたら、`UPDATE_LICENSES=1 cargo test -p testkit licenses` で `LICENSES-THIRD-PARTY.txt` を作り直す。
+- Mozc の結合試験は、同梱の helper を使い捨てのフォルダで動かす (`ELECXIDE_MOZC_HELPER` で替えられる)。本物の翻訳エンジンの試験は、`ELECXIDE_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
+- 配布物は `python scripts/package.py` が `target/dist` に作る。作れるのは動かした OS のものだけで、Windows のインストーラーには NSIS が要る。インストーラーは `python scripts/windows/check-installer.py` で確かめる。
+- CI は `v*` のタグで走る。3 つの OS で全試験が通ると、配布物を下書きのリリースに付ける。タグは、利用者が言うまで付けない。
+- `target` は、Windows 用を残し、Linux と macOS 用は確かめ終わったら消す。`cargo clean` は使わない。
 
 上の「ファイルとフォルダ」と「依存」は、行数・個数・置き場所まで `crates/testkit` の試験が見張る。

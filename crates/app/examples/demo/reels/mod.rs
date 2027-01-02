@@ -2,6 +2,7 @@
 
 mod cursor;
 mod intro;
+mod readme;
 mod star_cat;
 
 use std::io;
@@ -25,7 +26,7 @@ pub struct Reel {
 }
 
 /// 初めのものが、選ばなかったときの 1 本。
-pub const REELS: &[Reel] = &[intro::REEL, cursor::REEL, star_cat::REEL];
+pub const REELS: &[Reel] = &[intro::REEL, cursor::REEL, star_cat::REEL, readme::REEL];
 
 impl Reel {
     /// 知らない場面の名前があれば、断る。題材を作る前に呼ぶ。

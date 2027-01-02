@@ -15,16 +15,34 @@ Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna
 - **プレビュー & 開発ツール**: Markdown / HTML ライブプレビュー（Mermaid 図・埋め込み画像対応）、印刷と PDF 出力（Edge か Chrome を使用）、独自の Myers ベース差分比較（ファイル・フォルダ）、Git 連携、電卓（Calc）、シェル実行
 - **拡張性と日本語環境**: Mozc 連携、PLaMo による完全ローカル翻訳、サンドボックス化された WebAssembly プラグイン、ACP 対応の AI コーディングエージェント・サイドバー
 
-## 対応プラットフォーム
+## 画面
 
-| OS | 状態 |
-|:---|:---|
-| **Windows** | 実機 GUI 動作確認済み・CI テスト対象 |
-| **macOS / Linux** | CI にてビルド・自動テスト・起動確認済み。配布物（dmg、deb、AppImage）は試験的なもの（人が使っての確認は Windows のみ。arm64 の Linux は起動だけを確認）。日本語入力は OS の IME を使用 |
+ファイルツリーとアウトラインを留めて編集しているところです。
 
-> CI は `v0.1.0` 形式のバージョンタグをプッシュした際に実行されます。すべて通ると、Windows・macOS・Linux の配布物を下書きのリリースに付けます。
+![左にファイルツリー、中央に Rust のソース、右にアウトライン](docs/images/overview.png)
 
-## クイックスタート
+Markdown は、Mermaid の図も含めてエディタの中でプレビューできます（`C-c v`）。
+
+![Markdown のプレビュー。見出し、Mermaid の図、表が並ぶ](docs/images/preview.png)
+
+Git の変更は左右に並べて確認でき、右側はそのまま編集できます（`C-c g` の一覧で `Enter`）。
+
+![最後のコミットと今のファイルの左右比較](docs/images/compare.png)
+
+## インストール
+
+[Releases](https://github.com/kurouna/elecxide/releases) から、OS に合うものをダウンロードします。
+
+| OS | 配布物 | 状態 |
+|:---|:---|:---|
+| **Windows** | インストーラー（管理者権限は不要）、zip | 実機で動作確認済み |
+| **macOS** | dmg（Apple シリコン用、Intel 用） | 試験的。自動テストと起動の確認のみ |
+| **Linux** | deb、AppImage（x64、arm64） | 試験的。x64 は自動テストと起動、arm64 は起動の確認のみ |
+
+- dmg、deb、AppImage は v0.3.0 の次の版からです。v0.3.0 の macOS 用は zip、Linux 用は tar.gz（x64 のみ）です。
+- 開発元を示す署名は付けていないため、初回の起動時に OS の確認や許可が必要になることがあります。
+
+## ソースからのビルド
 
 Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によって自動的に導入されます。Linux では、先に `libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`（Debian / Ubuntu のパッケージ名）を入れます。
 
@@ -51,6 +69,8 @@ strip target/release/elecxide
 キーバインドは Emacs に準拠しています。`M-x` で全コマンドを説明・割り当てキー付きで検索できます。  
 デフォルトのキーマップ全体は [assets/keymaps/default.json](assets/keymaps/default.json) を参照してください。
 
+![M-x で buffer を検索し、コマンドの説明とキーが並んでいるところ](docs/images/commands.png)
+
 | キー | 機能 |
 |:---|:---|
 | `M-x` | コマンド一覧の検索・実行 |
@@ -67,6 +87,8 @@ strip target/release/elecxide
 | **macOS** | `~/Library/Application Support/elecxide` |
 | **Linux** | `$XDG_CONFIG_HOME/elecxide`（未設定時は `~/.config/elecxide`） |
 
+![C-c s で開いた設定サイドバー。既定から変えた項目に印が付く](docs/images/settings.png)
+
 設定ディレクトリ内には以下のファイルが保存されます。
 
 - `config.json`: エディタ設定（`C-c s` の設定サイドバーからも変更可能。`M-x show-config` で開く）
@@ -77,6 +99,8 @@ strip target/release/elecxide
 ## 日本語入力（IME / Mozc）
 
 デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます（`cargo` の出力先を `target` から変えている場合は、パスの指定が必要です）。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
+
+![Mozc で「きしゃのきしゃがきしゃできしゃする」を変換しているところ](docs/images/japanese.png)
 
 `C-\` でオン／オフを切り替え、応答しなくなった場合は `M-x mozc-restart` で再起動できます。  
 学習データは設定ディレクトリ配下の `mozc` に保存されます（`mozcProfileDir` で変更可能）。Emacs の Mozc プロファイルとは分離されています。
@@ -119,6 +143,8 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
 
 `C-c i` で AI コーディングエージェント用のサイドバーを開きます。初めて使うフォルダでは、エージェントを起動する前に許可を確認します。
 
+![右に会話、左にエージェントの変更の左右比較。画面は見本のエージェント](docs/images/agent.png)
+
 - **エージェント選択**: `M-x agent-select` から Claude / Codex / Gemini / Copilot / OpenCode を選択できます。多くは `npx` 経由で起動するため [Node.js](https://nodejs.org/) が必要です（初回起動時はパッケージ取得に時間がかかります）。
 - **カスタムサーバー**: [Agent Client Protocol (ACP)](https://agentclientprotocol.com/) に対応したサーバーであれば、`M-x set-agent-servers`（または `config.json` の `"agentServers"`）に `{"名前": "起動コマンド"}` の形式で追加できます。
 - **主な操作**（`C-c I` のほかは、サイドバーの中で使うキー）:
@@ -139,41 +165,8 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
 - [docs/DIFFERENCES.md](docs/DIFFERENCES.md) — elecxzy との仕様差・未実装機能
 - [docs/PLUGINS.md](docs/PLUGINS.md) — WebAssembly プラグイン開発ガイド
 - [docs/REVIEWS.md](docs/REVIEWS.md) — コードレビュー・改善履歴
-- [CLAUDE.md](CLAUDE.md) — 開発規約・制約事項
-
-## 開発・テスト
-
-コミット前に以下のチェックを実行します。
-
-```powershell
-cargo fmt --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
-
-OS 依存コード（`crates/platform`）を変更した場合は、Windows 上から Linux / macOS 向けの型チェックも行います（初回のみ `rustup target add` で 2 ターゲットを追加）。
-
-```powershell
-bash scripts/check-other-systems.sh
-```
-
-同梱の Mozc を使った結合テストは、学習データ保護のため一時プロファイルで実行されます（`ELECXIDE_MOZC_HELPER` で別の helper を指定可能）。elecdex を使った結合テストは、以下の環境変数を設定した場合にのみ実行されます。
-
-- `ELECXIDE_ELECDEX`: セットアップ済みの elecdex ディレクトリパス
-
-配布物は `target/dist` に作ります。作れるのは、実行した OS のものだけです（Windows は zip とインストーラー、macOS は dmg、Linux は deb と AppImage）。Windows のインストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
-
-```powershell
-python scripts/package.py
-```
-
-Windows のインストーラーは、次のコマンドで確かめます。
-
-```powershell
-python scripts/windows/check-installer.py
-```
-
-紹介デモの撮り方は [docs/DEMO.md](docs/DEMO.md) を参照してください。
+- [docs/DEMO.md](docs/DEMO.md) — 紹介デモの撮り方
+- [CLAUDE.md](CLAUDE.md) — 開発の規約と、試験・配布物の作成手順
 
 ## ライセンス
 
@@ -184,12 +177,6 @@ python scripts/windows/check-installer.py
 Windows 版では、権利表記を含む `vendor/mozc` フォルダも `mozc` という名前で実行ファイルの隣に置いてください。
 
 This software is based in part on the work of the Independent JPEG Group.
-
-依存関係を変更した場合、ライセンス表記の差分はテストで検出されます。以下のコマンドで `LICENSES-THIRD-PARTY.txt` を再生成できます。
-
-```powershell
-$env:UPDATE_LICENSES = 1; cargo test -p testkit licenses; Remove-Item Env:UPDATE_LICENSES
-```
 
 ## 謝辞
 

@@ -157,6 +157,13 @@ impl Film {
         Ok(())
     }
 
+    /// 今の画面の上から `height` 画素を、後で 1 枚の絵に取り出す (`scripts/demo/stills.py`)。
+    pub fn still(&mut self, name: &str, height: usize) -> io::Result<()> {
+        self.wait(900)?;
+        self.note("still", &[name, &height.min(SIZE.1).to_string()]);
+        self.wait(50)
+    }
+
     /// 空白で区切ったキーを、1 つの打鍵として見せて押す。
     pub fn keys(&mut self, keys: &str) -> io::Result<()> {
         self.note("keys", &[keys]);
