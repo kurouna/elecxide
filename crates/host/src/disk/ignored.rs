@@ -34,15 +34,18 @@ pub struct Ignored {
 }
 
 impl Ignored {
-    pub fn of(dir: &Path) -> Self {
+    /// `chosen` は、使う人がどの保管庫にも決めたファイル (`core.excludesFile`)。
+    pub fn of(dir: &Path, chosen: Option<&Path>) -> Self {
         let root = repository::root(dir);
         let is_tree = local::metadata(&root.join(".git")).is_some();
         let excluded = repository::excludes(dir).and_then(|(root, file)| read(&root, &file));
+        // 設定を別の所で管理して、リンクを置く人がいる
+        let chosen = chosen.and_then(local::followed).and_then(|file| read(&root, &file));
         Self {
             root,
             names: if is_tree { &NAMES } else { &NAMES[..1] },
             folders: Mutex::default(),
-            last: [excluded.unwrap_or_else(Gitignore::empty), Gitignore::global().0],
+            last: [excluded, chosen].map(|rules| rules.unwrap_or_else(Gitignore::empty)),
         }
     }
 

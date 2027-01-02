@@ -45,6 +45,7 @@ use crate::environment::Environment;
 use crate::event::Request;
 use crate::input::keys::{Chord, Key};
 use crate::model::buffer::BufferId;
+use crate::model::buffers::Buffers;
 use crate::model::layer::Layer;
 use crate::search::sweep::Sweep;
 
@@ -159,6 +160,11 @@ impl Features {
     /// 今のフォルダを決めた。前に見ていたプロジェクトより、そちらを見せる。
     pub(in crate::commands) fn leave_project(&mut self) {
         self.tree.project = None;
+    }
+
+    /// 控えてある画面を、編集に追い付かせる。
+    pub fn follow_edits(&mut self, buffers: &Buffers) {
+        self.diff.before().into_iter().for_each(|before| before.catch_up(buffers));
     }
 
     /// 消えたバッファについて覚えていたことを捨てる。

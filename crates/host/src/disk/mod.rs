@@ -3,7 +3,7 @@
 pub mod codec;
 pub mod files;
 pub mod folders;
-mod ignored;
+pub mod ignored;
 mod latin;
 pub mod local;
 pub mod scratch;

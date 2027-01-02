@@ -42,8 +42,9 @@ impl Editor {
         // 書く前の中身を読んでも、もう使えない
         self.stop_loading(id);
         let request = self.request();
+        let is_same = |other: &PathBuf| paths::same_file(other, &path, &self.env);
         let Some(buffer) = self.buffers.get_mut(id) else { return Ok(()) };
-        if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && s.path == path) {
+        if let Some(saving) = self.files.saving.iter_mut().find(|s| s.buffer == id && is_same(&s.path)) {
             if how != Saves::Unasked {
                 (saving.again, saving.how) = (true, how);
             }
@@ -51,7 +52,7 @@ impl Editor {
         }
         let guard = match buffer.stamp {
             _ if how == Saves::Overwriting => SaveGuard::Overwrite,
-            Some(stamp) if buffer.path.as_ref() == Some(&path) => SaveGuard::Unchanged(stamp),
+            Some(stamp) if buffer.path.as_ref().is_some_and(is_same) => SaveGuard::Unchanged(stamp),
             _ => SaveGuard::Absent,
         };
         let point = buffer.save_point();
@@ -81,13 +82,15 @@ impl Editor {
         let reason = match result {
             Ok(file) => {
                 let is_renamed = self.buffers.get(id).is_some_and(|b| b.path.as_ref() != Some(&path));
+                let is_moved = self.buffers.get(id).and_then(|b| b.path.as_ref());
+                let is_moved = is_moved.is_none_or(|old| !paths::same_file(old, &path, &self.env));
                 if is_renamed {
                     self.set_path(id, path.clone());
                 }
                 if let Some(buffer) = self.buffers.get_mut(id) {
                     // 書けたのだから、前のファイルの都合は残らない。今の中身は、書いたとおりに読める
                     buffer.is_locked = false;
-                    buffer.read_only &= !is_renamed;
+                    buffer.read_only &= !is_moved;
                     buffer.stamp = Some(file.stamp);
                     buffer.outside = Outside::Same;
                     buffer.mark_saved(point);

@@ -131,32 +131,47 @@ pub fn is_exact(path: &Path) -> bool {
         && path.components().all(is_plain)
 }
 
+/// 起こして、終わりを待たない。終わったことは見届ける。見届けないと、終わった子が OS に残る。
+fn leave(mut command: Command) -> io::Result<()> {
+    let mut child = command.spawn()?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// OS のファイルの一覧で見せる。
 pub fn reveal(path: &Path) -> io::Result<()> {
     // `-` で始まる名前は、開く道具への指示として読まれることがある
     if !path.is_absolute() {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     }
-    os::reveal_command(&plain_path(path)).spawn().map(drop)
+    leave(os::reveal_command(&plain_path(path)))
 }
 
 /// `new` の中身で `target` を置き換える。`target` は、もうあること。
 ///
 /// 名前を付け替えるだけだと、`target` に付いていたもの (所有者、読み書きの権利、隠しの印、作った日時、代替データストリーム) が消える。
-pub fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
+///
+/// 試すたびに、その直前に `ready` を呼ぶ。待たされる間に、`target` が変わることがある。
+pub fn replace_file(new: &Path, target: &Path, mut ready: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     // Windows の置き換えは何段かに分かれていて、同じ所で 2 つ重なると、途中のファイルを残す
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let in_turn = |put: fn(&Path, &Path) -> io::Result<()>| {
+    let mut in_turn = |put: fn(&Path, &Path) -> io::Result<()>| {
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        ready()?;
         put(new, target)
     };
-    let rename = || in_turn(|new, target| std::fs::rename(new, target));
+    let by_name = |new: &Path, target: &Path| std::fs::rename(new, target);
     // 引き継げないファイルシステムもある。中身を保存できないより、印を失うほうがよい
     patiently(|| in_turn(os::replace_file)).or_else(|e| match os::is_busy(&e) {
         // もう十分に待った
-        true => rename(),
-        false => patiently(rename),
+        true => in_turn(by_name),
+        false => patiently(|| in_turn(by_name)),
     })
+}
+
+/// 自分には書けないファイルか。フォルダに書ければ、そういうファイルも名前の付け替えで置き換わってしまう。
+pub fn is_read_only(path: &Path, meta: &std::fs::Metadata) -> bool {
+    meta.permissions().readonly() || !os::may_write(path)
 }
 
 /// 名前を付け替える。`target` があれば、置き換える。
@@ -221,5 +236,5 @@ pub fn pdf_browser() -> Option<PathBuf> {
 }
 
 pub fn browse_file(path: &Path) -> io::Result<()> {
-    browse_command(path)?.spawn().map(drop)
+    leave(browse_command(path)?)
 }

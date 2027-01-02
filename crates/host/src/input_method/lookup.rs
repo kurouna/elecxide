@@ -213,7 +213,7 @@ impl Copy {
 impl Drop for Copy {
     fn drop(&mut self) {
         // 消せなければ、次に使うときに消す
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = platform::patiently(|| fs::remove_dir_all(&self.0));
     }
 }
 

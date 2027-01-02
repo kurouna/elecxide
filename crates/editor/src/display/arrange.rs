@@ -81,6 +81,8 @@ impl Arrangement {
 
     /// 文字の右端。
     pub fn width(&self, text: &str, measure: &dyn TextMeasure) -> f32 {
-        self.x_at(text, text.len(), measure)
+        // 右から左へ書く行では、行末のカーソルは左端にある
+        let last = self.parts(text.len()).next_back();
+        last.map_or(0., |(at, x)| x + self.size * measure.width(&text[at]))
     }
 }

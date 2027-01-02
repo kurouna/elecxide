@@ -388,6 +388,7 @@ impl Editor {
     pub(crate) fn follow_edits(&mut self) {
         self.windows.catch_up(&self.buffers);
         self.registers.catch_up(&self.buffers);
+        self.features.follow_edits(&self.buffers);
         self.buffers.iter_mut().for_each(|(_, buffer)| buffer.settle());
     }
 

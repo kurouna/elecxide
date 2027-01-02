@@ -1,6 +1,7 @@
 //! 元: elecxzy `hooks/useBufferManager.*.test.ts`、`utils/bufferFileUtils.test.ts`、`keybinds/SaveSomeBuffersCommands.test.ts`
 
 use editor::{Action, BorderId, Edge, Effect, HostEvent, Input, Preedit};
+use settings::Settings;
 use testkit::{Harness, root};
 
 fn find_file(h: &mut Harness, name: &str) {
@@ -823,5 +824,25 @@ fn a_file_is_made_in_a_folder_that_looks_like_a_device() {
         let mut h = Harness::new("a|");
         h.keys("C-x C-w C-a C-k").type_text(path).keys("Enter");
         assert_eq!(h.files.keys().any(|p| p.ends_with(path)), is_made, "{path}: {}", h.message());
+    }
+}
+
+/// 大文字と小文字を区別しない OS では、自分のファイルを違う書き方で書いても、ほかのファイルへの上書きではない。
+#[test]
+fn a_file_is_its_own_in_any_case() {
+    for ignores in [true, false] {
+        let mut h = Harness::with_environment(Settings::default(), |env| env.ignore_path_case = ignores);
+        h.open("a.txt", "x|");
+        h.command("read-only-mode");
+        h.hold = true;
+        h.execute("write-file", &[&root().join("A.txt").to_string_lossy()]);
+        let guard = h.held.iter().find_map(|e| match e {
+            editor::Effect::Save(_, save) => Some(save.guard),
+            _ => None,
+        });
+        assert_eq!(matches!(guard, Some(editor::SaveGuard::Unchanged(_))), ignores, "{guard:?}");
+        h.reply();
+        assert_eq!(h.editor.buffer().read_only, ignores, "同じファイルなら、読み取り専用のまま");
+        assert_eq!(h.editor.buffer().name, "A.txt");
     }
 }

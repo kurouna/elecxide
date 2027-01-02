@@ -167,6 +167,12 @@ fn waiting_for_the_list_is_told() {
     assert!(slow.contains("may take a while") && slow.contains("C-g to cancel"), "{slow}");
     found(&mut h, vec![Event::Past { found: Vec::new(), is_cut: false }]);
     assert_eq!(notice(&h), Some(slow), "0 件のページは、終わりではない");
+    // 答えが来ているなら、取り寄せてはいない
+    let mut early = trusting();
+    early.command(RESUME);
+    found(&mut early, vec![Event::Past { found: Vec::new(), is_cut: false }]);
+    early.elapse();
+    assert_eq!(notice(&early).as_deref(), Some("[Asking Claude]"));
     found(&mut h, vec![two()]);
     assert_eq!(notice(&h), None);
     // 待っている間に閉じたら、遅れて来た時計は何もしない

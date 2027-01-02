@@ -635,3 +635,20 @@ fn a_comparison_waits_for_the_end_of_a_conversion() {
         assert_ne!(names(&h), ["test.txt"], "{i}: {}", h.message());
     }
 }
+
+/// 編集の記録は、古いものから捨てる。比べる前の画面も、そのつど追い付いていないと、別の文字の上に戻る。
+#[test]
+fn the_cursor_returns_to_its_letter_after_many_edits() {
+    let mut h = Harness::default();
+    h.write("a.txt", "one\nhere\n");
+    h.write("b.txt", "one\nthere\n");
+    h.execute("find-file", &[&path("a.txt")]).keys("C-n");
+    h.execute("diff", &[&path("a.txt"), &path("b.txt")]);
+    h.keys("C-x o Enter M-<");
+    for _ in 0..constants::text::CHANGE_LOG_MAX_ENTRIES / 2 + 10 {
+        h.type_text("a").keys("Backspace");
+    }
+    h.type_text("new ");
+    h.command("diff-quit");
+    assert_eq!(h.state(), "new one\n|here\n");
+}

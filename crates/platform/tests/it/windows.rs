@@ -226,7 +226,9 @@ fn a_file_held_for_a_moment_is_tried_again() {
     assert_eq!((removed.is_ok(), tries, held.is_none()), (true, 3, true));
 
     // 置き換えも付け替えも、離されるまで待つ。離すのは、何度か断られた後
-    for put in [platform::replace_file, platform::rename] {
+    type Put = fn(&Path, &Path) -> std::io::Result<()>;
+    let replace: Put = |new, target| platform::replace_file(new, target, || Ok(()));
+    for put in [replace, platform::rename] {
         let new = dir.path().join("new.txt");
         std::fs::write(&new, "new").expect("write");
         std::fs::write(&path, "old").expect("write");

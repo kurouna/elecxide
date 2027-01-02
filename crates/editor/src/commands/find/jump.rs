@@ -1,11 +1,16 @@
 //! 見えている文字にラベルを付けて飛ぶ (avy)。
 
+use std::ops::Range;
+
 use constants::editing::{JUMP_MAX_PLACES, JUMP_PAUSE};
 use text::Pattern;
 
 use crate::command::{ArgSpec, CommandResult, CommandSpec, Context, Source};
 use crate::commands::{INTERNAL, WINDOWS};
+use crate::display::fold::CUT;
+use crate::display::{Rows, VisualRow};
 use crate::input::mode::Mode;
+use crate::model::view::View;
 use crate::search::jump::{Jump, Place};
 
 pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
@@ -47,6 +52,23 @@ pub(in crate::commands) fn start(c: &mut Context<'_>, query: &str) -> CommandRes
     Ok(())
 }
 
+/// 段のうち、画面に見えている本文。折り返さない段は、右にはみ出し、カーソルのある段なら左へも送ってある。
+fn seen(rows: &Rows<'_>, row: &VisualRow, view: &View) -> Range<usize> {
+    let all = rows.shown_text(row, view.cursor);
+    if rows.is_wrapping() {
+        return all;
+    }
+    // 端には、切れた印がかぶさる
+    let mark = rows.measure.advance(CUT);
+    let left = if rows.row_at(view.cursor) == *row { view.scroll_x } else { 0. };
+    let from = if left > 0. { left + mark * 2. } else { 0. };
+    let (width, right) = (rows.width_of(row, view.cursor), left + rows.screen.width);
+    let to = if width > right { right - mark * 2. } else { width - mark / 2. };
+    // 画面の左から右が、本文の始まりから終わりとは限らない
+    let [a, b] = [from, to].map(|x| rows.byte_at(row, view.cursor, x));
+    a.min(b)..a.max(b) + 1
+}
+
 /// 見えている一致。1 文字ならすべて、2 文字以上なら語の先頭だけ。
 ///
 /// 画面の字ではなく、本文を探す。変換中の文字や薄く見せている続きは本文に無く、位置もずれる。
@@ -59,7 +81,7 @@ fn places(c: &mut Context<'_>, query: &str) -> Vec<Place> {
             let top = Some(rows.top(&view.top));
             let count = (view.top.hidden + f64::from(rows.screen.rows)).ceil() as usize;
             let all = std::iter::successors(top, |row| rows.next(row)).take(count);
-            all.filter(|row| row.is_text()).map(|row| rows.shown_text(&row, view.cursor)).collect::<Vec<_>>()
+            all.filter(|row| row.is_text()).map(|row| seen(rows, &row, view)).collect::<Vec<_>>()
         });
         let Some(id) = c.editor.windows.view(window).map(|v| v.buffer) else { continue };
         let Some(buffer) = c.editor.buffers.get_mut(id) else { continue };

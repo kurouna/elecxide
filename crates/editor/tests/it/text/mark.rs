@@ -343,3 +343,11 @@ fn a_register_is_named_by_a_visible_letter() {
     h.execute("point-to-register", &["あ"]);
     assert_eq!(h.message(), "Saved to register あ");
 }
+
+/// 広げている途中の範囲は、後で戻りたい所ではない。
+#[test]
+fn growing_the_region_does_not_bury_the_marks() {
+    let mut h = Harness::new("|z f(a, bc)");
+    h.keys("C-SPC C-g C-e C-b C-b C-= C-= C-= C-g C-u C-SPC");
+    assert_eq!(h.state(), "|z f(a, bc)");
+}

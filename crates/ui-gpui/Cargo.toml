@@ -24,6 +24,7 @@ style.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+stopwatch.workspace = true
 testkit.workspace = true
 
 [lints]

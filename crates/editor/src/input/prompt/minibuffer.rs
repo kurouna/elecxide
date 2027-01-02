@@ -71,6 +71,11 @@ pub(crate) struct Minibuffer {
 }
 
 impl Minibuffer {
+    /// 打った文字の後ろに見せる言葉。
+    pub fn told(&self) -> Option<&str> {
+        self.notice.as_deref().or(self.waiting.as_deref())
+    }
+
     /// 本物のバッファとは重ならない番号。
     pub const ID: BufferId = BufferId(u32::MAX);
 

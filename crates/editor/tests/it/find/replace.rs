@@ -250,3 +250,15 @@ fn a_change_from_outside_after_a_replacement_is_not_taken_in() {
     assert_eq!(h.text(), "b b b");
     assert_eq!(h.disk("test.txt"), "a zz a");
 }
+
+/// 2 つの問いに答えさせてから、できないと言わない。
+#[test]
+fn nothing_is_asked_without_a_region() {
+    let mut h = Harness::new("|a b\na b");
+    h.command("replace-string-region");
+    assert!(h.editor.prompt().is_none());
+    assert_eq!(h.message(), "The mark is not set now, or the region is empty.");
+    h.keys("C-x Space C-n C-f").command("replace-string-region");
+    assert!(h.editor.prompt().is_none());
+    assert_eq!(h.message(), "A rectangle is selected; select ordinary text to replace in it");
+}

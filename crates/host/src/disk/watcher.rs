@@ -117,7 +117,12 @@ impl Watch {
             // 見張れない所でも、ウィンドウに戻ったときには調べるので、困るほどではない
             self.watcher = notify::recommended_watcher(changed).ok();
         }
-        let Some(watcher) = &mut self.watcher else { return false };
+        let wait = self.retry.map_or(WATCH_RETRY, |(_, wait)| (wait * 2).min(WATCH_RETRY_MAX));
+        let retry = Some((Instant::now() + wait, wait));
+        let Some(watcher) = &mut self.watcher else {
+            self.retry = retry.filter(|_| !outer.is_empty());
+            return false;
+        };
         for (dir, _) in self.watched.iter().filter(|(dir, mode)| outer.get(*dir) != Some(mode)) {
             let _ = watcher.unwatch(dir);
         }
@@ -131,8 +136,7 @@ impl Watch {
         };
         self.watched = outer.into_iter().filter(is_watched).collect();
         // 消えていて見張れないフォルダが戻っても、OS は知らせてこない
-        let wait = self.retry.map_or(WATCH_RETRY, |(_, wait)| (wait * 2).min(WATCH_RETRY_MAX));
-        self.retry = (self.watched.len() < count).then(|| (Instant::now() + wait, wait));
+        self.retry = retry.filter(|_| self.watched.len() < count);
         is_new
     }
 

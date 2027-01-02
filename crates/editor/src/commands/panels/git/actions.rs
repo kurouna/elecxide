@@ -20,6 +20,7 @@ use crate::model::layer::Layer;
 use crate::model::listing::Spot;
 use crate::model::listing::{Page, Target, Thing};
 use crate::model::marks::found::FoundLine;
+use crate::model::revision::Basis;
 use crate::outside::files::Pane;
 use crate::outside::jobs::Answer;
 
@@ -58,7 +59,7 @@ pub(crate) struct Running {
 }
 
 /// 済んだら続けて行うこと。失敗したら行わない。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 enum Next {
     Nothing,
     /// 記録から外したファイルを、ごみ箱に入れる。
@@ -66,6 +67,8 @@ enum Next {
     /// 書き終えた説明を閉じ、頼まれていれば送る。何を送るかは、頼んだ時に決めてある。
     Committed {
         message: BufferId,
+        /// 記録した説明の本文。
+        sent: Basis,
         push: Option<Operation>,
     },
 }
@@ -293,7 +296,7 @@ fn push_of(status: Option<&Status>) -> Result<Operation, String> {
 /// 頼んだときに出ていた、信頼している保管庫。尋ねて `y` なら、これからも信頼する。もう別のものが出ていれば断る。
 fn trusted(c: &mut Context<'_>) -> Result<PathBuf, String> {
     let shown = c.editor.repository().map(|(root, _)| root).ok_or("Not in a Git repository")?;
-    let meant = root_of(c.subject.as_ref()).is_none_or(|meant| meant == shown);
+    let meant = root_of(c.subject.as_ref()).is_none_or(|meant| paths::same_file(meant, shown, &c.editor.env));
     let root = if meant { shown.to_owned() } else { return Err("Another repository is shown now".into()) };
     if c.editor.trusts(&root) {
         return Ok(root);
@@ -346,7 +349,7 @@ fn commit(c: &mut Context<'_>, and_push: bool) -> CommandResult {
         return Err(format!("{}…", running.label));
     }
     let push = if and_push { Some(push_of(c.editor.status_of(&root))?) } else { None };
-    let next = Next::Committed { message: id, push };
+    let next = Next::Committed { message: id, sent: c.editor.buffer().basis(), push };
     c.editor.write_git(&root, Operation::Commit { message }, "Committing", "Committed", next);
     Ok(())
 }
@@ -481,8 +484,11 @@ impl Editor {
                 match running.next {
                     Next::Nothing => {}
                     Next::Trash(path) => self.trash_new_file(path),
-                    Next::Committed { message, push } => {
-                        self.close_message(message);
+                    Next::Committed { message, sent, push } => {
+                        // 待つ間に打ち足した分は、記録に入っていない
+                        if self.buffers.get(message).is_some_and(|b| b.is_at(&sent)) {
+                            self.close_message(message);
+                        }
                         if let Some(push) = push {
                             self.write_git(&running.root, push, "Pushing", "Pushed", Next::Nothing);
                         }
@@ -520,11 +526,14 @@ impl Editor {
     /// 説明を書くバッファを出す。書きかけがあれば、その続き。何を記録するか見えるよう、サイドバーは残す。
     fn write_message(&mut self, root: PathBuf) {
         self.rest_panel();
-        let is_old = |b: &Buffer| b.layer == Some(MESSAGE_LAYER) && b.folder.as_ref() == Some(&root);
+        let is_here = |folder: &PathBuf| paths::same_file(folder, &root, &self.env);
+        let is_old = |b: &Buffer| b.layer == Some(MESSAGE_LAYER) && b.folder.as_ref().is_some_and(is_here);
         let id = self.buffers.find(is_old).unwrap_or_else(|| {
             let name = self.buffers.unique_name(MESSAGE, None);
-            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, root, self.env.line_ending))
+            self.buffers.add(Buffer::note(name, MESSAGE_LAYER, FINISH, root.clone(), self.env.line_ending))
         });
+        // 送る枝は、今見ている様子から決める。様子は、書き方ごとに覚えてある
+        self.buffers.get_mut(id).into_iter().for_each(|b| b.folder = Some(root.clone()));
         self.visit(id, Pane::Here, None);
     }
 

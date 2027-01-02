@@ -325,3 +325,23 @@ fn short_binaries_are_skipped_but_doubled_codes_are_not() {
     assert_eq!((found.len(), summary.binary), (1, 1));
     assert_eq!(found[0].name, "doc.txt");
 }
+
+/// 使う人がどの保管庫にも決めたもの。`/` から始まるものは、起動した所ではなく、作業ツリーのいちばん上から数える。
+#[test]
+fn what_the_user_ignores_is_counted_from_the_top() {
+    let dir = tree(&[("build/a", b""), ("sub/build/a", b""), ("docs/tmp", b""), ("a.log", b"")]);
+    fs::create_dir(dir.path().join(".git")).expect("dir");
+    let top = crate::repository::without_links(dir.path());
+    let home = tempfile::tempdir().expect("dir");
+    let list = crate::repository::without_links(home.path()).join("ignore");
+    fs::write(&list, "/build\ndocs/tmp\n*.log\n").expect("write");
+    let check = |list: Option<&std::path::Path>, expected: [bool; 4]| {
+        let ignored = host::ignored::Ignored::of(&top, list);
+        let all = [("build", true), ("sub/build", true), ("docs/tmp", false), ("a.log", false)];
+        assert_eq!(all.map(|(name, is_dir)| ignored.has(&top.join(name), is_dir)), expected, "{list:?}");
+    };
+    check(Some(&list), [true, false, true, true]);
+    check(Some(&home.path().join("none")), [false; 4]);
+    check(None, [false; 4]);
+    check(Some(&crate::repository::like_a_share(&list)), [false; 4]);
+}

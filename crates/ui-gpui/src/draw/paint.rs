@@ -7,8 +7,8 @@ use std::sync::Arc;
 use constants::style::RECORDING;
 use constants::ui::{BADGE_PADDING, BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, PADDING, QUIET};
 use editor::{
-    Bottom, CUT, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar,
-    TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit, fit_question,
+    Bottom, CUT, CodeFrame, CursorShape, Frame, Icon, NOTICE_GAP, Popup, Rect, Row, Stroke, StrokeKind,
+    TabBar, TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit, fit_question,
 };
 use gpui::{
     App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
@@ -350,16 +350,17 @@ impl Painter {
         for (part, left) in row.arrangement.parts(row.text.len()) {
             let x = x + left;
             let (shaped, runs) = shape(&shaper, &row.text, part, &segments, hsla(color));
-            // 字を飾るだけの段が多いので、要るときだけ求める
-            let places = std::cell::LazyCell::new(|| places(&shaped));
             let mut start = 0;
-            for (len, style) in runs {
+            let filled = runs.into_iter().filter_map(|(len, style)| {
                 let at = start..start + len;
                 start = at.end;
-                let Some(background) = style.background else { continue };
-                for (left, right) in places.spans(&at) {
-                    window.paint_quad(fill(bounds(self.line(x + left, y, right - left)), hsla(background)));
-                }
+                Some((at, style.background?))
+            });
+            let (ranges, colors): (Vec<_>, Vec<_>) = filled.unzip();
+            // 字を飾るだけの段が多いので、要るときだけ求める
+            let spans = if ranges.is_empty() { Vec::new() } else { places(&shaped).all_spans(&ranges) };
+            for (n, (left, right)) in spans {
+                window.paint_quad(fill(bounds(self.line(x + left, y, right - left)), hsla(colors[n])));
             }
             end = x + f32::from(shaped.width());
             self.glyphs(&shaped, x, y + shaper.drop_of(&shaped), window, cx);
@@ -480,7 +481,7 @@ impl Painter {
                 let room = all.width - self.frame.bottom_margin * 2.;
                 self.label(&fit_question(message, room, &self.metrics), start, y, color, window, cx);
             }
-            Bottom::Prompt { label, input, notice, .. } => {
+            Bottom::Prompt { label, input, .. } => {
                 let quiet = color.faded(QUIET);
                 let mut end = all.x + all.width;
                 if let Some((x, count)) = self.geometry.count(&self.frame, &self.metrics) {
@@ -489,14 +490,14 @@ impl Painter {
                 }
                 let prompt = self.theme.style(Face::Prompt).color.unwrap_or(color);
                 let x = start + self.label(label, start, y, prompt, window, cx);
+                let notice = self.geometry.notice(&self.frame, &self.metrics);
+                if let Some((left, notice)) = &notice {
+                    self.label(notice, *left, y, prompt, window, cx);
+                    end = left - self.metrics.width(NOTICE_GAP);
+                }
                 let field = Rect { x, width: (end - x).max(0.), ..all };
                 window.with_content_mask(Some(ContentMask { bounds: bounds(field) }), |window| {
-                    let x = x - input.scroll_x;
-                    self.row(input, x, y, color, window, cx);
-                    if let Some(notice) = notice {
-                        let left = x + self.metrics.width(&input.text) + self.metrics.width("  ");
-                        self.label(&fit(notice, end - left, &self.metrics), left, y, prompt, window, cx);
-                    }
+                    self.row(input, x - input.scroll_x, y, color, window, cx);
                 });
             }
         }

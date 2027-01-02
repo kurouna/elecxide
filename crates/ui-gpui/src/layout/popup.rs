@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use constants::ui::{FIELD_LINE_HEIGHT, MIN_POPUP_WIDTH, PADDING};
-use editor::{Bottom, Frame, Measure, Popup, Rect, TextMeasure, Typeface, fit};
+use editor::{Bottom, Frame, Measure, NOTICE_GAP, Popup, Rect, TextMeasure, Typeface, fit, notice_room};
 
 use crate::layout::geometry::{CaretRow, Geometry, contains};
 
@@ -83,6 +83,20 @@ impl Geometry {
         let width = Measure::new(measure, Typeface::Field).width(count);
         let line = frame.bottom_rect;
         (!count.is_empty()).then(|| (line.x + line.width - frame.bottom_margin - width, &**count))
+    }
+
+    /// 入力欄の知らせと、その左端。打った文字の後ろに置き、長く打ってあれば右の端で止めるので、いつも見える。
+    pub fn notice<'f>(&self, frame: &'f Frame, measure: &dyn TextMeasure) -> Option<(f32, Cow<'f, str>)> {
+        let Bottom::Prompt { label, input, notice: Some(notice), .. } = &frame.bottom else { return None };
+        let count = self.count(frame, measure);
+        let measure = &*Measure::new(measure, Typeface::Field);
+        let all = frame.bottom_rect;
+        let start = all.x + frame.bottom_margin + measure.width(label);
+        let end = count.map_or(all.x + all.width - frame.bottom_margin, |(x, _)| x - measure.width(" "));
+        let gap = measure.width(NOTICE_GAP);
+        let typed = start - input.scroll_x + measure.width(&input.text);
+        let x = typed.min(end - notice_room(notice, end - start, measure)) + gap;
+        Some((x, fit(notice, end - x, measure)))
     }
 
     /// カーソルのそばに出す候補と、その置き場所。下に入らなければ上に出し、どちらにも入らなければ、広い方に入る分だけを出す。

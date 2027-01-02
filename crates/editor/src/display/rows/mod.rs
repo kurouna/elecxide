@@ -467,6 +467,13 @@ impl<'a> Rows<'a> {
         Arrangement { size, cells }
     }
 
+    /// 段に出す文字の幅。
+    pub fn width_of(&self, row: &VisualRow, cursor: usize) -> f32 {
+        let shown = self.shown(row, cursor);
+        let text = self.slice(row, &shown);
+        self.arrange(row, &shown, &text).width(&text, &*self.measure)
+    }
+
     /// 段に添える線と地。
     pub fn strokes(&self, row: &VisualRow) -> Vec<Stroke> {
         let form = self.form.as_ref().filter(|_| row.is_text());

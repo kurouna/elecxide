@@ -21,6 +21,8 @@ pub struct FakeHost {
     measure: Cells,
     /// 幅を測った回数。本物は、測るたびに文字を並べるので遅い。
     pub measured: Cell<usize>,
+    /// どの行も、右から左へ書く。
+    pub is_leftward: bool,
 }
 
 impl Default for FakeHost {
@@ -39,13 +41,14 @@ impl FakeHost {
             seed: 0,
             measure: Cells { tab_width },
             measured: Cell::new(0),
+            is_leftward: false,
         }
     }
 }
 
 impl TextMeasure for FakeHost {
     fn x_at(&self, line: &str, byte: usize) -> f32 {
-        self.measure.x_at(line, byte)
+        if self.is_leftward { Leftward(self.measure).x_at(line, byte) } else { self.measure.x_at(line, byte) }
     }
 
     fn width(&self, line: &str) -> f32 {
@@ -54,11 +57,15 @@ impl TextMeasure for FakeHost {
     }
 
     fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
-        self.measure.span(line, range)
+        if self.is_leftward {
+            Leftward(self.measure).span(line, range)
+        } else {
+            self.measure.span(line, range)
+        }
     }
 
     fn byte_at(&self, line: &str, x: f32) -> usize {
-        self.measure.byte_at(line, x)
+        if self.is_leftward { Leftward(self.measure).byte_at(line, x) } else { self.measure.byte_at(line, x) }
     }
 
     /// `WIDE_FONT` なら、どの文字も倍の幅にする。
@@ -162,5 +169,28 @@ impl TextMeasure for WideBands {
     fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
         let is_band = !matches!(typeface, Typeface::Text(_));
         is_band.then(|| Rc::new(Doubled(self.0)) as Rc<dyn TextMeasure>)
+    }
+}
+
+/// 右から左へ書く行の測り方。
+pub struct Leftward(pub Cells);
+
+impl TextMeasure for Leftward {
+    fn x_at(&self, line: &str, byte: usize) -> f32 {
+        self.width(line) - self.0.x_at(line, byte)
+    }
+
+    fn width(&self, line: &str) -> f32 {
+        self.0.width(line)
+    }
+
+    fn span(&self, line: &str, range: Range<usize>) -> (f32, f32) {
+        (self.x_at(line, range.end), self.x_at(line, range.start))
+    }
+
+    fn byte_at(&self, line: &str, x: f32) -> usize {
+        let from_right = self.width(line) - x;
+        // 右端の文字は行の始まり。その右を押すと、本物は行末と答える
+        if from_right <= 0. { line.len() } else { self.0.byte_at(line, from_right - 0.5) }
     }
 }

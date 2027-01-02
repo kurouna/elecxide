@@ -21,8 +21,8 @@ pub use display::arrange::{Arrangement, Cell};
 pub use display::fold::{CUT, fit, fit_question};
 pub use display::form::{Stroke, StrokeKind};
 pub use display::frame::{
-    Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, RowItem, Tab, TabBar, WindowFrame,
-    tail_room,
+    Bottom, CodeFrame, Cursor, Frame, Label, NOTICE_GAP, PictureFrame, Popup, Row, RowItem, Tab, TabBar,
+    WindowFrame, notice_room, tail_room,
 };
 pub use display::mode_line::{Choice, Icon, ModeLine, Notice, Segment, Selected, Tone, drop_segments};
 pub use display::place::Block;

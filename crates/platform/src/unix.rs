@@ -1,8 +1,9 @@
 //! macOS と Linux で同じもの。
 
-use std::ffi::{c_int, c_long};
+use std::ffi::{CString, c_char, c_int, c_long};
 use std::fs::{self, FileType};
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,6 +28,15 @@ pub fn is_dir_link(file_type: FileType, path: &Path) -> bool {
 /// 開いているファイルも、替えたり消したりできる。
 pub(crate) fn is_busy(_error: &io::Error) -> bool {
     false
+}
+
+/// OS が書かせてくれるか。分からなければ、書いてみるまでは書けるものとする。
+pub(crate) fn may_write(path: &Path) -> bool {
+    const W_OK: c_int = 2;
+    let Ok(name) = CString::new(path.as_os_str().as_bytes()) else { return true };
+    // SAFETY: 名前は NUL で終わり、呼び出しの間生きている。
+    let done = unsafe { access(name.as_ptr(), W_OK) };
+    done == 0 || io::Error::last_os_error().kind() == io::ErrorKind::NotFound
 }
 
 pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
@@ -124,6 +134,7 @@ struct Timespec {
 }
 
 unsafe extern "C" {
+    fn access(path: *const c_char, mode: c_int) -> c_int;
     fn clock_gettime(clock: c_int, to: *mut Timespec) -> c_int;
 }
 

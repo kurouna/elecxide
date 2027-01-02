@@ -276,7 +276,7 @@ impl Editor {
         let name = self.buffers.unique_name(&paths::name_of(&path), Some(id));
         if let Some(buffer) = self.buffers.get_mut(id) {
             for asked in self.files.conflicts.iter_mut().filter(|asked| asked.buffer == id) {
-                if buffer.path.as_ref() == Some(&asked.path) {
+                if buffer.path.as_ref().is_some_and(|now| paths::same_file(now, &asked.path, &self.env)) {
                     asked.path.clone_from(&path);
                 }
             }

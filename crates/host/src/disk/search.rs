@@ -25,7 +25,7 @@ use crate::{codec, local};
 
 /// `.gitignore` に従い、名前の順にたどる。リンクはたどらない。
 fn walk(dir: &Path) -> impl Iterator<Item = Result<DirEntry, ignore::Error>> {
-    let ignored = Ignored::of(dir);
+    let ignored = Ignored::of(dir, ignore::gitignore::gitconfig_excludes_path().as_deref());
     let is_wanted = move |entry: &DirEntry| {
         let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
         let is_skipped = is_dir && SKIPPED_DIRS.iter().any(|d| entry.file_name() == *d);

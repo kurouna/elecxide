@@ -168,3 +168,33 @@ fn labels_come_from_the_text() {
     h.keys("a");
     assert_eq!(h.state(), "abc |x abcdef");
 }
+
+/// 折り返さない長い行の、画面の外の文字に、ラベルを使い切らない。
+#[test]
+fn only_letters_on_the_screen_are_labelled() {
+    let settings = settings::Settings { line_wrapping: false, ..settings::Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    h.open("long.txt", &format!("{}|\nba", "a".repeat(2_000)));
+    let width = h.frame().windows[0].body.width as usize;
+    h.keys("C-'").type_text("a");
+    h.elapse();
+    let found = labels(&h);
+    let first: Vec<_> = found.iter().filter(|(row, ..)| *row == 0).map(|(_, byte, _)| *byte).collect();
+    let scrolled = h.frame().windows[0].rows[0].scroll_x as usize;
+    assert!(first.len() > width / 4 && first.len() < width, "{}", first.len());
+    assert!(scrolled > 0 && first[0] > scrolled, "{} {scrolled}", first[0]);
+    assert_eq!(found.iter().filter(|(row, ..)| *row == 1).count(), 1, "下の行にも付く");
+}
+
+/// 右から左へ書く長い行でも、見えている側に付ける。見えているのは、右端に収まるまでの、行の終わりの側。
+#[test]
+fn letters_from_right_to_left_are_labelled_where_they_are_seen() {
+    let settings = settings::Settings { line_wrapping: false, ..settings::Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    h.open("long.txt", &format!("x|\n{}", "א".repeat(1_000)));
+    h.host.is_leftward = true;
+    h.keys("C-'").type_text("א");
+    h.elapse();
+    let found = labels(&h);
+    assert!(!found.is_empty() && found.iter().all(|(row, byte, _)| *row == 1 && *byte > 1_500), "{found:?}");
+}

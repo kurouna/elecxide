@@ -6726,6 +6726,7 @@ dependencies = [
  "platform",
  "proptest",
  "settings",
+ "stopwatch",
  "style",
  "testkit",
 ]

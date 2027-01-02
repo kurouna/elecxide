@@ -151,3 +151,32 @@ fn candidates_never_cover_the_cursor() {
         }
     }
 }
+
+/// 長く打っていても、断られた理由は見える。
+#[test]
+fn a_refusal_is_seen_after_a_long_input() {
+    let told = |typed: usize, scroll_x: f32, count: &str| {
+        let mut frame = asking(Popup::default());
+        let Bottom::Prompt { input, notice, count: at, .. } = &mut frame.bottom else { panic!() };
+        **input = Row { text: "a".repeat(typed), scroll_x, ..Row::default() };
+        *notice = Some("[No match]".into());
+        *at = count.into();
+        G.notice(&frame, &CELLS).map(|(x, text)| (x, text.into_owned())).expect("a notice")
+    };
+    assert_eq!(told(5, 0., ""), (14., "[No match]".into()), "打った文字のすぐ後");
+    assert_eq!(told(200, 120., ""), (87., "[No match]".into()));
+    assert_eq!(told(200, 120., "13/14").0, 81.);
+    assert!(G.notice(&asking(Popup::default()), &CELLS).is_none());
+}
+
+/// 理由の下に、カーソルが隠れない。
+#[test]
+fn the_cursor_stays_beside_a_refusal() {
+    let mut h = testkit::Harness::default();
+    h.keys("M-x").type_text(&"z".repeat(300)).keys("Enter");
+    let frame = h.frame();
+    let geometry = Geometry { width: frame.bottom_rect.width, height: 1000., tab_scroll: 0. };
+    let (left, _) = geometry.notice(&frame, &CELLS).expect("a notice");
+    let caret = geometry.caret(&frame, &CELLS).expect("a cursor");
+    assert!(caret.rect.x < left, "{} {left}", caret.rect.x);
+}

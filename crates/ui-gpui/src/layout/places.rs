@@ -68,8 +68,7 @@ impl Places {
             let last = self.cells.iter().max_by_key(|c| c.end).filter(|_| at > 0);
             return last.map_or(0., Cell::far);
         };
-        let part = (at - cell.start) as f32 / (cell.end - cell.start) as f32 * (cell.right - cell.left);
-        if cell.is_leftward { cell.right - part } else { cell.left + part }
+        cell.x_at(at)
     }
 
     /// `range` の文字の、左端と右端。画面で離れていれば、間も含む。
@@ -86,14 +85,23 @@ impl Places {
 
     /// `range` の文字のある所。画面で離れていれば、いくつかに分かれる。左から並べる。
     pub fn spans(&self, range: &Range<usize>) -> Vec<(f32, f32)> {
-        let mut spans: Vec<(f32, f32)> = Vec::new();
-        for cell in self.cells.iter().filter(|c| c.start < range.end && range.start < c.end) {
-            let ends = [range.start.max(cell.start), range.end.min(cell.end)];
-            let [a, b] = ends.map(|at| if at == cell.end { cell.far() } else { self.x_at(at) });
-            let (left, right) = (a.min(b), a.max(b));
-            match spans.last_mut() {
-                Some((_, end)) if *end == left => *end = right,
-                _ => spans.push((left, right)),
+        self.all_spans(std::slice::from_ref(range)).into_iter().map(|(_, span)| span).collect()
+    }
+
+    /// いくつもの範囲の `spans` を、範囲の番号を付けて 1 度に求める。範囲は重ならず、始まりの順。
+    pub fn all_spans(&self, ranges: &[Range<usize>]) -> Vec<(usize, (f32, f32))> {
+        let mut spans: Vec<(usize, (f32, f32))> = Vec::new();
+        for cell in &self.cells {
+            let first = ranges.partition_point(|range| range.end <= cell.start);
+            let within = ranges.iter().enumerate().skip(first).take_while(|(_, r)| r.start < cell.end);
+            for (n, range) in within.filter(|(_, r)| r.start < r.end) {
+                let ends = [range.start.max(cell.start), range.end.min(cell.end)];
+                let [a, b] = ends.map(|at| if at == cell.end { cell.far() } else { cell.x_at(at) });
+                let (left, right) = (a.min(b), a.max(b));
+                match spans.last_mut() {
+                    Some((last, (_, end))) if *last == n && *end == left => *end = right,
+                    _ => spans.push((n, (left, right))),
+                }
             }
         }
         spans
@@ -101,6 +109,12 @@ impl Places {
 }
 
 impl Cell {
+    /// 中の文字の、書き始める側の端。
+    fn x_at(&self, at: usize) -> f32 {
+        let part = (at - self.start) as f32 / (self.end - self.start) as f32 * (self.right - self.left);
+        if self.is_leftward { self.right - part } else { self.left + part }
+    }
+
     /// 書き終わる側の端。
     fn far(&self) -> f32 {
         if self.is_leftward { self.left } else { self.right }

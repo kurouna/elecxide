@@ -3,12 +3,14 @@ use std::ops::Range;
 use text::{Pattern, normalize_newlines};
 
 use crate::command::{ArgSpec, Ask, CommandResult, CommandSpec, Context, Source};
-use crate::commands::{EDITS, INTERNAL, NO_REGION};
+use crate::commands::{EDITS, EDITS_REGION, INTERNAL, NO_REGION};
 use crate::editor::Editor;
 use crate::input::mode::Mode;
 use crate::model::doc::Point;
 use crate::model::undo::EditKind;
 use crate::search::replace::{QueryReplace, Template, asked_name, replace_all};
+
+const RECTANGLE: &str = "A rectangle is selected; select ordinary text to replace in it";
 
 const FROM_TO: &[ArgSpec] = &[
     ArgSpec::new(Source::Text("replace"), |_| "Replace string: ".into()).check(not_empty),
@@ -43,9 +45,13 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
         replace(c, range)
     })
     .args(FROM_TO),
-    CommandSpec::new("replace-string-region", "Replace a string in the region", EDITS, |c| {
+    CommandSpec::new("replace-string-region", "Replace a string in the region", EDITS_REGION, |c| {
         let range = c.doc().selection().ok_or(NO_REGION)?;
         replace(c, range)
+    })
+    .requires(|e| {
+        let is_rectangle = e.windows.focused_view().is_rectangle();
+        if is_rectangle { Err(RECTANGLE.into()) } else { Ok(()) }
     })
     .args(FROM_TO),
     CommandSpec::new("query-replace-yes", "Replace this match", INTERNAL, |c| answer(c, true, true)),

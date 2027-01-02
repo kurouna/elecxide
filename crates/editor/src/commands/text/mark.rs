@@ -58,13 +58,19 @@ fn resize(c: &mut Context<'_>, wider: bool) -> CommandResult {
         let now = doc.selection().unwrap_or(doc.cursor()..doc.cursor());
         let next = if wider { expand(doc.text(), now.clone()) } else { c.editor.features.expanded.pop() };
         let Some(next) = next else { break };
+        let is_first = wider && c.editor.features.expanded.is_empty();
         if wider {
             c.editor.features.expanded.push(now);
         }
         let mut doc = c.doc();
         doc.clear_mark();
         if !next.is_empty() {
-            doc.set_mark(next.start);
+            // 続けて広げる途中の範囲は、後で戻る所としては積まない
+            if is_first {
+                doc.set_mark(next.start);
+            }
+            doc.view.mark = Some(next.start);
+            doc.view.selecting.get_or_insert_default();
         }
         doc.set_cursor(next.end);
     }

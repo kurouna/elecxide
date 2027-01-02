@@ -193,3 +193,68 @@ fn what_another_window_trusted_is_kept() {
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(all[0], &serde_json::json!(other));
 }
+
+/// 始まるときに、ほかのプログラムが状態をつかんでいることがある。少し待ち、それでも読めなければ、前の中身を消さない。
+#[cfg(windows)]
+#[test]
+fn state_that_cannot_be_read_is_not_lost() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let old = br#"{"recentFiles": ["C:\\\\old.txt"]}"#;
+    for lasts in [false, true] {
+        let dir = tempfile::tempdir().expect("dir");
+        let state = dir.path().join("state.json");
+        fs::write(&state, old).expect("write");
+        fs::write(dir.path().join("a.txt"), "one").expect("write");
+        let held = fs::File::options().read(true).share_mode(0).open(&state).expect("hold");
+        let mut held = Some(held);
+        let release = (!lasts).then(|| {
+            let held = held.take();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                drop(held);
+            })
+        });
+        let mut r = start_in(dir, &["a.txt"], Box::new(host::engine_of));
+        release.into_iter().for_each(|thread| thread.join().expect("released"));
+        r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+        if lasts {
+            says(&mut r, "state.json: ");
+        }
+        drop(held);
+        r.keys("C-x r m");
+        let kept = kept(&mut r, "state.json");
+        assert!(kept.contains("old.txt"), "{lasts}: {kept}");
+        assert_eq!(kept.contains("a.txt"), !lasts, "{kept}");
+    }
+}
+
+/// 始まるときに見つかったことは、渡されたファイルを開いた知らせに埋もれない。
+#[test]
+fn problems_are_told_after_the_files_are_open() {
+    for files in [&["new.txt"][..], &["a.txt", "b.txt"], &[]] {
+        let dir = tempfile::tempdir().expect("dir");
+        fs::write(dir.path().join("keybinds.json"), "{ oops").expect("write");
+        fs::write(dir.path().join("a.txt"), "one").expect("write");
+        fs::write(dir.path().join("b.txt"), "two\r\nthree\n").expect("write");
+        let mut r = start_in(dir, files, Box::new(host::engine_of));
+        let last = files.last().copied();
+        r.until("読み込み", |s| {
+            last.is_none_or(|last| s.editor().buffer().name == last) && !s.editor().is_opening()
+        });
+        let told = r.session.editor().message().unwrap_or_default();
+        assert!(told.starts_with("keybinds.json: "), "{files:?}: {told}");
+    }
+}
+
+/// 傷んだものを退けられなければ、消さずに残す。
+#[test]
+fn damaged_state_that_cannot_be_put_aside_is_kept() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("state.json"), "{ oops").expect("write");
+    fs::create_dir_all(dir.path().join("state.damaged.json/in")).expect("dir");
+    fs::write(dir.path().join("a.txt"), "one").expect("write");
+    let mut r = start_in(dir, &["a.txt"], Box::new(host::engine_of));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt" && !s.editor().is_opening());
+    r.keys("C-x r m");
+    assert_eq!(kept(&mut r, "state.json"), "{ oops");
+}

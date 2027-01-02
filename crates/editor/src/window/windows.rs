@@ -40,6 +40,13 @@ impl Configuration {
         views.filter(|v| v.buffer == buffer).for_each(|view| view.cursor = at);
     }
 
+    /// 戻すときまで放っておくと、編集の記録が先に捨てられる。
+    pub fn catch_up(&mut self, buffers: &Buffers) {
+        for (_, view) in &mut self.shown {
+            buffers.get(view.buffer).into_iter().for_each(|b| view.catch_up(b));
+        }
+    }
+
     fn same_shape(&self, other: &Self) -> bool {
         self.layout.same_shape(&other.layout) && self.buffers().eq(other.buffers())
     }
@@ -368,10 +375,7 @@ impl Windows {
         for (id, view) in self.windows.values_mut().flat_map(|w| &mut w.views) {
             view.catch_up(&buffers[*id]);
         }
-        // winner の写しも。戻すときまで放っておくと、編集の記録が先に捨てられる
-        for (_, view) in self.past.iter_mut().chain(&mut self.future).flat_map(|c| &mut c.shown) {
-            buffers.get(view.buffer).into_iter().for_each(|b| view.catch_up(b));
-        }
+        self.past.iter_mut().chain(&mut self.future).for_each(|c| c.catch_up(buffers));
     }
 
     /// バッファの中のカーソル。選んでいるペインのものを先に見て、どのペインも覚えていなければ、最後に離れた所。

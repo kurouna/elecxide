@@ -703,3 +703,12 @@ fn pictures_are_behind_everything_laid_over_the_text() {
     assert!(Piece::ORDER.is_sorted_by(|a, b| a < b), "どれも 1 度だけ描く");
     assert_eq!(Piece::ORDER[..2], [Piece::Rows, Piece::Pictures]);
 }
+
+/// 右から左へ書く段では、行末のカーソルは左端にある。段の幅は、それによらない。
+#[test]
+fn a_row_from_right_to_left_is_cut_too() {
+    let mut f = frame(None);
+    let w = &mut f.windows[0];
+    w.rows[0].text = "א".repeat(200);
+    assert_eq!(G.row_clip(w, &w.rows[0], 2., &testkit::Leftward(CELLS)).1, [false, true]);
+}

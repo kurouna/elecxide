@@ -245,7 +245,7 @@ def deb(program, title, version, cpu):
         "Installed-Size": size,
         # この 2 つは、動いてから読み込むので、調べても出てこない
         "Depends": f"{needs}, libvulkan1, libwayland-client0",
-        "Recommends": "mesa-vulkan-drivers | vulkan-icd, xdg-utils, xdg-desktop-portal",
+        "Recommends": "mesa-vulkan-drivers | vulkan-icd, xdg-utils, xdg-desktop-portal, libglib2.0-bin",
         "Section": "editors",
         "Priority": "optional",
         "Homepage": f"https://github.com/kurouna/{NAME}",

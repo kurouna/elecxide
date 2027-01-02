@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use editor::{DirEntry, OpenError, Renamed, SaveError, SaveGuard, SaveRequest};
-use host::files::{create, list, load, rename, replace, save};
+use host::files::{create, list, load, put, rename, replace, save};
 use text::LineEnding;
 
 use super::unlisted;
@@ -212,25 +212,32 @@ fn saving_keeps_what_belongs_to_the_file() {
 
     use editor::FileState;
     use host::files::state;
-    let dir = tempfile::tempdir().expect("dir");
-    let file = dir.path().join("a.txt");
-    fs::write(&file, "old").expect("write");
-    // 代替データストリーム。インターネットから来た印などが入る
-    let stream = dir.path().join("a.txt:mark");
-    fs::write(&stream, "kept").expect("write a stream");
-    let hide = std::process::Command::new("attrib").arg("+h").arg(&file).status().expect("attrib");
-    assert!(hide.success());
-    let before = fs::metadata(&file).expect("metadata");
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    // 260 文字を超えるパスを、そのままでは受け取らない API がある
+    for depth in [0, 4] {
+        let dir = tempfile::tempdir().expect("dir");
+        let folder = (0..depth).fold(dir.path().to_owned(), |at, _| at.join("x".repeat(70)));
+        fs::create_dir_all(&folder).expect("dir");
+        let file = folder.join("a.txt");
+        fs::write(&file, "old").expect("write");
+        // 代替データストリーム。インターネットから来た印などが入る
+        let stream = folder.join("a.txt:mark");
+        fs::write(&stream, "kept").expect("write a stream");
+        if depth == 0 {
+            let hide = std::process::Command::new("attrib").arg("+h").arg(&file).status().expect("attrib");
+            assert!(hide.success());
+        }
+        let before = fs::metadata(&file).expect("metadata");
+        std::thread::sleep(std::time::Duration::from_millis(20));
 
-    let saved = save(&request(&file, "new", SaveGuard::Overwrite)).expect("saved");
-    let after = fs::metadata(&file).expect("metadata");
-    assert_eq!(fs::read_to_string(&file).expect("read"), "new");
-    assert_eq!(fs::read_to_string(&stream).expect("the stream"), "kept");
-    assert_eq!(after.file_attributes() & 0x2, 0x2, "隠しファイルのまま");
-    assert_eq!(after.creation_time(), before.creation_time());
-    assert_eq!(FileState::Present(saved.stamp), state(&file), "自分の書いたものだと分かる");
-    assert_eq!(fs::read_dir(dir.path()).expect("list").count(), 1, "一時ファイルを残さない");
+        let saved = save(&request(&file, "new", SaveGuard::Overwrite)).expect("saved");
+        let after = fs::metadata(&file).expect("metadata");
+        assert_eq!(fs::read_to_string(&file).expect("read"), "new");
+        assert_eq!(fs::read_to_string(&stream).expect("the stream"), "kept");
+        assert_eq!(after.file_attributes() & 0x2, before.file_attributes() & 0x2, "隠しファイルのまま");
+        assert_eq!(after.creation_time(), before.creation_time());
+        assert_eq!(FileState::Present(saved.stamp), state(&file), "自分の書いたものだと分かる");
+        assert_eq!(fs::read_dir(&folder).expect("list").count(), 1, "一時ファイルを残さない");
+    }
 }
 
 /// 書き方だけが違う同じものか確かめられなければ、あるものは上書きしない。
@@ -273,4 +280,89 @@ fn a_place_without_a_name_is_not_a_new_name() {
     assert!(rename(&file, &sub.join("..")).is_err());
     assert!(rename(&sub.join(".."), &dir.path().join("new")).is_err());
     assert_eq!(fs::read_to_string(&file).expect("read"), "kept");
+}
+
+/// 文字コードを直して書いている間にも、ほかのプログラムは書く。
+#[test]
+fn a_file_changed_while_saving_is_not_overwritten() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    let save_late = |guard| {
+        put(&path, guard, || {
+            fs::write(&path, "outside").expect("write");
+            Ok(b"mine".to_vec())
+        })
+    };
+    assert_eq!(save_late(SaveGuard::Absent).err(), Some(SaveError::Conflict));
+    fs::write(&path, "one").expect("write");
+    let seen = load(&path).expect("loaded").stamp;
+    assert_eq!(save_late(SaveGuard::Unchanged(seen)).err(), Some(SaveError::Conflict));
+    assert_eq!(fs::read_to_string(&path).expect("read"), "outside");
+    assert_eq!(fs::read_dir(dir.path()).expect("dir").count(), 1, "一時ファイルを残さない");
+    save_late(SaveGuard::Overwrite).expect("saved");
+    assert_eq!(fs::read_to_string(&path).expect("read"), "mine");
+}
+
+/// 書く印はあっても、自分には書けないファイル。フォルダに書けるからといって、置き換えない。
+#[cfg(unix)]
+#[test]
+fn a_file_of_others_is_not_replaced() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "theirs").expect("write");
+    if fs::metadata(&path).expect("metadata").uid() == 0 {
+        // root には、どれも書ける
+        return;
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o464)).expect("mode");
+    assert!(load(&path).expect("loaded").read_only);
+    let refused = save(&request(&path, "mine", SaveGuard::Overwrite)).err();
+    assert!(matches!(&refused, Some(SaveError::Other(why)) if why.contains("read-only")), "{refused:?}");
+    assert_eq!(fs::read_to_string(&path).expect("read"), "theirs");
+}
+
+/// 置き換えを待たされるのは、ほかのプログラムが書いている最中のことが多い。離されたら、もう 1 度見る。
+#[cfg(windows)]
+#[test]
+fn a_file_written_while_waiting_is_not_overwritten() {
+    use std::io::Write;
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "one").expect("write");
+    let seen = load(&path).expect("loaded").stamp;
+    // 読ませるが、消させない
+    let mut held = fs::File::options().write(true).share_mode(1).open(&path).expect("hold");
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(constants::files::BUSY_WAIT);
+            held.write_all(b"outside").expect("write");
+        });
+        assert_eq!(
+            save(&request(&path, "mine", SaveGuard::Unchanged(seen))).err(),
+            Some(SaveError::Conflict)
+        );
+    });
+    assert_eq!(fs::read_to_string(&path).expect("read"), "outside");
+}
+
+/// 書く権利の無いファイルを、フォルダに書けるからと置き換えない。
+#[cfg(windows)]
+#[test]
+fn a_file_that_may_only_be_read_is_not_replaced() {
+    let dir = tempfile::tempdir().expect("dir");
+    let path = dir.path().join("a.txt");
+    fs::write(&path, "theirs").expect("write");
+    let me = std::env::var("USERNAME").expect("a user");
+    let limited = std::process::Command::new("icacls")
+        .arg(&path)
+        .args(["/inheritance:r", "/grant:r", &format!("{me}:R")])
+        .output()
+        .expect("icacls");
+    assert!(limited.status.success(), "{limited:?}");
+    assert!(load(&path).expect("loaded").read_only);
+    let refused = save(&request(&path, "mine", SaveGuard::Overwrite)).err();
+    assert!(matches!(&refused, Some(SaveError::Other(why)) if why.contains("read-only")), "{refused:?}");
+    assert_eq!(fs::read_to_string(&path).expect("read"), "theirs");
 }

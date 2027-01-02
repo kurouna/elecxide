@@ -19,6 +19,7 @@ use crate::event::{FileState, Reply, Request, Task};
 use crate::model::buffer::BufferId;
 use crate::model::layer::Layer;
 use crate::outside::jobs::Answer;
+use crate::window::windows::Configuration;
 
 pub(in crate::commands) use changes::ChangedFile;
 use changes::Waiting;
@@ -50,6 +51,13 @@ pub(crate) struct Diff {
     asked: Option<Asked>,
     /// 比べているフォルダ。
     comparing: Option<Asked>,
+}
+
+impl Diff {
+    /// 比べ始める前の画面。
+    pub fn before(&mut self) -> Option<&mut Configuration> {
+        self.session.as_mut().map(|session| &mut session.before)
+    }
 }
 
 /// 答えを待っている、比べる 2 つ。

@@ -197,3 +197,17 @@ fn an_unchanged_file_is_not_read_again() {
     let first = Folder(Some(&docs)).fetch("a.png", None);
     assert!(Folder(Some(&docs.join("img"))).fetch("a.png", Some(&first)).shown.is_err());
 }
+
+/// 文書を開いた道の途中のリンクは、画像の側が大文字と小文字を違えて書いてあっても、使う人が選んだもの。
+#[test]
+fn the_way_to_the_document_is_known_in_any_case() {
+    let (root, docs) = shelf();
+    let from = root.path().join("Away");
+    link_folder(&from, &docs);
+    let other = root.path().join("aWAY").join("a.png");
+    assert!(fetch(&from, &from.join("a.png").to_string_lossy()).is_ok());
+    assert_eq!(fetch(&from, &other.to_string_lossy()).is_ok(), platform::IGNORE_PATH_CASE);
+    // その先のリンクは、やはりたどらない
+    link_folder(&docs.join("more"), &docs.join("img"));
+    assert!(fetch(&from, &root.path().join("aWAY/more/b c.png").to_string_lossy()).is_err());
+}

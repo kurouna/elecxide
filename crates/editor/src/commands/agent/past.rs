@@ -130,6 +130,8 @@ impl Editor {
         let mut failure = None;
         match answer.reply {
             Reply::Agent(events) => {
+                // 何か届いたなら、取り寄せは済んでいる
+                self.features.agent_past.slow = None;
                 for event in events {
                     match event {
                         Event::Past { found, is_cut } => {

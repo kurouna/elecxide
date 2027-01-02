@@ -7,7 +7,7 @@ use std::io::{self, ErrorKind, Read};
 use std::path::{Component, Path, PathBuf};
 
 use constants::files::MAX_LINKS;
-use editor::is_network;
+use editor::{is_network, is_same_ignoring_case};
 
 /// 置いてあるものの種類と大きさ。リンクなら、リンクそのもの。
 pub fn metadata(path: &Path) -> Option<Metadata> {
@@ -62,16 +62,27 @@ pub fn dir_at(base: &Path, written: &str) -> Option<PathBuf> {
 ///
 /// `path` は `..` を畳んだ絶対パス。後でまた開くときも、ここを通す。間に、途中のフォルダがリンクに替わっていることがある。
 pub fn open_at(base: &Path, path: &Path) -> Option<(File, Metadata)> {
-    let known = base.ancestors().find(|dir| path.starts_with(dir)).map(Path::to_owned);
-    let mut at = known.or_else(|| path.ancestors().last().map(Path::to_owned))?;
-    for part in path.parent()?.strip_prefix(&at).ok()?.components() {
-        at.push(part);
+    let is_same = |(a, b): &(Component<'_>, Component<'_>)| {
+        let [a_name, b_name] = [a, b].map(|part| part.as_os_str().to_string_lossy());
+        a == b || platform::IGNORE_PATH_CASE && is_same_ignoring_case(&a_name, &b_name)
+    };
+    let known = path.components().zip(base.components()).take_while(is_same).count();
+    // 知っている所は `base` の書き方で進む。大文字と小文字を区別するフォルダに、似た名前のリンクがあっても、そちらへは行かない
+    let mut at: PathBuf = match known {
+        0 => path.ancestors().last()?.to_owned(),
+        _ => base.components().take(known).collect(),
+    };
+    let rest: Vec<_> = path.components().skip(at.components().count()).collect();
+    let (name, dirs) = rest.split_last()?;
+    for dir in dirs {
+        at.push(dir);
         if !is_dir(&at) {
             return None;
         }
     }
-    metadata(path).filter(Metadata::is_file)?;
-    let file = File::open(path).ok()?;
+    at.push(name);
+    metadata(&at).filter(Metadata::is_file)?;
+    let file = File::open(at).ok()?;
     let meta = file.metadata().ok().filter(Metadata::is_file)?;
     Some((file, meta))
 }

@@ -1,4 +1,4 @@
-use testkit::Harness;
+use testkit::{Harness, root};
 
 use super::{names, path, texts};
 
@@ -189,4 +189,16 @@ fn moving_goes_back_and_stops_at_the_first() {
     assert_eq!(line(&h), " >  came.txt");
     h.keys("p p p");
     assert_eq!(line(&h), "!=  a.txt");
+}
+
+/// 一覧の名前は `/` 区切りでも、開いたファイルのパスは、ほかから開いたときと同じ形。
+#[test]
+fn a_file_in_a_folder_is_opened_under_its_usual_name() {
+    let mut h = listed();
+    h.keys("M-> Enter");
+    let all: Vec<_> = h.editor.buffers().filter_map(|(_, b)| b.path.clone()).collect();
+    for side in ["old", "new"] {
+        let path = root().join(side).join("sub").join("z.txt");
+        assert!(all.iter().any(|p| p.as_os_str() == path.as_os_str()), "{all:?}");
+    }
 }

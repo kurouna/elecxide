@@ -75,7 +75,8 @@ const TOLD_HIDDEN: &str = "toldHidden";
 pub struct Session {
     editor: Editor,
     config_file: PathBuf,
-    state_file: PathBuf,
+    /// 始まるときに読めなければ `None` で、何も書かない。
+    state_file: Option<PathBuf>,
     conversion: Conversion,
     /// ファイルを開き終わるか、変換エンジンが起動するまで待たせているもの。待つ理由が何でも、この 1 列に順に並ぶ。
     /// キーには、打ったままの文字 (Caps Lock も効いたもの) を添える。
@@ -99,6 +100,8 @@ pub struct Session {
     /// 編集器に知らせた、日本語入力の状態。
     input_method: Option<&'static str>,
     tasks: Running,
+    /// 始まるときに見つかった、まだ伝えていないこと。
+    problems: Option<String>,
 }
 
 impl Session {
@@ -145,6 +148,8 @@ impl Session {
         let state_file = paths.config.join("state.json");
         let (state, problem) = store::state(&state_file);
         problems.extend(problem);
+        let state_file = state.is_some().then_some(state_file);
+        let state = state.unwrap_or_default();
         editor.restore(&state);
         if files.is_empty() {
             editor.restore_session(&state);
@@ -153,9 +158,6 @@ impl Session {
 
         let conversion = Conversion::start(choose_engine, &settings, paths, wake.clone());
         let (sender, events) = channel();
-        if !problems.is_empty() {
-            let _ = sender.send(HostEvent::Message(problems.join("; ")));
-        }
         let (rung, wake_up) = (sender.clone(), wake.clone());
         let timers = Timers::start(move |request| {
             let event = HostEvent::Reply { request, reply: Reply::Elapsed, done: true };
@@ -188,6 +190,7 @@ impl Session {
             os_input_method: None,
             input_method: None,
             tasks: Running::default(),
+            problems: Some(problems.join("; ")).filter(|all| !all.is_empty()),
         };
         for file in files {
             session.editor.open(editor::join(&paths.current, &file));
@@ -361,6 +364,11 @@ impl Session {
             let _ = self.hear(Input::Host(event), host);
             self.run_effects(host);
         }
+        // 先に伝えると、ファイルを開いた知らせに埋もれる
+        if let Some(problems) = self.problems.take_if(|_| !self.editor.is_opening()) {
+            has_news = true;
+            let _ = self.hear(Input::Host(HostEvent::Message(problems)), host);
+        }
         if has_news {
             self.finish(host);
             self.release(host);
@@ -531,10 +539,11 @@ impl Session {
             Effect::Rename { request, from, to } => Job::Rename { request, from, to },
             Effect::Remember { store, key, value } => {
                 let path = match store {
-                    Store::Settings => &self.config_file,
-                    Store::State => &self.state_file,
+                    Store::Settings => Some(&self.config_file),
+                    Store::State => self.state_file.as_ref(),
                 };
-                Job::Remember { path: path.clone(), store, key, value }
+                let Some(path) = path.cloned() else { return };
+                Job::Remember { path, store, key, value }
             }
             Effect::Include { key, item } => Job::Include { path: self.config_file.clone(), key, item },
             Effect::Start(request, task) => {

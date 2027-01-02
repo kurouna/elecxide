@@ -35,6 +35,9 @@ use crate::outside::host::{Measure, TextMeasure, Typeface};
 use crate::window::layout::{Rect, WindowId};
 use crate::window::windows::Border;
 
+/// 打った文字と、その後ろの知らせの間。
+pub const NOTICE_GAP: &str = "  ";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// 開いているファイルのタブ。出さない設定なら `None`。
@@ -229,6 +232,11 @@ pub fn tail_room(body: Rect, right: f32) -> f32 {
     body.width / 2. - right
 }
 
+/// 入力欄の後ろに出す知らせのために、欄の右に空けておく幅。`room` は欄の幅。
+pub fn notice_room(notice: &str, room: f32, measure: &dyn TextMeasure) -> f32 {
+    (measure.width(NOTICE_GAP) + measure.width(notice)).min(room / 2.)
+}
+
 impl Popup {
     /// 選んだものが見えるように、一度に見せる分を切り出す。
     fn new<'a>(all: impl ExactSizeIterator<Item = &'a str>, selected: Option<usize>, rows: usize) -> Self {
@@ -405,7 +413,9 @@ impl Editor {
         let measure = Measure::new(measure, Typeface::Field);
         let Some(mb) = self.mode.prompt() else { return (all.x + margin, (all.width - margin * 2.).max(1.)) };
         let x = all.x + margin + measure.width(&self.prompt_label(&mb.label, &measure));
-        (x, (all.x + all.width - margin - self.count_width(&measure) - x).max(1.))
+        let room = all.x + all.width - margin - self.count_width(&measure) - x;
+        let notice = mb.told().map_or(0., |notice| notice_room(notice, room, &*measure));
+        (x, (room - notice).max(1.))
     }
 
     fn window_frame(&self, id: WindowId, rect: Rect, measure: &dyn TextMeasure) -> Option<WindowFrame> {
@@ -574,7 +584,7 @@ impl Editor {
                 input: Box::new(input),
                 cursor,
                 shape: self.cursor_shape(Place::Field),
-                notice: mb.notice.as_ref().or(mb.waiting.as_ref()).cloned(),
+                notice: mb.told().map(str::to_owned),
                 popup: Box::new(popup),
                 count: mb.count(),
             };

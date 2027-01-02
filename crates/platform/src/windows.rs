@@ -7,7 +7,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::FileTypeExt;
 use std::os::windows::process::CommandExt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
 use std::ptr::null_mut;
 use std::rc::Rc;
@@ -16,8 +16,8 @@ use std::time::Duration;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
-    ERROR_UNABLE_TO_REMOVE_REPLACED, ERROR_USER_MAPPED_FILE, FILETIME, HWND, LPARAM, LRESULT, NO_ERROR,
-    POINT, RECT, WPARAM,
+    ERROR_UNABLE_TO_REMOVE_REPLACED, ERROR_USER_MAPPED_FILE, FILETIME, HWND, LPARAM, LRESULT, MAX_PATH,
+    NO_ERROR, POINT, RECT, WPARAM,
 };
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
@@ -379,8 +379,30 @@ pub(crate) fn is_busy(error: &io::Error) -> bool {
     error.raw_os_error().is_some_and(|code| BUSY.contains(&code.cast_unsigned()))
 }
 
+/// OS が書かせてくれるか。権利の一覧は読み解かず、書くつもりで開いてみる。中身も日時も変わらない。
+pub(crate) fn may_write(path: &Path) -> bool {
+    let opened = std::fs::File::options().write(true).open(path);
+    opened.err().is_none_or(|e| e.raw_os_error() != Some(ERROR_ACCESS_DENIED as i32))
+}
+
+/// 260 文字を超えるパスも受け取らせる形 (`\\?\`)。短いものは、そのまま。
+fn long(path: &Path) -> io::Result<Vec<u16>> {
+    let path = std::path::absolute(path)?;
+    if wide(&path).len() <= MAX_PATH as usize {
+        return Ok(wide(&path));
+    }
+    let Some(Component::Prefix(prefix)) = path.components().next() else { return Ok(wide(&path)) };
+    let head: OsString = match prefix.kind() {
+        Prefix::Disk(_) => [r"\\?\".as_ref(), prefix.as_os_str()].into_iter().collect(),
+        Prefix::UNC(host, share) => [r"\\?\UNC\".as_ref(), host, r"\".as_ref(), share].into_iter().collect(),
+        _ => return Ok(wide(&path)),
+    };
+    let rest: PathBuf = path.components().skip(1).collect();
+    Ok(head.encode_wide().chain(wide(&rest)).collect())
+}
+
 pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {
-    let (new, target) = (wide(&std::path::absolute(new)?), wide(&std::path::absolute(target)?));
+    let (new, target) = (long(new)?, long(target)?);
     let flags = REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS;
     use std::ptr::null;
     // SAFETY: どちらの名前も NUL で終わり、呼び出しの間生きている。写しを残さないなら、3 つ目は NULL でよい。

@@ -945,6 +945,14 @@ fn finishing_a_commit_does_not_take_the_cursor() {
     h.type_text("typed");
     h.reply();
     assert_eq!((buffer_name(&h).as_str(), h.state().as_str()), ("test.txt", "typed|test"));
+
+    // 待つ間に打ち足した文字は、記録に入っていない。黙って捨てない
+    let (mut h, _) = harness(true);
+    h.keys("c").type_text("x");
+    h.hold = true;
+    h.keys("C-c C-c").type_text(" more");
+    h.reply();
+    assert_eq!((buffer_name(&h).as_str(), h.state().as_str()), ("*Git Commit*", "x more|"));
 }
 
 /// 多すぎて並べないものがあれば、その数を言う。
@@ -960,4 +968,33 @@ fn files_that_are_not_listed_are_counted() {
         CLEAN.to_owned() + &(0..CHANGES_MAX + 7).map(|n| format!("? {n}.txt\0")).collect::<String>();
     h.keys("g");
     assert!(h.editor.buffer().text().to_string().contains("… and 7 more"));
+}
+
+/// 大文字と小文字を区別しない OS では、違う書き方で開いても同じ保管庫。書きかけの説明を 2 つにしない。
+#[test]
+fn a_repository_has_one_message_however_it_is_written() {
+    for (ignores, expected) in [(true, 1), (false, 2)] {
+        let settings = Settings {
+            trusted_repositories: ["inner", "INNER"].map(|name| root().join(name)).to_vec(),
+            ..Settings::default()
+        };
+        let mut h = Harness::with_environment(settings, |env| env.ignore_path_case = ignores);
+        let repository = Shared::default();
+        repository.borrow_mut().status = [CLEAN, CHANGED].concat();
+        h.git = Some(Box::new(move |operation, is_trusted| answer(&repository, operation, is_trusted)));
+        for (name, file) in [("inner", "a.txt"), ("INNER", "b.txt")] {
+            h.inner_tree = Some(root().join(name));
+            h.open(&format!("{name}/{file}"), "|");
+            touch(&mut h);
+            while buffer_name(&h) != "Git" {
+                h.command("toggle-git-sidebar");
+            }
+            h.keys("c");
+            assert!(buffer_name(&h).starts_with("*Git Commit*"), "{ignores} {name}: {}", bottom(&h));
+        }
+        let count = h.editor.buffers().filter(|(_, b)| b.name.starts_with("*Git Commit*")).count();
+        assert_eq!(count, expected, "{ignores}");
+        h.type_text("x").keys("C-c C-c");
+        assert_eq!(h.git_wrote, [root().join("INNER")], "今見ている様子から送る");
+    }
 }

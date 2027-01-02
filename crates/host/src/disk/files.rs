@@ -49,7 +49,7 @@ pub fn load(path: &Path) -> Result<LoadedFile, OpenError> {
         encoding: decoded.encoding,
         stamp: stamp(&meta),
         lossy: decoded.lossy,
-        read_only: meta.permissions().readonly(),
+        read_only: platform::is_read_only(path, &meta),
     })
 }
 
@@ -85,11 +85,24 @@ pub fn put(
 ) -> Result<SavedFile, SaveError> {
     let now = check(path, guard)?;
     let bytes = make()?;
+    let mut is_late = false;
     let put = |new: &Path, target: &Path| {
-        if now.is_some() { platform::replace_file(new, target) } else { platform::rename(new, target) }
+        // 書いている間にも、置き換えを待つ間にも、ほかのプログラムが書くかもしれない
+        let mut ready = || {
+            is_late = matches!(check(path, guard), Err(SaveError::Conflict));
+            if is_late { Err(ErrorKind::AlreadyExists.into()) } else { Ok(()) }
+        };
+        if now.is_some() {
+            return platform::replace_file(new, target, ready);
+        }
+        ready()?;
+        platform::rename(new, target)
     };
-    let meta = replace(path, &bytes, now.as_ref(), put).map_err(|e| SaveError::Other(e.to_string()))?;
-    Ok(SavedFile { stamp: stamp(&meta) })
+    match replace(path, &bytes, now.as_ref(), put) {
+        Ok(meta) => Ok(SavedFile { stamp: stamp(&meta) }),
+        Err(_) if is_late => Err(SaveError::Conflict),
+        Err(e) => Err(SaveError::Other(e.to_string())),
+    }
 }
 
 /// 改行を置き換えながら流す。
@@ -143,7 +156,7 @@ pub fn replace(
     old: Option<&Metadata>,
     put: impl FnOnce(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<Metadata> {
-    if old.is_some_and(|m| m.permissions().readonly()) {
+    if old.is_some_and(|old| platform::is_read_only(path, old)) {
         return Err(io::Error::new(ErrorKind::PermissionDenied, "the file is read-only"));
     }
     if path.file_name().is_none() {

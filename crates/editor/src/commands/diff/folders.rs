@@ -162,7 +162,7 @@ impl Editor {
             Likeness::Same | Likeness::Differs => None,
         };
         let mut open = |side: usize| {
-            let path = sides[side].join(&pair.name);
+            let path = paths::clean(&sides[side].join(&pair.name));
             if missing == Some(side) {
                 let id = self.add_copy(&format!("{} <none>", paths::name_of(&path)), &path, String::new());
                 guests.push(id);

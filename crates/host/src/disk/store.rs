@@ -26,7 +26,7 @@ enum Unreadable {
 ///
 /// BOM と UTF-16 も読む。メモ帳や PowerShell は、頼まなくても付ける。ほかの文字コードは、推し量ると取り違える。
 fn read(path: &Path) -> Result<Option<String>, Unreadable> {
-    match fs::read(path) {
+    match platform::patiently(|| fs::read(path)) {
         Ok(bytes) => {
             let Decoded { content, encoding, lossy } = codec::decode(bytes);
             let is_text = !lossy && encoding.starts_with("utf-");
@@ -68,12 +68,18 @@ pub(crate) fn settings(config: &Path, colors: &Path) -> (Settings, Vec<String>) 
     (settings, problems)
 }
 
-/// 覚えておいたこと。傷んでいれば退けて、空から始める。
-pub(crate) fn state(path: &Path) -> (Map<String, Value>, Option<String>) {
+const UNTIL_RESTART: &str = "; nothing will be remembered until a restart";
+
+/// 覚えておいたこと。傷んでいれば退けて、空から始める。読めなければ `None` で、この先も書いてはいけない。一覧は丸ごと書くので、
+/// 前のものが消える。
+pub(crate) fn state(path: &Path) -> (Option<Map<String, Value>>, Option<String>) {
     match items(path) {
-        Ok(state) => (state, None),
-        Err(Unreadable::NotText) => (Map::new(), Some(put_aside(path))),
-        Err(Unreadable::Disk(reason)) => (Map::new(), Some(format!("{}: {reason}", name_of(path)))),
+        Ok(state) => (Some(state), None),
+        Err(Unreadable::NotText) => match put_aside(path) {
+            Ok(notice) => (Some(Map::new()), Some(notice)),
+            Err(reason) => (None, Some(reason + UNTIL_RESTART)),
+        },
+        Err(Unreadable::Disk(reason)) => (None, Some(format!("{}: {reason}{UNTIL_RESTART}", name_of(path)))),
     }
 }
 
@@ -83,11 +89,11 @@ fn items(path: &Path) -> Result<Map<String, Value>, Unreadable> {
 }
 
 /// 編集器しか書かないファイルは、使う人が直すものではない。残しておくと、次から何も覚えられない。
-fn put_aside(path: &Path) -> String {
+fn put_aside(path: &Path) -> Result<String, String> {
     let (name, aside) = (name_of(path), path.with_extension(DAMAGED));
     match platform::rename(path, &aside) {
-        Ok(()) => format!("{name} was damaged; kept as {} and started afresh", name_of(&aside)),
-        Err(e) => format!("{name} was damaged and could not be put aside: {e}"),
+        Ok(()) => Ok(format!("{name} was damaged; kept as {} and started afresh", name_of(&aside))),
+        Err(e) => Err(format!("{name} was damaged and could not be put aside: {e}")),
     }
 }
 
@@ -111,7 +117,10 @@ fn change(path: &Path, store: Store, key: &str, to: impl FnOnce(Option<&Value>) 
     let name = name_of(path);
     let (mut map, notice) = match items(path) {
         Ok(map) => (map, None),
-        Err(Unreadable::NotText) if store == Store::State => (Map::new(), Some(put_aside(path))),
+        Err(Unreadable::NotText) if store == Store::State => match put_aside(path) {
+            Ok(notice) => (Map::new(), Some(notice)),
+            Err(reason) => return Some(reason),
+        },
         // 書きかけの設定を消さない
         Err(Unreadable::NotText) => {
             return Some(format!("{name} is not valid JSON; \"{key}\" was not saved"));

@@ -278,3 +278,34 @@ fn the_real_helper_is_asked() {
     // 写しは残らず、元のフォルダには何も書かない
     assert_eq!((entries(&home).len(), entries(&profile)), (0, vec!["user_dictionary.db".to_owned()]));
 }
+
+/// 写しは使う人の辞書なので、ほかのプログラムが少しの間つかんでいても、消し残さない。
+#[cfg(windows)]
+#[test]
+fn a_copy_held_for_a_moment_is_still_removed() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().expect("dir");
+    let (home, profile) = (dir.path().join("home"), dir.path().join("profile"));
+    fs::create_dir(&profile).expect("dir");
+    for name in ["config1.db", "user_dictionary.db"] {
+        fs::write(profile.join(name), "x").expect("write");
+    }
+    let helper = crate::silent_program(dir.path(), "starting");
+    let place = Place { helper: &helper, profile: &profile, home: &home };
+    let control = Control::default();
+    thread::scope(|s| {
+        s.spawn(|| run(&place, crate::LIMIT, &control, |_, _| {}));
+        let copied =
+            || if home.exists() { entries(&home) } else { Vec::new() }.first().map(|name| home.join(name));
+        crate::wait_until("写し", || copied().is_some_and(|copy| copy.join("config1.db").exists()));
+        let copy = copied().expect("copy");
+        let held = fs::File::options().read(true).share_mode(0).open(copy.join("user_dictionary.db"));
+        let held = held.expect("hold");
+        control.stop();
+        // 名前の順に消すので、片方が消えたなら、もう片方につかえたところ
+        crate::wait_until("消し始め", || !copy.join("config1.db").exists());
+        thread::sleep(Duration::from_millis(10));
+        drop(held);
+    });
+    assert!(entries(&home).is_empty());
+}

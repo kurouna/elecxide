@@ -87,3 +87,25 @@ proptest! {
         }
     }
 }
+
+/// 折り返さない長い行を選んでも、文字ごとに初めから探し直さない。
+#[test]
+fn a_long_row_takes_time_in_proportion() {
+    let text = "a".repeat(20_000);
+    let p = places(&text, &(0..text.len()).collect::<Vec<_>>());
+    stopwatch::within(std::time::Duration::from_millis(20), || {
+        assert_eq!(p.spans(&(1..19_999)), [(10., 199_990.)]);
+    });
+}
+
+/// 字の色や地が細かく分かれた長い段でも、色の数と文字の数を掛けた時間はかからない。
+#[test]
+fn many_ranges_take_one_pass() {
+    let text = "a".repeat(20_000);
+    let p = places(&text, &(0..text.len()).collect::<Vec<_>>());
+    let ranges: Vec<_> = (0..10_000).map(|n| n * 2..n * 2 + 1).collect();
+    stopwatch::within(std::time::Duration::from_millis(40), || {
+        let all = p.all_spans(&ranges);
+        assert_eq!((all.len(), all[1]), (10_000, (1, (20., 30.))));
+    });
+}
