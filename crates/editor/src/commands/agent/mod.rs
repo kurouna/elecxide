@@ -58,23 +58,28 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
         })
         .subject(|e| subject(e, TOGGLE))
         .args(&[TRUST]),
-        CommandSpec::new(NEW, "Start a new conversation with the coding agent", LAYOUT, |c| {
-            if c.prefix.is_some() {
-                // 選んだフォルダについて、初めから頼み直す。信頼も、そこについて尋ねる
-                let about = Target::own(c.editor.launch_chosen(c.arg(2))?);
-                let spec = c.editor.commands().get(NEW).ok_or(NOT_RUNNING)?;
-                c.editor.go_on(Some(about), spec, None, Vec::new(), c.host);
-                return Ok(());
-            }
-            if c.arg(1) == "n" {
-                return Ok(());
-            }
-            // 起こせないなら、前の話を残す
-            let launch = trusted(c)?;
-            c.editor.open_panel(&PANEL);
-            c.editor.renew_agent(launch);
-            Ok(())
-        })
+        CommandSpec::new(
+            NEW,
+            "Start a new conversation with the agent; C-u asks for the folder",
+            LAYOUT,
+            |c| {
+                if c.prefix.is_some() {
+                    // 選んだフォルダについて、初めから頼み直す。信頼も、そこについて尋ねる
+                    let about = Target::own(c.editor.launch_chosen(c.arg(2))?);
+                    let spec = c.editor.commands().get(NEW).ok_or(NOT_RUNNING)?;
+                    c.editor.go_on(Some(about), spec, None, Vec::new(), c.host);
+                    return Ok(());
+                }
+                if c.arg(1) == "n" {
+                    return Ok(());
+                }
+                // 起こせないなら、前の話を残す
+                let launch = trusted(c)?;
+                c.editor.open_panel(&PANEL);
+                c.editor.renew_agent(launch);
+                Ok(())
+            },
+        )
         .subject(|e| subject(e, NEW))
         .args(&[
             TRUST,

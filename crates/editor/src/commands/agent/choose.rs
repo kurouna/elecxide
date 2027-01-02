@@ -95,7 +95,7 @@ fn chosen<'a>(ask: &Ask<'a>) -> Option<&'a Knob> {
 }
 
 /// 値と、見せる名前。名前で絞り込む。
-fn labelled<'a>(all: impl Iterator<Item = (&'a str, String)>, typed: &str) -> Vec<Candidate> {
+pub(super) fn labelled<'a>(all: impl Iterator<Item = (&'a str, String)>, typed: &str) -> Vec<Candidate> {
     let mut all: Vec<_> = all.collect();
     let found = matching(all.iter().map(|(_, label)| label.as_str()), typed);
     // 同じ名前のものが 2 つあっても、それぞれの値にする

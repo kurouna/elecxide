@@ -6,10 +6,10 @@ use ::agent::{Connection, PRESETS};
 use serde_json::json;
 use settings::{Setting, Settings};
 
-use super::conversation::Conversation;
+use super::choose::labelled;
 use super::{NEW, SEND, TOGGLE};
 use crate::command::{Accepts, ArgSpec, Ask, CommandResult, Context, Picker, Source};
-use crate::commands::prompt::{matching, yes_or_no};
+use crate::commands::prompt::yes_or_no;
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::model::listing::{Target, Thing};
@@ -60,8 +60,9 @@ pub(super) const FOLDER: ArgSpec = ArgSpec::new(
         history: "",
         candidates: |ask, typed| {
             let e = ask.editor;
-            let all: Vec<_> = e.agent_folders().iter().map(|dir| paths::abbreviate(dir, &e.env)).collect();
-            matching(all.iter().map(String::as_str), typed)
+            let named = |dir: PathBuf| (dir.to_string_lossy().into_owned(), paths::abbreviate(&dir, &e.env));
+            let all: Vec<_> = e.agent_folders().into_iter().map(named).collect();
+            labelled(all.iter().map(|(dir, name)| (&**dir, name.clone())), typed)
         },
         accepts: Accepts::One,
         select: |_, _, all| (!all.is_empty()).then_some(0),
@@ -102,31 +103,47 @@ pub(super) fn connections(settings: &Settings) -> Vec<(&str, Connection)> {
     own.chain(known.map(|p| (p.name, p.connection.clone()))).collect()
 }
 
+/// ほかの PC に名乗らせない。
+fn usable(dir: &Path) -> Result<PathBuf, String> {
+    if paths::is_network(dir) {
+        return Err("Agents do not work in network folders: C-u C-c C-n chooses another folder".into());
+    }
+    Ok(dir.to_owned())
+}
+
 impl Editor {
+    /// 始め直すまで留めるフォルダ。起こしたことがあるか、依頼に名前を足してあるとき。
+    fn kept_dir(&self) -> Option<&Path> {
+        let agent = self.features.agent.as_ref()?;
+        // 依頼は undo で戻せるので、消えたかどうかを覚えずに、そのつど見る
+        let named = || agent.named_in.as_deref().filter(|_| !self.is_composer_blank());
+        agent.dir().or_else(named)
+    }
+
     /// 仕事をさせるフォルダ。1 度決めたら、始め直すまで変えない。
-    pub(super) fn agent_dir(&self) -> PathBuf {
-        let kept = self.features.agent.as_ref().and_then(Conversation::dir);
-        kept.map_or_else(|| self.dir_to_start_in().0, Path::to_owned)
+    pub(super) fn agent_dir(&self) -> Result<PathBuf, String> {
+        self.kept_dir().map_or_else(|| self.dir_to_start_in(), |dir| Ok(dir.to_owned()))
     }
 
     /// 新しく始めるときのフォルダ。ワークスペースのフォルダのうち、見ているものの入っている、いちばん内側のもの。どれにも入っていなければ、初めのもの。
-    /// ワークスペースが空なら、本文のファイルのプロジェクトで、まだ調べ終わっていなければ偽を添える。
-    fn dir_to_start_in(&self) -> (PathBuf, bool) {
+    /// ワークスペースが空なら、本文のファイルのプロジェクトで、調べ終わる前に決めると、中の 1 つのフォルダで働かせてしまう。
+    fn dir_to_start_in(&self) -> Result<PathBuf, String> {
         let here = self.buffers[self.windows.target_view().buffer].dir();
         let holds = |dir: &&Path| here.is_some_and(|here| paths::below(here, dir, &self.env).is_some());
         let inner = self.added_folders().filter(holds).max_by_key(|dir| dir.components().count());
         if let Some(dir) = inner.or_else(|| self.added_folders().next()) {
-            return (dir.to_owned(), true);
+            return usable(dir);
         }
-        let dir = self.dir_shown();
-        let project = self.projects.get(dir);
-        (project.map_or(dir, |project| &project.root).to_owned(), project.is_some())
+        // ネットワークの上は調べないので、待っても分からない
+        let dir = usable(self.dir_shown())?;
+        let project = self.projects.get(&dir);
+        usable(&project.ok_or("Still looking at this folder: try again")?.root)
     }
 
     /// 選べるフォルダ。初めのものは、選ばなければ使うもの。
     fn agent_folders(&self) -> Vec<PathBuf> {
         let project = self.projects.get(self.dir_shown()).map(|project| project.root.clone());
-        let mut all = vec![self.dir_to_start_in().0];
+        let mut all: Vec<_> = self.dir_to_start_in().into_iter().collect();
         for dir in self.added_folders().map(Path::to_owned).chain(project) {
             if !all.iter().any(|known| paths::same_file(known, &dir, &self.env)) {
                 all.push(dir);
@@ -137,11 +154,15 @@ impl Editor {
     }
 
     fn launch(&self, command: &str) -> Result<Launch, String> {
-        let kept = self.features.agent.as_ref().filter(|_| command != NEW).and_then(Conversation::dir);
-        let (dir, is_known) = kept.map_or_else(|| self.dir_to_start_in(), |dir| (dir.to_owned(), true));
-        let launch = self.launch_in(dir)?;
-        // 調べ終わる前に決めると、プロジェクトの中の 1 つのフォルダで働かせてしまう
-        if is_known { Ok(launch) } else { Err("Still looking at this folder: try again".into()) }
+        let dir = if command == NEW { self.dir_to_start_in() } else { self.agent_dir() };
+        // エージェントの名前が違うことは、フォルダより先に伝える
+        let launch = self.launch_in(PathBuf::new())?;
+        Ok(Launch { dir: dir?, ..launch })
+    }
+
+    /// `dir` は、選んだフォルダ。
+    pub(super) fn launch_chosen(&self, dir: &str) -> Result<Launch, String> {
+        self.launch_in(usable(Path::new(dir))?)
     }
 
     fn launch_in(&self, dir: PathBuf) -> Result<Launch, String> {
@@ -153,17 +174,7 @@ impl Editor {
         let (name, connection) = at
             .map(|at| all.swap_remove(at))
             .ok_or_else(|| format!("No agent is called {wanted}: choose one with M-x agent-select"))?;
-        if paths::is_network(&dir) {
-            return Err("Agents do not work in network folders".into());
-        }
         Ok(Launch { name: name.into(), connection, dir })
-    }
-
-    /// `shown` は、選んだフォルダの、見せた形。
-    pub(super) fn launch_chosen(&self, shown: &str) -> Result<Launch, String> {
-        let all = self.agent_folders();
-        let dir = all.into_iter().find(|dir| paths::abbreviate(dir, &self.env) == shown);
-        self.launch_in(dir.ok_or("That folder is not open any more")?)
     }
 
     /// 尋ねたときに決めたもの。尋ねていなければ、今のもの。

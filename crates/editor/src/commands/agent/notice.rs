@@ -67,7 +67,8 @@ impl Conversation {
     /// 前に知らせてから、新しく起きたこと。
     fn take_news(&mut self) -> Option<&'static str> {
         let is_asking = self.status() == Some(Status::Asks);
-        let asked = is_asking && !std::mem::replace(&mut self.told_asking, is_asking);
+        let was_asking = std::mem::replace(&mut self.told_asking, is_asking);
+        let asked = is_asking && !was_asking;
         // 待たせた依頼が続くうちは、終わりではない
         let ended = self.news.take().filter(|how| *how != Status::Done || !self.is_working());
         asked.then_some(Status::Asks).or(ended)?.news()

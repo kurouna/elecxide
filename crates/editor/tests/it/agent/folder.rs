@@ -72,7 +72,6 @@ fn another_folder_can_be_chosen() {
     h.type_text("lib").keys("Enter");
     assert!(label(&h).starts_with("Let Claude read"), "{}", label(&h));
     assert_eq!(asked_folder(&h), root().join("lib").display().to_string());
-    // 尋ねている間に、ほかのファイルを見ても変わらない
     h.keys("n");
     assert!(started(&h).is_empty());
     choose(&mut h).type_text("lib").keys("Enter y");
@@ -91,12 +90,118 @@ fn another_folder_can_be_chosen() {
 #[cfg(windows)]
 #[test]
 fn a_network_folder_does_not_stop_the_choice() {
-    let mut h = workspace(&["lib"]);
-    h.open("//server/share/a.rs", "|");
+    let mut h = workspace(&[]);
+    h.write("w.code-workspace", r#"{"folders": [{"path": "//server/share"}, {"path": "lib"}]}"#);
+    h.execute("open-workspace", &[&root().join("w.code-workspace").to_string_lossy()]);
+    h.keys("C-x o");
+    h.command(NEW);
+    assert!(h.message().contains("network") && h.message().contains("C-u"), "{}", h.message());
+    // 働けない所に留めてしまわない
+    h.command("agent-add-context");
+    assert!(h.message().contains("network"), "{}", h.message());
     choose(&mut h).type_text("server").keys("Enter");
     assert_eq!(label(&h), "Work in folder: ", "並ばない");
     h.keys("C-a C-k").type_text("lib").keys("Enter y");
     assert_eq!(last_dir(&h), root().join("lib"));
+}
+
+/// 尋ねている間にワークスペースが替わっても、尋ねたフォルダで起こす。
+#[test]
+fn the_folder_does_not_change_while_it_is_asked_about() {
+    for is_chosen in [false, true] {
+        let mut h = workspace(&["app"]);
+        h.open("app/new/a.rs", "|");
+        let inner = root().join("app").join("new").to_string_lossy().into_owned();
+        if is_chosen {
+            choose(&mut h).type_text("app").keys("Enter");
+        } else {
+            h.command(NEW);
+        }
+        h.execute("add-folder-to-workspace", &[&inner]);
+        h.keys("y");
+        assert_eq!(last_dir(&h), root().join("app"), "{is_chosen}");
+    }
+}
+
+/// 保管庫を調べ終わる前に決めると、中の 1 つのフォルダで働かせてしまう。
+#[test]
+fn a_folder_still_being_looked_at_is_not_kept() {
+    let looking = || {
+        let mut h = Harness::default();
+        h.write("src/a.rs", "x");
+        h.hold = true;
+        h.execute("find-file", &["src/a.rs"]);
+        h.reply_once();
+        h
+    };
+    let mut h = looking();
+    h.command("agent-add-context");
+    assert_eq!((h.message(), started(&h).len()), ("Still looking at this folder: try again", 0));
+    h.reply();
+    h.command("agent-add-context");
+    assert_eq!(message(&h), "src/a.rs\n");
+    h.keys("Enter y");
+    assert_eq!(last_dir(&h), root());
+    let mut h = looking();
+    choose(&mut h).type_text("src").keys("Enter");
+    assert_eq!(label(&h), "Work in folder: ", "まだ並ばない");
+}
+
+/// 始め直してフォルダが替わっても、足した名前は同じファイルを指す。
+#[test]
+fn names_follow_the_folder() {
+    let outside = root().join("app").join("a.rs").to_string_lossy().replace('\\', "/");
+    for is_queued in [false, true] {
+        let mut h = workspace(&["app", "lib"]);
+        h.open("app/a.rs", "|");
+        h.command("agent-add-context").type_text("see a.rs, data.rs, x/a.rs");
+        if is_queued {
+            h.keys("Enter y");
+        }
+        h.keys("C-x o");
+        h.open("lib/b.rs", "|");
+        h.command(NEW).keys("y");
+        assert_eq!(last_dir(&h), root().join("lib"), "{is_queued}");
+        let text = message(&h);
+        assert_eq!(text, format!("{outside}\nsee {outside}, data.rs, x/a.rs"), "{is_queued}");
+        // 戻れば、また短くなる
+        h.keys("C-x o");
+        h.open("app/a.rs", "|");
+        h.command(NEW);
+        if h.editor.prompt().is_some() {
+            h.keys("y");
+        }
+        assert_eq!(message(&h), "a.rs\nsee a.rs, data.rs, x/a.rs", "{is_queued}");
+    }
+}
+
+/// 名前の一部が同じでも、関わりの無いファイルは保存を尋ねない。
+#[test]
+fn only_the_whole_name_counts() {
+    let mut h = workspace(&["app", "lib"]);
+    h.open("app/a.rs", "|");
+    h.type_text("!").command("agent-add-context").keys("C-x h Delete C-x o");
+    h.open("lib/b.rs", "|");
+    h.command(NEW).keys("y");
+    hear(&mut h, vec![Event::Ready]);
+    h.type_text("data.rs").keys("Enter");
+    assert_eq!(told(&h), [Wish::Say("data.rs".into())], "{}", label(&h));
+}
+
+/// 消しても、戻せば、その名前の通じるフォルダで始める。
+#[test]
+fn bringing_back_the_message_brings_back_its_folder() {
+    let mut h = workspace(&["app", "lib"]);
+    h.open("app/a.rs", "|");
+    h.command("agent-add-context").keys("C-x h Delete");
+    assert_eq!(message(&h), "");
+    h.keys("C-/");
+    assert_eq!(message(&h), "a.rs\n");
+    h.keys("C-x o");
+    h.open("lib/b.rs", "|");
+    h.command(TOGGLE);
+    h.keys("y");
+    assert_eq!(last_dir(&h), root().join("app"));
 }
 
 /// 始めた後に、見ているファイルを替えても変わらない。
@@ -182,6 +287,23 @@ fn the_workspace_decides_where_to_work() {
     let mut h = workspace(&["app", "lib"]);
     h.command("scratch-buffer").command(NEW).keys("y");
     assert_eq!(last_dir(&h), root().join("app"));
+    // ファイルでなくても、フォルダを持つもの
+    let mut h = workspace(&["app", "lib"]);
+    h.open("lib/a.md", "# x|");
+    h.command("preview-markdown").command("delete-other-windows").command(NEW).keys("y");
+    assert_eq!(last_dir(&h), root().join("lib"));
+}
+
+/// 大文字と小文字の違いで、使う人の名前が出てしまわない。
+#[test]
+fn the_home_folder_is_short_in_any_case() {
+    let mut h = Harness::with_environment(Settings::default(), |env| {
+        env.home = root().join("Home");
+        env.ignore_path_case = true;
+    });
+    h.execute("add-folder-to-workspace", &[&root().join("home").join("app").to_string_lossy()]);
+    h.command(NEW);
+    assert_eq!(asked_folder(&h), std::path::Path::new("~").join("app").display().to_string());
 }
 
 #[test]

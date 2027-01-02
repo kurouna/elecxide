@@ -355,7 +355,7 @@ fn numbered(path: &Path, line: Option<usize>) -> String {
 }
 
 /// 文の中の、`name` の書いてある所。`data.rs` や `sub/a.rs` は `a.rs` ではない。
-fn names_in<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+pub fn names_in<'a>(text: &'a str, name: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
     let goes_on = |c: char| c.is_alphanumeric() || "_-/\\".contains(c);
     let is_whole = move |at: &Range<usize>| {
         let mut next = text[at.end..].chars();

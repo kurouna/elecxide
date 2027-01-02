@@ -156,7 +156,10 @@ fn network_folders_are_refused() {
     let mut h = trusting();
     h.open("//server/share/a.rs", "|");
     h.command(TOGGLE);
-    assert_eq!((h.message(), started(&h).len()), ("Agents do not work in network folders", 0));
+    assert_eq!(
+        (h.message(), started(&h).len()),
+        ("Agents do not work in network folders: C-u C-c C-n chooses another folder", 0)
+    );
 }
 
 #[test]

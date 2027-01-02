@@ -212,6 +212,37 @@ fn another_application_is_told_once() {
     assert_eq!(notified(&h).len(), 2);
 }
 
+/// 解けてからもう 1 度起きたら、もう 1 度知らせる。
+#[test]
+fn what_happens_again_is_told_again() {
+    type Case = (&'static str, fn(&mut Harness), fn(&mut Harness));
+    let again = |h: &mut Harness| _ = h.command(TOGGLE).command("agent-new-conversation").command(TOGGLE);
+    let cases: &[Case] = &[
+        ("問いに答えた", |h| hear(h, vec![asks(1)]), |h| hear(h, vec![Event::Withdrawn(1)])),
+        (
+            "問いの後に始め直した",
+            |h| hear(h, vec![asks(1)]),
+            |h| {
+                h.command(TOGGLE).command("agent-new-conversation").keys("y").command(TOGGLE);
+            },
+        ),
+        ("サインインの後に始め直した", |h| hear(h, vec![sign_in()]), again),
+        ("サインインした", |h| hear(h, vec![sign_in()]), |h| hear(h, vec![Event::Ready])),
+        ("誤り", |h| hear(h, vec![cut_short()]), again),
+        ("プロセスの終わり", |h| end(h, Ok(())), again),
+    ];
+    for (name, happen, undo) in cases {
+        let mut h = hidden();
+        happen(&mut h);
+        undo(&mut h);
+        h.command("keyboard-quit");
+        assert!(!h.message().starts_with("Claude "), "{name}");
+        happen(&mut h);
+        assert_eq!(notified(&h).len(), 2, "{name}: {}", h.message());
+        assert!(h.message().starts_with("Claude "), "{name}: {}", h.message());
+    }
+}
+
 /// 画面を共有していることがある。頼まなくても出るものに、仕事の中身を書かない。
 #[test]
 fn what_appears_by_itself_never_tells_about_the_work() {

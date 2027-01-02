@@ -45,7 +45,7 @@ pub(in crate::commands) struct Conversation {
     pub(super) told_asking: bool,
     /// 今の相手を起こしたときのもの。
     pub(super) launch: Option<Launch>,
-    /// 始める前に、依頼に名前を足したときのフォルダ。後で決め直すと、その名前が別のファイルを指す。
+    /// 依頼に名前を足したときのフォルダ。始める前に決め直すと、その名前が別のファイルを指す。依頼が空なら、意味が無い。
     pub(super) named_in: Option<PathBuf>,
     /// 依頼に足したファイルと、書いた名前。
     pub(super) added: Vec<(BufferId, String)>,
@@ -118,9 +118,9 @@ impl Conversation {
         self.talk.entries().next().is_none()
     }
 
-    /// 次に選び直すまで留めるフォルダ。まだ決まっていなければ `None`。
+    /// 起こしたことのあるフォルダ。
     pub(super) fn dir(&self) -> Option<&Path> {
-        self.launch.as_ref().map(|launch| &launch.dir).or(self.named_in.as_ref()).map(PathBuf::as_path)
+        self.launch.as_ref().map(|launch| &*launch.dir)
     }
 
     /// 起こした。話の続きなら、相手は前の話を覚えていない。
@@ -129,7 +129,8 @@ impl Conversation {
         (self.request, self.version) = (Some(request), self.version + 1);
         (self.name, self.talk.root) = (launch.name.clone(), launch.dir.clone());
         (self.talk.state, self.talk.sign_in_line) = (State::Starting, sign_in_line(&launch.connection));
-        (self.ending, self.news, self.launch) = (None, None, Some(launch));
+        (self.ending, self.news, self.told_asking) = (None, None, false);
+        self.launch = Some(launch);
         self.talk.folder = folder;
         if !is_fresh {
             self.talk.note("Started again. The agent does not remember what was said above.");

@@ -156,12 +156,8 @@ pub(crate) fn relative(path: &Path, base: &Path, env: &Environment) -> String {
 
 /// 家の中なら `~` から始める。
 pub(crate) fn abbreviate(path: &Path, env: &Environment) -> String {
-    match path.strip_prefix(&env.home) {
-        Ok(rest) if env.home.as_os_str().is_empty() => rest.display().to_string(),
-        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) => Path::new("~").join(rest).display().to_string(),
-        Err(_) => path.display().to_string(),
-    }
+    let inside = below(path, &env.home, env).filter(|_| !env.home.as_os_str().is_empty());
+    inside.map_or_else(|| path.to_owned(), |rest| under(Path::new("~"), &rest)).display().to_string()
 }
 
 /// 狭い所に出す形。深ければ、間のフォルダを省く。

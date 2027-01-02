@@ -82,6 +82,7 @@ impl Editor {
     pub(super) fn renew_agent(&mut self, launch: Launch) {
         self.unqueue_all();
         self.end_agent();
+        self.rename_added(&launch.dir);
         if let Some(agent) = &mut self.features.agent {
             agent.talk = Talk::default();
         }
@@ -215,7 +216,6 @@ impl Editor {
     pub(crate) fn keep_agent(&mut self) {
         let is_told_the_same = |a: &Conversation| !a.is_running() == (a.talk.state == State::Over);
         debug_assert!(self.features.agent.as_ref().is_none_or(is_told_the_same), "動いているかが食い違う");
-        self.forget_names();
         self.send_queued();
         self.tell_news();
         self.show_what_can_be_done();
