@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "target/dist"
 IS_MAC = platform.system() == "Darwin"
 SECONDS = 20
+# Intel 用のものを Apple の CPU で初めて起こすと、すべて訳し終えるまで始まらない
+SLOWEST = 300
 
 
 def main():
@@ -32,6 +34,10 @@ def main():
             running = subprocess.Popen(
                 [program, "--config-dir", temp / "config", file], stdout=log, stderr=log, cwd=temp
             )
+            # 設定のフォルダができれば、始まっている
+            limit = time.monotonic() + SLOWEST
+            while not (temp / "config").is_dir() and running.poll() is None and time.monotonic() < limit:
+                time.sleep(1)
             time.sleep(SECONDS)
             ended = running.poll()
             shoot = ["screencapture", "-x"] if IS_MAC else ["import", "-window", "root"]
@@ -40,14 +46,13 @@ def main():
             running.wait()
         print((DIST / "start.log").read_text("utf-8", "replace"))
         if ended is not None:
-            sys.exit(f"{SECONDS} 秒のうちに終わった: {ended}")
+            sys.exit(f"ひとりでに終わった: {ended}")
         if not IS_MAC:
             count = ["identify", "-format", "%k", DIST / "screen.png"]
             colors = int(subprocess.run(count, check=True, capture_output=True, text=True).stdout)
             # 動いていても、何も描けないことがある。文字をなめらかに描けば、色はもっと多い
             assert colors > 10, f"画面が空のまま: {colors} 色"
-        # 設定のフォルダができていれば、ウィンドウを開く所まで進んでいる
-        assert (temp / "config").is_dir(), "設定のフォルダが無い"
+        assert (temp / "config").is_dir(), f"{SLOWEST} 秒待っても始まらない"
     print("起こして、動き続ける: 良い")
 
 
