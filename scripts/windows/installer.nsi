@@ -27,7 +27,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${NAME} installer"
 VIAddVersionKey "CompanyName" "elecxzy project"
-VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 elecxzy project"
+VIAddVersionKey "LegalCopyright" "Copyright (c) 2026-2027 elecxzy project"
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"

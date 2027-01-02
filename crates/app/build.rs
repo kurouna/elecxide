@@ -105,7 +105,7 @@ fn version_info(version: &str) -> Vec<u8> {
         text("FileDescription", "elecxide"),
         text("FileVersion", version),
         text("InternalName", "elecxide"),
-        text("LegalCopyright", "Copyright (c) 2026 elecxzy project"),
+        text("LegalCopyright", "Copyright (c) 2026-2027 elecxzy project"),
         text("OriginalFilename", "elecxide.exe"),
         text("ProductName", "elecxide"),
         text("ProductVersion", version),
