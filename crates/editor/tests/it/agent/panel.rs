@@ -179,3 +179,29 @@ fn a_pinned_panel_comes_back_without_starting_anything() {
     assert_eq!((panes(&h).len(), started(&h).len()), (2, 0));
     assert!(talk(&h).contains("Not running"), "{}", talk(&h));
 }
+
+/// サイドバーを選んでいても、閉じるのは本文のほう。会話は消えず、仕事も続く。
+#[test]
+fn closing_a_buffer_from_the_sidebar_keeps_the_conversation() {
+    for pane in [0, 1] {
+        let mut h = ready();
+        h.type_text("go").keys("Enter");
+        let window = panes(&h)[pane].id;
+        let _ = h.send(Input::Click { window, x: 1., y: 0.5, extend: false, clicks: 1 });
+        h.command("kill-buffer-and-window");
+        h.execute("kill-buffer", &["Message"]);
+        assert!(!h.effects.iter().any(|e| matches!(e, Effect::Cancel(_))), "{pane}");
+        hear(&mut h, vec![says("still here")]);
+        assert!(talk(&h).contains("still here"), "{pane}: {}", talk(&h));
+    }
+}
+
+/// サイドバーを開かない人には、何も起こらない。
+#[test]
+fn nothing_about_agents_happens_until_the_sidebar_is_opened() {
+    let mut h = trusting();
+    h.type_text("x").keys("C-n C-x C-s C-x 2 C-x o M-x").type_text("agent").keys("C-g C-x C-c");
+    assert!(started(&h).is_empty() && told(&h).is_empty() && panes(&h).is_empty());
+    let names = |e: &Effect| format!("{e:?}").contains("Agent");
+    assert!(!h.effects.iter().any(names), "{:?}", h.effects);
+}

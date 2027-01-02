@@ -176,7 +176,7 @@ impl Editor {
         let form = buffer.form().cloned().ok_or(NO_LINK)?;
         let (_, link) = form.links.iter().find(|(range, _)| range.contains(&at)).ok_or(NO_LINK)?;
         if self.is_agent_talk() {
-            return self.press_talk(link, host);
+            return self.press_agent_talk(link, host);
         }
         if let Some(command) = about::command_of(buffer, link) {
             self.run_named(&command, Vec::new(), host);

@@ -3,8 +3,10 @@
 //! 会話の中身と、相手とのやり取りの言葉は `agent` クレートにある。ここが知るのは、名前とつなぎ方だけで、
 //! どの会社の LLM か、どんな約束で話しているかは知らない。つなぎ方の中も見ない。
 
+mod answer;
 mod choose;
 mod compose;
+mod conversation;
 mod launch;
 mod session;
 mod show;
@@ -19,7 +21,7 @@ use crate::commands::{INTERNAL, LAYOUT, NONE};
 use crate::model::layer::Layer;
 use crate::window::windows::Edge;
 
-pub(super) use session::Agent;
+pub(super) use conversation::Conversation;
 
 /// 会話のキーと、依頼を書く所のキー。
 pub(super) const TALK_LAYER: Layer = Layer("agent-talk");

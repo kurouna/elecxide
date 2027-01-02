@@ -102,7 +102,7 @@ const BUILT_IN: &[&[&[CommandSpec]]] = &[
 /// コマンドどうしの間で覚えておくこと。中身は、それぞれのファイルだけが触る。`pub(crate)` のものは、口になる関数だけを外に見せる。
 #[derive(Debug, Default)]
 pub(crate) struct Features {
-    agent: Option<agent::Agent>,
+    agent: Option<agent::Conversation>,
     calc: calc::Calc,
     candidates: candidates::Candidates,
     dabbrev: Option<completion::Dabbrev>,
@@ -163,7 +163,6 @@ impl Features {
         self.results.take_if(|r| *r == id);
         self.grep.forget(id);
         self.shell.take_if(|shell| shell.is_of(id));
-        self.agent.take_if(|agent| agent.is_of(id));
     }
 }
 

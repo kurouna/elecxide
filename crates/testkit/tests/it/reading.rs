@@ -43,7 +43,7 @@ pub fn branches_on_os(code: &str) -> bool {
 }
 
 /// `use` で持ち込む名前を、`{ }` を開いて並べたもの。
-fn imports(code: &str) -> Vec<String> {
+pub fn imports(code: &str) -> Vec<String> {
     fn spread(before: &str, tree: &str, out: &mut Vec<String>) {
         let (mut depth, mut start) = (0, 0);
         let mut parts = Vec::new();

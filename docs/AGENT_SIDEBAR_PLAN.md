@@ -421,8 +421,9 @@ Press::StartAgain, Press::Compare(PathBuf), Press::Changes
   今見せているもの (`current()`) を使うのは、使う人の入力だけ。問いを挟むコマンドは、会話を `Launch` と同じく `subject` で持ち運ぶ。
   これを破ると、会話を替えた直後に届いた紙が別の会話の「見えている問い」になり、読んでいない問いに答えられてしまう。問いの番号は、会話の間で重なる。
 - `request` は `conversation.rs` に非公開で置き、`line()`・`begin()`・`finish()`・`is_of(Request)` だけを出す。相手が自分から終わったときも `finish()` を通す
-  (今の片付けは 3 か所: `end_agent`、`Reply::Ended`、バッファが消えたときの `Features::release`。3 つ目は仕事を止めずに会話だけを捨てる)。
-  `Features::release` は、`commands/agent` の `forget` を呼ぶだけにする。閉じるときは、`finish()` の後にバッファを消す。休ませるのも `finish()`。
+  (始まりの片付けは 3 か所: `end_agent`、`Reply::Ended`、バッファが消えたときの `Features::release`)。
+  3 つ目は、起こらないことへの備えだったので、段階 0 で消した。会話のバッファは一覧に出ず、`kill-buffer-and-window` はサイドバーを選んでいても本文を閉じる。
+  消すのは会話を閉じるときだけで、`finish()` の後に自分で消す。休ませるのも `finish()`。
 - 起こし直すのは、**1 度でも番が始まった後**なら、落ちたのも休ませたのも、`Opening::Again { replays: false, .. }` の 1 つの道。その前なら `New` で、`holds` も断りも無い。
   相手の記録は初めの依頼で作られるので、送る前の会話は続けられない。「後で続きから開ける」も同じ条件。
 - 続きから起こすためのもの (番号、`Connection`、フォルダ、設定) は、1 つの組で持つ。`Launch` と一致しなければ `New`。
@@ -507,7 +508,7 @@ Press::StartAgain, Press::Compare(PathBuf), Press::Changes
 | `event/{task,reply,effect}.rs` | 裏の仕事との言葉 (`agent::{Connection, Event, Order, Talk}`) |
 | `display/mode_line.rs` | 題と、選べるもの (`agent_title`、`agent_choices`) |
 | `input/dispatch.rs` | 打鍵の後の片付け (`keep_agent`) |
-| `commands/preview/mod.rs` | 会話の中のリンクを渡す (`is_agent_talk`、`press_talk`) |
+| `commands/preview/mod.rs` | 会話の中のリンクを渡す (`is_agent_talk`、`press_agent_talk`) |
 | `host` の `process/{mod,agent}.rs`、`worker/tasks.rs`、`worker/preview` | プロセスと、会話を紙にすること |
 | `settings`、`constants::agent`、`assets` のキーと About、`testkit/src/errands.rs` | 設定、上限、キー、案内、試験の代役 |
 
@@ -569,7 +570,7 @@ Press::StartAgain, Press::Compare(PathBuf), Press::Changes
 
 | 段階 | 中身 | 終わりの目安 |
 |:---|:---|:---|
-| 0 | `session.rs` を分ける。片付けを `finish()` の 1 つにし、つなぎ目を見張る試験を足す。使う人から見た動きは変えない | 今の試験が、書き換えずに通る。会話のバッファが消えたら、仕事も止まる。5.9 の確認を 1 度通し、始まりの姿を記録する |
+| 0 | `session.rs` を分ける。片付けを `finish()` の 1 つにし、つなぎ目を見張る試験を足す。使う人から見た動きは変えない | 今の試験が、書き換えずに通る。本文を閉じるコマンドで、会話は消えない。5.9 の確認を 1 度通し、始まりの姿を記録する |
 | 1a | 印、知らせ、終えるときの問い、サインインの案内 | 4.1 と 4.6 の試験。画面で確かめた |
 | 1b | 仕事をするフォルダ。**2 つのコミットに分ける。** (i) 選ぶ口、`Works in`、留めること、保存の問い。(ii) 4.7 の表の行 1 と 2 だけ。今の動きを変えるのは (ii) だけで、段階 2 の後でも、これだけを戻せる | 4.7 の試験。(ii) を戻しても、ほかの試験が通る |
 | 2 | 続きから、落ちた後の復帰、題 | 4.2 の試験。5,000 項目の会話と、選んでから見えるまでの時間を測った |

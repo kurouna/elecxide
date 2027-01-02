@@ -2,7 +2,7 @@
 
 use ::agent::Talk;
 
-use super::session::Drawing;
+use super::conversation::Drawing;
 use crate::commands::preview::looks::{Looks, ink};
 use crate::display;
 use crate::editor::Editor;
