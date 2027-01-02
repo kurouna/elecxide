@@ -198,6 +198,10 @@ impl Session {
         for effect in session.editor.take_effects() {
             session.run_effect(effect);
         }
+        if session.problems.is_some() {
+            // 伝えるのは `poll`。ほかに起こすものがあるとは限らない
+            wake();
+        }
         session
     }
 

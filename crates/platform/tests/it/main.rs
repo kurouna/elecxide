@@ -111,3 +111,34 @@ fn a_private_folder_is_made_only_once() {
     #[cfg(unix)]
     assert_eq!(std::os::unix::fs::MetadataExt::mode(&path.metadata().expect("metadata")) & 0o777, 0o700);
 }
+
+/// 断られたら、別の方法でも試さない。見直す間に `target` が消えていると、断ったはずのものを書いてしまう。
+#[test]
+fn a_refused_file_is_not_replaced_in_another_way() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let [new, target] = ["new", "target"].map(|name| dir.path().join(name));
+    for path in [&new, &target] {
+        std::fs::write(path, path.as_os_str().as_encoded_bytes()).expect("write");
+    }
+    let before = std::fs::read(&target).expect("read");
+    let mut asked = 0;
+    let refused = platform::replace_file(&new, &target, || {
+        asked += 1;
+        if asked == 1 { Err(std::io::ErrorKind::AlreadyExists.into()) } else { Ok(()) }
+    });
+    assert_eq!(refused.expect_err("refused").kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!((asked, std::fs::read(&target).expect("read")), (1, before));
+    assert!(new.exists());
+}
+
+/// 書けるか分からないだけなら、書けないとは言わない。
+#[test]
+fn what_cannot_be_asked_is_not_read_only() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("a");
+    std::fs::write(&path, "a").expect("write");
+    let meta = path.metadata().expect("metadata");
+    for odd in [dir.path().join("none"), dir.path().join("a".repeat(5_000)), path.join("in")] {
+        assert!(!platform::is_read_only(&odd, &meta), "{}", odd.display());
+    }
+}

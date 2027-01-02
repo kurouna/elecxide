@@ -7,8 +7,8 @@ use std::sync::Arc;
 use constants::style::RECORDING;
 use constants::ui::{BADGE_PADDING, BADGE_RADIUS, BORDER, CURSOR_WIDTH, FAINT, PADDING, QUIET};
 use editor::{
-    Bottom, CUT, CodeFrame, CursorShape, Frame, Icon, NOTICE_GAP, Popup, Rect, Row, Stroke, StrokeKind,
-    TabBar, TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit, fit_question,
+    Bottom, CUT, CodeFrame, CursorShape, Frame, Icon, Popup, Rect, Row, Stroke, StrokeKind, TabBar,
+    TextMeasure, Tone, Typeface, WindowFrame, WindowId, fit, fit_question,
 };
 use gpui::{
     App, Bounds, ContentMask, Corners, Hsla, Pixels, RenderImage, ShapedLine, TextAlign,
@@ -483,21 +483,17 @@ impl Painter {
             }
             Bottom::Prompt { label, input, .. } => {
                 let quiet = color.faded(QUIET);
-                let mut end = all.x + all.width;
                 if let Some((x, count)) = self.geometry.count(&self.frame, &self.metrics) {
                     self.label(count, x, y, quiet, window, cx);
-                    end = x - self.metrics.width(" ");
                 }
                 let prompt = self.theme.style(Face::Prompt).color.unwrap_or(color);
-                let x = start + self.label(label, start, y, prompt, window, cx);
-                let notice = self.geometry.notice(&self.frame, &self.metrics);
-                if let Some((left, notice)) = &notice {
-                    self.label(notice, *left, y, prompt, window, cx);
-                    end = left - self.metrics.width(NOTICE_GAP);
+                self.label(label, start, y, prompt, window, cx);
+                if let Some((left, notice)) = self.geometry.notice(&self.frame, &self.metrics) {
+                    self.label(&notice, left, y, prompt, window, cx);
                 }
-                let field = Rect { x, width: (end - x).max(0.), ..all };
+                let Some(field) = self.geometry.field(&self.frame, &self.metrics) else { return };
                 window.with_content_mask(Some(ContentMask { bounds: bounds(field) }), |window| {
-                    self.row(input, x - input.scroll_x, y, color, window, cx);
+                    self.row(input, field.x - input.scroll_x, y, color, window, cx);
                 });
             }
         }

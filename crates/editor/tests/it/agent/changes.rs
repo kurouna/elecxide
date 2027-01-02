@@ -422,6 +422,15 @@ fn a_path_that_goes_up_is_the_same_file() {
     assert_eq!(h.git_wrote, [root().join("inner")]);
 }
 
+/// 道具は区切りをいつも `/` で書くことがある。伝えるときは、OS の区切りにそろえる。
+#[test]
+fn a_missing_file_is_named_as_the_os_writes_it() {
+    let (mut h, _) = harness();
+    edited(&mut h, &[PathBuf::from("sub/none.rs")]);
+    press(&mut h, "none.rs");
+    assert_eq!(h.message(), format!("No such file: {}", root().join("sub").join("none.rs").display()));
+}
+
 /// 初めのファイルが保管庫の外でも、ほかのものの保管庫を見せる。
 #[test]
 fn the_first_repository_of_the_files_is_shown() {

@@ -1,7 +1,7 @@
 //! 元: elecxzy `components/avy/useAvy.test.ts`、`utils/avyCandidates.test.ts`
 
 use editor::{Bottom, Handled, Input, Preedit};
-use testkit::Harness;
+use testkit::{Harness, SIZES};
 
 /// 見えているラベル。段・段の中の位置・文字。
 fn labels(h: &Harness) -> Vec<(usize, usize, String)> {
@@ -230,4 +230,26 @@ fn a_cut_row_of_both_directions_is_labelled_over_its_width() {
     // 左の端は切れていない
     let found = labels(&h).len();
     assert!(found + width / 16 > width / 2, "{found} {width}");
+}
+
+/// 切れた印のほかに何も入らない幅では、どの字も見えていない。印の裏の字に付けない。
+#[test]
+fn nothing_is_labelled_where_only_the_marks_fit() {
+    let settings = settings::Settings { line_wrapping: false, ..settings::Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    for width in 1..30 {
+        h.open(&format!("{width}.txt"), &format!("{}|{}", "a".repeat(300), "a".repeat(300)));
+        let _ = h.send(Input::Resize { width: width as f32, height: 24., line_height: 1., sizes: SIZES });
+        h.keys("C-'").type_text("a");
+        h.elapse();
+        let f = h.frame();
+        let w = f.windows.iter().find(|w| w.is_active).expect("a pane");
+        let (row, mark) = (&w.rows[0], 1.);
+        for label in w.labels.iter().filter(|label| label.row == 0) {
+            let x = label.byte as f32 - row.scroll_x;
+            let room = w.body.width - w.gutter - w.right;
+            assert!(x + 1. > mark && x < room, "{width}: {x} {room}");
+        }
+        h.keys("C-g");
+    }
 }

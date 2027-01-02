@@ -168,6 +168,9 @@ impl Editor {
     fn agent_answered(&mut self, answer: Answer) {
         // 見せている会話とは限らない
         let Some(id) = self.features.agent.of(answer.request).map(|agent| agent.shown) else { return };
+        // 何か届いたなら、取り寄せは済んでいる
+        let slow = self.features.agent.get_mut(id).and_then(|agent| agent.slow.take());
+        slow.into_iter().for_each(|request| self.cancel(request));
         let mut is_held = false;
         match answer.reply {
             Reply::Agent(events) if self.is_confused(id, &events) => {
@@ -180,8 +183,6 @@ impl Editor {
             }
             Reply::Agent(events) => {
                 let Some(agent) = self.features.agent.get_mut(id) else { return };
-                // 何か届いたなら、取り寄せは済んでいる
-                agent.slow = None;
                 let was_slow = std::mem::take(&mut agent.talk.is_slow);
                 for event in events {
                     is_held |= agent.take(event);

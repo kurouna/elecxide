@@ -302,6 +302,26 @@ fn an_old_clock_does_not_speak_for_a_new_question() {
     assert_eq!(notice(&h).as_deref(), Some("[Asking Claude]"));
 }
 
+/// 何か届いたら、終わりの返事だけでも、時計を止める。一覧も、会話も。
+#[test]
+fn the_clock_stops_when_something_comes() {
+    type Answer = fn(&mut Harness);
+    let ends: [(&str, Answer); 4] = [
+        (RESUME, |h| listed(h, Ok(()))),
+        (RESUME, |h| found(h, vec![two()])),
+        (TOGGLE, |h| hear(h, vec![Event::Ready])),
+        (TOGGLE, |h| end(h, Ok(()))),
+    ];
+    for (n, (command, end)) in ends.into_iter().enumerate() {
+        let mut h = trusting();
+        h.command(command);
+        let of = |e: &Effect| if let Effect::Timer { request, .. } = e { Some(*request) } else { None };
+        let clock = h.effects.iter().filter_map(of).next_back().expect("a clock");
+        end(&mut h);
+        assert!(is_cancelled(&h, clock), "{n}");
+    }
+}
+
 /// 開き終わらなかったものは、もう 1 度選べば、起こし直す。
 #[test]
 fn what_did_not_open_can_be_chosen_again() {

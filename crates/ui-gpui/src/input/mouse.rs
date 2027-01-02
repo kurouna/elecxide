@@ -262,6 +262,7 @@ impl EditorView {
         self.is_hand = self.is_on_button();
         let style = |(rect, pointer)| {
             let style = match pointer {
+                Pointer::Plain => CursorStyle::Arrow,
                 Pointer::Text => CursorStyle::IBeam,
                 Pointer::Row => CursorStyle::ResizeLeftRight,
                 Pointer::Column => CursorStyle::ResizeUpDown,
@@ -269,7 +270,7 @@ impl EditorView {
             };
             (rect, style)
         };
-        self.geometry().pointers(&self.frame, self.is_hand).into_iter().map(style).collect()
+        self.geometry().pointers(&self.frame, &self.metrics, self.is_hand).into_iter().map(style).collect()
     }
 
     fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {

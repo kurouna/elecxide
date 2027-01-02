@@ -57,6 +57,8 @@ impl Editor {
         if paths::is_network(file) {
             return Err(format!("Not opened: {}", file.display()));
         }
+        // 道具の書いたパスは、区切りが混じっていることがある
+        let files = files.iter().map(|file| paths::clean(file)).collect();
         self.seek_change(Tour { files, at }, None);
         Ok(())
     }

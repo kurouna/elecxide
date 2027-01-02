@@ -62,6 +62,8 @@ impl Hit {
 /// ポインタの形。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pointer {
+    /// 打つことも押すこともできない所の矢印。後ろにあるものの形を透かさない。
+    Plain,
     Text,
     /// 左右に引く境目。
     Row,
@@ -234,8 +236,13 @@ impl Geometry {
     /// ポインタの形が変わる所。後のものほど手前。
     ///
     /// 押せる所は文字の並びで決まるので、並べない。今そこにいるか (`is_on_button`) だけを受け取り、いれば全体を手の形にする。
-    pub fn pointers(&self, frame: &Frame, is_on_button: bool) -> Vec<(Rect, Pointer)> {
-        let text = frame.windows.iter().filter(|w| !w.is_panel).map(|w| {
+    pub fn pointers(
+        &self,
+        frame: &Frame,
+        measure: &dyn TextMeasure,
+        is_on_button: bool,
+    ) -> Vec<(Rect, Pointer)> {
+        let text = frame.windows.iter().filter(|w| !w.is_list).map(|w| {
             let body = w.body;
             (Rect { width: (body.width - w.right).max(0.), ..body }, Pointer::Text)
         });
@@ -244,8 +251,10 @@ impl Geometry {
             .iter()
             .map(|b| (self.grip(b), if b.axis == Axis::Row { Pointer::Row } else { Pointer::Column }));
         let whole = Rect { x: 0., y: 0., width: self.width, height: self.height };
-        let field = field(frame).map(|rect| (rect, Pointer::Text));
-        text.chain(borders).chain(field).chain(is_on_button.then_some((whole, Pointer::Button))).collect()
+        let choices = self.choices(frame).map(|(place, _)| (place.rect, Pointer::Plain));
+        let field = self.entry(frame, measure).map(|rect| (rect, Pointer::Text));
+        let button = is_on_button.then_some((whole, Pointer::Button));
+        text.chain(borders).chain(choices).chain(field).chain(button).collect()
     }
 
     /// 境目をつかめる範囲。
@@ -304,7 +313,7 @@ impl Geometry {
         if let Some(choice) = self.choice_at(frame, x, y) {
             return choice.map(Hit::Candidate);
         }
-        if field(frame).is_some_and(inside) {
+        if question(frame).is_some_and(inside) {
             return Some(Hit::Field);
         }
         if let Some(border) = frame.borders.iter().find(|b| inside(self.grip(b))) {
@@ -501,7 +510,8 @@ impl Geometry {
         if matches!(frame.bottom, Bottom::Prompt { .. }) {
             let line = frame.bottom_rect;
             let rect = self.cursor(&row, measure);
-            return Some(CaretPlace { place: Place::Prompt, rect, shape: row.shape, clip: line, pane: line });
+            let clip = self.entry(frame, measure)?;
+            return Some(CaretPlace { place: Place::Prompt, rect, shape: row.shape, clip, pane: line });
         }
         let w = frame.windows.iter().find(|w| w.is_active)?;
         Some(CaretPlace {
@@ -534,8 +544,8 @@ impl Geometry {
     }
 }
 
-/// 問いと入力欄の行。尋ねていなければ、無い。
-fn field(frame: &Frame) -> Option<Rect> {
+/// 問いと入力欄の行。尋ねていなければ、無い。どこを押しても、入力欄を押したことになる。
+fn question(frame: &Frame) -> Option<Rect> {
     matches!(frame.bottom, Bottom::Prompt { .. }).then_some(frame.bottom_rect)
 }
 

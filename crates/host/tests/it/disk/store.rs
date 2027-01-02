@@ -246,6 +246,19 @@ fn problems_are_told_after_the_files_are_open() {
     }
 }
 
+/// 裏の仕事が 1 つも無くても、見つかったことを伝えに起こす。
+#[test]
+fn problems_wake_the_screen_by_themselves() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("config.json"), r#"{"enablePlugins": false}"#).expect("write");
+    fs::write(dir.path().join("keybinds.json"), "{ oops").expect("write");
+    let mut r = start_in(dir, &[], Box::new(host::engine_of));
+    r.woken.recv_timeout(crate::LIMIT).expect("起こされない");
+    assert!(r.session.poll(&mut r.host));
+    let told = r.session.editor().message().unwrap_or_default();
+    assert!(told.starts_with("keybinds.json: "), "{told}");
+}
+
 /// 傷んだものを退けられなければ、消さずに残す。
 #[test]
 fn damaged_state_that_cannot_be_put_aside_is_kept() {

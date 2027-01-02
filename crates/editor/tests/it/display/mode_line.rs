@@ -296,6 +296,26 @@ fn a_long_answer_scrolls_with_the_cursor() {
     assert_eq!(input(&h).1, 0.);
 }
 
+/// 入力欄をちょうど埋めても、カーソルの 1 桁は、件数や知らせにかぶらず欄の中に残る。
+#[test]
+fn the_cursor_keeps_a_column_at_the_end_of_the_field() {
+    for command in ["M-x", "C-x C-f"] {
+        let mut h = Harness::new("|");
+        h.keys(command);
+        for _ in 0..300 {
+            h.type_text("x");
+            let f = h.frame();
+            let Bottom::Prompt { label, input, cursor, notice, count, .. } = f.bottom else {
+                panic!("a prompt")
+            };
+            let x = f.bottom_margin + (label.len() + cursor) as f32 - input.scroll_x;
+            let count = if count.is_empty() { 0 } else { count.len() + 2 };
+            let end = f.bottom_rect.width - f.bottom_margin - count as f32;
+            assert!(x + 1. <= end, "{command} {cursor}: {x} {end} {notice:?}");
+        }
+    }
+}
+
 /// ミニバッファの字の幅は本文と違う。本文の幅で送りを決めると、カーソルが端の外に出る。
 #[test]
 fn a_long_answer_is_measured_in_the_font_of_the_minibuffer() {

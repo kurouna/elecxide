@@ -193,7 +193,8 @@ fn closing_a_buffer_from_the_sidebar_keeps_the_conversation() {
         let _ = h.send(Input::Click { window, x: 1., y: 0.5, extend: false, clicks: 1 });
         h.command("kill-buffer-and-window");
         h.execute("kill-buffer", &["Message"]);
-        assert!(!h.effects.iter().any(|e| matches!(e, Effect::Cancel(_))), "{pane}");
+        let agent = started(&h)[0].0;
+        assert!(!h.effects.iter().any(|e| matches!(e, Effect::Cancel(gone) if *gone == agent)), "{pane}");
         hear(&mut h, vec![says("still here")]);
         assert!(talk(&h).contains("still here"), "{pane}: {}", talk(&h));
     }

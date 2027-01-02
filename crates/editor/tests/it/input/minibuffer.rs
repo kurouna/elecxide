@@ -645,6 +645,26 @@ fn a_click_lands_on_the_letter_that_is_seen() {
     assert_eq!(seen(&h), (0., true));
 }
 
+/// 右の端の字や、欄の右の外を、続けて押しても、並びは動かない。
+#[test]
+fn the_right_end_of_the_field_can_be_pressed_again() {
+    for keys in ["C-a", "C-b"] {
+        for back in 0..6 {
+            let mut h = Harness::default();
+            h.keys("M-x").type_text(&"x".repeat(300)).keys(keys);
+            let scroll = |h: &Harness| {
+                let Bottom::Prompt { input, .. } = h.frame().bottom else { panic!("no prompt") };
+                input.scroll_x
+            };
+            let (before, right) = (scroll(&h), h.frame().bottom_rect.width);
+            for _ in 0..2 {
+                click_field(&mut h, right - back as f32 * 0.5);
+                assert_eq!(scroll(&h), before, "{keys} {back}");
+            }
+        }
+    }
+}
+
 /// 選んであった所と、断られた理由と、打ちかけのキーは、押したら消える。
 #[test]
 fn a_click_in_the_field_starts_afresh() {

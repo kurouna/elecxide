@@ -296,7 +296,11 @@ fn only_places_on_this_computer_are_used() {
 #[test]
 fn the_helper_here_is_the_version_to_ship() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let Ok(placed) = std::fs::read_to_string(root.join("vendor/mozc/.version")) else { return };
+    if !root.join("vendor/mozc/mozc_emacs_helper.exe").exists() {
+        return;
+    }
+    // 印が無いのは、手で置いたもの
+    let placed = std::fs::read_to_string(root.join("vendor/mozc/.version")).unwrap_or_default();
     let written = std::fs::read_to_string(root.join("mozc-manifest.json")).expect("mozc-manifest.json");
     let hash = format!("\"sha256\": \"{}\"", placed.trim());
     assert!(written.contains(&hash), "Mozc の版が違う。`python scripts/fetch-mozc.py` で置き直す");

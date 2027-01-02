@@ -31,7 +31,7 @@ def manifest_of(root):
         "version": version and tuple(map(int, version.groups())) >= OLDEST,
         "url": about["url"].startswith(RELEASES),
         "sha256": re.fullmatch(r"[0-9a-f]{64}", about["sha256"]),
-        "size": isinstance(about["size"], int) and about["size"] > 0,
+        "size": type(about["size"]) is int and about["size"] > 0,
     }
     wrong = [name for name, is_good in good.items() if not is_good]
     if wrong:
@@ -44,7 +44,7 @@ def wanted(names):
 
     置く名前は、決めた形のものだけにする。形の違うものが 1 つでもあれば、取り出さないものでも断る。
     """
-    found = {}
+    found, places = {}, []
     for name in names:
         # 中身は、版の名前の付いた 1 つのフォルダに入っている
         parts = name.removesuffix("/").split("/")
@@ -52,15 +52,18 @@ def wanted(names):
             sys.exit(f"zip に、名前のおかしいものがある: {name}")
         if not name.endswith("/") and (parts[1:] == [EXE] or (parts[1:2] == ["LICENSES"] and len(parts) > 2)):
             found[name] = "/".join(parts[1:])
-    if EXE not in found.values() or len(found) < 2:
+            places.append(found[name])
+    if EXE not in places or not any(place.startswith("LICENSES/") for place in places):
         sys.exit(f"zip に、{EXE} か LICENSES が無い")
+    if len({place.lower() for place in places}) < len(places):
+        sys.exit("zip に、同じ所に置くものが 2 つある")
     return found
 
 
 def is_placed(vendor, digest):
     stamp = vendor / STAMP
     has_all = (vendor / EXE).is_file() and any((vendor / "LICENSES").glob("*"))
-    return has_all and stamp.is_file() and stamp.read_text("utf-8").strip() == digest
+    return has_all and stamp.is_file() and stamp.read_bytes().strip() == digest.encode()
 
 
 def place(vendor, content, digest):
@@ -78,7 +81,13 @@ def place(vendor, content, digest):
         (made / STAMP).write_text(f"{digest}\n", "utf-8")
         if vendor.exists():
             vendor.rename(old)
-        made.rename(vendor)
+        try:
+            made.rename(vendor)
+        except OSError:
+            # 書いたばかりの exe を、ウイルス対策のプログラムがつかんでいることがある
+            if old.exists():
+                old.rename(vendor)
+            raise
     except PermissionError as error:
         sys.exit(f"{error.filename or vendor} を使っているプログラムがある。elecxide を閉じてから、やり直す")
     shutil.rmtree(old, ignore_errors=True)

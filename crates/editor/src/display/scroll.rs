@@ -209,9 +209,15 @@ pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32, covere
     }
 }
 
+/// 入力欄で、カーソルを置ける幅。右の端には、四角いカーソルの入る 1 桁を残す。
+pub(crate) fn field_room(field: &Rows<'_>) -> f32 {
+    (field.screen.width - field.measure.advance("0")).max(1.)
+}
+
 /// 入力欄を横に送る幅。カーソルが隠れたときだけ動かす。見えているのに動かすと、押した文字がポインタの下から逃げる。
 pub(crate) fn field_scroll(field: &Rows<'_>, view: &View) -> f32 {
-    let (width, row) = (field.screen.width, field.row_at(view.cursor));
+    let width = field_room(field);
+    let row = field.row_at(view.cursor);
     let (x, end) = (cursor_x(field, view.cursor), field.width_of(&row, view.cursor));
     if end <= width && x <= width {
         return 0.;

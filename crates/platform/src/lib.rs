@@ -2,6 +2,7 @@
 //!
 //! OS を分ける `cfg` と `unsafe` は、このクレートの外に書かない。
 
+use std::cell::Cell;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -151,18 +152,20 @@ pub fn reveal(path: &Path) -> io::Result<()> {
 ///
 /// 名前を付け替えるだけだと、`target` に付いていたもの (所有者、読み書きの権利、隠しの印、作った日時、代替データストリーム) が消える。
 ///
-/// 試すたびに、その直前に `ready` を呼ぶ。待たされる間に、`target` が変わることがある。
+/// 試すたびに、その直前に `ready` を呼ぶ。待たされる間に、`target` が変わることがある。断られたら、そこでやめる。
 pub fn replace_file(new: &Path, target: &Path, mut ready: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     // Windows の置き換えは何段かに分かれていて、同じ所で 2 つ重なると、途中のファイルを残す
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let is_refused = Cell::new(false);
     let mut in_turn = |put: fn(&Path, &Path) -> io::Result<()>| {
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        ready()?;
+        ready().inspect_err(|_| is_refused.set(true))?;
         put(new, target)
     };
     let by_name = |new: &Path, target: &Path| std::fs::rename(new, target);
     // 引き継げないファイルシステムもある。中身を保存できないより、印を失うほうがよい
     patiently(|| in_turn(os::replace_file)).or_else(|e| match os::is_busy(&e) {
+        _ if is_refused.get() => Err(e),
         // もう十分に待った
         true => in_turn(by_name),
         false => patiently(|| in_turn(by_name)),

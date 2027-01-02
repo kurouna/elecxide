@@ -99,6 +99,26 @@ impl Geometry {
         Some((x, fit(notice, end - x, measure)))
     }
 
+    /// 打った文字を見せる範囲。問いの後から、知らせか件数の手前まで。
+    pub(crate) fn field(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<Rect> {
+        let Bottom::Prompt { label, .. } = &frame.bottom else { return None };
+        let (notice, count) = (self.notice(frame, measure), self.count(frame, measure));
+        let measure = &*Measure::new(measure, Typeface::Field);
+        let all = frame.bottom_rect;
+        let x = all.x + frame.bottom_margin + measure.width(label);
+        let notice = notice.map(|(left, _)| left - measure.width(NOTICE_GAP));
+        let count = count.map(|(left, _)| left - measure.width(" "));
+        let end = notice.or(count).unwrap_or(all.x + all.width);
+        Some(Rect { x, width: (end - x).max(0.), ..all })
+    }
+
+    /// 入力欄。打った文字の終わりにあるカーソルの 1 桁も入る。
+    pub(crate) fn entry(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<Rect> {
+        let (field, all) = (self.field(frame, measure)?, frame.bottom_rect);
+        let column = Measure::new(measure, Typeface::Field).advance("0");
+        Some(Rect { width: (field.width + column).min(all.x + all.width - field.x).max(0.), ..field })
+    }
+
     /// カーソルのそばに出す候補と、その置き場所。下に入らなければ上に出し、どちらにも入らなければ、広い方に入る分だけを出す。
     /// カーソルのある段には重ねない。`measure` と `line_height` は、候補の書体のもの。
     pub fn popup<'p>(

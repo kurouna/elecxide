@@ -9,8 +9,8 @@ use text::Text;
 
 use crate::commands::PANEL_WIDTHS;
 
-use crate::display::Rows;
 use crate::display::place::Place;
+use crate::display::{Rows, field_room};
 use crate::editor::Editor;
 use crate::event::{Action, Request};
 use crate::input::dispatch::Step;
@@ -135,11 +135,11 @@ impl Editor {
             return self.notice("Move with the keys while recording a macro");
         }
         let Some(mb) = self.mode.prompt() else { return };
-        let (left, width) = self.field(measure);
+        let (left, _) = self.field(measure);
         let (rows, cursor) =
             (Rows::new(mb.buffer.text(), self.layout(Place::Field, measure)), mb.view.cursor);
-        // 欄の右には、知らせなどが並ぶ
-        let x = (x - left).clamp(0., width) + mb.view.scroll_x;
+        // 欄の右には、知らせなどが並ぶ。カーソルを置けない所まで動かすと、並びが動く
+        let x = (x - left).clamp(0., field_room(&rows)) + mb.view.scroll_x;
         let at = rows.byte_at(&rows.row_at(cursor), cursor, x);
         self.keyboard.cancel();
         self.keyboard.last_command = None;

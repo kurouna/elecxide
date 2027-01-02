@@ -442,10 +442,12 @@ fn the_pointer_tells_what_can_be_pressed() {
     let rect = Rect { x: 98., y: 0., width: 1., height: 100. };
     let border = |axis| Border { id: BorderId::Dock(Edge::Left), axis, rect };
     f.borders = vec![border(Axis::Row), border(Axis::Column)];
-    let shapes = |f: &Frame, on| G.pointers(f, on).into_iter().map(|(_, p)| p).collect::<Vec<_>>();
+    let shapes = |f: &Frame, on| G.pointers(f, &CELLS, on).into_iter().map(|(_, p)| p).collect::<Vec<_>>();
     assert_eq!(shapes(&f, false), [Pointer::Text, Pointer::Row, Pointer::Column]);
     assert_eq!(shapes(&f, true).last(), Some(&Pointer::Button), "いちばん手前");
     f.windows[0].is_panel = true;
+    assert_eq!(shapes(&f, false)[0], Pointer::Text, "サイドバーでも、エージェントへの依頼は打てる");
+    f.windows[0].is_list = true;
     assert_eq!(shapes(&f, false), [Pointer::Row, Pointer::Column], "一覧には打てない");
 }
 
@@ -720,12 +722,34 @@ fn the_field_is_pressed_while_asking() {
     let hit = |h: &Harness| {
         let f = h.frame();
         let line = f.bottom_rect;
-        let shapes = G.pointers(&f, false);
-        let is_text = shapes.iter().any(|(rect, shape)| *rect == line && *shape == Pointer::Text);
-        (G.hit(&f, &CELLS, line.x + 9., line.y + line.height / 2.), is_text)
+        let shapes = G.pointers(&f, &CELLS, false);
+        let is_text = |x: f32| {
+            shapes.iter().any(|(r, s)| r.y == line.y && *s == Pointer::Text && r.x <= x && x < r.x + r.width)
+        };
+        (G.hit(&f, &CELLS, line.x + 9., line.y + line.height / 2.), [is_text(line.x), is_text(line.x + 9.)])
     };
-    assert_eq!(hit(&h), (None, false));
+    assert_eq!(hit(&h), (None, [false; 2]));
     h.keys("M-x");
-    assert_eq!(hit(&h), (Some(Hit::Field), true));
+    assert_eq!(hit(&h), (Some(Hit::Field), [false, true]));
     assert!(!Hit::Field.is_pressable());
+}
+
+/// 入力欄のカーソルは、終わりの 1 桁まで見え、問い、件数、知らせには重ならない。
+#[test]
+fn the_cursor_of_the_field_stays_in_it() {
+    for (label, notice, count, clip) in [
+        ("M-x ", None, "", (7., 100.)),
+        ("M-x ", None, "1/2", (7., 94.)),
+        ("M-x ", Some("[No match]"), "1/2", (7., 10.)),
+        ("M-x ", Some("[No match]"), "", (7., 10.)),
+    ] {
+        let mut f = frame(None);
+        let input = Box::new(Row { text: "ab".into(), ..Row::default() });
+        let (notice, shape) = (notice.map(str::to_owned), CursorShape::Block);
+        let (label, count, popup) = (label.into(), count.into(), Box::default());
+        f.bottom = Bottom::Prompt { label, input, cursor: 2, shape, notice, popup, count };
+        let caret = G.caret(&f, &CELLS).expect("a cursor");
+        assert_eq!((caret.clip.x, caret.clip.x + caret.clip.width), clip);
+        assert!(caret.rect.x >= clip.0 && caret.rect.x + caret.rect.width <= clip.1, "{caret:?}");
+    }
 }

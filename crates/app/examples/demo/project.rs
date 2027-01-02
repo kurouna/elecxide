@@ -20,7 +20,7 @@ const SETTINGS: &str = r#"{
   "fontSize": FONT,
   "japaneseInputMethod": "mozc",
   "enablePlugins": true,
-  "agentServers": { "Demo": "python AGENT" },
+  "agentServers": { "Demo": "python \"AGENT\"" },
   "agent": "Demo",
   "lineNumberMode": true
 }

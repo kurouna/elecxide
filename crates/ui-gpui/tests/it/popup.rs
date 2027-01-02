@@ -2,7 +2,7 @@
 
 use constants::ui::{FIELD_LINE_HEIGHT, MIN_POPUP_WIDTH, PADDING};
 use editor::{Arrangement, Bottom, Cell, Cells, CursorShape, Frame, Popup, Rect, Row, Typeface};
-use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit};
+use ui_gpui::layout::geometry::{CaretRow, Geometry, Hit, Pointer};
 use ui_gpui::layout::popup::PopupPlace;
 
 const G: Geometry = Geometry { width: 100., height: 120., tab_scroll: 0. };
@@ -48,6 +48,9 @@ fn a_candidate_is_hit_by_its_number() {
     // 問いに添えた説明は、選べない
     let told = asking(Popup { is_choice: false, ..second_page() });
     assert_eq!(G.hit(&told, &CELLS, 5., TOP), None);
+    let top =
+        G.pointers(&told, &CELLS, false).into_iter().rfind(|(r, _)| (r.y..r.y + r.height).contains(&TOP));
+    assert_eq!(top.map(|(_, shape)| shape), Some(Pointer::Plain), "後ろの本文の形を透かさない");
     assert!(G.choices(&asking(Popup::default())).is_none());
 }
 

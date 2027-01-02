@@ -36,7 +36,10 @@ pub(crate) fn may_write(path: &Path) -> bool {
     let Ok(name) = CString::new(path.as_os_str().as_bytes()) else { return true };
     // SAFETY: 名前は NUL で終わり、呼び出しの間生きている。
     let done = unsafe { access(name.as_ptr(), W_OK) };
-    done == 0 || io::Error::last_os_error().kind() == io::ErrorKind::NotFound
+    let is_refusal = |e: io::Error| {
+        matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem)
+    };
+    done == 0 || !is_refusal(io::Error::last_os_error())
 }
 
 pub(crate) fn replace_file(new: &Path, target: &Path) -> io::Result<()> {

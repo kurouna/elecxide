@@ -32,8 +32,8 @@ pub(in crate::commands) struct PastTalks {
     found: Vec<Listed>,
     /// 並べていないものがある。
     is_cut: bool,
-    /// 取り寄せているかもしれないと伝える時を待っている。
-    slow: Option<Request>,
+    /// 一覧を頼んだ仕事と、取り寄せているかもしれないと伝える時計。
+    asked: Option<(Request, Request)>,
 }
 
 #[derive(Debug)]
@@ -111,27 +111,25 @@ impl Editor {
         let task = Task::AgentPast { connection, dir };
         let request = self.start(task, None, |e, answer, host| e.past_found(answer, host));
         let slow = self.wait(SLOW_START, |e, answer, _| {
+            let PastTalks { launch, asked, .. } = &e.features.agent_past;
             // 閉じて、尋ね直したかもしれない
-            if e.features.agent_past.slow != Some(answer.request) {
-                return;
-            }
-            let asking = e.mode.prompt().and_then(|mb| mb.task);
-            let name = e.features.agent_past.launch.as_ref().map(|launch| launch.name.clone());
-            if let Some((request, name)) = asking.zip(name) {
+            let asked = asked.filter(|(_, slow)| *slow == answer.request);
+            if let Some(((request, _), launch)) = asked.zip(launch.as_ref()) {
                 let why = "the first start may take a while to download the agent, C-g to cancel";
-                e.still_waiting(request, format!("[Asking {name}: {why}]"));
+                let words = format!("[Asking {}: {why}]", launch.name);
+                e.still_waiting(request, words);
             }
         });
-        self.features.agent_past.slow = Some(slow);
+        self.features.agent_past.asked = Some((request, slow));
         Some(request)
     }
 
     fn past_found(&mut self, answer: Answer, host: &mut dyn Host) {
         let mut failure = None;
+        // 何か届いたなら、取り寄せは済んでいる
+        self.features.agent_past.asked.take().into_iter().for_each(|(_, slow)| self.cancel(slow));
         match answer.reply {
             Reply::Agent(events) => {
-                // 何か届いたなら、取り寄せは済んでいる
-                self.features.agent_past.slow = None;
                 for event in events {
                     match event {
                         Event::Past { found, is_cut } => {

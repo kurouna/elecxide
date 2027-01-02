@@ -5,6 +5,7 @@
 元: elecxzy の scripts/fetch-mozc.test.mjs
 """
 
+import contextlib
 import hashlib
 import http.server
 import importlib.util
@@ -121,6 +122,27 @@ class Fetch(unittest.TestCase):
                     self.fetch(zipped(GOOD | {f"top/{EXE}": b"new"}))
             self.assertEqual((self.root / "vendor/mozc" / EXE).read_bytes(), b"helper")
 
+    def test_the_old_one_comes_back_when_the_new_one_cannot_be_placed(self):
+        self.fetch(zipped(GOOD))
+        rename = Path.rename
+
+        def refuse_the_new(path, target):
+            # ウイルス対策のプログラムが、書いたばかりの exe をつかんでいる
+            if path.name == "mozc.new":
+                raise PermissionError
+            return rename(path, target)
+
+        with mock.patch.object(Path, "rename", refuse_the_new), self.assertRaises(SystemExit):
+            self.fetch(zipped(GOOD | {f"top/{EXE}": b"new"}))
+        self.assertEqual((self.root / "vendor/mozc" / EXE).read_bytes(), b"helper")
+        self.assertFalse((self.root / "vendor/mozc.old").exists())
+
+    def test_a_broken_stamp_is_fetched_again(self):
+        self.fetch(zipped(GOOD))
+        (self.root / "vendor/mozc/.version").write_bytes(b"\xff\xfe")
+        self.fetch(zipped(GOOD))
+        self.assertEqual((len(self.asked), self.placed()), (2, PLACED))
+
     def test_a_different_content_changes_nothing(self):
         self.fetch(zipped(GOOD))
         before = self.placed()
@@ -135,10 +157,14 @@ class Fetch(unittest.TestCase):
         unsafe = ["../evil", "top/../../evil", "/evil", "C:/evil", "top/LICENSES/../../evil", "top/LICENSES/a:b"]
         cases = [{name: b"x"} | GOOD for name in unsafe]
         cases += [{k: v for k, v in GOOD.items() if part not in k} for part in (EXE, "LICENSES")]
+        # 同じ所に置くものが 2 つあると、どちらが残るか分からない
+        cases += [GOOD | {f"other/{EXE}": b"x"}, {f"a/{EXE}": b"x", f"b/{EXE}": b"y"}]
         for entries in cases:
             with self.subTest(list(entries)), self.assertRaises(SystemExit):
                 self.fetch(zipped(entries))
             self.assertFalse((self.root / "vendor").exists() and self.placed())
+        with self.assertRaises(SystemExit):
+            fetch_mozc.wanted([*GOOD, f"top/{EXE}"])
 
     def test_a_wrong_manifest_is_refused_before_the_download(self):
         content = zipped(GOOD)
@@ -153,6 +179,7 @@ class Fetch(unittest.TestCase):
             {"sha256": "A" * 64},
             {"size": 0},
             {"size": "1"},
+            {"size": True},
         ):
             with self.subTest(wrong), self.assertRaises(SystemExit):
                 self.fetch(content, **wrong)
@@ -162,31 +189,43 @@ class Fetch(unittest.TestCase):
         fetch_mozc.manifest_of(ROOT)
 
 
-class Cut(http.server.BaseHTTPRequestHandler):
-    """初めの 1 回だけ、途中で切る。"""
-
-    asked = 0
-
-    def do_GET(self):
-        Cut.asked += 1
-        self.send_response(200)
-        self.send_header("Content-Length", "1000")
-        self.end_headers()
-        self.wfile.write(b"x" * (400 if Cut.asked == 1 else 1000))
-
-    def log_message(self, *_):
-        pass
-
-
 class Download(unittest.TestCase):
-    def test_a_cut_download_is_tried_again(self):
-        server = http.server.HTTPServer(("127.0.0.1", 0), Cut)
+    def read(self, *answers):
+        """(状態, 送る量) の順に答える相手から読む。最後の答えは繰り返す。返すのは、読めた量と尋ねた数。"""
+        asked = []
+
+        class Server(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                status, sent = answers[min(len(asked), len(answers) - 1)]
+                asked.append(self.path)
+                self.send_response(status)
+                self.send_header("Content-Length", "1000")
+                self.end_headers()
+                self.wfile.write(b"x" * sent)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Server)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
-        with mock.patch.object(download.time, "sleep"):
-            content = download.read(f"http://127.0.0.1:{server.server_port}/")
-        self.assertEqual((len(content), Cut.asked), (1000, 2))
+        with mock.patch.object(download.time, "sleep"), contextlib.redirect_stderr(io.StringIO()):
+            try:
+                return len(download.read(f"http://127.0.0.1:{server.server_port}/a.zip")), len(asked)
+            except SystemExit as told:
+                self.assertIn("/a.zip", str(told))
+                return None, len(asked)
+
+    def test_a_cut_download_is_tried_again(self):
+        self.assertEqual(self.read((200, 400), (200, 1000)), (1000, 2))
+
+    def test_a_server_in_trouble_is_asked_again(self):
+        self.assertEqual(self.read((503, 1000), (200, 1000)), (1000, 2))
+
+    def test_what_cannot_be_had_is_told(self):
+        self.assertEqual(self.read((404, 1000)), (None, 1))
+        self.assertEqual(self.read((500, 1000)), (None, 4))
 
     def test_only_the_written_content_passes(self):
         download.check("x", b"abc", hashlib.sha256(b"abc").hexdigest())

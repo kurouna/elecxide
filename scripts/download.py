@@ -9,7 +9,7 @@ import urllib.request
 
 
 def read(url):
-    """中身。途中で切れたら、やり直す。"""
+    """中身。途中で切れたら、やり直す。取れなければ、わけを言って止まる。"""
     for wait in (5, 15, 30, None):
         try:
             with urllib.request.urlopen(url, timeout=120) as answer:
@@ -19,7 +19,7 @@ def read(url):
             # 相手が一時的に断ることがある。無いと言われたのなら、待っても変わらない
             is_refused = isinstance(error, urllib.error.HTTPError) and error.code in (403, 404, 410)
             if wait is None or is_refused:
-                raise
+                sys.exit(f"{url} を取ってこられない: {error}")
             print(f"{url}: {error}。{wait} 秒待ってやり直す", file=sys.stderr)
             time.sleep(wait)
 

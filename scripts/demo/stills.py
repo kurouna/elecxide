@@ -41,7 +41,8 @@ def main(source, out):
                 begin = (y * width + left) * 4
                 screen[begin : begin + w * 4] = frames[at : at + w * 4]
                 at += w * 4
-        (out / f"{name}.png").write_bytes(png(width, int(tall), screen[: width * int(tall) * 4]))
+        tall = min(int(tall), height)
+        (out / f"{name}.png").write_bytes(png(width, tall, screen[: width * tall * 4]))
         print(out / f"{name}.png")
 
 

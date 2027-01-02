@@ -70,6 +70,9 @@ fn seen(rows: &Rows<'_>, row: &VisualRow, view: &View) -> Range<usize> {
     let mark = rows.measure.advance(CUT) * 2.;
     let from = if left > 0. { left + mark } else { 0. };
     let to = if width > right { right - mark } else { width };
+    if to <= from {
+        return all.start..all.start;
+    }
     // 左右の向きが混じると、本文の端の字が画面の途中に来る。間も見て、見えるものをほぼ落とさない
     let step = (to - from) / SAMPLES as f32;
     let seen = (0..=SAMPLES).map(|n| rows.byte_at(row, view.cursor, from + step * n as f32));
