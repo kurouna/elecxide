@@ -343,6 +343,9 @@ fn short_japanese_words_are_not_western() {
         "API知",
         "C段",
         "D段,N置",
+        "Windows段v2",
+        "Windows段a",
+        "data段a a段a",
         "n弾 l誕",
         "DATA男",
     ] {

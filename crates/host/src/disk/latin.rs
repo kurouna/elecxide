@@ -28,10 +28,20 @@ impl Place<'_> {
         let short = [&b"t"[..], b"s", b"d", b"re", b"ve", b"ll"]
             .into_iter()
             .any(|end| self.bytes[self.at + 1..].starts_with(end) && !letter(self.after(1 + end.len())));
-        // l’été d’un aujourd’hui dell’arte
-        let has_vowel = (b"aeiouhy".contains(&next) || is_accent(next)) && goes_on;
         let is_initial = !letter(two);
+        // `Windows段v2` は `Windows’iv2`。語に数字は続かない
+        let rest = self.bytes[self.at + 1..].iter().find(|b| !letter(**b) && !is_accent(**b));
+        // 母音を略すのは、子音の後だけ。`data段a` は `data’ia`。子音と s の後も略さない
+        let is_elided = match one.to_ascii_lowercase() {
+            b'a' | b'e' | b'i' | b'o' => false,
+            b'u' => two.eq_ignore_ascii_case(&b'q'),
+            b's' => !letter(two) || b"aeiouy".contains(&two.to_ascii_lowercase()),
+            _ => true,
+        };
+        // l’été d’un aujourd’hui dell’arte
+        let has_vowel = is_elided && (b"aeiouhy".contains(&next) || is_accent(next)) && goes_on;
         letter(one)
+            && !rest.is_some_and(u8::is_ascii_digit)
             && (short
                 || has_vowel
                 // I’m
