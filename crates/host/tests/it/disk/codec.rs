@@ -176,6 +176,10 @@ proptest! {
     ) {
         let (text, name) = (parts.join(between), "shift_jis");
         prop_assume!(text.chars().any(|c| KANJI.contains(c)));
+        // `data段data` は `data’idata` で、`ma’am` や `Shi’ite` と見分けられない
+        let is_vowel = |c: char| "段置弾".contains(c);
+        prop_assume!(!text.chars().collect::<Vec<_>>().windows(3).any(|w| is_vowel(w[1])
+            && w[0].is_ascii_alphabetic() && w[0] != 's' && w[2].is_ascii_lowercase()));
         prop_assert_ne!(decode(encoded(&text, name)).encoding, "windows-1252");
     }
 
@@ -310,6 +314,9 @@ fn short_western_words_are_not_kanji() {
         "«oui»",
         "3½ cups, £5, 20 m²",
         "¿Qué tal?",
+        "Yes, ma’am. Shi’ite, Xi’an, Ba’ath, ne’er, o’er the land",
+        "today’s1 news, don’t2, l’Euro2024, aujourd’hui1, l’article2",
+        "quest’anno, rock ’n’ roll",
     ] {
         let text = format!("{text}\n");
         assert_eq!(exact(&text, "windows-1252"), decode(encoded(&text, "windows-1252")), "{text}");
@@ -345,7 +352,6 @@ fn short_japanese_words_are_not_western() {
         "D段,N置",
         "Windows段v2",
         "Windows段a",
-        "data段a a段a",
         "n弾 l誕",
         "DATA男",
     ] {
