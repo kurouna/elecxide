@@ -8,6 +8,7 @@ mod choose;
 mod compose;
 mod conversation;
 mod launch;
+mod notice;
 mod session;
 mod show;
 
@@ -36,6 +37,7 @@ const STOP: &str = "agent-stop";
 const ALLOW: &str = "agent-allow";
 const REJECT: &str = "agent-reject";
 const NEW: &str = "agent-new-conversation";
+const SHOW_NOTICE: &str = "agent-show-notice";
 const SET_OPTION: &str = "agent-set-option";
 
 const NOT_RUNNING: &str = "The agent is not running: send a message to start it";
@@ -77,6 +79,9 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
         }),
         CommandSpec::new(REJECT, "Reject what the coding agent asks to do", NONE, |c| {
             c.editor.answer_agent(AnswerKind::RejectOnce, c.host)
+        }),
+        CommandSpec::new(SHOW_NOTICE, "Show the conversation that the mode line tells about", NONE, |c| {
+            c.editor.show_notice()
         }),
         CommandSpec::new("agent-press", "Open or press what is at the cursor", INTERNAL, |c| {
             let at = c.doc().cursor();

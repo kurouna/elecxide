@@ -2,8 +2,8 @@
 
 use constants::display::SELECTION_COUNT_BYTES;
 use editor::{
-    Action, Bottom, BufferKind, Cells, Effect, HostEvent, Input, ModeLine, Outside, Segment, Selected, Tone,
-    WindowFrame, drop_segments,
+    Action, Bottom, BufferKind, Cells, Effect, HostEvent, Input, ModeLine, Notice, Outside, Segment,
+    Selected, Tone, WindowFrame, drop_segments,
 };
 use git::Head;
 use settings::{ImeIndicator, Settings};
@@ -125,6 +125,19 @@ fn states_that_need_attention_stand_out() {
     let badges = m.segments().into_iter().flatten().filter(|s| s.tone == Tone::Badge);
     let badges: Vec<_> = badges.map(|s| (s.text, s.rank)).collect();
     assert_eq!(badges, [("[REC]".into(), 0), ("[Disk]".into(), 0)], "狭くても省かない");
+}
+
+/// 急ぐものは狭くても残し、ほかは省く。
+#[test]
+fn what_happens_elsewhere_is_marked() {
+    for (is_vital, kept) in [(true, 1), (false, 0)] {
+        let notice = Notice { command: "about", text: "X asks".into(), is_vital, is_spoken: true };
+        let m = ModeLine { notice: Some(notice), ..ModeLine::default() };
+        let segments = || m.segments().into_iter().flatten().filter(|s| s.text == "[X asks]");
+        let shown: Vec<_> = segments().map(|s| (s.tone, s.action)).collect();
+        assert_eq!(shown, [(Tone::Badge, Some(Action::Command("about")))]);
+        assert_eq!(segments().filter(|s| s.rank == 0).count(), kept);
+    }
 }
 
 #[test]

@@ -40,9 +40,10 @@ pub use process::{
 };
 
 pub use os::{
-    FONTS, HAS_TRAY, IGNORE_PATH_CASE, KEYS, LINE_ENDING, Tray, WATCH_BLOCKS_RENAME, color_title_bar,
-    drop_composition, file_picker, hold_shutdown, ime_writes_japanese, is_dir_link, is_heard_only_by,
-    is_minimized, move_settings, on_ime_change, request_redraw, set_composition_area, summon, toggle_ime,
+    FONTS, HAS_TRAY, IGNORE_PATH_CASE, KEYS, LINE_ENDING, Tray, WATCH_BLOCKS_RENAME, attract,
+    color_title_bar, drop_composition, file_picker, hold_shutdown, ime_writes_japanese, is_dir_link,
+    is_heard_only_by, is_minimized, move_settings, on_ime_change, request_redraw, set_composition_area,
+    summon, toggle_ime,
 };
 
 /// 通知領域のアイコンと、そのメニューの文字。

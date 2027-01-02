@@ -60,6 +60,18 @@ pub struct Choice {
     pub is_vital: bool,
 }
 
+/// 見えていない所で起きていること。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notice {
+    /// それを出すコマンド。
+    pub command: &'static str,
+    pub text: String,
+    /// 狭くても残す。
+    pub is_vital: bool,
+    /// 読み上げるときに、どこに打っているかに添える。
+    pub is_spoken: bool,
+}
+
 /// 並べて出す文字のひとまとまり。`action` があれば押せる。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Segment {
@@ -140,6 +152,8 @@ pub struct ModeLine {
     pub selected: Option<Selected>,
     /// 比べているなら、違いの数と何番目か。
     pub comparison: Option<String>,
+    /// 最後に選んだ本文のペインだけが持つ。
+    pub notice: Option<Notice>,
     pub branch: Option<String>,
     pub encoding: String,
     pub line_ending: &'static str,
@@ -212,6 +226,10 @@ impl ModeLine {
             Outside::Changed => Some(badge("[Disk]").runs("revert-buffer")),
             Outside::Gone => Some(badge("[Gone]").runs("save-buffer")),
         });
+        all.extend(self.notice.as_ref().map(|notice| {
+            let rank = if notice.is_vital { rank::ALWAYS } else { rank::CONTEXT };
+            Segment { rank, ..badge(&format!("[{}]", notice.text)).runs(notice.command) }
+        }));
         all
     }
 
@@ -331,6 +349,7 @@ impl Editor {
             column,
             selected,
             comparison: self.diff_label(window),
+            notice: is_active.then(|| self.agent_notice()).flatten(),
             branch: self.branch_of(buffer),
             encoding: buffer.encoding.clone(),
             line_ending: buffer.line_ending.label(),

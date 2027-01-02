@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
-use ::agent::{State, Talk};
+use ::agent::{State, Talk, sign_in_line};
 use document::Drawings;
 
 use super::NOT_RUNNING;
 use super::launch::Launch;
+use super::notice::Status;
 use crate::commands::history::Sent;
 use crate::commands::preview::looks::Looks;
 use crate::event::Request;
@@ -35,6 +36,14 @@ pub(in crate::commands) struct Conversation {
     /// キーで答えようとして、始まりから見せた問いと、そのときの会話。1 画面に収まらない問いは、始まりを見せてからでないと答えられない。
     pub(super) read: Option<(u64, Talk)>,
     pub(super) drawings: Arc<Drawings>,
+    /// まだ見ていない終わり方。
+    pub(super) ending: Option<Status>,
+    /// 終わったことを、まだ知らせていない。
+    pub(super) news: Option<Status>,
+    /// 問いが来ていることを、もう知らせたか。
+    pub(super) told_asking: bool,
+    /// 今の相手を起こしたときのもの。
+    pub(super) launch: Option<Launch>,
 }
 
 /// 裏で並べている会話。
@@ -73,11 +82,19 @@ impl Conversation {
             seen: Talk::default(),
             read: None,
             drawings: Arc::default(),
+            ending: None,
+            news: None,
+            told_asking: false,
+            launch: None,
         }
     }
 
     pub(super) fn line(&self) -> Result<Line, String> {
         self.request.map(Line).ok_or_else(|| NOT_RUNNING.into())
+    }
+
+    pub(in crate::commands) fn name(&self) -> &str {
+        &self.name
     }
 
     pub(super) fn is_running(&self) -> bool {
@@ -89,11 +106,18 @@ impl Conversation {
         self.request == Some(request)
     }
 
+    /// まだ何も話していない。
+    pub(super) fn is_fresh(&self) -> bool {
+        self.talk.entries().next().is_none()
+    }
+
     /// 起こした。話の続きなら、相手は前の話を覚えていない。
     pub(super) fn begin(&mut self, request: Request, launch: Launch) {
-        let is_fresh = self.talk.entries().next().is_none();
+        let is_fresh = self.is_fresh();
         (self.request, self.version) = (Some(request), self.version + 1);
-        (self.name, self.talk.root, self.talk.state) = (launch.name, launch.dir, State::Starting);
+        (self.name, self.talk.root) = (launch.name.clone(), launch.dir.clone());
+        (self.talk.state, self.talk.sign_in_line) = (State::Starting, sign_in_line(&launch.connection));
+        (self.ending, self.news, self.launch) = (None, None, Some(launch));
         if !is_fresh {
             self.talk.note("Started again. The agent does not remember what was said above.");
         }

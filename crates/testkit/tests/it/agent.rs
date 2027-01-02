@@ -17,7 +17,8 @@ const KNOWS: &[(&str, &[&str])] = &[
     ("editor/src/commands/mod.rs", &["agent"]),
     ("editor/src/commands/panels/mod.rs", &["agent"]),
     ("editor/src/commands/preview/mod.rs", &[".is_agent_talk", ".press_agent_talk"]),
-    ("editor/src/display/mode_line.rs", &[".agent_choices", ".agent_title"]),
+    ("editor/src/display/frame/mod.rs", &[".agent_notice"]),
+    ("editor/src/display/mode_line.rs", &[".agent_choices", ".agent_notice", ".agent_title"]),
     ("editor/src/event/effect.rs", &["agent"]),
     ("editor/src/event/reply.rs", &["agent"]),
     ("editor/src/event/task.rs", &["agent"]),
@@ -49,11 +50,21 @@ fn joined(source: &str) -> String {
     code(source).split_whitespace().collect::<Vec<_>>().join(" ").replace(" .", ".")
 }
 
-/// `impl Editor` の中で定義して、ほかのファイルに見せるメソッド。
-fn methods(source: &str) -> BTreeSet<String> {
-    let code = code(source);
+/// ファイルの、`commands` から見たモジュール。`commands/agent/show.rs` は `["commands", "agent", "show"]`。
+fn module(path: &Path) -> Vec<String> {
+    let parts = path.with_extension("");
+    let parts = parts.iter().map(|part| part.to_string_lossy().into_owned());
+    parts.skip_while(|part| part != "commands").filter(|part| part != "mod").collect()
+}
+
+/// `impl Editor` の中で定義して、ほかの機能から呼べるメソッド。`commands` のすぐ下のモジュールの `pub(super)` は、どの機能からも見える。
+fn methods(path: &Path, source: &str) -> BTreeSet<String> {
+    let code = code(source).replace("\nimpl crate::editor::Editor {", "\nimpl Editor {");
     let blocks = code.split("\nimpl Editor {").skip(1).filter_map(|rest| rest.split("\n}").next());
-    let lines = blocks.flat_map(str::lines).filter(|line| line.trim_start().starts_with("pub"));
+    let is_near = module(path).len() == 2;
+    let is_shown =
+        |line: &&str| line.trim_start().starts_with("pub") && (is_near || !line.contains("pub(super)"));
+    let lines = blocks.flat_map(str::lines).filter(is_shown);
     lines
         .filter_map(|line| line.split_once("fn "))
         .filter_map(|(_, rest)| words(rest).next())
@@ -73,8 +84,49 @@ fn calls(joined: &str, method: &str) -> bool {
 fn names_agent(source: &str) -> bool {
     let code = code(source);
     let is_path = |(at, _): (usize, &str)| !code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
-    imports(&code).iter().any(|path| path.split("::").any(|part| part == "agent"))
+    imports(&code).iter().any(|path| parts(path).any(|part| part == "agent"))
         || code.match_indices("agent::").any(is_path)
+}
+
+/// パスの部分。別名を付けても、元の名前で見る。
+fn parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split(" as ").next().unwrap_or_default().split("::").map(str::trim)
+}
+
+/// `super` を、ファイルの場所から `crate` で始まる形に直す。
+fn absolute(path: &str, at: &Path) -> String {
+    let (mut module, mut rest) = (module(at), path);
+    while let Some(after) = rest.strip_prefix("super::") {
+        (_, rest) = (module.pop(), after);
+    }
+    if rest == path { path.to_owned() } else { format!("crate::{}::{rest}", module.join("::")) }
+}
+
+/// 本文にあるものも含めて、ほかの機能を名指しているもの。`NONE` などの、命令の性質を表す定数は除く。
+fn features_named(at: &Path, source: &str) -> BTreeSet<String> {
+    let code = code(source);
+    let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == ':';
+    let direct = code.split(|c| !is_part(c)).filter(|path| path.contains("::")).map(str::to_owned);
+    let all = imports(&code).into_iter().chain(direct);
+    let named = all.filter_map(|path| {
+        let path = absolute(&path, at);
+        let inside = path.strip_prefix("crate::commands::")?;
+        let parts: Vec<_> = parts(inside).filter(|part| !part.is_empty()).take(2).collect();
+        let is_constant = parts.len() == 1 && parts[0].chars().all(|c| c.is_uppercase() || c == '_');
+        (!parts.is_empty() && parts[0] != "agent" && !is_constant).then(|| parts.join("::"))
+    });
+    named.collect()
+}
+
+/// 数えられない書き方。状態の束をまとめて借りる、機能をまとめて持ち込む、コマンドを文字で呼ぶ。
+fn hides_what_it_uses(source: &str) -> bool {
+    let (joined, code) = (joined(source), code(source));
+    let is_whole = |(at, found): (usize, &str)| !joined[at + found.len()..].starts_with(['.', '(', ':']);
+    joined.match_indices("self.features").chain(joined.match_indices("editor.features")).any(is_whole)
+        || imports(&code)
+            .iter()
+            .any(|path| path.ends_with("commands::*") || *path == "crate::commands" || path == "super::*")
+        || ["\"agent-", "-agent-sidebar\""].iter().any(|name| code.contains(name))
 }
 
 /// サイドバーのソースと、そのほかのソース。
@@ -88,17 +140,15 @@ fn both() -> [Vec<(PathBuf, String)>; 2] {
 #[test]
 fn only_listed_places_know_the_agent_sidebar() {
     let [inside, outside] = both();
-    let shown = |line: &&str| line.contains("pub(crate) fn") || line.contains("pub(in crate::commands) fn");
     let mut seen = BTreeSet::new();
     for (path, source) in &inside {
-        for line in source.lines().filter(shown) {
-            let name = line.split_once("fn ").and_then(|(_, rest)| words(rest).next()).expect("a name");
+        for name in methods(path, source) {
             assert!(
                 name.contains("agent"),
                 "{}: 外に見せる {name} の名前に `agent` を含める",
                 path.display()
             );
-            seen.insert(name.to_owned());
+            seen.insert(name);
         }
     }
     let mut found = BTreeMap::new();
@@ -106,6 +156,12 @@ fn only_listed_places_know_the_agent_sidebar() {
         let joined = joined(source);
         let is_state = joined.contains("features.agent") && !path.ends_with("commands/mod.rs");
         assert!(!is_state, "{}: サイドバーの状態に直に触る", path.display());
+        let is_editor = path.starts_with("editor/src");
+        assert!(
+            !is_editor || !hides_what_it_uses(source),
+            "{}: 何を使うかが、読んで分からない",
+            path.display()
+        );
         let called = seen.iter().filter(|name| calls(&joined, name)).map(|name| format!(".{name}"));
         let known: BTreeSet<_> = called.chain(names_agent(source).then(|| "agent".to_owned())).collect();
         if !known.is_empty() {
@@ -123,9 +179,12 @@ fn only_listed_places_know_the_agent_sidebar() {
 fn the_agent_sidebar_uses_only_what_is_listed() {
     let [inside, outside] = both();
     let features = Path::new("editor/src/commands");
-    let others: BTreeSet<_> =
-        outside.iter().filter(|(path, _)| path.starts_with(features)).flat_map(|(_, s)| methods(s)).collect();
-    let own: BTreeSet<_> = inside.iter().flat_map(|(_, s)| methods(s)).collect();
+    let others: BTreeSet<_> = outside
+        .iter()
+        .filter(|(path, _)| path.starts_with(features))
+        .flat_map(|(p, s)| methods(p, s))
+        .collect();
+    let own: BTreeSet<_> = inside.iter().flat_map(|(p, s)| methods(p, s)).collect();
     let mut found = BTreeSet::new();
     for (path, source) in &inside {
         let (joined, code) = (joined(source), code(source));
@@ -133,14 +192,7 @@ fn the_agent_sidebar_uses_only_what_is_listed() {
         found.extend(
             others.difference(&own).filter(|name| calls(&joined, name)).map(|name| format!(".{name}")),
         );
-        for path in imports(&code) {
-            let Some(rest) = path.strip_prefix("crate::commands::") else { continue };
-            // `NONE` などの、命令の性質を表す定数は除く
-            if rest.contains("::") {
-                let parts: Vec<_> = rest.split("::").take(2).collect();
-                found.insert(parts.join("::"));
-            }
-        }
+        found.extend(features_named(path, source));
         for (at, _) in joined.match_indices("features.") {
             let field = words(&joined[at + "features.".len()..]).next().expect("a field");
             if field != "agent" {
@@ -152,7 +204,7 @@ fn the_agent_sidebar_uses_only_what_is_listed() {
 }
 
 fn names_git(code: &str) -> bool {
-    imports(code).iter().any(|path| path.split("::").any(|part| part == "git")) || code.contains("git::")
+    imports(code).iter().any(|path| parts(path).any(|part| part == "git")) || code.contains("git::")
 }
 
 /// 読み方そのものの試験。見落とすと、上の 2 つは何も守らない。
@@ -163,6 +215,8 @@ fn every_way_to_reach_the_sidebar_is_seen() {
         "use crate::commands::{diff, agent};\n",
         "use crate::commands::agent::PANEL;\n",
         "fn f() { ::agent::visible(x) }\n",
+        "use crate::commands::agent as side;\n",
+        "use super::{agent as side};\n",
     ] {
         assert!(names_agent(source), "{source}");
     }
@@ -172,6 +226,42 @@ fn every_way_to_reach_the_sidebar_is_seen() {
     assert!(calls(&joined("self\n    .keep_agent()"), "keep_agent"));
     assert!(calls(&joined(".subject(Editor::keep_agent)"), "keep_agent"));
     assert!(!calls(&joined("self.keep_agents()"), "keep_agent"));
-    let source = "\nimpl Editor {\n    pub(crate) fn a(&self) {}\n    fn b() {}\n}\n\nimpl Other {\n    pub fn c() {}\n}\n";
-    assert_eq!(methods(source), BTreeSet::from(["a".to_owned()]));
+    let [top, inner] = ["mod.rs", "show.rs"].map(|name| Path::new(INSIDE).join(name));
+    for (at, source) in [
+        (&inner, "use crate::commands::files;\n"),
+        (&inner, "fn f() { crate::commands::files::file::x() }\n"),
+        (&inner, "use super::super::files::file;\n"),
+        (&inner, "fn f() { super::super::files::file::x() }\n"),
+        (&top, "use super::files::file;\n"),
+    ] {
+        assert!(features_named(at, source).iter().any(|name| name.starts_with("files")), "{source}");
+    }
+    for source in ["use crate::commands::{NONE, LAYOUT};\n", "use super::{PANEL, launch::Launch};\n"] {
+        assert!(features_named(&inner, source).is_empty(), "{source}");
+    }
+    for source in [
+        "fn f() { let all = &mut self.features; }\n",
+        "fn f() { let Features { agent, .. } = &mut self.features; }\n",
+        "use crate::commands::*;\n",
+        "use crate::commands;\n",
+        "fn f() { self.run_named(\"agent-send\") }\n",
+        "fn f() { c.call(\"toggle-agent-sidebar\") }\n",
+    ] {
+        assert!(hides_what_it_uses(source), "{source}");
+    }
+    assert!(!hides_what_it_uses("fn f() { self.features\n    .panels.x() }\n"));
+    for (source, found) in [
+        ("\nimpl crate::editor::Editor {\n    pub const fn a(&self) {}\n    pub(super) fn d() {}\n}\n", "a"),
+        (
+            "\nimpl Editor {\n    pub(crate) fn a(&self) {}\n    fn b() {}\n}\n\nimpl Other {\n    pub fn c() {}\n}\n",
+            "a",
+        ),
+    ] {
+        assert_eq!(methods(&inner, source), BTreeSet::from([found.to_owned()]));
+    }
+    let near = "\nimpl Editor {\n    pub(super) fn a(&self) {}\n}\n";
+    assert!(methods(&inner, near).is_empty());
+    for path in ["editor/src/commands/font.rs", "editor/src/commands/files/mod.rs"] {
+        assert_eq!(methods(Path::new(path), near).len(), 1, "{path}");
+    }
 }

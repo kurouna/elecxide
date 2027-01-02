@@ -10,7 +10,11 @@ pub enum Event {
     /// 依頼を受けられるようになった。
     Ready,
     /// 使う前に、どれかの方法でサインインが要る。
-    SignIn(Vec<Choice>),
+    SignIn {
+        methods: Vec<Choice>,
+        /// 相手の言ったわけ。無ければ空。
+        reason: String,
+    },
     /// 話の続き。`message` が同じものは、1 つの話。
     Said { who: Speaker, message: Option<String>, text: String },
     /// 道具の使用。同じ `id` のものは、前のものを書き換える。

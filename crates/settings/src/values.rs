@@ -175,6 +175,8 @@ pub struct Settings {
     pub agents: BTreeMap<String, String>,
     /// エージェントに触らせてよいフォルダ。
     pub agent_folders: Vec<PathBuf>,
+    /// 別のアプリを使っている間も、問いと終わりを知らせる。
+    pub agent_notifications: bool,
 
     // プラグイン
     pub enable_plugins: bool,
@@ -254,6 +256,7 @@ impl Default for Settings {
             agent: constants::agent::DEFAULT.into(),
             agents: BTreeMap::new(),
             agent_folders: Vec::new(),
+            agent_notifications: true,
             enable_plugins: false,
             plugin_timeout: constants::plugin::TIMEOUT,
             cursor_shape: CursorShape::Bar,

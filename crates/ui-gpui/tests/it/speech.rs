@@ -1,6 +1,8 @@
 //! 読み上げるソフトに渡す言葉。
 
-use testkit::Harness;
+use editor::{Effect, Reply, Task};
+use settings::Settings;
+use testkit::{Harness, root};
 use ui_gpui::speech::Speech;
 
 fn speech(h: &Harness) -> (String, String, String) {
@@ -31,4 +33,26 @@ fn the_chosen_candidate_is_read() {
     assert_eq!((line, note), (String::new(), "classic".into()));
     h.type_text("nor");
     assert_eq!((speech(&h).1, speech(&h).2), ("nor".into(), "nord".into()));
+}
+
+/// 印が出ている間は、どこに打っていても、いつでも読み直せる。
+#[test]
+fn a_waiting_agent_is_read_with_the_place() {
+    let settings = Settings { agent_folders: vec![root()], ..Settings::default() };
+    let mut h = Harness::with_settings(settings);
+    h.open("a.rs", "|");
+    h.command("toggle-agent-sidebar").command("toggle-agent-sidebar");
+    assert_eq!(speech(&h).0, "a.rs", "働いていることは、添えない");
+    let start = |e: &Effect| if let Effect::Start(r, Task::Agent { .. }) = e { Some(*r) } else { None };
+    let request = h.effects.iter().find_map(start).expect("an agent");
+    h.answer_to(request, Reply::Ended(Ok(())), true);
+    assert_eq!(speech(&h).0, "a.rs, Claude exited");
+    h.type_text("x");
+    assert_eq!((speech(&h).0, speech(&h).2), ("a.rs, Claude exited".into(), String::new()));
+    h.command("toggle-undo-sidebar");
+    assert!(speech(&h).0.ends_with(", Claude exited"), "{:?}", speech(&h));
+    h.keys("M-x");
+    assert!(!speech(&h).0.contains("Claude"));
+    h.keys("C-g");
+    assert!(speech(&h).0.ends_with(", Claude exited"));
 }

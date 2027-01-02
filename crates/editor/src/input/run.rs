@@ -1,7 +1,7 @@
 //! コマンドの実行。できるかを確かめ、足りない引数を尋ね、結果を記録する。
 
 use crate::command::{Ask, CommandResult, CommandSpec, Context, Prefix, Traits};
-use crate::commands;
+use crate::commands::NO_REGION;
 use crate::editor::Editor;
 use crate::input::dispatch::Step;
 use crate::model::listing::Target;
@@ -84,7 +84,7 @@ impl Editor {
             return Err(refusal::READ_ONLY.into());
         }
         if spec.traits.contains(Traits::REGION) && doc.region().is_none_or(|r| r.is_empty()) {
-            return Err(commands::NO_REGION.into());
+            return Err(NO_REGION.into());
         }
         (spec.requires)(self)
     }

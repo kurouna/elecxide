@@ -20,6 +20,7 @@ fn asking(popup: Popup) -> Frame {
         count: "13/14".into(),
     };
     Frame {
+        notice: None,
         tabs: None,
         windows: Vec::new(),
         borders: Vec::new(),

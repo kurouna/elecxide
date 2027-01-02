@@ -22,12 +22,19 @@ pub struct Talk {
     pub knobs: Vec<Knob>,
     /// 使った量と、使える量。
     pub usage: Option<(u64, u64)>,
+    /// サインインの方法。空のまま待っていれば、手元の端末でしてもらう。
     pub sign_in: Vec<Choice>,
+    /// サインインの要るわけ。相手の書いたもの。
+    pub sign_in_reason: String,
+    /// 手元の端末で打つ行。分からなければ `None`。
+    pub sign_in_line: Option<&'static str>,
     /// 仕事が終わったら送る依頼。
     queue: VecDeque<Queued>,
     /// 最後に待たせた依頼の番号。
     last_queued: u64,
     pub state: State,
+    /// 答えを待っている問いの数。打つたびに尋ねられるので、会話を読み直さない。
+    waiting: usize,
 }
 
 /// 待たせている依頼。並びは送るたびにずれるので、番号で指す。
@@ -144,7 +151,7 @@ impl Talk {
     }
 
     pub fn is_asking(&self) -> bool {
-        self.questions().next().is_some()
+        self.waiting > 0
     }
 
     /// 問いと、それが何についてのものかが、`seen` のときと同じか。
@@ -181,14 +188,16 @@ impl Talk {
         let has = |tool: &Tool| {
             tool.questions.iter().any(|q| q.id == question && q.answers.iter().any(|a| a.id == answer))
         };
-        let Some(tool) = self.tools().find(|tool| has(tool)) else { return false };
-        tool.questions.retain(|q| q.id != question);
-        true
+        let is_asked = self.tools().any(|tool| has(tool));
+        if is_asked {
+            self.withdraw(Some(question));
+        }
+        is_asked
     }
 
     /// やめるよう頼んだ。問いの答えは、もう待たれていない。
     pub fn stopping(&mut self) {
-        self.tools().for_each(|tool| tool.questions.clear());
+        self.withdraw(None);
         self.state = State::Stopping;
     }
 
@@ -235,10 +244,21 @@ impl Talk {
         })
     }
 
+    /// もう待たれていない問いを除く。`None` なら全部。
+    fn withdraw(&mut self, question: Option<u64>) {
+        let mut gone = 0;
+        for tool in self.tools() {
+            let before = tool.questions.len();
+            tool.questions.retain(|q| question.is_some_and(|id| q.id != id));
+            gone += before - tool.questions.len();
+        }
+        self.waiting -= gone;
+    }
+
     /// 終わっていない道具は、もう動かない。
     fn settle(&mut self) {
+        self.withdraw(None);
         for tool in self.tools() {
-            tool.questions.clear();
             if tool.state != ToolState::Done {
                 tool.state = ToolState::Failed;
             }
@@ -255,8 +275,8 @@ impl Talk {
                 self.sign_in.clear();
                 self.state = State::Idle;
             }
-            Event::SignIn(methods) => {
-                self.sign_in = methods;
+            Event::SignIn { methods, reason } => {
+                (self.sign_in, self.sign_in_reason) = (methods, reason);
                 self.state = State::SigningIn;
             }
             Event::Said { who, message, text } => self.said(who, message, text),
@@ -269,10 +289,11 @@ impl Talk {
                     && let Entry::Tool(tool) = Item::change(&mut self.entries[tool])
                 {
                     tool.questions.push(question);
+                    self.waiting += 1;
                 }
             }
             Event::Withdrawn(question) => {
-                self.tools().for_each(|tool| tool.questions.retain(|q| q.id != question));
+                self.withdraw(Some(question));
             }
             Event::Knobs(knobs) => self.knobs = knobs,
             Event::Usage { used, size } => self.usage = Some((used, size)),

@@ -103,7 +103,7 @@ fn nothing_happens_after_the_end() {
     let before = talk.clone();
     for event in [
         Event::Ready,
-        Event::SignIn(Vec::new()),
+        Event::SignIn { methods: Vec::new(), reason: String::new() },
         Event::Asked(question(1, tool("a", ToolState::Waiting))),
         Event::Tool(tool("b", ToolState::Running)),
         Event::Rested(Rest::Finished),

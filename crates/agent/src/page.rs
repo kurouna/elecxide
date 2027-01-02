@@ -285,14 +285,29 @@ impl Page<'_> {
     }
 
     fn sign_in(&mut self) {
-        if self.talk.sign_in.is_empty() {
+        if self.talk.state != State::SigningIn {
             return;
         }
         self.add(Line::default().text("Sign in to go on", Some(Face::Strong)).block());
+        // 相手の言葉。編集器の文と見分けられるよう、薄くする
+        let reason = one_line(&self.talk.sign_in_reason);
+        if !reason.is_empty() {
+            self.add(quiet(&reason));
+        }
         for method in &self.talk.sign_in {
             let line = Line::default()
                 .press(&format!("[{}]", one_line(&method.name)), &Press::SignIn(method.id.clone()));
             self.add(line.text("  ", None).text(&one_line(&method.about), Some(Face::Comment)).block());
+        }
+        if self.talk.sign_in.is_empty() {
+            match self.talk.sign_in_line {
+                Some(line) => {
+                    self.add(quiet("Run this in a terminal, then press Start again"));
+                    self.code("sh", line);
+                }
+                None => self.add(quiet("Sign in with the agent's own command, then press Start again")),
+            }
+            self.add(Line::default().press("[Start again]", &Press::StartAgain).block());
         }
     }
 

@@ -185,11 +185,10 @@ fn the_plan_the_queue_and_the_ways_to_sign_in_come_last() {
     talk.take(Event::Plan(vec![step("a", StepState::Done)]));
     assert!(!sheet(&talk).text.contains("Plan"), "済んだものは見せない");
     let mut talk = self::talk();
-    talk.take(Event::SignIn(vec![Choice {
-        id: "k".into(),
-        name: "Log in".into(),
-        about: "in a browser".into(),
-    }]));
+    talk.take(Event::SignIn {
+        methods: vec![Choice { id: "k".into(), name: "Log in".into(), about: "in a browser".into() }],
+        reason: String::new(),
+    });
     assert_eq!(
         (sheet(&talk).text.as_str(), &talk.state),
         ("Sign in to go on\n\n[Log in]  in a browser", &State::SigningIn)
@@ -344,4 +343,48 @@ fn a_question_about_no_difference_says_so() {
     talk.take(Event::Asked(question(1, change)));
     let shown = sheet(&talk).text;
     assert!(shown.contains("Nothing would change") && shown.contains("\"path\""), "{shown}");
+}
+
+/// こちらで選べる方法が無ければ、端末で打つ行を見せる。知らない相手には、行の代わりに文で伝える。
+#[test]
+fn signing_in_elsewhere_is_explained() {
+    for (line, shown) in [
+        (
+            Some("x login"),
+            "Sign in to go on\n\nRun this in a terminal, then press Start again\n\nx login\n\n[Start again]",
+        ),
+        (
+            None,
+            "Sign in to go on\n\nSign in with the agent's own command, then press Start again\n\n[Start again]",
+        ),
+    ] {
+        let mut talk = talk();
+        talk.sign_in_line = line;
+        talk.take(Event::SignIn { methods: Vec::new(), reason: String::new() });
+        assert_eq!(sheet(&talk).text, shown);
+        assert_eq!(presses(&talk), [("[Start again]".into(), Press::StartAgain)]);
+        talk.end();
+        assert!(presses(&talk).is_empty());
+    }
+}
+
+/// 名前ではなく、つなぎ方で見分ける。同じ名前で行を替えた相手は、別のもの。
+#[test]
+fn only_known_connections_have_a_line_to_sign_in() {
+    let claude = agent::PRESETS.iter().find(|p| p.name == "Claude").expect("a preset");
+    assert_eq!(agent::sign_in_line(&claude.connection), Some("claude auth login"));
+    let own = agent::Connection::Acp { line: "my-claude".into() };
+    assert_eq!(agent::sign_in_line(&own), None);
+}
+
+/// 何をすればよいかを知っているのは、断った相手だけのことがある。
+#[test]
+fn the_reason_to_sign_in_is_shown_on_one_line() {
+    let mut talk = talk();
+    talk.take(Event::SignIn { methods: Vec::new(), reason: "Run\n\u{202e}foo login".into() });
+    let text = sheet(&talk).text;
+    assert!(text.starts_with("Sign in to go on\n\nRun ") && text.contains("foo login\n\n"), "{text}");
+    assert!(!text.contains('\u{202e}'));
+    talk.take(Event::Ready);
+    assert!(!sheet(&talk).text.contains("foo login"));
 }

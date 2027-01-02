@@ -43,6 +43,7 @@ fn frame(scroll: Option<(f64, f64)>) -> Frame {
         scroll,
     };
     Frame {
+        notice: None,
         tabs: None,
         windows: vec![window],
         borders: Vec::new(),

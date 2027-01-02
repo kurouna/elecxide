@@ -13,7 +13,7 @@ use crate::editor::Editor;
 use crate::environment::paths;
 use crate::model::listing::{Target, Thing};
 
-const REFUSED: &str = "Not allowed: the agent was not started";
+pub(super) const REFUSED: &str = "Not allowed: the agent was not started";
 
 /// 起こすもの。尋ね始めるときに決めて、答えるまで持ち運ぶ。
 #[derive(Clone, Debug, PartialEq)]
@@ -121,7 +121,7 @@ impl Editor {
         asked.map_or_else(|| self.launch(command == NEW), |launch| Ok(launch.clone()))
     }
 
-    fn trusts_launch(&self, launch: &Launch) -> bool {
+    pub(super) fn trusts_launch(&self, launch: &Launch) -> bool {
         self.settings().agent_folders.iter().any(|t| paths::same_file(t, &launch.dir, &self.env))
     }
 

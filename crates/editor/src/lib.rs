@@ -24,7 +24,7 @@ pub use display::frame::{
     Bottom, CodeFrame, Cursor, Frame, Label, PictureFrame, Popup, Row, RowItem, Tab, TabBar, WindowFrame,
     tail_room,
 };
-pub use display::mode_line::{Choice, Icon, ModeLine, Segment, Selected, Tone, drop_segments};
+pub use display::mode_line::{Choice, Icon, ModeLine, Notice, Segment, Selected, Tone, drop_segments};
 pub use display::place::Block;
 pub use editor::Editor;
 pub use environment::Environment;

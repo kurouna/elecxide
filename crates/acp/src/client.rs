@@ -173,19 +173,15 @@ impl Client {
                 }
                 vec![self.set_knobs(knobs), Act::Report(Event::Ready)]
             }
-            (Call::Open, Err(error)) if needs_sign_in(error) => match self.sign_in() {
-                Some(sign_in) => vec![sign_in],
-                None => vec![Act::GiveUp(format!(
-                    "Sign in with the agent's own command first: {}",
-                    read::reason(error)
-                ))],
-            },
+            (Call::Open, Err(error)) if needs_sign_in(error) => vec![self.sign_in(read::reason(error))],
             (Call::Initialize | Call::Open, Err(error)) => vec![Act::GiveUp(read::reason(error))],
             // 会話の途中なら、その続きから話す。始め直すと、見えている話を相手だけが忘れる
             (Call::SignIn, Ok(_)) if self.session.is_some() => vec![Act::Report(Event::Ready)],
             (Call::SignIn, Ok(_)) => vec![self.open()],
             // もう 1 度、方法を選べる
-            (Call::SignIn, Err(error)) => failed(error).into_iter().chain(self.sign_in()).collect(),
+            (Call::SignIn, Err(error)) => {
+                failed(error).into_iter().chain([self.sign_in(String::new())]).collect()
+            }
             (Call::Say, result) => {
                 let was_stopping = std::mem::take(&mut self.is_stopping);
                 let rest = match result {
@@ -198,7 +194,7 @@ impl Client {
                 let mut acts = self.drop_questions();
                 acts.push(Act::Report(Event::Rested(rest)));
                 // 途中で、サインインの期限が切れることもある
-                acts.extend(result.err().filter(|e| needs_sign_in(e)).and_then(|_| self.sign_in()));
+                acts.extend(result.err().filter(|e| needs_sign_in(e)).map(|_| self.sign_in(String::new())));
                 acts
             }
             (Call::Turn, Ok(result)) if result.get("configOptions").is_some() => {
@@ -210,9 +206,9 @@ impl Client {
         }
     }
 
-    /// サインインの方法を選んでもらう。こちらでできる方法が無ければ `None`。
-    fn sign_in(&self) -> Option<Act> {
-        (!self.methods.is_empty()).then(|| Act::Report(Event::SignIn(self.methods.clone())))
+    /// サインインしてもらう。こちらでできる方法が無ければ、空のまま伝える。
+    fn sign_in(&self, reason: String) -> Act {
+        Act::Report(Event::SignIn { methods: self.methods.clone(), reason })
     }
 
     fn drop_questions(&mut self) -> Vec<Act> {

@@ -806,3 +806,26 @@ fn a_drive_without_a_root_is_counted_from_the_current_folder() {
     assert_eq!(r.text(), "one");
     assert!(r.session.editor().buffer().path.as_ref().is_some_and(|p| p.is_absolute()));
 }
+
+/// 編集器の知らせは、名前と決まった文をつないで、画面に頼む。
+#[test]
+fn another_application_is_told_what_the_agent_did() {
+    let config = serde_json::json!({ "agentServers": { "Fake": "exit 1" }, "agent": "Fake" });
+    let mut r = start(&[("a.txt", ""), ("config.json", &config.to_string())], &["a.txt"]);
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    // フォルダを調べ終わるまでは、断られる
+    while r.session.editor().prompt().is_none() {
+        r.keys("C-c i");
+        r.session.poll(&mut r.host);
+        std::thread::yield_now();
+    }
+    r.keys("y");
+    let mut requests = Vec::new();
+    while requests.is_empty() {
+        r.woken.recv_timeout(crate::LIMIT).expect("終わりの知らせ");
+        r.session.poll(&mut r.host);
+        requests.extend(r.session.take_requests());
+    }
+    assert_eq!(requests, [Request::Notify("Fake has ended".into())]);
+    r.end();
+}

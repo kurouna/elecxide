@@ -146,8 +146,10 @@ fn nothing_is_sent_when_a_file_could_not_be_saved() {
 #[test]
 fn a_failed_sign_in_can_be_tried_again() {
     let mut h = ready();
-    let sign_in =
-        || Event::SignIn(vec![Choice { id: "web".into(), name: "Log in".into(), about: String::new() }]);
+    let sign_in = || Event::SignIn {
+        methods: vec![Choice { id: "web".into(), name: "Log in".into(), about: String::new() }],
+        reason: String::new(),
+    };
     hear(&mut h, vec![sign_in()]);
     for _ in 0..2 {
         let window = Some(panes(&h)[0].id);
@@ -305,7 +307,7 @@ fn an_old_sign_in_does_nothing() {
     let mut h = trusting();
     h.command(TOGGLE);
     let way = Choice { id: "login".into(), name: "Log in".into(), about: String::new() };
-    hear(&mut h, vec![Event::SignIn(vec![way])]);
+    hear(&mut h, vec![Event::SignIn { methods: vec![way], reason: String::new() }]);
     h.hold = true;
     let window = panes(&h).remove(0);
     let spot = window.rows.iter().find_map(|r| r.spots.first()).expect("a button").1.clone();

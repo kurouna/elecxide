@@ -112,6 +112,7 @@ const ASKED: &[(&str, &[&str])] = &[
         "display",
         &[
             "agent_choices",
+            "agent_notice",
             "agent_title",
             "diff_label",
             "expansion",

@@ -50,6 +50,8 @@ pub fn is_minimized(_window: &impl HasWindowHandle) -> bool {
     false
 }
 
+pub fn attract(_window: &impl HasWindowHandle) {}
+
 pub fn request_redraw(_window: &impl HasWindowHandle) {}
 
 /// 変換中の文字を捨てさせる方法は無い。

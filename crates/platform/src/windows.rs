@@ -51,8 +51,8 @@ use windows_sys::Win32::UI::Shell::{
     SHFILEOPSTRUCTW, SHFileOperationW, SetWindowSubclass,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IsIconic, MB_ICONERROR, MB_OK, MessageBoxW, PostMessageW, WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_KEYDOWN,
-    WM_NCDESTROY,
+    FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO, FlashWindowEx, IsIconic, MB_ICONERROR, MB_OK, MessageBoxW,
+    PostMessageW, WM_IME_NOTIFY, WM_INPUTLANGCHANGE, WM_KEYDOWN, WM_NCDESTROY,
 };
 
 // 外に見せるものは `lib.rs` が選ぶ
@@ -104,6 +104,23 @@ pub(crate) fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
 pub fn is_minimized(window: &impl HasWindowHandle) -> bool {
     // SAFETY: `hwnd` は借りている間は生きているウィンドウ。
     hwnd(window).is_some_and(|hwnd| unsafe { IsIconic(hwnd) } != 0)
+}
+
+/// 光らせる回数。その後は、色を付けたまま待つ。
+const FLASHES: u32 = 3;
+
+/// 手前に出るまで、タスクバーのボタンを光らせる。
+pub fn attract(window: &impl HasWindowHandle) {
+    let Some(hwnd) = hwnd(window) else { return };
+    let flash = FLASHWINFO {
+        cbSize: size_of::<FLASHWINFO>() as u32,
+        hwnd,
+        dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG,
+        uCount: FLASHES,
+        dwTimeout: 0,
+    };
+    // SAFETY: `flash` は呼び出しの間だけ読まれる。消えたウィンドウなら、何も起こらない。
+    unsafe { FlashWindowEx(&flash) };
 }
 
 /// `dir` を見せるところから始める、開くファイルを選ぶ画面を出す。閉じたら、裏のスレッドから `answer` を呼ぶ。

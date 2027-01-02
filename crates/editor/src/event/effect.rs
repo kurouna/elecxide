@@ -68,6 +68,11 @@ pub enum Effect {
     Browse(String),
     /// 動いたまま、ウィンドウを隠す。
     Hide,
+    /// 別のアプリを使っている人に、気付いてもらう。`what` は決まった文だけ。画面を共有していることがあるので、仕事の中身は入れられない形にしてある。
+    Notify {
+        who: String,
+        what: &'static str,
+    },
     Quit,
 }
 

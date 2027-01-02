@@ -28,8 +28,10 @@ impl Speech {
             Bottom::Echo(echo) => {
                 let active = frame.windows.iter().find(|w| w.is_active);
                 let line = active.and_then(|w| Some(w.rows.get(w.cursor?.row)?.text.clone()));
+                let place = active.map(|w| w.mode_line.name.as_str()).unwrap_or_default();
+                let notice = frame.notice.iter().filter(|n| n.is_spoken).map(|n| n.text.as_str());
                 Self {
-                    place: active.map(|w| w.mode_line.name.clone()).unwrap_or_default(),
+                    place: [place].into_iter().chain(notice).collect::<Vec<_>>().join(", "),
                     line: line.unwrap_or_default(),
                     note: echo.clone(),
                 }

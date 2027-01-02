@@ -21,7 +21,7 @@ use crate::command::Candidate;
 use crate::display::arrange::Arrangement;
 use crate::display::fold::{fit_question, folded};
 use crate::display::form::Stroke;
-use crate::display::mode_line::ModeLine;
+use crate::display::mode_line::{ModeLine, Notice};
 use crate::display::place::Place;
 use crate::display::{self, Rows, Shown, VisualRow};
 use crate::editor::Editor;
@@ -42,6 +42,8 @@ pub struct Frame {
     pub windows: Vec<WindowFrame>,
     pub borders: Vec<Border>,
     pub bottom: Bottom,
+    /// 見えていない所で起きていること。どのペインを選んでいても同じ。
+    pub notice: Option<Notice>,
     /// いちばん下の行のある所。
     pub bottom_rect: Rect,
     /// 本文の左の余白。
@@ -282,6 +284,7 @@ impl Editor {
             windows,
             borders,
             bottom: self.bottom(measure),
+            notice: self.agent_notice(),
             bottom_rect: self.bottom_rect(),
             margin: self.display.viewport.sizes.text_margin,
             bottom_margin: self.display.viewport.sizes.bottom_margin,

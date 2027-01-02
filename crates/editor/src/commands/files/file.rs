@@ -199,14 +199,17 @@ pub(in crate::commands) const COMMANDS: &[CommandSpec] = &[
             exit(c)
         },
     )
-    .args(&[SAVE_FIRST.needed(|ask| !ask.editor.hides_window() && has_changes(ask))]),
+    .args(&[
+        SAVE_FIRST.needed(|ask| !ask.editor.hides_window() && has_changes(ask)),
+        STOP_FIRST.needed(|ask| !ask.editor.hides_window() && has_work(ask)),
+    ]),
     CommandSpec::new(
         "save-buffers-kill-emacs",
         "Exit the application, even if it runs in the background",
         NONE,
         exit,
     )
-    .args(&[SAVE_FIRST.needed(has_changes)]),
+    .args(&[SAVE_FIRST.needed(has_changes), STOP_FIRST.needed(has_work)]),
 ];
 
 /// 閉じると失うものがあるときに尋ねる。
@@ -234,7 +237,20 @@ fn has_changes(ask: &Ask<'_>) -> bool {
     ask.editor.has_unsaved()
 }
 
+/// 終えると、途中で止まる仕事がある。
+const STOP_FIRST: ArgSpec = prompt::yes_or_no(|ask| match &ask.editor.features.unfinished()[..] {
+    [one] => format!("{one} is still working: stop it and exit? (y or n) "),
+    all => format!("{} agents are still working: stop them and exit? (y or n) ", all.len()),
+});
+
+fn has_work(ask: &Ask<'_>) -> bool {
+    !ask.editor.features.unfinished().is_empty()
+}
+
 fn exit(c: &mut Context<'_>) -> CommandResult {
+    if c.arg(1) == "n" {
+        return Ok(());
+    }
     let discards = c.arg(0) == "n";
     if !discards {
         c.editor.save_modified()?;

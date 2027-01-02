@@ -24,7 +24,7 @@ pub use event::{
     ToolChange, ToolContent, ToolKind, ToolState,
 };
 pub use page::{document, question_name};
-pub use preset::{Connection, PRESETS, Preset};
+pub use preset::{Connection, PRESETS, Preset, sign_in_line};
 pub use press::Press;
 pub use talk::{Entry, Queued, State, Talk, Tool};
 pub use visible::visible;

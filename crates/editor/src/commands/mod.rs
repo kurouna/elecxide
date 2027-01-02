@@ -138,6 +138,11 @@ pub(crate) struct Features {
 }
 
 impl Features {
+    /// エディタを終えると、途中で止まる仕事をしているものの名前。
+    pub(in crate::commands) fn unfinished(&self) -> Vec<&str> {
+        self.agent.iter().filter(|agent| agent.is_working()).map(|agent| agent.name()).collect()
+    }
+
     /// ディスクの上で、何かが動いたかもしれない。ツリーを読み直す。
     pub fn tree_moved(&mut self) {
         self.tree.listed.doubt();

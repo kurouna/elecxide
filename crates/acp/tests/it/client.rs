@@ -42,14 +42,17 @@ fn signing_in_comes_before_the_session() {
     ]);
     peer.reply(json!({ "protocolVersion": 1, "authMethods": methods }));
     peer.fail(json!({ "code": -32000, "message": "Authentication required" }));
-    let Some(Event::SignIn(methods)) = peer.events.pop() else { panic!("{:?}", peer.events) };
+    let Some(Event::SignIn { methods, .. }) = peer.events.pop() else { panic!("{:?}", peer.events) };
     assert_eq!(
         methods.iter().map(|m| (&*m.id, &*m.about)).collect::<Vec<_>>(),
         [("browser", "Opens a browser")]
     );
     assert_eq!(peer.tell(Order::SignIn("browser".into()))["params"], json!({ "methodId": "browser" }));
     peer.fail(json!({ "code": 1, "message": "Closed" }));
-    assert!(matches!(peer.events.pop(), Some(Event::SignIn(all)) if all == methods), "もう 1 度選べる");
+    assert!(
+        matches!(peer.events.pop(), Some(Event::SignIn { methods: all, .. }) if all == methods),
+        "もう 1 度選べる"
+    );
     assert_eq!(peer.events.pop(), Some(Event::Failed("Closed".into())));
     peer.tell(Order::SignIn("browser".into()));
     peer.reply(json!({}));
@@ -57,8 +60,25 @@ fn signing_in_comes_before_the_session() {
     // 端末の要る方法しか無い
     let mut peer = Peer::new();
     peer.reply(json!({ "protocolVersion": 1 }));
-    peer.fail(json!({ "code": -32000, "message": "Authentication required" }));
-    assert!(peer.gave_up.is_some_and(|r| r.contains("Sign in")));
+    peer.fail(json!({ "code": -32000, "message": "Run `foo login` first" }));
+    // 何をすればよいかを知っているのは、断った相手だけのことがある
+    let told = Event::SignIn { methods: Vec::new(), reason: "Run `foo login` first".into() };
+    assert_eq!((peer.events.last(), &peer.gave_up), (Some(&told), &None));
+    // 会話の途中で切れたとき
+    let mut peer = Peer::ready(session());
+    peer.tell(Order::Say("x".into()));
+    peer.fail(json!({ "code": -32000, "message": "Expired" }));
+    assert!(matches!(
+        &peer.events[peer.events.len() - 2..],
+        [Event::Rested(Rest::CutShort(_)), Event::SignIn { methods: none, .. }] if none.is_empty()
+    ));
+}
+
+/// ほかの PC のバッチファイルを通すこともあるので、端末を使う方法は、できると名乗らない。
+#[test]
+fn signing_in_through_a_terminal_is_not_offered() {
+    let peer = Peer::new();
+    assert_eq!(peer.last()["params"]["clientCapabilities"].get("auth"), None);
 }
 
 #[test]
@@ -205,7 +225,7 @@ fn a_sign_in_that_runs_out_is_asked_for_again() {
     peer.fail(json!({ "code": -32000, "message": "Expired" }));
     assert!(matches!(
         &peer.events[peer.events.len() - 2..],
-        [Event::Rested(Rest::CutShort(_)), Event::SignIn(_)]
+        [Event::Rested(Rest::CutShort(_)), Event::SignIn { .. }]
     ));
     // 同じ会話の続きから話す
     peer.tell(Order::SignIn("web".into()));

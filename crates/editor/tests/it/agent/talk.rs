@@ -124,7 +124,7 @@ fn folds_queue_and_sign_in_are_pressed() {
     hear(&mut h, vec![finished()]);
     assert_eq!(told(&h), [Wish::Say("go".into())]);
     let method = Choice { id: "web".into(), name: "Log in".into(), about: String::new() };
-    hear(&mut h, vec![Event::SignIn(vec![method])]);
+    hear(&mut h, vec![Event::SignIn { methods: vec![method], reason: String::new() }]);
     press(&mut h, "[Log in]");
     assert_eq!((told(&h).last(), talk(&h).ends_with("Starting…")), (Some(&Wish::SignIn("web".into())), true));
 }

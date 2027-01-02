@@ -1,9 +1,11 @@
 //! 会話の始まりと終わり、相手とのやり取り。
 
-use ::agent::{Event, Order as Wish, State, Talk};
+use ::agent::{Event, Order as Wish, Rest, State, Talk};
 
+use super::answer::NO_SIGN_IN;
 use super::conversation::{Conversation, Line};
-use super::launch::Launch;
+use super::launch::{Launch, REFUSED};
+use super::notice::Status;
 use super::{ALLOW, COMPOSER_LAYER, NEW, NOT_RUNNING, PANEL, REJECT, SEND, STOP, TALK_LAYER};
 use crate::command::CommandResult;
 use crate::editor::Editor;
@@ -49,7 +51,7 @@ impl Editor {
 
     /// まだ何も話していない。
     pub(super) fn is_agent_fresh(&self) -> bool {
-        self.features.agent.as_ref().is_none_or(|a| a.talk.entries().next().is_none())
+        self.features.agent.as_ref().is_none_or(Conversation::is_fresh)
     }
 
     pub(super) fn is_in_agent_panel(&self) -> bool {
@@ -84,8 +86,27 @@ impl Editor {
         self.start_agent(launch);
     }
 
+    /// 端末でサインインしてきた。同じものを起こし直す。待たせた依頼は送らず、書く所に戻す。相手が前の話を覚えていないことがある。
+    pub(super) fn start_agent_again(&mut self) -> CommandResult {
+        let agent = self.features.agent.as_ref().ok_or(NOT_RUNNING)?;
+        if agent.talk.state != State::SigningIn {
+            return Err(NO_SIGN_IN.into());
+        }
+        let launch = agent.launch.clone().ok_or(NOT_RUNNING)?;
+        if !self.trusts_launch(&launch) {
+            return Err(REFUSED.into());
+        }
+        self.unqueue_all();
+        self.end_agent();
+        self.start_agent(launch);
+        Ok(())
+    }
+
     fn end_agent(&mut self) {
-        let request = self.features.agent.as_mut().and_then(Conversation::finish);
+        let request = self.features.agent.as_mut().and_then(|agent| {
+            (agent.ending, agent.news) = (None, None);
+            agent.finish()
+        });
         request.into_iter().for_each(|request| self.cancel(request));
     }
 
@@ -124,29 +145,25 @@ impl Editor {
             return;
         };
         agent.version += 1;
-        let told = match answer.reply {
+        match answer.reply {
             Reply::Agent(events) => {
-                let told = events.iter().rev().find_map(|event| match event {
-                    Event::Asked(_) => Some("is asking you something"),
-                    Event::SignIn(_) => Some("needs you to sign in"),
-                    Event::Rested(_) => Some("has finished"),
-                    _ => None,
-                });
-                events.into_iter().for_each(|event| agent.talk.take(event));
-                told
+                for event in events {
+                    match &event {
+                        Event::Rested(Rest::Finished) => agent.ended(Status::Done),
+                        Event::Rested(Rest::CutShort(_)) => agent.ended(Status::Failed),
+                        // 自分でやめたことは、知らせるまでもない
+                        _ => {}
+                    }
+                    agent.talk.take(event);
+                }
             }
             Reply::Ended(how) => {
                 agent.finish();
+                agent.ended(Status::Exited);
                 how.err().into_iter().for_each(|reason| agent.talk.note(reason));
                 self.unqueue_all();
-                Some("has ended")
             }
-            _ => None,
-        };
-        // 見えているなら、会話を見れば分かる
-        let is_shown = self.features.panels.is_shown(&PANEL);
-        if let (Some(told), Some(agent), false) = (told, &self.features.agent, is_shown) {
-            self.echo(format!("{} {told}", agent.name));
+            _ => {}
         }
     }
 
@@ -171,6 +188,7 @@ impl Editor {
                 && let Some(agent) = &mut self.features.agent
             {
                 agent.talk.note("Not sent: a file could not be saved first");
+                agent.ended(Status::Unsent);
                 agent.version += 1;
             }
             return;
@@ -187,6 +205,8 @@ impl Editor {
         let Some(text) = agent.talk.dequeue() else { return };
         agent.version += 1;
         agent.talk.asked(text.clone());
+        // 誤りは、見るまで残す
+        agent.ending.take_if(|ending| *ending == Status::Done);
         self.tell_on(line, Wish::Say(text));
     }
 
@@ -194,6 +214,7 @@ impl Editor {
         let is_told_the_same = |a: &Conversation| !a.is_running() == (a.talk.state == State::Over);
         debug_assert!(self.features.agent.as_ref().is_none_or(is_told_the_same), "動いているかが食い違う");
         self.send_queued();
+        self.tell_news();
         self.show_what_can_be_done();
         self.draw_agent();
     }

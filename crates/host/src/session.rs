@@ -61,6 +61,8 @@ pub enum Request {
     Choose(editor::Request, FileDialog),
     /// 動いたまま、ウィンドウを隠す。
     Hide,
+    /// 別のアプリを使っている人に、気付いてもらう。
+    Notify(String),
     Quit,
 }
 
@@ -560,6 +562,9 @@ impl Session {
             Effect::Browse(address) => return self.requests.push(Request::Browse(address)),
             Effect::Watch(dirs) => {
                 return self.watcher.watch(dirs);
+            }
+            Effect::Notify { who, what } => {
+                return self.requests.push(Request::Notify(format!("{who} {what}")));
             }
             Effect::Hide => return self.requests.push(Request::Hide),
             Effect::Quit => {

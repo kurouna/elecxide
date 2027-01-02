@@ -18,6 +18,8 @@ pub enum Press {
         line: Option<usize>,
     },
     SignIn(String),
+    /// 手元の端末でサインインしたので、起こし直す。
+    StartAgain,
     /// まだ送っていない依頼を取り戻す。
     Unqueue(u64),
     /// エージェントの書いたリンク。
@@ -35,6 +37,7 @@ impl Press {
             Self::Fold(entry) => json!(["fold", entry]),
             Self::Open { path, line } => json!(["open", path.to_string_lossy(), line]),
             Self::SignIn(method) => json!(["sign-in", method]),
+            Self::StartAgain => json!(["start-again"]),
             Self::Unqueue(id) => json!(["unqueue", id]),
             Self::Link(to) => json!(["link", to]),
         }
@@ -50,6 +53,7 @@ impl Press {
             "fold" => Self::Fold(number(1)?),
             "open" => Self::Open { path: text(1)?.into(), line: number(2) },
             "sign-in" => Self::SignIn(text(1)?),
+            "start-again" => Self::StartAgain,
             "unqueue" => Self::Unqueue(parts.get(1)?.as_u64()?),
             "link" => Self::Link(text(1)?),
             _ => return None,

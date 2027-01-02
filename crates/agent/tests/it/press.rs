@@ -9,6 +9,7 @@ fn any_press() -> impl Strategy<Value = Press> {
             .prop_map(|(path, line)| Press::Open { path: path.into(), line }),
         ".{0,8}".prop_map(Press::SignIn),
         any::<u64>().prop_map(Press::Unqueue),
+        Just(Press::StartAgain),
         ".{0,8}".prop_map(Press::Link),
     ]
 }

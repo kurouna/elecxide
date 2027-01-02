@@ -17,6 +17,7 @@ use crate::outside::files::{OpenPlan, OpenUse, Pane};
 use crate::outside::host::Host;
 
 const CRAMPED: &str = "Widen the sidebar to read what is asked";
+pub(super) const NO_SIGN_IN: &str = "The agent does not wait for a sign-in any more";
 
 impl Editor {
     /// 見えている問いの、いちばん上のものに、キーで答える。見えていなければ答えず、まず見せる。
@@ -126,7 +127,7 @@ impl Editor {
             }
             Press::SignIn(method) => {
                 if agent.talk.state != State::SigningIn {
-                    return Err("The agent does not wait for a sign-in any more".into());
+                    return Err(NO_SIGN_IN.into());
                 }
                 let line = agent.line()?;
                 agent.talk.state = State::Starting;
@@ -134,6 +135,7 @@ impl Editor {
                 agent.version += 1;
                 self.tell_on(line, Wish::SignIn(method));
             }
+            Press::StartAgain => return self.start_agent_again(),
             Press::Open { path, line } => return self.open_from_talk(&path, line),
             Press::Link(to) => {
                 let form = self.buffer().form().cloned().ok_or("Nothing to press here")?;

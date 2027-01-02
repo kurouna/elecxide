@@ -2,6 +2,7 @@
 
 mod care;
 mod compose;
+mod notice;
 mod options;
 mod panel;
 mod talk;

@@ -203,6 +203,8 @@ pub const SECTIONS: &[Section] = &[
             Lines(field!(agents)), "your own ACP agents, as names and command lines"),
         setting("agentTrustedFolders", "agent-trusted-folders", "Agent trusted folders", &[],
             Folders(field!(agent_folders)), "the folders where the agent may work"),
+        setting("agentNotifications", "agent-notifications", "Agent notifications", &[],
+            Flag(field!(agent_notifications)), "whether you are told outside the window about the agent"),
     ]},
     Section { title: "Plugins", settings: &[
         setting("enablePlugins", "enable-plugins", "Plugins", &["toggle-plugins"],

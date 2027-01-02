@@ -1,7 +1,7 @@
 //! 打ったキーと文字。キー列を引いてコマンドを選ぶか、本文に入れる。
 
 use crate::command::{Source, Traits, repeated};
-use crate::commands;
+use crate::commands::{PANEL_LAYER, QUIT_KEY, SELF_INSERT};
 use crate::editor::Editor;
 use crate::event::Handled;
 use crate::input::keys::keymap::Lookup;
@@ -59,7 +59,7 @@ impl Editor {
                 self.notes.echo = Some(argument.label());
                 return Handled::Yes;
             }
-        } else if chord == commands::QUIT_KEY {
+        } else if chord == QUIT_KEY {
             self.keyboard.cancel();
             self.echo("Quit");
             return Handled::Yes;
@@ -88,8 +88,8 @@ impl Editor {
     /// 今のバッファだけで効く層。
     fn buffer_layers(&self) -> impl Iterator<Item = Layer> {
         let own = self.buffer().layer;
-        let shared = own.filter(|l| self.buffer().is_panel_list() && *l != commands::PANEL_LAYER);
-        shared.map(|_| commands::PANEL_LAYER).into_iter().chain(own).chain(self.diff_layer())
+        let shared = own.filter(|l| self.buffer().is_panel_list() && *l != PANEL_LAYER);
+        shared.map(|_| PANEL_LAYER).into_iter().chain(own).chain(self.diff_layer())
     }
 
     /// 今のバッファで、コマンドを実行するキー。短いものから。尋ねている間も、答えは本文でのもの。
@@ -247,6 +247,6 @@ impl Editor {
             return;
         }
         self.finish_mode();
-        self.run(&commands::SELF_INSERT, prefix, vec![s.to_owned()], host);
+        self.run(&SELF_INSERT, prefix, vec![s.to_owned()], host);
     }
 }

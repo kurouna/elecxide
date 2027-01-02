@@ -202,6 +202,7 @@ fn nothing_about_agents_happens_until_the_sidebar_is_opened() {
     let mut h = trusting();
     h.type_text("x").keys("C-n C-x C-s C-x 2 C-x o M-x").type_text("agent").keys("C-g C-x C-c");
     assert!(started(&h).is_empty() && told(&h).is_empty() && panes(&h).is_empty());
+    assert!(h.frame().notice.is_none() && !h.effects.iter().any(|e| matches!(e, Effect::Notify { .. })));
     let names = |e: &Effect| format!("{e:?}").contains("Agent");
     assert!(!h.effects.iter().any(names), "{:?}", h.effects);
 }

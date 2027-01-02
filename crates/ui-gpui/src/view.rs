@@ -27,6 +27,7 @@ use crate::draw::pictures;
 use crate::input::keys;
 use crate::input::mouse::{Drag, OUTSIDE};
 use crate::input::wheel::Notches;
+use crate::layout::attention::attention;
 use crate::layout::geometry::Geometry;
 use crate::layout::rasters::{Rasters, Wanted};
 use crate::place;
@@ -280,6 +281,13 @@ impl EditorView {
                 Request::Browse(address) => cx.open_url(&address),
                 Request::Choose(request, dialog) => dialog::show(request, dialog, window, cx),
                 Request::Hide => self.hide(window, cx),
+                Request::Notify(told) => {
+                    let how = attention(window.is_window_active(), self.tray.is_some());
+                    if how.flashes {
+                        platform::attract(window);
+                    }
+                    self.tray.iter().filter(|_| how.tells).for_each(|tray| tray.tell(WINDOW_TITLE, &told));
+                }
                 Request::Quit => {
                     self.keep_place(window, cx);
                     // 待ち切れなくても、使う人をこれ以上は待たせない

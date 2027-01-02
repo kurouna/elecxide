@@ -22,17 +22,25 @@ impl Connection {
 pub struct Preset {
     pub name: &'static str,
     pub connection: Connection,
+    /// 手元の端末でサインインする行。相手がサインインの方法を教えてこないときに見せる。
+    /// 公式の文書にあるものだけで、無ければ、文で伝える。
+    pub sign_in: Option<&'static str>,
 }
 
-const fn preset(name: &'static str, line: &'static str) -> Preset {
-    Preset { name, connection: Connection::Acp { line: Cow::Borrowed(line) } }
+const fn preset(name: &'static str, line: &'static str, sign_in: Option<&'static str>) -> Preset {
+    Preset { name, connection: Connection::Acp { line: Cow::Borrowed(line) }, sign_in }
+}
+
+/// この相手に、手元の端末でサインインする行。使う人が足したか、起動する行を替えた相手のことは分からない。
+pub fn sign_in_line(connection: &Connection) -> Option<&'static str> {
+    PRESETS.iter().find(|preset| preset.connection == *connection)?.sign_in
 }
 
 /// 起動する行は <https://github.com/agentclientprotocol/registry> にあるもの。`npx` は、初めてのときに取り寄せる。
 pub const PRESETS: &[Preset] = &[
-    preset("Claude", "npx -y @agentclientprotocol/claude-agent-acp"),
-    preset("Codex", "npx -y @agentclientprotocol/codex-acp"),
-    preset("Gemini", "npx -y @google/gemini-cli --acp"),
-    preset("Copilot", "npx -y @github/copilot-language-server --acp"),
-    preset("OpenCode", "opencode acp"),
+    preset("Claude", "npx -y @agentclientprotocol/claude-agent-acp", Some("claude auth login")),
+    preset("Codex", "npx -y @agentclientprotocol/codex-acp", Some("codex login")),
+    preset("Gemini", "npx -y @google/gemini-cli --acp", None),
+    preset("Copilot", "npx -y @github/copilot-language-server --acp", None),
+    preset("OpenCode", "opencode acp", None),
 ];

@@ -112,7 +112,8 @@ Cursor も見たが、外のエージェントをつなぐ話ではないので�
 通知領域にアイコンがあるとき (`closeToTray` が入) は、吹き出しも出す。ウィンドウを隠していれば、気づけるのは吹き出しだけなので。
 
 - ウィンドウが手前なら何もしない。
-- 書くのは、エージェントの名前と、決まった 1 文だけ。`Claude is asking you something` (サインインも)、`Claude has finished`、`Claude has stopped with an error` (プロセスが終わったときも)。**会話の題、依頼、コマンド、ファイルやフォルダの名前は書かない。**
+- 保存できずに送らなかったときは、印だけを `failed` にする。わけは、保存の側がもうエコー行に出している。
+- 書くのは、エージェントの名前と、決まった 1 文だけ。`Claude is asking you something` (サインインも)、`Claude has finished`、`Claude has stopped with an error`、`Claude has ended` (プロセスが終わったとき)。**会話の題、依頼、コマンド、ファイルやフォルダの名前は書かない。**
   題には仕事の中身が入り、画面を共有していることがある。後から足せないよう、知らせの型にも自由な文を持たせない (5.1)。
 - 押してもウィンドウが出るだけで、許可したことにはならない。
 
@@ -306,7 +307,7 @@ editor/commands/agent ── agent (言葉と Talk) ── trait Driver ── a
 |:---|:---|:---|:---|:---|
 | 1a | 印 (`Editor::agent_notice()`)。`Frame` にも 1 項目 (モードラインの札は 1 つのペインにしか無く、読み上げからは探せない) | `display` (`ASKED` に 1 つ) | モードライン、`ui-gpui/speech.rs` | `display` に 1 つ |
 | 1a | 別のアプリを使っている間の知らせ (`Effect::Notify { who: String, what: &'static str }`)。文は `notice.rs` の定数。型が `&'static str` なので、題やパスを入れられない | `event` | `host` が渡し、`ui-gpui` が手前なら捨て、`platform` が光らせる | 無し |
-| 1a | 終えると止まる仕事の名前 (`Features::unfinished() -> Vec<String>`) | `commands/mod.rs` | `commands/files/file.rs` の 2 つのコマンド | `commands/mod.rs` に 1 行 |
+| 1a | 終えると止まる仕事の名前 (`Features::unfinished() -> Vec<&str>`) | `commands/mod.rs` | `commands/files/file.rs` の 2 つのコマンド | `commands/mod.rs` に 1 行 |
 | 1b | ワークスペースのフォルダを答える口。見に行っただけのものは、いつも除く (今の `workspace_folders` は、`.code-workspace` を開いているときしか除かない) | `commands/panels` | `launch.rs` | 無し |
 | 2 | 始め方と、過去の一覧 (`opening`、`Task::AgentPast`)。止めた仕事が終わるのを待つこと | `event`、`host` | `session.rs`、`past.rs` | あり。今ある `Task::Agent` と同じ所 |
 | 2 | 候補を待っている間の言葉 | `input/prompt` | `past.rs` | 無し |
