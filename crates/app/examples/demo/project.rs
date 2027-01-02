@@ -26,13 +26,18 @@ const SETTINGS: &str = r#"{
 }
 "#;
 
-/// 題材を作り、設定のフォルダを返す。
-pub fn make(folder: &Path, reel: &Reel) -> io::Result<PathBuf> {
+/// 使う人の名前が映らないか。
+pub fn check(folder: &Path) -> io::Result<()> {
     let home = std::env::home_dir().unwrap_or_default();
     let user = home.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
     if !user.is_empty() && folder.to_string_lossy().to_lowercase().contains(&user) {
         return Err(io::Error::other("題材のフォルダに、使う人の名前が入っている"));
     }
+    Ok(())
+}
+
+/// 題材を作り、設定のフォルダを返す。
+pub fn make(folder: &Path, reel: &Reel) -> io::Result<PathBuf> {
     if folder.exists() {
         if !folder.join(MARK).is_file() && fs::read_dir(folder)?.next().is_some() {
             return Err(io::Error::other(format!("{} は、このデモの作ったものではない", folder.display())));

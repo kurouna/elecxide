@@ -27,6 +27,15 @@ fn main() -> std::io::Result<()> {
     let [program, folder, out] = [program, folder, out].map(std::path::absolute);
     let (program, folder, out) = (program?, folder?, out?);
     reel.check(&wanted)?;
+    // 題材の親をホームにして、もう一度自分を動かす。画面のパスが `~` から始まり、短くなる
+    const HOME: &str = "USERPROFILE";
+    let home = folder.parent().unwrap_or(&folder);
+    if std::env::var_os(HOME).is_none_or(|now| now != home) {
+        project::check(&folder)?;
+        let mut again = std::process::Command::new(std::env::current_exe()?);
+        let done = again.args(std::env::args_os().skip(1)).env(HOME, home).status()?;
+        return if done.success() { Ok(()) } else { Err(std::io::Error::other("撮れなかった")) };
+    }
     let config = project::make(&folder, reel)?;
     std::env::set_current_dir(&folder)?;
     let mut film = film::Film::start(&program, &config, &out, reel.size)?;

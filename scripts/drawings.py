@@ -1,7 +1,7 @@
 """アイコンを入れた 2 つの絵を作る。`assets/icons/elecxide.svg` を直したら、もう一度動かす。
 
 - `assets/about/banner.svg`: `M-x about-elecxide` の頭
-- `docs/images/banner.svg`: README の頭。elecxzy のバナーと同じ組み立て
+- `docs/images/banner.svg`: GitHub のソーシャルプレビューのもと。elecxzy のバナーと同じ組み立て
 
 文字は、同梱している JetBrains Mono の輪郭を線に直して書く。見る人の環境に、そのフォントが無いこともある。
 """
@@ -157,7 +157,7 @@ def about():
     ])
 
 
-def readme():
+def social():
     w, h, left = 1280, 640, 466
     size, pad, gap = 19, 20, 12
     parts = [
@@ -182,4 +182,4 @@ def readme():
 
 
 about()
-readme()
+social()

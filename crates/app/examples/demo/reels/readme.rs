@@ -31,7 +31,7 @@ pub(super) const REEL: Reel = Reel {
 /// 会話を読めるよう、右のサイドバーだけを広げて撮る。
 pub(super) const AGENT: Reel = Reel {
     name: "readme-agent",
-    state: r#"{ "panelWidths": [0.25, 0.47] }"#,
+    state: r#"{ "panelWidths": [0.25, 0.4] }"#,
     scenes: &[("agent", agent)],
     ..REEL
 };
@@ -146,6 +146,8 @@ fn agent(f: &mut Film) -> io::Result<()> {
     f.write("Tune src/scale.rs back to 440 Hz")?;
     f.keys("Enter")?;
     f.wait(2500)?;
+    // 次の依頼を書きかける。打てば、ファイルを読み直した知らせも消える
+    f.write("Now add a test")?;
     f.still("agent", ALL)
 }
 

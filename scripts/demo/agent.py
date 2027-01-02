@@ -41,9 +41,8 @@ def work(folder):
     source = path.read_text(encoding="utf-8")
     update("session_info_update", title="Concert pitch")
     say("It is 442 Hz now. I will fix it.\n\n")
-    tool(1, "read", "the notes", path, 4)
     change = {"type": "diff", "path": str(path), "oldText": WAS, "newText": NOW}
-    tool(2, "edit", "the pitch", path, 4, [change])
+    tool(1, "edit", "the pitch", path, 4, [change])
     path.write_text(source.replace(WAS, NOW), encoding="utf-8", newline="\n")
     say("Done: `A` is **440 Hz** again.")
 

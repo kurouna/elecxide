@@ -8,7 +8,7 @@
 Windows で動作します（macOS と Linux は試験的）。**[最新版をダウンロード](https://github.com/kurouna/elecxide/releases/latest)** — オープンソース（MIT）、開発中です。  
 [elecxzy](https://github.com/kurouna/elecxzy) の設計思想を受け継ぎ、Rust と [GPUI](https://www.gpui.rs/) で一から書き直しました。名前の由来は `elec` + `xyzzy` の `x` + `oxide`（錆）です。
 
-> **English** — elecxide is a small, fast, native text editor for people who want Emacs keys without Emacs.
+> **English** — elecxide is a small, fast native text editor for people who want Emacs keybindings.
 > It is written from scratch in Rust with GPUI, and comes with syntax highlighting, Git, Markdown / HTML previews,
 > Japanese input and a sidebar for AI coding agents. It runs on Windows; macOS and Linux builds are experimental.
 > It does not run Emacs Lisp. **[Read more in English](README.en.md)** · **[Download](https://github.com/kurouna/elecxide/releases/latest)**
@@ -18,8 +18,8 @@ Windows で動作します（macOS と Linux は試験的）。**[最新版を�
 **Emacs そのものではありません**
 
 - Emacs Lisp は動きません。設定は JSON、拡張は WebAssembly プラグインで行います。
-- macOS 版と Linux 版は、自動テストと起動を確かめただけの試験的なものです。
-- コマンド名と標準キーは elecxzy に合わせています。elecxzy と違う所、まだ無い機能は [docs/DIFFERENCES.md](docs/DIFFERENCES.md) にあります。
+- macOS 版と Linux 版は、自動テストと起動確認のみを行った試験的なものです。
+- コマンド名と標準キーは elecxzy に合わせています。elecxzy との違いや未実装の機能は [docs/DIFFERENCES.md](docs/DIFFERENCES.md) にまとめています。
 
 ![起動した時の画面。よく使うキーとコマンドの案内が並ぶ](docs/images/welcome.png)
 
@@ -36,7 +36,7 @@ Windows で動作します（macOS と Linux は試験的）。**[最新版を�
 - **Emacs 風の操作**: 標準キーバインド、`M-x`、キーボードマクロ、レジスタ、矩形編集、インクリメンタル検索、正規表現置換
 - **ネイティブ描画**: GPUI による GPU 描画。巨大ファイルのスクロール、ウィンドウ分割、タブ、左右のサイドバー
 - **コード編集**: tree-sitter による色分けとアウトライン、自動インデント、`.gitignore` に従う `grep` とファイル検索
-- **プレビューと道具**: Markdown / HTML / Mermaid のプレビュー、印刷と PDF 出力（Edge か Chrome を使用）、差分比較、Git、電卓、シェル
+- **プレビューと開発ツール**: Markdown / HTML / Mermaid のプレビュー、印刷と PDF 出力（Edge か Chrome を使用）、差分比較、Git、電卓、シェル
 - **日本語と拡張**: Mozc（Windows 版に同梱）、PLaMo によるローカル翻訳、WebAssembly プラグイン、AI コーディングエージェント
 
 ## パフォーマンス（参考値）
@@ -50,17 +50,17 @@ Windows で動作します（macOS と Linux は試験的）。**[最新版を�
 | 起動後のメモリ | 73 MB | 300 MB | 1433 MB | 126 MB | **29 MB** |
 | 待機中の CPU（1 コア = 100%） | 1.68% | 0.92% | 5.54% | 3.86% | **0.05%** |
 
-太字は各行でいちばん良い値です。**ベンチマーク結果は、ノート PC 1 台での参考値です。** 機能の量はエディタごとに違い、測るたびにぶれもあります。
+太字は各行で最も良い値です。**ベンチマーク結果は、ノート PC 1 台で測定した参考値です。** エディタごとに備える機能が異なり、測定のたびに多少のばらつきもあります。
 
-- **機種と版**: Core i5-1335U、メモリ 16 GB、Windows 11 Pro、AC 電源。2027-01-01 に v0.2.0 で測定（v0.3.0 では測り直していません）。
-- **測り方**: どのエディタも使い捨ての設定で起動し、キーを送ってから画面が変わるまでを外から測定。起動は 5 回、50 MB は 3 回、打鍵は 100 回、貼り付けは 10 回の中央値。メモリと CPU は全プロセスの合計で、1 回の値。
-- **分解能**: 時間は 1 フレーム（約 16.7 ms）が限界です。打鍵での elecxide、VS Code、Emacs の差は、それより小さいものです。
+- **機種と版**: Core i5-1335U、メモリ 16 GB、Windows 11 Pro、AC 電源。測定は v0.2.0 時点（2027-01-01）のものです。v0.3.0 では再測定していません。
+- **測り方**: どのエディタも新しい使い捨ての設定で起動し、操作してから画面が変わるまでの時間を外部から測定しています。起動は 5 回、50 MB のファイルは 3 回、打鍵は 100 回、貼り付けは 10 回の中央値です。メモリと CPU は全プロセスの合計で、1 回だけ測定した値です。
+- **分解能**: 時間の測定精度は 1 フレーム（約 16.7 ms）です。打鍵での elecxide、VS Code、Emacs の差は、これを下回ります。
 
-全項目の結果は [RESULTS.md](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/RESULTS.md)、手順と公平にするための条件は[ベンチの説明](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/README.md)にあります。測ったときの投稿は [X](https://x.com/elecxzy/status/2139029040237527523) で読めます。
+全項目の結果は [RESULTS.md](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/RESULTS.md)、測定手順と、公平に比べるための条件は[ベンチマークの説明](https://github.com/kurouna/elecxzy/blob/main/benchmark/compare/README.md)にあります。測定時の投稿は [X](https://x.com/elecxzy/status/2139029040237527523) にあります。
 
 ## インストール
 
-**[最新リリースをダウンロード](https://github.com/kurouna/elecxide/releases/latest)** — OS に合うものを選びます。
+**[最新リリースをダウンロード](https://github.com/kurouna/elecxide/releases/latest)** — お使いの OS に合うものを選んでください。
 
 | OS | 配布物 | 状態 |
 |:---|:---|:---|
@@ -68,12 +68,12 @@ Windows で動作します（macOS と Linux は試験的）。**[最新版を�
 | **macOS** | dmg（Apple シリコン用、Intel 用） | 試験的。自動テストと起動の確認のみ |
 | **Linux** | deb、AppImage（x64、arm64） | 試験的。x64 は自動テストと起動、arm64 は起動の確認のみ |
 
-- dmg、deb、AppImage は v0.3.0 の次の版からです。v0.3.0 の macOS 用は zip、Linux 用は tar.gz（x64 のみ）です。
-- 開発元を示す署名は付けていないため、初回の起動時に OS の確認や許可が必要になることがあります。
+- dmg、deb、AppImage は、v0.3.0 の次のリリースから提供します。v0.3.0 では、macOS 用は zip、Linux 用は tar.gz（x64 のみ）です。
+- コード署名をしていないため、初回の起動時に OS の確認や許可が必要になることがあります。
 
 ## 画面
 
-ファイルツリーとアウトラインを留めて編集しているところです。
+ファイルツリーとアウトラインを固定表示して、コードを編集している画面です。
 
 ![左にファイルツリー、中央に Rust のソース、右にアウトライン](docs/images/overview.png)
 
@@ -87,9 +87,9 @@ Git の変更は左右に並べて確認でき、右側はそのまま編集で�
 
 ## ソースからのビルド
 
-Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によって自動的に導入されます。Linux では、先に `libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`（Debian / Ubuntu のパッケージ名）を入れます。
+Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によって自動的に導入されます。Linux では、事前に `libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev`（Debian / Ubuntu でのパッケージ名）をインストールしてください。
 
-初回のビルドは、多くの言語の文法を組み立てるため時間がかかります。2 回目からは変えた所だけです。作業ツリーを分けるときや `target` を消した後は、[sccache](https://github.com/mozilla/sccache) を入れて `RUSTC_WRAPPER=sccache` を設定すると、前の結果を使い回せます。
+初回は多くの言語の文法をビルドするため、時間がかかります。2 回目以降は、変更した部分だけがビルドされます。[sccache](https://github.com/mozilla/sccache) をインストールして `RUSTC_WRAPPER=sccache` を設定すると、作業ツリーを分けたときや `target` を削除した後にも、以前のビルド結果を再利用できます。
 
 ```powershell
 cargo run --release -p app -- <ファイルパス>
@@ -101,7 +101,7 @@ cargo run --release -p app -- <ファイルパス>
 cargo run --release -p app -- --config-dir <ディレクトリパス> <ファイルパス>
 ```
 
-Linux では、できた実行ファイルにシンボル（関数名の表）が残ります。次のコマンドで取り除くと、動作を変えずに小さくできます。代わりに、異常終了したときの呼び出し履歴に関数名が出なくなります。
+Linux では、ビルドした実行ファイルにシンボル（関数名の情報）が残ります。次のコマンドで取り除くと、動作を変えずにファイルを小さくできます。ただし、異常終了時の呼び出し履歴に関数名が表示されなくなります。
 
 ```bash
 strip target/release/elecxide
@@ -146,16 +146,16 @@ strip target/release/elecxide
 `C-\` でオン／オフを切り替え、応答しなくなった場合は `M-x mozc-restart` で再起動できます。  
 学習データは設定ディレクトリ配下の `mozc` に保存されます（`mozcProfileDir` で変更可能）。Emacs の Mozc プロファイルとは分離されています。
 
-Linux では、`emacs-mozc-bin` などの `mozc_emacs_helper` のパス（例: `/usr/bin/mozc_emacs_helper`）を指定すると使えるようにしています（実機では未確認）。
+Linux では、`emacs-mozc-bin` などの `mozc_emacs_helper` のパス（例: `/usr/bin/mozc_emacs_helper`）を指定すると Mozc を使えます（実機では未確認）。
 
 - `mozcProfileDir` を変更する場合は、フォルダ名を `mozc` にしてください。
-- ユーザー辞書の変更は、`mozc_server` が起動し直すまで反映されません。
-- X11 で OS の IME（IBus / Fcitx）を有効にしたまま使うと、両方が働きます。
+- ユーザー辞書の変更は、`mozc_server` が再起動するまで反映されません。
+- X11 で OS の IME（IBus / Fcitx）を有効にしたまま使うと、両方が同時に動作します。
 - 検索で漢字に一致させる機能（`kisha` → 記者）は使えません。
 
-macOS では、このような Mozc は使えません。OS の IME をお使いください。
+macOS では Mozc を使えません。OS の IME をお使いください。
 
-macOS と Linux では、OS の IME の切り替えには OS 側のキーを使います（`C-\` で切り替わるのは Mozc だけです）。
+macOS と Linux では、OS の IME は OS 側のキーで切り替えてください（`C-\` で切り替わるのは Mozc だけです）。
 
 ## ローカル翻訳（Built with PLaMo）
 
@@ -164,7 +164,7 @@ macOS と Linux では、OS の IME の切り替えには OS 側のキーを使�
 - `M-x translate-region` / `M-x translate-buffer`: 選択範囲またはバッファ全体を翻訳して別ペインに表示
 - `M-x translate-region-replace` / `M-x translate-buffer-replace`: 翻訳結果で元のテキストを置換
 - `C-u` を前置すると翻訳先言語を指定可能（日本語訳の場合は文体も選択可能）
-- 日本語入力時は英語へ、それ以外は日本語へ自動判定（1 回あたり最大 20,000 文字）
+- 原文が日本語なら英語へ、それ以外なら日本語へ自動で翻訳（1 回あたり最大 20,000 文字）
 - `C-g` で中断、`M-x translate-stop-engine` で推論エンジンを終了してメモリを解放
 
 ### 事前準備とライセンス上の注意
@@ -193,12 +193,12 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
   - `C-c C-a` / `C-c C-r`: 表示中の権限確認に対して今回のみ許可・拒否（画面に見えている確認にのみ有効）
   - `C-c I`: 選択範囲または現在のファイルパスをプロンプトに追加
   - `C-c C-o`: モデルや動作モードの切り替え
-- **作業フォルダ**: ワークスペースにフォルダがあれば、見ているファイルの入っているフォルダ（どれにも入っていなければ最初のフォルダ）で働きます。無ければ、見ているファイルの Git リポジトリのルート（リポジトリの外なら、そのファイルのフォルダ）です。会話の先頭に `Works in …` と表示します。`C-u C-c C-n` で別のフォルダを選んで始められます。
-- **過去の会話の続き**: `C-c C-l` で、このフォルダの過去の会話を選んで続けます（`C-u` を付けるとフォルダを選べます。リポジトリのルートで始めた会話は、ルートを選ぶと並びます）。端末の `claude` などで始めた会話も並びますが、端末で開いたままのものは、先に端末側を閉じてください。
-- **複数の会話**: 仕事中に `C-c C-n` で新しい会話を始めると、前の会話は裏で仕事を続けます。`C-c C-b` で会話を切り替え、`M-x agent-close-conversation` で閉じます。同時に動くのは 4 つまでで、足りなくなると、手の空いた会話を休ませます（依頼を送れば続きから再開します）。同じフォルダで複数の会話を動かすと、互いの変更を上書きすることがあります。
-- **`@` と `/`**: 依頼の行の先頭か空白の後で `@` を打つとファイルの名前を、先頭で `/` を打つとエージェントのコマンドを選べます（日本語入力中は `C-c @` と `C-c /`）。
-- **変更の見直し**: 応答が終わると、エージェントがツールで変更したファイルを会話に表示します。クリックすると最後のコミットとの左右比較が開き、`diff-next-file` で次のファイルへ進めます（エージェントに頼む前からあった自分の変更も含みます。コマンドで変更されたファイルは `See all changes in Git` から確認してください）。
-- **隠している間の知らせ**: 確認待ち・完了・エラーをモードラインに `[Claude asks]` のように表示し、クリックで会話を開きます。Windows では、別のアプリを使っている間はタスクバーで知らせます（`agentNotifications` を `false` にすると止まります）。
+- **作業フォルダ**: ワークスペースにフォルダがあれば、表示中のファイルを含むフォルダ（どれにも含まれなければ最初のフォルダ）で作業します。無ければ、表示中のファイルの Git リポジトリのルート（リポジトリの外なら、そのファイルのフォルダ）を使います。作業フォルダは会話の先頭に `Works in …` と表示されます。別のフォルダで始めるには `C-u C-c C-n` を使います。
+- **過去の会話の続き**: `C-c C-l` で、このフォルダでの過去の会話を選んで再開できます（`C-u` を付けるとフォルダも選べます。リポジトリのルートで始めた会話は、ルートを選ぶと表示されます）。ターミナルの `claude` などで始めた会話も表示されます。ターミナルで開いたままの会話は、先にターミナル側を閉じてから再開してください。
+- **複数の会話**: エージェントの作業中に `C-c C-n` で新しい会話を始めると、前の会話はバックグラウンドで作業を続けます。`C-c C-b` で会話を切り替え、`M-x agent-close-conversation` で閉じます。同時に動かせる会話は 4 つまでです。上限に達すると、作業をしていない会話を一時停止します（依頼を送ると、続きから再開します）。同じフォルダで複数の会話を動かすと、互いの変更を上書きすることがあります。
+- **`@` と `/`**: 依頼文の行頭か空白の後で `@` を入力するとファイル名を、先頭で `/` を入力するとエージェントのコマンドを選べます（日本語入力中は `C-c @` と `C-c /`）。
+- **変更の見直し**: 応答が終わると、エージェントがツールで変更したファイルの一覧が会話に表示されます。クリックすると最後のコミットとの左右比較が開き、`diff-next-file` で次のファイルへ進めます。比較には、依頼する前に自分で加えた変更も含まれます。エージェントがコマンドで変更したファイルは、`See all changes in Git` から確認してください。
+- **通知**: サイドバーを隠している間は、確認待ち・完了・エラーをモードラインに `[Claude asks]` のように表示します。クリックすると会話が開きます。Windows では、別のアプリを使っている間はタスクバーでも知らせます（`agentNotifications` を `false` にすると止まります）。
 
 ## ドキュメント
 
