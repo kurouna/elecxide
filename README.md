@@ -179,3 +179,15 @@ This software is based in part on the work of the Independent JPEG Group.
 ```powershell
 $env:UPDATE_LICENSES = 1; cargo test -p testkit licenses; Remove-Item Env:UPDATE_LICENSES
 ```
+
+## 謝辞
+
+本アプリケーションは、以下の先駆的なエディタの設計と哲学に深くインスパイアされています。これらのソフトウェアを生み出した開発者とコミュニティの皆様に、最大限の敬意と謝意を表します。
+
+- **GNU Emacs**
+  - Copyright (C) 1985-2024 Free Software Foundation, Inc.
+  - Created by Richard Stallman
+
+- **xyzzy**
+  - Copyright (c) 1996-2005 Tetsuya Kamei
+  - Copyright (c) 2012-2014 xyzzy Project
