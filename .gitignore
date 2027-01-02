@@ -1,2 +1,5 @@
 /target
 /spike
+# 入れて配る Mozc。`scripts/fetch-mozc.py` が取ってくる
+/vendor
+__pycache__/

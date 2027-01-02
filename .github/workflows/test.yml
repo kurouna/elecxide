@@ -15,6 +15,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # 日本語の知らせを、計算機の文字コードで書こうとして止まらない
+  PYTHONUTF8: 1
 
 jobs:
   test:
@@ -33,6 +35,14 @@ jobs:
       - name: Install libraries for the window
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
+      # 同梱するのは Windows 版だけ。取れなければ、Mozc の結合試験は飛ばさずに落ちる
+      - name: Fetch Mozc
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo ELECXIDE_REQUIRE_MOZC=1 >> "$GITHUB_ENV"
+          python scripts/tests/fetch_mozc.py
+          python scripts/fetch-mozc.py
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # 1 つ落ちても残りを走らせ、落ちたものを 1 度に知る

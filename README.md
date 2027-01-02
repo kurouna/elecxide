@@ -95,6 +95,12 @@ Rust ツールチェーンは `rust-toolchain.toml` に従い `rustup` によっ
 cargo run --release -p app -- <ファイルパス>
 ```
 
+Windows で同梱の Mozc を使う場合は、先に次のコマンドを一度実行します。リポジトリには Mozc が入っていないため、[mozc-emacs-standalone のリリース](https://github.com/kurouna/mozc-emacs-standalone/releases)から決まった版をダウンロードし、SHA-256 を確かめてから `vendor/mozc` に置きます（Python 3.9 以降が必要です）。実行しなくてもビルドと起動はでき、OS の IME を使えます。
+
+```powershell
+python scripts/fetch-mozc.py
+```
+
 別の設定ディレクトリを使って起動する場合は `--config-dir` を指定します。
 
 ```powershell
@@ -139,7 +145,7 @@ strip target/release/elecxide
 
 ## 日本語入力（IME / Mozc）
 
-デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます（`cargo` の出力先を `target` から変えている場合は、パスの指定が必要です）。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
+デフォルトでは OS 標準の IME を使用します。Windows では Mozc（[mozc-emacs-standalone](https://github.com/kurouna/mozc-emacs-standalone)）を同梱しており、`M-x set-japanese-input-method` で `mozc` を選択するとすぐに使えます。ソースからビルドした場合は、[先に Mozc のダウンロード](#ソースからのビルド)が必要です（`cargo` の出力先を `target` から変えている場合は、パスの指定も必要です）。別の `mozc_emacs_helper` を使う場合は `M-x set-mozc-helper-path` でパスを指定します。
 
 ![Mozc で「きしゃのきしゃがきしゃできしゃする」を変換しているところ](docs/images/japanese.png)
 
@@ -215,7 +221,7 @@ WebAssembly（`.wasm` / `.wat`）で `M-x` コマンドを追加できます。
 
 組み込みライブラリ、同梱フォント（JetBrains Mono）、テーマ配色の権利表記は [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt) にまとめています。  
 **バイナリを配布する際は、`LICENSE` と `LICENSES-THIRD-PARTY.txt` を必ず同梱してください**（GPUI などの Apache-2.0 / BSD / MPL / Unicode ライセンス要件による）。  
-Windows 版では、権利表記を含む `vendor/mozc` フォルダも `mozc` という名前で実行ファイルの隣に置いてください。
+Windows 版に Mozc を含める場合は、権利表記を含む `vendor/mozc` フォルダも `mozc` という名前で実行ファイルの隣に置いてください。
 
 This software is based in part on the work of the Independent JPEG Group.
 

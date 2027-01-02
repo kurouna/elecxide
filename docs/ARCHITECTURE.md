@@ -540,7 +540,8 @@ elecxide は 3 つ目を px 単位の滑らかさまで広げ、**どの大き�
   5. 配るファイル (`vendor/`、`scripts/`) とライセンス
   - ユーザー辞書 (`mozc-user-dict-*`) と、検索のための漢字の候補は、選んだエンジンによらず Mozc のもの。辞書を変えると今のエンジンを起動し直す
     (`Conversion::reload`) ので、エンジンを足したら、Mozc のときだけにする。
-- Mozc の helper はリポジトリに入れて配る (`vendor/mozc`、Windows だけ)。取ってきて組み立てれば、そのまま使える。探すのは実行ファイルの隣と、
+- Mozc の helper は Windows 版に入れて配る。リポジトリには版と SHA-256 (`mozc-manifest.json`) だけを置き、`scripts/fetch-mozc.py` が
+  `vendor/mozc` に取ってくる。組み立て (`cargo build`) の中では取らない。通信の要る組み立ては、つながらない所で止まる。探すのは実行ファイルの隣と、
   `cargo` が組み立てたものならリポジトリの中だけ (`host::bundled::helpers`)。`mozcHelperPath` を書けば、そちらを使う。
 - ユーザー辞書のファイルは `host::input_method::lexicon` だけが読み書きする。helper は起動するときにだけ読むので、書き換えたら起こし直す。
   知らない項目は読んだまま書き戻し、読めないファイルには書かない。前の中身を `user_dictionary.db.bak` に残す。

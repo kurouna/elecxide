@@ -42,7 +42,8 @@ fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
     }
 }
 
-/// 本物の Mozc。同梱している OS では、いつも動かす。`ELECXIDE_MOZC_HELPER` で、ほかの版に替えられる。
+/// 本物の Mozc。`scripts/fetch-mozc.py` が置いたものを使い、無ければ飛ばす。`ELECXIDE_MOZC_HELPER` で、ほかの版に替えられる。
+/// `ELECXIDE_REQUIRE_MOZC` があれば、飛ばさずに落ちる。リリースの前に、確かめないまま通さないため。
 fn mozc_helper() -> Option<PathBuf> {
     let program = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/elecxide");
     let helper = std::env::var_os("ELECXIDE_MOZC_HELPER").map(PathBuf::from);
@@ -51,7 +52,8 @@ fn mozc_helper() -> Option<PathBuf> {
         helpers.find(|(method, _)| *method == settings::InputMethod::Mozc).map(|(_, path)| path)
     };
     let helper = helper.or_else(bundled);
-    assert!(helper.is_some() || !cfg!(windows), "同梱の Mozc が見つからない");
+    let is_needed = std::env::var_os("ELECXIDE_REQUIRE_MOZC").is_some();
+    assert!(helper.is_some() || !is_needed, "Mozc が無い。`python scripts/fetch-mozc.py` で置く");
     if helper.is_none() {
         eprintln!("skipped: no Mozc here");
     }

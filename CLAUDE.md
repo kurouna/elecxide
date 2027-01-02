@@ -66,7 +66,10 @@ cargo build --release
 
 - `crates/platform` など OS で分かれる所を変えたら、`bash scripts/check-other-systems.sh` で Linux と macOS 向けの型を確かめる。初めに一度 `rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin`。
 - 依存を変えたら、`UPDATE_LICENSES=1 cargo test -p testkit licenses` で `LICENSES-THIRD-PARTY.txt` を作り直す。
-- Mozc の結合試験は、同梱の helper を使い捨てのフォルダで動かす (`ELECXIDE_MOZC_HELPER` で替えられる)。本物の翻訳エンジンの試験は、`ELECXIDE_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
+- 入れて配る Mozc はリポジトリに置かず、版と SHA-256 を `mozc-manifest.json` に書く。`python scripts/fetch-mozc.py` が `vendor/mozc` に取ってくる (Windows の `package.py` は自分で呼ぶ)。
+  版を上げるときは、`mozc-manifest.json` を書き換え (elecxzy のものと同じ形)、取ってきてから `cargo test -p host input_method` を通す。取ってくる台本を変えたら `python scripts/tests/fetch_mozc.py`。
+- Mozc の結合試験は、取ってきた helper を使い捨てのフォルダで動かす (`ELECXIDE_MOZC_HELPER` で替えられる)。無ければ飛ばすので、全試験のときは `ELECXIDE_REQUIRE_MOZC=1` を付け、飛ばさず落ちるようにする。
+  本物の翻訳エンジンの試験は、`ELECXIDE_ELECDEX` に用意の済んだ elecdex のフォルダを入れたときだけ動く。
 - `README.md` のインストール、主な機能、数字、制限、キーを変えたら、同じコミットで `README.en.md` (要約) も直す。
 - 配布物は `python scripts/package.py` が `target/dist` に作る。作れるのは動かした OS のものだけで、Windows のインストーラーには NSIS が要る。インストーラーは `python scripts/windows/check-installer.py` で確かめる。
 - CI は `v*` のタグで走る。3 つの OS で全試験が通ると、配布物を下書きのリリースに付ける。タグは、利用者が言うまで付けない。

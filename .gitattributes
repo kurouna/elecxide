@@ -1,6 +1,4 @@
 * text=auto eol=lf
 *.png binary
 *.ttf binary
-# 配られたまま持つ
-vendor/mozc/LICENSES/** -text
 *.exe binary

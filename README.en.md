@@ -76,6 +76,8 @@ To build from source, install [rustup](https://rustup.rs/) and run the command b
 cargo run --release -p app -- <file>
 ```
 
+The repository does not contain Mozc. To use the bundled version in your own Windows build, run `python scripts/fetch-mozc.py` once (Python 3.9 or later). It downloads a fixed [mozc-emacs-standalone release](https://github.com/kurouna/mozc-emacs-standalone/releases) and checks its SHA-256. Without it, elecxide still builds and runs with the Windows IME.
+
 ## Keys and settings
 
 | Key | Action |
@@ -90,4 +92,4 @@ Settings are stored in `%APPDATA%\elecxide` (Windows), `~/Library/Application Su
 
 ## License
 
-[MIT License](LICENSE), Copyright (c) 2026-2027 elecxzy project. Notices for the bundled libraries, font and color themes are in [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt). If you redistribute the binaries, include both files; for the Windows version, include the `mozc` folder as well. See [the license section of the Japanese README](README.md#ライセンス) for details. Before you publish translations made with the PLaMo model, or use it commercially, read [its license notes](README.md#事前準備とライセンス上の注意) (in Japanese).
+[MIT License](LICENSE), Copyright (c) 2026-2027 elecxzy project. Notices for the bundled libraries, font and color themes are in [LICENSES-THIRD-PARTY.txt](LICENSES-THIRD-PARTY.txt). If you redistribute the binaries, include both files; if you include Mozc in the Windows version, include its whole `mozc` folder as well. See [the license section of the Japanese README](README.md#ライセンス) for details. Before you publish translations made with the PLaMo model, or use it commercially, read [its license notes](README.md#事前準備とライセンス上の注意) (in Japanese).

@@ -2,15 +2,14 @@
 
     python scripts/package.py [--target x86_64-apple-darwin] [--nsis makensis.exe]
 
-- Windows: zip と、インストーラー。NSIS は、引数、PATH、いつもの置き場所、electron-builder が置いたものの順に探し、無ければ zip だけを作る。
+- Windows: zip と、インストーラー。入れて配る Mozc は、`fetch-mozc.py` が先に取ってくる。
+  NSIS は、引数、PATH、いつもの置き場所、electron-builder が置いたものの順に探し、無ければ zip だけを作る。
 - macOS: `elecxide.app` を入れた dmg。`--target` で、もう一方の CPU のものも作れる。
 - Linux: deb と AppImage。動くのは、作った所と同じか、それより新しい glibc の上だけ。
   AppImage を作る道具は、決めた版を GitHub から取ってきて、中身が変わっていないことを確かめてから使う。
 """
 
 import argparse
-import hashlib
-import http.client
 import os
 import platform
 import plistlib
@@ -21,10 +20,10 @@ import struct
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 import zipfile
 from pathlib import Path
+
+import download
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "target/dist"
@@ -109,8 +108,8 @@ def staged(folder, files):
         source, target = ROOT / source, folder / target
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir():
-            # 更新の手順のメモは、使う人には要らない
-            shutil.copytree(source, target, ignore=shutil.ignore_patterns("README.md"))
+            # 取ってきた版の印は、使う人には要らない
+            shutil.copytree(source, target, ignore=shutil.ignore_patterns(".version"))
         else:
             shutil.copy2(source, target)
     files = sorted(path for path in folder.rglob("*") if path.is_file())
@@ -266,21 +265,8 @@ def fetched(address, digest):
     """取ってきたファイル。中身が、決めたものと 1 バイトでも違えば止まる。"""
     path = DIST / "appimage" / address.rsplit("/", 1)[1]
     path.parent.mkdir(parents=True, exist_ok=True)
-    for wait in (5, 15, 30, None):
-        try:
-            with urllib.request.urlopen(f"{APPIMAGE}/{address}", timeout=120) as answer:
-                content = answer.read()
-            break
-        except (OSError, http.client.HTTPException) as error:
-            # 相手が一時的に断ることがある。無いと言われたのなら、待っても変わらない
-            is_refused = isinstance(error, urllib.error.HTTPError) and error.code in (403, 404, 410)
-            if wait is None or is_refused:
-                raise
-            print(f"{address}: {error}。{wait} 秒待ってやり直す", file=sys.stderr)
-            time.sleep(wait)
-    found = hashlib.sha256(content).hexdigest()
-    if found != digest:
-        sys.exit(f"{address} の中身が、決めたものと違う: {found}")
+    content = download.read(f"{APPIMAGE}/{address}")
+    download.check(address, content, digest)
     path.write_bytes(content)
     path.chmod(0o755)
     return path
@@ -337,6 +323,9 @@ def main():
     # 途中で止まったときに、前のものを新しいものと取り違えない
     if DIST.exists():
         shutil.rmtree(DIST)
+    if SYSTEM == "windows":
+        # 取れないのなら、長く掛かる組み立ての前に止まる
+        subprocess.run([sys.executable, ROOT / "scripts/fetch-mozc.py"], check=True)
     program = build(target)
     make = {"windows": for_windows, "macos": for_macos, "linux": for_linux}[SYSTEM]
     for path in make(program, f"{NAME}-{version}-{SYSTEM}-{cpu}", version, options):

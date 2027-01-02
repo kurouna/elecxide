@@ -5,10 +5,21 @@ const MOZC: &str = r#", "japaneseInputMethod": "mozc""#;
 /// 標準の配色 `classic` の、今の一致の色。
 const MATCH: u32 = 0x00f0_c040;
 
-/// 同梱の Mozc が、何も用意しなくても動く。
+/// 置いていなければ飛ばす。`host` の試験と同じく、`ELECXIDE_REQUIRE_MOZC` があれば落ちる。
+fn has_mozc() -> bool {
+    let has = !host::bundled::helpers(env!("CARGO_BIN_EXE_elecxide").as_ref()).is_empty();
+    let is_needed = std::env::var_os("ELECXIDE_REQUIRE_MOZC").is_some();
+    assert!(has || !is_needed, "Mozc が無い。`python scripts/fetch-mozc.py` で置く");
+    if !has {
+        eprintln!("skipped: no Mozc here");
+    }
+    has
+}
+
+/// 同梱の Mozc が、設定で選ぶだけで動く。
 #[test]
 fn the_bundled_mozc_converts_and_leaves() {
-    if is_skipped() {
+    if is_skipped() || !has_mozc() {
         return;
     }
     let mut app = start("mozc", MOZC, "");
@@ -25,7 +36,7 @@ fn the_bundled_mozc_converts_and_leaves() {
 
 #[test]
 fn romaji_finds_kanji() {
-    if is_skipped() {
+    if is_skipped() || !has_mozc() {
         return;
     }
     let mut app = start("migemo", "", "最初の行\n次は記者の話\n");
@@ -40,7 +51,7 @@ fn romaji_finds_kanji() {
 /// Mozc が落ちても、起こし直せば、また変換できる。
 #[test]
 fn a_mozc_that_died_can_be_started_again() {
-    if is_skipped() {
+    if is_skipped() || !has_mozc() {
         return;
     }
     let mut app = start("mozc-died", MOZC, "");

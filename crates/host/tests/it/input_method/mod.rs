@@ -292,17 +292,12 @@ fn only_places_on_this_computer_are_used() {
     }
 }
 
-/// 差し替えたときに、版と一緒に書いた値を直し忘れない。
+/// 版を上げた後に、前の版を試して、配るものも良いと取り違えない。
 #[test]
-fn the_bundled_helper_is_the_one_written_down() {
-    if !cfg!(windows) {
-        return;
-    }
-    let vendor = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/mozc");
-    let exe = vendor.join("mozc_emacs_helper.exe");
-    let told = std::process::Command::new("certutil").arg("-hashfile").arg(exe).arg("SHA256").output();
-    let told = String::from_utf8_lossy(&told.expect("certutil").stdout).into_owned();
-    let hash = told.lines().map(str::trim).find(|l| l.len() == 64).expect("hash");
-    let written = std::fs::read_to_string(vendor.join("README.md")).expect("README");
-    assert!(written.contains(&format!("exe の SHA-256 | `{hash}`")), "{hash}");
+fn the_helper_here_is_the_version_to_ship() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let Ok(placed) = std::fs::read_to_string(root.join("vendor/mozc/.version")) else { return };
+    let written = std::fs::read_to_string(root.join("mozc-manifest.json")).expect("mozc-manifest.json");
+    let hash = format!("\"sha256\": \"{}\"", placed.trim());
+    assert!(written.contains(&hash), "Mozc の版が違う。`python scripts/fetch-mozc.py` で置き直す");
 }

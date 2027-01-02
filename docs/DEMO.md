@@ -35,7 +35,7 @@ electron scripts/demo/encode.cjs target/demo target/demo/sheet.mp4 6,9,12,16
 
 ## README の絵
 
-`docs/images` の絵は、`readme` と `readme-agent` の場面を撮って取り出す。大きさは 960x560 で、GitHub でもほぼそのままの大きさで読める。Electron は要らない。Python は要る。
+`docs/images` の絵は、`readme` と `readme-agent` の場面を撮って取り出す。大きさは 960x560 で、GitHub でもほぼそのままの大きさで読める。Electron は要らない。Python は要る。`japanese` の場面には Mozc も要るので、先に `python scripts/fetch-mozc.py` で置く。
 
 ```powershell
 cargo run --release -p app --example demo -- target/release/elecxide.exe C:/Users/Public/tiny-synth target/demo/readme readme
