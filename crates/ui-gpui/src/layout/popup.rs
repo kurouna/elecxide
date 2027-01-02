@@ -101,6 +101,12 @@ impl Geometry {
 
     /// 打った文字を見せる範囲。問いの後から、知らせか件数の手前まで。
     pub(crate) fn field(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<Rect> {
+        let (x, end) = self.field_ends(frame, measure)?;
+        Some(Rect { x, width: (end - x).max(0.), ..frame.bottom_rect })
+    }
+
+    /// 打った文字を見せる範囲の左右の端。狭くて問いも収まらなければ、左右が入れ替わる。
+    fn field_ends(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<(f32, f32)> {
         let Bottom::Prompt { label, .. } = &frame.bottom else { return None };
         let (notice, count) = (self.notice(frame, measure), self.count(frame, measure));
         let measure = &*Measure::new(measure, Typeface::Field);
@@ -108,15 +114,14 @@ impl Geometry {
         let x = all.x + frame.bottom_margin + measure.width(label);
         let notice = notice.map(|(left, _)| left - measure.width(NOTICE_GAP));
         let count = count.map(|(left, _)| left - measure.width(" "));
-        let end = notice.or(count).unwrap_or(all.x + all.width);
-        Some(Rect { x, width: (end - x).max(0.), ..all })
+        Some((x, notice.or(count).unwrap_or(all.x + all.width)))
     }
 
     /// 入力欄。打った文字の終わりにあるカーソルの 1 桁も入る。
     pub(crate) fn entry(&self, frame: &Frame, measure: &dyn TextMeasure) -> Option<Rect> {
-        let (field, all) = (self.field(frame, measure)?, frame.bottom_rect);
-        let column = Measure::new(measure, Typeface::Field).advance("0");
-        Some(Rect { width: (field.width + column).min(all.x + all.width - field.x).max(0.), ..field })
+        let ((x, end), all) = (self.field_ends(frame, measure)?, frame.bottom_rect);
+        let end = (end + Measure::new(measure, Typeface::Field).advance("0")).min(all.x + all.width);
+        Some(Rect { x, width: (end - x).max(0.), ..all })
     }
 
     /// カーソルのそばに出す候補と、その置き場所。下に入らなければ上に出し、どちらにも入らなければ、広い方に入る分だけを出す。

@@ -174,7 +174,7 @@ impl Editor {
     pub(super) fn load_beside(&mut self, id: BufferId, path: PathBuf) {
         let request = self.load(id, path, |e, answer, _| {
             let (Some(id), Reply::Loaded(result)) = (answer.owner, answer.reply) else { return };
-            if !e.is_still_at(id) {
+            if !e.may_take_screen(id) {
                 return e.echo(MOVED_ON);
             }
             let Some(path) = e.buffers.get(id).and_then(|b| b.path.clone()) else { return };
@@ -208,7 +208,7 @@ impl Editor {
         let (now, session) = (self.windows.focus(), self.features.diff.session.as_ref());
         let is_there =
             now == from || session.is_some_and(|s| [now, from].iter().all(|w| s.windows.contains(w)));
-        is_there && self.mode.prompt().is_none()
+        is_there && self.mode.is_edit()
     }
 
     /// 選んでいるペインが、比べているどちら側か。

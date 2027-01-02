@@ -1,5 +1,6 @@
 //! `Frame` を描く。何も決めず、覚えもしない。
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -99,17 +100,27 @@ impl Painter {
         Self { metrics: self.metrics.of(typeface), ..self.clone() }
     }
 
+    /// カーソルのそばに出すもの。変換の候補は、打っている所の書体で出す。
+    fn floating(&self) -> Option<(Metrics, PopupPlace, Cow<'_, Popup>)> {
+        let popup = self.popup.as_ref()?;
+        let caret = self.geometry.caret_row(&self.frame, &self.metrics)?;
+        let metrics = self.metrics.of(caret.typeface);
+        let (place, popup) = self.geometry.popup(&caret, popup, metrics.line_height, &metrics);
+        Some((metrics, place, popup))
+    }
+
+    /// その場所。
+    pub fn floating_rect(&self) -> Option<Rect> {
+        self.floating().map(|(_, place, _)| place.rect)
+    }
+
     /// 本文に重ねる候補。
     pub fn popups(&self, window: &mut Window, cx: &mut App) {
         if let Some((place, popup)) = self.geometry.choices(&self.frame) {
             self.of(Typeface::Field).popup(popup, place, window, cx);
         }
-        if let Some(popup) = &self.popup
-            && let Some(caret) = self.geometry.caret_row(&self.frame, &self.metrics)
-        {
-            // 変換の候補は、打っている所の書体で出す
-            let painter = self.of(caret.typeface);
-            let (place, popup) = self.geometry.popup(&caret, popup, painter.line_height(), &painter.metrics);
+        if let Some((metrics, place, popup)) = self.floating() {
+            let painter = Self { metrics, ..self.clone() };
             painter.popup(&popup, place, window, cx);
             if popup.is_paged() {
                 let count = popup.count();

@@ -228,7 +228,10 @@ fn a_drag_that_ended_unseen_or_reached_the_end_rests() {
         let idle = timers(&h);
         Mouse(&mut h).press(1.0, 0.5, 1).drag(1.0, 27.);
         assert_eq!(timers(&h), idle + 1);
+        let of = |e: &Effect| if let Effect::Timer { request, .. } = e { Some(*request) } else { None };
+        let tick = h.effects.iter().filter_map(of).next_back().expect("a clock");
         end(&mut h);
+        assert!(!h.effects.iter().any(|e| of(e) == Some(tick)), "鳴るのを待たずに止める");
         h.elapse();
         assert_eq!(timers(&h), idle);
     }

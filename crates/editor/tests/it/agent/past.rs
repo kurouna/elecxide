@@ -306,10 +306,13 @@ fn an_old_clock_does_not_speak_for_a_new_question() {
 #[test]
 fn the_clock_stops_when_something_comes() {
     type Answer = fn(&mut Harness);
-    let ends: [(&str, Answer); 4] = [
+    let ends: [(&str, Answer); 6] = [
         (RESUME, |h| listed(h, Ok(()))),
         (RESUME, |h| found(h, vec![two()])),
+        (RESUME, |h| _ = h.keys("C-g")),
         (TOGGLE, |h| hear(h, vec![Event::Ready])),
+        // 過去の会話を読み直している間は、まだ起きる途中
+        (TOGGLE, |h| hear(h, vec![says("hello")])),
         (TOGGLE, |h| end(h, Ok(()))),
     ];
     for (n, (command, end)) in ends.into_iter().enumerate() {

@@ -652,3 +652,21 @@ fn the_cursor_returns_to_its_letter_after_many_edits() {
     h.command("diff-quit");
     assert_eq!(h.state(), "new one\n|here\n");
 }
+
+/// 比べるのを待つ間にサイドバーへ移っていたら、そこで打っている人から画面を奪わない。
+#[test]
+fn a_late_comparison_leaves_the_sidebar_alone() {
+    for folders in [false, true] {
+        let mut h = Harness::new("|test");
+        ["a/x.txt", "b/x.txt"].iter().for_each(|name| h.write(name, name));
+        h.hold = true;
+        let [a, b] = if folders { ["a", "b"] } else { ["a/x.txt", "b/x.txt"] };
+        h.execute("diff", &[&path(a), &path(b)]);
+        h.command("toggle-workspace-sidebar");
+        let before = (h.window(), names(&h));
+        for _ in 0..4 {
+            h.reply();
+        }
+        assert_eq!((h.window(), names(&h)), before, "{folders}");
+    }
+}

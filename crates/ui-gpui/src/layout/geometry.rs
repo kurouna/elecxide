@@ -390,6 +390,14 @@ impl Geometry {
         found.map(|(_, action)| action.clone())
     }
 
+    /// 点に本文の見えているペイン。候補の一覧や境目が手前にあれば、無い。
+    pub(crate) fn body_at<'f>(&self, frame: &'f Frame, x: f32, y: f32) -> Option<&'f WindowFrame> {
+        let inside = |r: Rect| contains(r, x, y);
+        let is_covered =
+            self.choice_at(frame, x, y).is_some() || frame.borders.iter().any(|b| inside(self.grip(b)));
+        frame.windows.iter().find(|w| inside(w.body)).filter(|_| !is_covered)
+    }
+
     /// 点のあるコードのかたまりの番号。
     pub fn code_at(&self, w: &WindowFrame, x: f32, y: f32) -> Option<usize> {
         contains(w.body, x, y).then_some(())?;

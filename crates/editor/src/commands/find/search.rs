@@ -119,11 +119,9 @@ impl Editor {
         let is_asked = known.is_none() && key.is_some_and(|key| self.ask_candidates(&key));
         // ひらがなは、打ち終えた語がまとめて届く。先にかなだけで探すと、行き過ぎてから戻ることになる
         if is_asked && read.is_kana() {
-            let timer = self.wait(PATIENCE, |e, answer, _| {
-                if e.mode.search().is_some_and(|search| search.waiting == Some(answer.request)) {
-                    e.settle_search();
-                }
-            });
+            let is_waiting =
+                |e: &Self, timer| e.mode.search().is_some_and(|search| search.waiting == Some(timer));
+            let timer = self.wait_while(is_waiting, PATIENCE, |e, _, _| e.settle_search());
             if let Some(search) = self.mode.search_mut() {
                 (search.query, search.waiting) = (query, Some(timer));
             }
@@ -135,8 +133,7 @@ impl Editor {
 
     /// 候補を待っていたなら、待つのをやめて、そのことを返す。
     fn drop_wait(&mut self) -> bool {
-        let timer = self.mode.search_mut().and_then(|search| search.waiting.take());
-        timer.inspect(|timer| self.cancel(*timer)).is_some()
+        self.mode.search_mut().and_then(|search| search.waiting.take()).is_some()
     }
 
     /// 候補を待っていたなら、今あるものだけで探す。

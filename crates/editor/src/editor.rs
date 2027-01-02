@@ -293,6 +293,11 @@ impl Editor {
         Some(Doc { buffer, view })
     }
 
+    /// 裏で待っていたことで、画面を替えてよいか。頼んだときのバッファ `from` を選んだまま、問いや検索の途中でもないとき。
+    pub(crate) fn may_take_screen(&self, from: BufferId) -> bool {
+        self.view().buffer == from && self.mode.is_edit()
+    }
+
     /// 裏で待っていたことを書くときに、カーソルを動かすペイン。本文のペイン、選んでいるペイン、サイドバーの順に探す。
     pub(crate) fn window_on(&self, id: BufferId) -> Option<WindowId> {
         let shown = [Some(self.windows.target()), Some(self.windows.focus()), self.panel_showing(id)];

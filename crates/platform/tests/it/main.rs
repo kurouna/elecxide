@@ -121,13 +121,16 @@ fn a_refused_file_is_not_replaced_in_another_way() {
         std::fs::write(path, path.as_os_str().as_encoded_bytes()).expect("write");
     }
     let before = std::fs::read(&target).expect("read");
-    let mut asked = 0;
-    let refused = platform::replace_file(&new, &target, || {
-        asked += 1;
-        if asked == 1 { Err(std::io::ErrorKind::AlreadyExists.into()) } else { Ok(()) }
-    });
-    assert_eq!(refused.expect_err("refused").kind(), std::io::ErrorKind::AlreadyExists);
-    assert_eq!((asked, std::fs::read(&target).expect("read")), (1, before));
+    // 番号 5 は、Windows では、待てば済むことのある「アクセスできない」
+    for reason in [std::io::ErrorKind::AlreadyExists.into(), std::io::Error::from_raw_os_error(5)] {
+        let (kind, mut reason, mut asked) = (reason.kind(), Some(reason), 0);
+        let refused = platform::replace_file(&new, &target, || {
+            asked += 1;
+            reason.take().map_or(Ok(()), Err)
+        });
+        assert_eq!(refused.expect_err("refused").kind(), kind);
+        assert_eq!((asked, std::fs::read(&target).expect("read")), (1, before.clone()));
+    }
     assert!(new.exists());
 }
 

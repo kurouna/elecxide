@@ -752,4 +752,11 @@ fn the_cursor_of_the_field_stays_in_it() {
         assert_eq!((caret.clip.x, caret.clip.x + caret.clip.width), clip);
         assert!(caret.rect.x >= clip.0 && caret.rect.x + caret.rect.width <= clip.1, "{caret:?}");
     }
+    // 問いも収まらないほど狭くても、右の件数に重ならない
+    let mut f = frame(None);
+    f.bottom_rect.width = 10.;
+    let (label, count, popup) = ("M-x ".into(), "1/2".into(), Box::default());
+    let (input, shape) = (Box::default(), CursorShape::Block);
+    f.bottom = Bottom::Prompt { label, input, cursor: 0, shape, notice: None, popup, count };
+    assert_eq!(G.caret(&f, &CELLS).expect("a cursor").clip.width, 0.);
 }

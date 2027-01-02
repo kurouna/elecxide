@@ -313,6 +313,11 @@ impl Conversation {
         is_held
     }
 
+    /// 起きるのを待っていて、遅いと伝える時計が `slow`。
+    pub(super) fn waits_to_start(&self, slow: Request) -> bool {
+        self.slow == Some(slow) && self.talk.state == State::Starting
+    }
+
     /// もう話せない。やめるときも、相手が自分から終わったときも、片付けはここだけ。返すのは、話していた仕事。
     pub(super) fn finish(&mut self) -> Option<Request> {
         self.version += 1;

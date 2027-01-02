@@ -259,6 +259,19 @@ fn problems_wake_the_screen_by_themselves() {
     assert!(told.starts_with("keybinds.json: "), "{told}");
 }
 
+/// 開き終わるのを待たずにやめても、次に何かが起きるまで黙っていない。
+#[test]
+fn problems_are_told_when_the_opening_is_given_up() {
+    let dir = tempfile::tempdir().expect("dir");
+    fs::write(dir.path().join("keybinds.json"), "{ oops").expect("write");
+    fs::write(dir.path().join("a.txt"), "one").expect("write");
+    let mut r = start_in(dir, &["a.txt"], Box::new(host::engine_of));
+    assert!(r.session.editor().is_opening());
+    r.keys("C-g");
+    let told = r.session.editor().message().unwrap_or_default();
+    assert!(told.starts_with("keybinds.json: "), "{told}");
+}
+
 /// 傷んだものを退けられなければ、消さずに残す。
 #[test]
 fn damaged_state_that_cannot_be_put_aside_is_kept() {

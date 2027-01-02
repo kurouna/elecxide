@@ -6,7 +6,7 @@ use constants::ui::{
     BOTTOM_HEIGHT, BOTTOM_MARGIN, LIST_LINE_HEIGHT, LIST_MARGIN, MODE_LINE_HEIGHT, SPARE_PIXELS,
     TAB_BAR_HEIGHT, TEXT_EDGE, TEXT_MARGIN, TRAY_NOTICE, TRAY_QUIT, TRAY_SHOW, UNSAVED, WINDOW_TITLE,
 };
-use editor::{Frame, Handled, HostEvent, Input, Sizes, TabBar};
+use editor::{Frame, Handled, HostEvent, Input, Rect, Sizes, TabBar};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::StreamExt as _;
 use gpui::{
@@ -58,6 +58,8 @@ pub(crate) struct EditorView {
     installed_fonts: Rc<[String]>,
     /// いつも今の状態のもの。状態を変えたら `update` が作り直す。
     pub(crate) frame: Rc<Frame>,
+    /// カーソルのそばに出しているものの場所。
+    pub(crate) popup: Option<Rect>,
     text: Entity<TextLayer>,
     pub(crate) cursor: Entity<CursorLayer>,
     title: String,
@@ -183,6 +185,7 @@ impl EditorView {
             title: String::new(),
             drag: None,
             tab_scroll: 0.,
+            popup: None,
             notches: Notches::default(),
             pointer: OUTSIDE,
             is_hand: false,
@@ -328,15 +331,17 @@ impl EditorView {
     pub(crate) fn show_layers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let wanted = pictures::wanted(&self.frame, self.surface.scale);
         self.make_pictures(&wanted, window, cx);
-        let painter = Painter {
+        let mut painter = Painter {
             frame: self.frame.clone(),
             theme: self.theme.clone(),
             metrics: self.metrics.clone(),
             geometry: self.geometry(),
             popup: self.session.editor().popup().map(Rc::new),
-            pointed_code: self.pointed_code(),
+            pointed_code: None,
             pictures: wanted.iter().map(|want| self.pictures.find(want).cloned()).collect(),
         };
+        self.popup = painter.floating_rect();
+        painter.pointed_code = self.pointed_code();
         self.text.update(cx, |layer, cx| layer.show(&painter, cx));
         self.cursor.update(cx, |layer, cx| layer.show(painter, &self.shown_by, cx));
         self.show_pointed(cx);

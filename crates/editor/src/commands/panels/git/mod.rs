@@ -20,6 +20,7 @@ use crate::commands::panels::panel::{self, Body, ListSpec, PanelSpec};
 use crate::editor::Editor;
 use crate::environment::paths;
 use crate::event::{Reply, Request, Task};
+use crate::model::buffer::BufferId;
 use crate::model::file_kind::FileKind;
 use crate::model::layer::Layer;
 use crate::model::listing::{More, Page, Role, Target, Thing};
@@ -72,7 +73,7 @@ struct Held {
 struct Seeking {
     request: Request,
     /// 頼んだときに選んでいたペイン。
-    from: WindowId,
+    from: BufferId,
     /// まだ尋ねていないフォルダ。
     rest: VecDeque<PathBuf>,
 }
@@ -392,7 +393,7 @@ impl Editor {
             let Some(Seeking { from, rest, .. }) = asked else { return };
             let Reply::Project(project) = answer.reply else { return };
             // 待つ間に、頼んだ所を離れていたら、もう要らない
-            if e.windows.focus() != from || e.mode.prompt().is_some() {
+            if !e.may_take_screen(from) {
                 return;
             }
             if project.git_dir.is_none() {
@@ -406,7 +407,7 @@ impl Editor {
             e.features.git.version += 1;
         });
         self.waits_for_conversion(request);
-        self.features.git.seeking = Some(Seeking { request, from: self.windows.focus(), rest: dirs });
+        self.features.git.seeking = Some(Seeking { request, from: self.view().buffer, rest: dirs });
     }
 
     fn file_shown(&self) -> Option<&Path> {

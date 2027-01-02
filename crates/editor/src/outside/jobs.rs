@@ -22,6 +22,9 @@ pub(crate) struct Answer {
 
 pub(crate) type Receiver = fn(&mut Editor, Answer, &mut dyn Host);
 
+/// 時計を待つ用が、まだあるか。
+type Needed = fn(&Editor, Request) -> bool;
+
 /// 使う人が `C-g` を押したときにすること。仕事をやめるかも、ここで決める。
 pub(crate) type Quit = fn(&mut Editor, Request);
 
@@ -38,11 +41,13 @@ struct Job {
     holds: Option<&'static str>,
     /// 返事が画面を組み替える仕事。変換している間は、受け取るのを待つ。
     takes_screen: bool,
+    /// 用が無くなることのある時計だけが持つ。
+    is_needed: Option<Needed>,
 }
 
 impl Job {
     fn new(owner: Option<BufferId>, receiver: Receiver) -> Self {
-        Self { owner, source: None, receiver, quit: None, holds: None, takes_screen: false }
+        Self { owner, source: None, receiver, quit: None, holds: None, takes_screen: false, is_needed: None }
     }
 }
 
@@ -204,6 +209,22 @@ impl Editor {
         request
     }
 
+    /// `is_needed` の間だけ待つ。用が無くなる道 (閉じた、やめた、届いた) はいくつもあるので、それぞれでやめさせず、`settle` がまとめて見る。
+    pub(crate) fn wait_while(&mut self, is_needed: Needed, after: Duration, receiver: Receiver) -> Request {
+        let request = self.wait(after, receiver);
+        self.jobs.running.entry(request).and_modify(|job| job.is_needed = Some(is_needed));
+        request
+    }
+
+    /// 用の無くなった時計を止める。止めないと、何も変わらないのに起こされる。
+    pub(crate) fn drop_unneeded_waits(&mut self) {
+        let is_over = |(request, job): (&Request, &Job)| {
+            job.is_needed.is_some_and(|is_needed| !is_needed(self, *request)).then_some(*request)
+        };
+        let over: Vec<_> = self.jobs.running.iter().filter_map(is_over).collect();
+        over.into_iter().for_each(|request| self.cancel(request));
+    }
+
     /// どのバッファのものでもないファイルを書く。返事は `Reply::Saved`。
     pub(crate) fn write(&mut self, save: SaveRequest, receiver: Receiver) -> Request {
         let request = self.request();
@@ -238,9 +259,13 @@ impl Editor {
     }
 
     pub(crate) fn answered(&mut self, request: Request, reply: Reply, done: bool, host: &mut dyn Host) {
-        let Some(&Job { owner, receiver, takes_screen, .. }) = self.jobs.running.get(&request) else {
+        let Some(&Job { owner, receiver, takes_screen, is_needed, .. }) = self.jobs.running.get(&request)
+        else {
             return;
         };
+        if is_needed.is_some_and(|is_needed| !is_needed(self, request)) {
+            return self.cancel(request);
+        }
         if takes_screen && self.is_composing() {
             return self.jobs.waiting.push((request, reply, done));
         }

@@ -112,7 +112,7 @@ impl Tray {
             return None;
         }
         // 管理者として動いていても、ふつうの権限のエクスプローラーと、後から起こした自分の声は聞く
-        for message in [restarted(), SUMMONED] {
+        for message in restarted().into_iter().chain([SUMMONED]) {
             // SAFETY: 今作ったウィンドウ。結果の置き場所は無くてよい。
             unsafe { ChangeWindowMessageFilterEx(own, message, MSGFLT_ALLOW, null_mut()) };
         }
@@ -225,13 +225,13 @@ fn icon() -> HICON {
     }
 }
 
-/// エクスプローラーが起き直ったときと、画面の倍率が変わったときに届く番号。
-fn restarted() -> u32 {
-    static NUMBER: OnceLock<u32> = OnceLock::new();
+/// エクスプローラーが起き直ったときと、画面の倍率が変わったときに届く番号。もらえなければ `None`。0 は、何でもないメッセージの番号でもある。
+fn restarted() -> Option<u32> {
+    static NUMBER: OnceLock<Option<u32>> = OnceLock::new();
     *NUMBER.get_or_init(|| {
         let name = wide("TaskbarCreated");
         // SAFETY: 名前は NUL で終わり、呼び出しの間だけ読まれる。同じ名前には、いつも同じ番号が返る。
-        unsafe { RegisterWindowMessageW(name.as_ptr()) }
+        Some(unsafe { RegisterWindowMessageW(name.as_ptr()) }).filter(|number| *number != 0)
     })
 }
 
@@ -256,7 +256,7 @@ unsafe extern "system" fn watch(
         }
         // すべてのウィンドウを閉じて回る道具がある。壊れると、隠れた本文を出す方法が無くなる
         WM_CLOSE => return 0,
-        message if message == restarted() => guard(|| put_again(own)),
+        message if Some(message) == restarted() => guard(|| put_again(own)),
         WM_NCDESTROY => {
             // SAFETY: ウィンドウの最後のメッセージで、この後は呼ばれない。
             unsafe { RemoveWindowSubclass(own, Some(watch), id) };

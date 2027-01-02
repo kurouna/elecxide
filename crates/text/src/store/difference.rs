@@ -13,7 +13,31 @@ pub struct Difference {
     pub new: Range<usize>,
 }
 
+impl Difference {
+    /// 前と後ろの同じ文字を除く。`old` と `new` は、それぞれの範囲の中身。残らなければ `None`。
+    pub fn trimmed(self, old: &str, new: &str) -> Option<Self> {
+        let same = |pairs: &mut dyn Iterator<Item = (char, char)>| -> usize {
+            pairs.take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum()
+        };
+        let head = same(&mut old.chars().zip(new.chars()));
+        let tail = same(&mut old[head..].chars().rev().zip(new[head..].chars().rev()));
+        let cut = |r: Range<usize>| r.start + head..r.end - tail;
+        let rest = Self { old: cut(self.old), new: cut(self.new) };
+        (!rest.old.is_empty() || !rest.new.is_empty()).then_some(rest)
+    }
+}
+
 impl Text {
+    /// 見せている本文を `new` に変える編集。変わらない文字には触らないので、行の途中にあるカーソルや選択も残る。
+    pub fn edits_to<'n>(&self, new: &'n str) -> Vec<(Range<usize>, &'n str)> {
+        let trimmed = |d: Difference| {
+            let old = self.slice(d.old.clone());
+            let with = &new[d.new.clone()];
+            d.trimmed(&old, with).map(|d| (d.old, &new[d.new]))
+        };
+        self.difference(new).into_iter().filter_map(trimmed).collect()
+    }
+
     /// `new` にするために書き換える所を、前から順に。同じなら空。
     pub fn difference(&self, new: &str) -> Vec<Difference> {
         // やめるように言うものが無いので、必ず答えがある

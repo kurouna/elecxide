@@ -42,21 +42,24 @@ impl Editor {
         if !is_over {
             self.keyboard.committed = None;
         }
-        let Some(rewrite) = &mut self.keyboard.rewrite else { return };
+        let Some(mut rewrite) = self.keyboard.rewrite.take() else { return };
         let begins = !std::mem::replace(&mut rewrite.has_begun, true);
         let (id, at) = (rewrite.buffer, rewrite.span.range());
-        if is_over {
-            self.keyboard.rewrite = None;
+        // 問いや検索が開いていれば、変換中の文字はそちらのもの。本文の変換は、やめたことになる
+        let goes_on = !is_over && self.mode.is_edit();
+        if goes_on {
+            self.keyboard.rewrite = Some(rewrite);
         }
-        if self.view().buffer != id {
+        // `doc` は、問いが開いていると、その入力欄になる
+        let Some(mut doc) = self.doc_of(self.windows.focus()).filter(|doc| doc.view.buffer == id) else {
             return;
-        }
-        if is_over && !begins {
-            self.doc().set_cursor(at.end);
-        } else if !is_over && begins {
+        };
+        if goes_on && begins {
             // 変換中の文字は、カーソルの所に見せる
-            self.doc().clear_mark();
-            self.doc().set_cursor(at.start);
+            doc.clear_mark();
+            doc.set_cursor(at.start);
+        } else if !goes_on && !begins && doc.cursor() == at.start {
+            doc.set_cursor(at.end);
         }
     }
 

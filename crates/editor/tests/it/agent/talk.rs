@@ -137,3 +137,43 @@ fn the_talk_is_read_with_keys() {
     h.keys("q");
     assert!(panes(&h).is_empty());
 }
+
+/// 写そうと終わりまで選んだ所へ続きが届いても、選んだ範囲は変わらない。
+#[test]
+fn what_is_selected_to_the_end_does_not_grow() {
+    let mut h = ready();
+    hear(&mut h, vec![says("alpha beta")]);
+    let w = panes(&h).remove(0);
+    let end = w.rows.iter().rposition(|row| row.text.contains("beta")).expect("a row");
+    let (x, y) = (w.rect.x + w.gutter + 7.1, w.body.y + w.edge + (end as f32 + 0.5) * w.line_height);
+    let _ = h.send(Input::Click { window: w.id, x, y, extend: false, clicks: 1 });
+    h.keys("C-SPC M->");
+    let selected = |h: &Harness| h.editor.view().region(h.editor.buffer().text());
+    let before = selected(&h).expect("a region");
+    hear(&mut h, vec![says(" gamma")]);
+    assert!(talk(&h).contains("gamma"));
+    assert_eq!(selected(&h), Some(before));
+}
+
+/// 選んだまま入力欄へ移って送っても、続きを見せる。選択は解く。
+#[test]
+fn sending_shows_what_follows_even_with_a_selection() {
+    let mut h = ready();
+    hear(&mut h, vec![says("alpha beta"), finished()]);
+    let w = panes(&h).remove(0);
+    let (x, y) = (w.rect.x + w.gutter + 1.1, w.body.y + w.edge + w.line_height / 2.);
+    let _ = h.send(Input::Click { window: w.id, x, y, extend: false, clicks: 2 });
+    let _ = h.send(Input::Release);
+    let is_selecting = |h: &Harness| h.editor.windows().view(w.id).expect("a view").is_mark_active();
+    assert!(is_selecting(&h));
+    let message = panes(&h).remove(1);
+    let (x, y) = (message.rect.x + message.gutter, message.body.y + message.edge);
+    let _ = h.send(Input::Click { window: message.id, x, y, extend: false, clicks: 1 });
+    let _ = h.send(Input::Release);
+    h.type_text("go").keys("Enter");
+    assert!(!is_selecting(&h));
+    let long: String = (0..100).map(|i| format!("line {i}\n\n")).collect();
+    hear(&mut h, vec![says(&long)]);
+    hear(&mut h, vec![says("the end")]);
+    assert!(panes(&h)[0].rows.iter().any(|row| row.text.contains("the end")));
+}

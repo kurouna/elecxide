@@ -119,7 +119,7 @@ pub(super) const COMMANDS: &[&[CommandSpec]] = &[
                     }
                 });
                 c.editor.waits_for_conversion(request);
-                let from = c.editor.windows.target_view().buffer;
+                let from = c.editor.view().buffer;
                 c.editor.features.diff.asked = Some(Asked { request, sides, from });
                 Ok(())
             },
@@ -229,11 +229,6 @@ impl Editor {
         }
     }
 
-    /// 頼んだときのバッファを、まだ見ているか。ほかへ移ったり何かを尋ねたりしていれば、画面を取り上げない。
-    fn is_still_at(&self, from: BufferId) -> bool {
-        self.windows.target_view().buffer == from && self.mode.prompt().is_none()
-    }
-
     /// 調べた結果に合わせて、ファイルかフォルダを比べる。
     fn compare_paths(&mut self, asked: Asked, states: &[FileState]) -> CommandResult {
         let sides = asked.sides;
@@ -247,7 +242,7 @@ impl Editor {
             }
         }
         match folders {
-            0 if !self.is_still_at(asked.from) => Err(MOVED_ON.into()),
+            0 if !self.may_take_screen(asked.from) => Err(MOVED_ON.into()),
             0 => {
                 let mut guests = Vec::new();
                 let sides = sides.map(|path| self.side_of(&path, &mut guests));

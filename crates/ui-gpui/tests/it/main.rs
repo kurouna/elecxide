@@ -12,6 +12,7 @@ mod mouse;
 mod places;
 mod popup;
 mod rasters;
+mod scene;
 mod shrink;
 mod speech;
 mod typing;

@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::input::wheel::tab_shift;
 use crate::layout::geometry::{Geometry, Hit, Pointer, contains};
+use crate::layout::scene::Scene;
 use crate::view::EditorView;
 
 /// ボタンを押したまま動かしているもの。
@@ -105,8 +106,14 @@ pub(crate) const OUTSIDE: (f32, f32) = (-1., -1.);
 const PASTE: &str = "yank";
 
 impl EditorView {
-    fn hit(&self, (x, y): (f32, f32)) -> Option<Hit> {
-        self.geometry().hit(&self.frame, &self.metrics, x, y)
+    /// 見えているもの。ポインタの下は、ここに尋ねる。
+    fn scene(&self) -> Scene<'_> {
+        let (geometry, popup) = (self.geometry(), self.popup);
+        Scene { geometry, frame: &self.frame, measure: &self.metrics, popup }
+    }
+
+    fn hit(&self, at: (f32, f32)) -> Option<Hit> {
+        self.scene().hit(at)
     }
 
     pub(crate) fn mouse_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -181,8 +188,7 @@ impl EditorView {
 
     pub(crate) fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
         let (x, y): (f32, f32) = (e.position.x.into(), e.position.y.into());
-        let under = self.frame.windows.iter().find(|w| contains(w.rect, x, y));
-        let line_height = under.map_or(self.metrics.line_height, |w| w.line_height);
+        let line_height = self.scene().pane((x, y)).map_or(self.metrics.line_height, |w| w.line_height);
         let rows = match e.delta {
             ScrollDelta::Lines(lines) => -lines.y,
             ScrollDelta::Pixels(pixels) => -f32::from(pixels.y) / line_height,
@@ -213,7 +219,7 @@ impl EditorView {
             if turn != 0 {
                 let _ = self.input(Input::Candidate(Pick::Turn(turn.into())), window, cx);
             }
-        } else if let Some(id) = self.pane_at(x, y) {
+        } else if let Some(id) = self.scene().pane((x, y)).map(|w| w.id) {
             let _ = self.input(Input::Scroll { window: id, rows: rows.into() }, window, cx);
         }
     }
@@ -230,9 +236,7 @@ impl EditorView {
 
     /// ポインタのあるコードのかたまり。
     pub(crate) fn pointed_code(&self) -> Option<(WindowId, usize)> {
-        let (x, y) = self.pointer;
-        let w = self.frame.windows.iter().find(|w| contains(w.body, x, y))?;
-        Some((w.id, self.geometry().code_at(w, x, y)?))
+        self.scene().code(self.pointer)
     }
 
     /// ポインタが窓から出た。Windows では、窓を描き直す知らせだけが来る。
@@ -243,11 +247,10 @@ impl EditorView {
 
     /// サイドバーの、ポインタの下にあるものを目立たせる。
     pub(crate) fn show_pointed(&self, cx: &mut Context<Self>) {
-        let (x, y) = self.pointer;
         let pointed = match self.drag {
             Some(Drag::Thumb { window, .. }) => self.geometry().held(&self.frame, window),
             Some(_) => None,
-            None => self.geometry().pointed(&self.frame, x, y),
+            None => self.scene().pointed(self.pointer),
         };
         self.cursor.update(cx, |layer, cx| layer.point(pointed, self.drag.is_some(), cx));
     }
@@ -270,16 +273,12 @@ impl EditorView {
             };
             (rect, style)
         };
-        self.geometry().pointers(&self.frame, &self.metrics, self.is_hand).into_iter().map(style).collect()
-    }
-
-    fn pane_at(&self, x: f32, y: f32) -> Option<WindowId> {
-        self.frame.windows.iter().find(|w| contains(w.rect, x, y)).map(|w| w.id)
+        self.scene().pointers(self.is_hand).into_iter().map(style).collect()
     }
 
     pub(crate) fn dropped(&mut self, files: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        let pane = self.pane_at(at.x.into(), at.y.into());
+        let pane = self.scene().pane((at.x.into(), at.y.into())).map(|w| w.id);
         let _ = self.input(Input::Drop { window: pane, paths: files.paths().to_vec() }, window, cx);
     }
 }

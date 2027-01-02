@@ -154,6 +154,9 @@ fn copying_again_keeps_the_mark() {
     copy(&mut h, 0);
     let timers = h.effects.iter().filter(|e| matches!(e, Effect::Timer { .. })).count();
     assert_eq!(timers, 1);
+    // プレビューを閉じたら、印を消す時計も要らない
+    h.keys("C-x k Enter");
+    assert!(!h.effects.iter().any(|e| matches!(e, Effect::Timer { .. })));
 }
 
 #[test]

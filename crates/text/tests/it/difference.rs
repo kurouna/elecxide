@@ -112,3 +112,25 @@ fn the_search_can_be_stopped() {
     assert_eq!(text.difference_until("d\ne\nf\n", &|| true), None);
     assert_eq!(text.difference_until("a\nb\nc\n", &|| true), Some(vec![]));
 }
+
+/// 行の途中でも、変わった文字だけを書き換える。文字の途中では切らない。
+#[test]
+fn edits_touch_only_the_letters_that_changed() {
+    let of = |old: &str, new: &'static str| Text::from(old).edits_to(new);
+    assert_eq!(of("a\nbcd", "a\nbcd ef"), [(5..5, " ef")]);
+    assert_eq!(of("a\nb1d\nx\nc2e", "a\nbd\nx\nc3e"), [(3..4, ""), (9..10, "3")]);
+    assert_eq!(of("あ", "も"), [(0..3, "も")]);
+    assert_eq!(of("aa", "aaa"), [(2..2, "a")]);
+    assert_eq!(of("a", "a"), []);
+}
+
+proptest! {
+    #[test]
+    fn edits_lead_to_the_new_text(old in "[ab\n\u{3042}\u{3082}]{0,24}", new in "[ab\n\u{3042}\u{3082}]{0,24}") {
+        let mut whole = old.clone();
+        for (range, with) in Text::from(&*old).edits_to(&new).into_iter().rev() {
+            whole.replace_range(range, with);
+        }
+        prop_assert_eq!(whole, new);
+    }
+}

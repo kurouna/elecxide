@@ -77,6 +77,8 @@ enum Next {
 #[derive(Debug)]
 pub(crate) struct Asked {
     request: Request,
+    /// 頼んだサイドバー。
+    from: BufferId,
     /// 見出しと、行の飛び先になるファイル。
     title: String,
     root: PathBuf,
@@ -404,14 +406,14 @@ impl Editor {
         let operation = Operation::Diff { commit, path, is_new: change.is_new() };
         let request = self.start_git(&root, operation, |e, answer, _| e.show_diff(answer));
         self.waits_for_conversion(request);
-        self.features.git.diff = Some(Asked { request, title, root, file, stay });
+        self.features.git.diff = Some(Asked { request, from: self.view().buffer, title, root, file, stay });
     }
 
     /// 届くまではサイドバーに残る。待つ間に打ったキーが、見ていたファイルに入らないようにする。
     fn show_diff(&mut self, answer: Answer) {
         // 待つ間に別の行を選んだのなら、もう要らない
         let Some(asked) = self.features.git.diff.take_if(|a| a.request == answer.request) else { return };
-        if self.windows.focused_dock().is_none() || self.mode.prompt().is_some() {
+        if !self.may_take_screen(asked.from) {
             return;
         }
         let output = match answer.reply {

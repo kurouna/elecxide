@@ -192,8 +192,7 @@ impl Editor {
             // 流したものと違う所だけを直す。読んでいる所も、開いてあるペインも変えない
             Some(buffer) => {
                 let whole = normalize_newlines(done.text.clone());
-                let changes = buffer.text().difference(&whole);
-                let edits: Vec<_> = changes.iter().map(|c| (c.old.clone(), &whole[c.new.clone()])).collect();
+                let edits = buffer.text().edits_to(&whole);
                 if !edits.is_empty() {
                     buffer.write_as_owner(&edits);
                 }

@@ -241,3 +241,32 @@ proptest! {
         prop_assert_eq!(h.state(), format!("{before}{with}|{after}"));
     }
 }
+
+/// 変換が始まる前に問いが開いても、本文の位置で、問いのカーソルを動かさない。
+#[test]
+fn a_question_is_not_moved_by_the_conversion_of_the_text() {
+    let mut h = Harness::new("a¦漢字|b");
+    h.command("mozc-reconvert");
+    h.keys("M-x").type_text("goto-line");
+    let cursor = |h: &Harness| {
+        let Bottom::Prompt { cursor, .. } = h.frame().bottom else { panic!("no prompt") };
+        cursor
+    };
+    let before = cursor(&h);
+    compose(&mut h, "感");
+    assert_eq!(cursor(&h), before + "感".len(), "変換中の文字の後ろ");
+    compose(&mut h, "");
+    assert_eq!(cursor(&h), before);
+}
+
+/// 変換中に問いが開いたら、本文の変換はやめたことになる。本文のカーソルも、元の文字の後ろに戻る。
+#[test]
+fn a_question_ends_the_conversion_of_the_text() {
+    let mut h = Harness::new("a¦漢字|b");
+    h.command("mozc-reconvert");
+    compose(&mut h, "感");
+    h.keys("M-x");
+    compose(&mut h, "");
+    h.keys("C-g");
+    assert_eq!(h.state(), "a漢字|b");
+}

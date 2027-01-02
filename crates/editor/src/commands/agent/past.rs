@@ -110,10 +110,12 @@ impl Editor {
         let Launch { connection, dir, .. } = self.features.agent_past.launch.clone()?;
         let task = Task::AgentPast { connection, dir };
         let request = self.start(task, None, |e, answer, host| e.past_found(answer, host));
-        let slow = self.wait(SLOW_START, |e, answer, _| {
+        // 閉じたか、尋ね直したか、何か届いたら、要らない
+        let is_waiting = |e: &Self, slow| {
+            e.features.agent_past.asked.is_some_and(|asked| asked.1 == slow && e.is_still_waiting(asked.0))
+        };
+        let slow = self.wait_while(is_waiting, SLOW_START, |e, _, _| {
             let PastTalks { launch, asked, .. } = &e.features.agent_past;
-            // 閉じて、尋ね直したかもしれない
-            let asked = asked.filter(|(_, slow)| *slow == answer.request);
             if let Some(((request, _), launch)) = asked.zip(launch.as_ref()) {
                 let why = "the first start may take a while to download the agent, C-g to cancel";
                 let words = format!("[Asking {}: {why}]", launch.name);
@@ -127,7 +129,7 @@ impl Editor {
     fn past_found(&mut self, answer: Answer, host: &mut dyn Host) {
         let mut failure = None;
         // 何か届いたなら、取り寄せは済んでいる
-        self.features.agent_past.asked.take().into_iter().for_each(|(_, slow)| self.cancel(slow));
+        self.features.agent_past.asked = None;
         match answer.reply {
             Reply::Agent(events) => {
                 for event in events {

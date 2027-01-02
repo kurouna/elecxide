@@ -166,6 +166,7 @@ pub fn replace(
     }
     let target = &follow_link(path)?;
     let (temporary, mut file) = temporary_beside(target)?;
+    let mut is_put = false;
     let written = (|| {
         // 書いた後にすると、自分だけのものにしてあった中身を、その間ほかの人が読める
         if let Some(old) = old {
@@ -176,13 +177,15 @@ pub fn replace(
         drop(file);
         // 置き換えた後に見ると、その間にほかが書いたものを、自分の書いたものと取り違える
         let written = fs::metadata(&temporary)?;
+        is_put = true;
         put(&temporary, target)?;
         // 引き継ぐものがあると、OS が書いた日時を進める。中身が自分のものなら、それが今の様子
         let now = fs::metadata(target).ok().filter(|now| stamp(now) != stamp(&written));
         Ok(now.filter(|_| fs::read(target).is_ok_and(|now| now == bytes)).unwrap_or(written))
     })();
     let Err(e) = &written else { return written };
-    if old.is_some() && fs::symlink_metadata(target).is_err_and(|e| e.kind() == ErrorKind::NotFound) {
+    if is_put && old.is_some() && fs::symlink_metadata(target).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+    {
         // 置き換えの途中で元のファイルが無くなった。一時ファイルが、残っている唯一の写し
         return Err(io::Error::new(e.kind(), format!("{e}; the text is in {}", temporary.display())));
     }

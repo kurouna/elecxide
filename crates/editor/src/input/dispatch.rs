@@ -273,6 +273,7 @@ impl Editor {
         // 裏からの返事や外からの頼みは、`step` を通らない
         self.tell_refusals();
         self.release_waiting();
+        self.drop_unneeded_waits();
         self.ask_about_conflicts(host);
         self.follow_edits();
         self.keep_playback();
@@ -315,7 +316,7 @@ impl Editor {
 
     /// 別のペインやバッファへ移ったら、移る前のバッファの入力をそこで区切る。
     fn part_undo(&mut self) {
-        let now = (self.windows.target(), self.windows.target_view().buffer);
+        let now = (self.windows.focus(), self.view().buffer);
         let before = self.keyboard.place.replace(now);
         if let Some((_, buffer)) = before.filter(|before| *before != now)
             && let Some(buffer) = self.buffers.get_mut(buffer)

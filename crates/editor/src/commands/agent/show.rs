@@ -8,8 +8,10 @@ use crate::display;
 use crate::editor::Editor;
 use crate::event::{Manuscript, Reply, Task};
 use crate::model::buffer::BufferId;
+use crate::model::view::View;
 use crate::outside::host::Host;
 use crate::outside::jobs::Answer;
+use crate::window::layout::WindowId;
 
 impl Editor {
     /// 出ている会話か配色が変わっていれば、並べ直す。
@@ -34,7 +36,7 @@ impl Editor {
         self.features.agent.current_mut().into_iter().for_each(|a| a.drawing = Some(drawing(&a.talk)));
     }
 
-    /// 終わりを見ていれば、続きを見せる。読み返していれば、動かさない。
+    /// 終わりを見ていれば、続きを見せる。読み返しているか、選んでいれば、動かさない。
     fn agent_drawn(&mut self, answer: Answer, host: &mut dyn Host) {
         // 並べている間に、別の会話に替わったかもしれない
         let owner = answer.owner.and_then(|id| self.features.agent.get_mut(id));
@@ -49,19 +51,21 @@ impl Editor {
         }
         let shown = agent.shown;
         let window = self.panel_showing(shown);
-        let follows = window.filter(|window| {
-            let end = self.buffers[shown].text().len();
-            let is_at_end = self.windows.view(*window).is_some_and(|v| v.cursor == end);
-            is_at_end
-                && self.with_rows(*window, host, |rows, view| display::is_cursor_visible(rows, view))
-                    == Some(true)
+        let end = self.buffers[shown].text().len();
+        // 選んでいるなら、写そうとしている。終わりを動かすと、写るものが変わる
+        let is_at_end = |v: &View| v.cursor == end && !v.is_mark_active();
+        let at_end = window.filter(|window| self.windows.view(*window).is_some_and(is_at_end));
+        let is_seen = at_end.and_then(|window| {
+            self.with_rows(window, host, |rows, view| display::is_cursor_visible(rows, view))
         });
         if let Some(buffer) = self.buffers.get_mut(shown) {
             buffer.show_sheet(*sheet);
         }
         self.follow_edits();
-        if follows.is_some() {
-            self.show_end_of(shown);
+        // 送って離れた所を見ていても、終わりに居ることは覚えておく。戻れば、また追う
+        if at_end.is_some() {
+            let windows = self.go_to_end_of(shown);
+            self.display.reveals.extend(windows.into_iter().filter(|_| is_seen == Some(true)));
         }
     }
 
@@ -71,8 +75,15 @@ impl Editor {
     }
 
     fn show_end_of(&mut self, shown: BufferId) {
-        let end = self.buffers[shown].text().len();
-        let windows = self.windows.place_cursors(shown, &self.buffers[shown], end);
+        let windows = self.go_to_end_of(shown);
+        // 使う人が終わりを見に行く。選んだままだと、選択が終わりまで伸び、続きも追わない
+        windows.iter().for_each(|window| _ = self.doc_of(*window).map(|mut doc| doc.clear_mark()));
         self.display.reveals.extend(windows);
+    }
+
+    /// 見せているペインを返す。
+    fn go_to_end_of(&mut self, shown: BufferId) -> Vec<WindowId> {
+        let end = self.buffers[shown].text().len();
+        self.windows.place_cursors(shown, &self.buffers[shown], end)
     }
 }

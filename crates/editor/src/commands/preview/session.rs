@@ -282,12 +282,9 @@ impl Editor {
         }
         host.set_clipboard(&copied);
         self.kill_ring.push(copied);
-        if let Some((.., old)) = self.features.previews.copied.take() {
-            self.cancel(old);
-        }
-        let request = self.wait(COPIED_SECONDS, |e, answer, _| {
-            e.features.previews.copied.take_if(|(.., request)| *request == answer.request);
-        });
+        let is_shown =
+            |e: &Self, timer| e.features.previews.copied.as_ref().is_some_and(|(.., of)| *of == timer);
+        let request = self.wait_while(is_shown, COPIED_SECONDS, |e, _, _| e.features.previews.copied = None);
         self.features.previews.copied = Some((id, code, request));
         self.echo("Copied");
     }

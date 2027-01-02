@@ -99,7 +99,7 @@ impl Editor {
             _ => return,
         };
         let told = summary(&found);
-        let is_here = self.is_still_at(asked.from);
+        let is_here = self.may_take_screen(asked.from);
         let last = self.features.diff.folders.take();
         let hides_same = last.as_ref().is_some_and(|f| f.hides_same && f.sides == asked.sides);
         // 前の一覧があれば、カーソルのファイルを覚えたまま書き直す

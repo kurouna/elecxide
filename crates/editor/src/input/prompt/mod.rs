@@ -121,10 +121,15 @@ impl Editor {
         }
     }
 
+    /// 候補を集めている仕事 `task` から、まだ何も届いていない。
+    pub(crate) fn is_still_waiting(&self, task: Request) -> bool {
+        self.mode.prompt().is_some_and(|mb| mb.task == Some(task) && mb.waiting.is_some())
+    }
+
     /// 候補を集めている仕事 `task` を待つ間の言葉を替える。もう届き始めていれば、替えない。
     pub(crate) fn still_waiting(&mut self, task: Request, words: String) {
-        if let Some(mb) = self.mode.prompt_mut().filter(|mb| mb.task == Some(task) && mb.waiting.is_some()) {
-            mb.waiting = Some(words);
+        if self.is_still_waiting(task) {
+            self.mode.prompt_mut().into_iter().for_each(|mb| mb.waiting = Some(words.clone()));
         }
     }
 

@@ -78,12 +78,10 @@ impl Geometry {
         frame.windows.iter().any(|w| w.id == window && w.is_list).then_some(Pointed::Thumb(window))
     }
 
-    /// 点にあるもの。候補の一覧や境目が手前にあれば、無い。
+    /// 点にあるもの。手前に何かあれば、無い。
     pub fn pointed(&self, frame: &Frame, x: f32, y: f32) -> Option<Pointed> {
         let inside = |r: Rect| contains(r, x, y);
-        let is_covered =
-            self.choice_at(frame, x, y).is_some() || frame.borders.iter().any(|b| inside(self.grip(b)));
-        let w = frame.windows.iter().find(|w| w.is_list && inside(w.body)).filter(|_| !is_covered)?;
+        let w = self.body_at(frame, x, y).filter(|w| w.is_list)?;
         if let Some(thumb) = self.thumb(w).filter(|thumb| x >= thumb.x) {
             return inside(thumb).then_some(Pointed::Thumb(w.id));
         }

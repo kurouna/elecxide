@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use text::{Text, normalize_newlines};
+use text::{Difference, Text, normalize_newlines};
 
 use crate::{Brake, Input, Output};
 
@@ -81,14 +81,8 @@ fn needed(text: &Text, (range, with): Edit, brake: &Brake) -> Option<Vec<Edit>> 
 
 /// 前と後ろの同じ文字を除く。残らなければ `None`。
 fn trimmed(start: usize, old: &str, new: &str) -> Option<Edit> {
-    let same = |pairs: &mut dyn Iterator<Item = (char, char)>| -> usize {
-        pairs.take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum()
-    };
-    let head = same(&mut old.chars().zip(new.chars()));
-    let (old, new) = (&old[head..], &new[head..]);
-    let tail = same(&mut old.chars().rev().zip(new.chars().rev()));
-    let (old, new) = (&old[..old.len() - tail], &new[..new.len() - tail]);
-    (!old.is_empty() || !new.is_empty()).then(|| (start + head..start + head + old.len(), new.to_owned()))
+    let whole = Difference { old: start..start + old.len(), new: 0..new.len() };
+    whole.trimmed(old, new).map(|d| (d.old, new[d.new].to_owned()))
 }
 
 /// 編集の後のカーソル。置き換えた範囲の中にいたなら、その中の同じ行と桁に残る。

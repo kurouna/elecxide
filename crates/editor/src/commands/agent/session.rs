@@ -85,10 +85,12 @@ impl Editor {
             opening: opening.clone(),
         };
         let request = self.start(task, Some(shown), |e, answer, _| e.agent_answered(answer));
-        let slow = self.wait(SLOW_START, |e, answer, _| {
-            let waiting =
-                |a: &&mut Conversation| a.slow == Some(answer.request) && a.talk.state == State::Starting;
-            if let Some(agent) = e.features.agent.iter_mut().find(waiting) {
+        // 起きたか、終わらせたら、要らない
+        let is_starting = |e: &Self, slow| e.features.agent.iter().any(|agent| agent.waits_to_start(slow));
+        let slow = self.wait_while(is_starting, SLOW_START, |e, answer, _| {
+            if let Some(agent) =
+                e.features.agent.iter_mut().find(|agent| agent.waits_to_start(answer.request))
+            {
                 agent.talk.is_slow = true;
                 agent.version += 1;
             }
@@ -130,8 +132,8 @@ impl Editor {
 
     /// 相手を終わらせる。まだ見ていない終わり方は残す。
     pub(super) fn cancel_agent(&mut self, id: BufferId) {
-        let requests = self.features.agent.get_mut(id).map(|agent| [agent.finish(), agent.slow.take()]);
-        requests.into_iter().flatten().flatten().for_each(|request| self.cancel(request));
+        let request = self.features.agent.get_mut(id).and_then(Conversation::finish);
+        request.into_iter().for_each(|request| self.cancel(request));
     }
 
     pub(super) fn tell_agent(&mut self, order: Wish) -> CommandResult {
@@ -168,9 +170,8 @@ impl Editor {
     fn agent_answered(&mut self, answer: Answer) {
         // 見せている会話とは限らない
         let Some(id) = self.features.agent.of(answer.request).map(|agent| agent.shown) else { return };
-        // 何か届いたなら、取り寄せは済んでいる
-        let slow = self.features.agent.get_mut(id).and_then(|agent| agent.slow.take());
-        slow.into_iter().for_each(|request| self.cancel(request));
+        // 何か届いたなら、取り寄せは済んでいる。過去の会話が届く間は、まだ起きる途中
+        self.features.agent.get_mut(id).into_iter().for_each(|agent| agent.slow = None);
         let mut is_held = false;
         match answer.reply {
             Reply::Agent(events) if self.is_confused(id, &events) => {

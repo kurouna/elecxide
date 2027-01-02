@@ -8,5 +8,6 @@ pub mod list;
 pub mod places;
 pub mod popup;
 pub mod rasters;
+pub mod scene;
 pub mod shrink;
 pub mod typing;

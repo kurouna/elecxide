@@ -134,7 +134,7 @@ pub struct ModeLine {
     /// 狭ければ、`actions` より先に省く。
     pub choices: Vec<Choice>,
     /// 作って見せる一覧。文字コードや言語は意味が無いので出さない。
-    pub is_list: bool,
+    pub is_driven_by_keys: bool,
     /// ここで使うコマンドと、そのキーと名前。
     pub actions: Vec<(&'static str, String)>,
     /// 折り返し方。折り返さなければ `None`。
@@ -236,7 +236,7 @@ impl ModeLine {
     fn right(&self) -> Vec<Segment> {
         let bar = |rank: u8, text: &str| Segment::plain(rank, text).after(BAR);
         let mut all = Vec::new();
-        let is_list = self.is_list || !self.actions.is_empty();
+        let is_list = self.is_driven_by_keys || !self.actions.is_empty();
         if is_list {
             let segment = |(command, text): &(&'static str, String)| bar(rank::MODE, text).runs(command);
             all.extend(self.actions.iter().map(segment));
@@ -330,7 +330,7 @@ impl Editor {
             is_panel: false,
             pinned: None,
             choices: Vec::new(),
-            is_list: buffer.is_driven_by_keys(),
+            is_driven_by_keys: buffer.is_driven_by_keys(),
             actions: self.actions_of(buffer),
             wrap: rows
                 .screen

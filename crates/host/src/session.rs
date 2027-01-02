@@ -368,16 +368,19 @@ impl Session {
             let _ = self.hear(Input::Host(event), host);
             self.run_effects(host);
         }
-        // 先に伝えると、ファイルを開いた知らせに埋もれる
-        if let Some(problems) = self.problems.take_if(|_| !self.editor.is_opening()) {
-            has_news = true;
-            let _ = self.hear(Input::Host(HostEvent::Message(problems)), host);
-        }
+        has_news |= self.tell_problems(host);
         if has_news {
             self.finish(host);
             self.release(host);
         }
         has_news
+    }
+
+    /// 起動したときに見つかったことを伝える。開き終わる前に伝えると、ファイルを開いた知らせに埋もれる。
+    fn tell_problems(&mut self, host: &mut dyn Host) -> bool {
+        let Some(problems) = self.problems.take_if(|_| !self.editor.is_opening()) else { return false };
+        let _ = self.hear(Input::Host(HostEvent::Message(problems)), host);
+        true
     }
 
     // --- 待たせる ---
@@ -417,6 +420,7 @@ impl Session {
         self.editor.note_held(false);
         self.conversion.give_up();
         self.editor.stop_waiting();
+        self.tell_problems(host);
         self.finish(host);
     }
 

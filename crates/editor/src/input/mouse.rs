@@ -185,7 +185,7 @@ impl Editor {
         let Some(at) = self.text_at(window, point, host) else { return };
         self.enter(window);
         self.keyboard.last_command = None;
-        if self.windows.focused_dock().is_some() {
+        if self.buffer().is_panel_list() {
             if !self.is_on_row(window, point, host) {
                 return;
             }
@@ -226,8 +226,7 @@ impl Editor {
         let body = self.body(window);
         let is_inside = (body.x..body.x + body.width).contains(&point.0)
             && (body.y..body.y + body.height).contains(&point.1);
-        let last = self.keyboard.grab.as_mut().and_then(|grab| grab.tick.take());
-        last.into_iter().for_each(|request| self.cancel(request));
+        self.keyboard.grab.iter_mut().for_each(|grab| grab.tick = None);
         if !is_inside && self.keyboard.grab.is_some() {
             self.display.reveal = true;
             self.keep_dragging(point);
@@ -239,10 +238,10 @@ impl Editor {
         if self.keyboard.grab.is_none() {
             return;
         }
-        let tick = self.wait(DRAG_SCROLL_TICK, |e, answer, host| {
-            // 離したか、別の所を押した
-            let is_current = |grab: &&mut Grab| grab.tick == Some(answer.request);
-            let Some(grab) = e.keyboard.grab.as_mut().filter(is_current) else { return };
+        // 離したか、別の所を押したら、要らない
+        let is_held = |e: &Self, tick| e.keyboard.grab.as_ref().is_some_and(|grab| grab.tick == Some(tick));
+        let tick = self.wait_while(is_held, DRAG_SCROLL_TICK, |e, _, host| {
+            let Some(grab) = &mut e.keyboard.grab else { return };
             grab.tick = None;
             let (window, point) = (grab.window, grab.point);
             let before = e.view().cursor;

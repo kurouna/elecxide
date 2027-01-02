@@ -731,6 +731,24 @@ fn keys_typed_before_a_diff_arrives_stay_out_of_the_text() {
     assert!(h.editor.buffers().all(|(_, b)| !b.is_modified()));
 }
 
+/// 待つ間にほかのサイドバーへ移っていたら、そこで打っている人から画面を奪わない。
+#[test]
+fn a_diff_does_not_take_the_screen_from_another_sidebar() {
+    let shown = |h: &Harness| h.frame().windows.into_iter().find(|w| !w.is_panel).expect("a pane").buffer;
+    type Leave = fn(&mut Harness);
+    let leaves: [Leave; 2] = [|h| _ = h.command("toggle-agent-sidebar"), |h| _ = h.keys("C-s")];
+    for (n, leave) in leaves.into_iter().enumerate() {
+        let (mut h, _) = harness(false);
+        go_to(&mut h, "one.rs");
+        h.hold = true;
+        h.keys("Space");
+        leave(&mut h);
+        let before = (h.window(), shown(&h));
+        h.reply();
+        assert_eq!((h.window(), shown(&h)), before, "{n}");
+    }
+}
+
 #[test]
 fn quitting_waits_for_git() {
     let (mut h, repository) = harness(true);

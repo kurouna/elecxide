@@ -2,7 +2,6 @@
 //!
 //! OS を分ける `cfg` と `unsafe` は、このクレートの外に書かない。
 
-use std::cell::Cell;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -156,20 +155,18 @@ pub fn reveal(path: &Path) -> io::Result<()> {
 pub fn replace_file(new: &Path, target: &Path, mut ready: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     // Windows の置き換えは何段かに分かれていて、同じ所で 2 つ重なると、途中のファイルを残す
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
-    let is_refused = Cell::new(false);
+    // 外の失敗は、置き換えられなかった。内の失敗は、断られた。断られた訳が何でも、試し直さない
     let mut in_turn = |put: fn(&Path, &Path) -> io::Result<()>| {
         let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        ready().inspect_err(|_| is_refused.set(true))?;
-        put(new, target)
+        ready().map_or_else(|refused| Ok(Err(refused)), |()| put(new, target).map(Ok))
     };
     let by_name = |new: &Path, target: &Path| std::fs::rename(new, target);
     // 引き継げないファイルシステムもある。中身を保存できないより、印を失うほうがよい
     patiently(|| in_turn(os::replace_file)).or_else(|e| match os::is_busy(&e) {
-        _ if is_refused.get() => Err(e),
         // もう十分に待った
         true => in_turn(by_name),
         false => patiently(|| in_turn(by_name)),
-    })
+    })?
 }
 
 /// 自分には書けないファイルか。フォルダに書ければ、そういうファイルも名前の付け替えで置き換わってしまう。

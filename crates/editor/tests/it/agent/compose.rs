@@ -1,7 +1,7 @@
 //! 依頼を書いて送ること。
 
 use agent::{Event, Order as Wish};
-use editor::{Effect, Task};
+use editor::{Effect, Input, Task};
 use testkit::Harness;
 
 use super::{asks, finished, hear, message, panes, ready, said, says, talk, told, trusting};
@@ -142,4 +142,83 @@ fn typing_there_edits_nothing_else() {
     h.keys("C-x C-s");
     hear(&mut h, vec![asks(1)]);
     assert_eq!(h.disk("a.rs"), "one\ntwo\n");
+}
+
+/// `text` の、`after` バイト目の所の点。
+fn point(h: &Harness, pane: usize, text: &str, after: usize) -> (f32, f32) {
+    let w = &panes(h)[pane];
+    let of = |(n, row): (usize, &editor::Row)| row.text.find(text).map(|at| (n, at));
+    // 桁の境目ちょうどは、丸めの誤差でどちらにもなる
+    let (row, at) = w.rows.iter().enumerate().find_map(of).expect(text);
+    let y = w.body.y + w.edge + (row as f32 - w.hidden + 0.5) * w.line_height;
+    (w.rect.x + w.gutter + (at + after) as f32 + 0.1, y)
+}
+
+fn click(h: &mut Harness, pane: usize, (x, y): (f32, f32), extend: bool, clicks: usize) {
+    let window = panes(h)[pane].id;
+    let _ = h.send(Input::Click { window, x, y, extend, clicks });
+}
+
+/// 会話も依頼も文章なので、本文と同じようにマウスで選べる。一覧のように、行を押すものではない。
+#[test]
+fn text_of_the_panes_is_selected_with_the_mouse() {
+    for pane in [0, 1] {
+        let mut h = ready();
+        hear(&mut h, vec![says("alpha beta gamma"), finished()]);
+        h.type_text("alpha beta gamma").keys("C-a");
+        let copied = |h: &mut Harness| {
+            h.command("kill-ring-save");
+            h.host.clipboard.take().unwrap_or_default()
+        };
+        let (from, to) = (point(&h, pane, "alpha beta", 6), point(&h, pane, "alpha beta", 10));
+        click(&mut h, pane, from, false, 1);
+        let window = panes(&h)[pane].id;
+        let _ = h.send(Input::Drag { window, x: to.0, y: to.1 });
+        let _ = h.send(Input::Release);
+        assert_eq!(copied(&mut h), "beta", "{pane}: 引く");
+        click(&mut h, pane, from, false, 2);
+        let _ = h.send(Input::Release);
+        assert_eq!(copied(&mut h), "beta", "{pane}: 2 度押す");
+        click(&mut h, pane, from, false, 1);
+        let _ = h.send(Input::Release);
+        click(&mut h, pane, to, true, 1);
+        assert_eq!(copied(&mut h), "beta", "{pane}: Shift を押しながら");
+    }
+    // 終わりの行より下を押すと、終わりに移る
+    let mut h = ready();
+    h.type_text("ab").keys("C-a");
+    let w = panes(&h).remove(1);
+    click(&mut h, 1, (w.body.x + w.body.width / 2., w.body.y + w.body.height - 0.1), false, 1);
+    h.type_text("c");
+    assert_eq!(message(&h), "abc");
+}
+
+/// 依頼を書いて戻ってきたら、その前に本文へ打ったものとは、別に取り消せる。
+#[test]
+fn typing_on_both_sides_is_undone_apart() {
+    let mut h = ready();
+    let text = h.editor.windows().target();
+    let go = |h: &mut Harness, pane: Option<usize>| {
+        let w = h.frame().windows.into_iter().find(|w| pane.map_or(w.id == text, |n| w.id == panes(h)[n].id));
+        let w = w.expect("a pane");
+        let x = w.rect.x + w.gutter + w.rows[0].text.len() as f32;
+        let _ = h.send(Input::Click { window: w.id, x, y: w.body.y + w.edge, extend: false, clicks: 1 });
+        let _ = h.send(Input::Release);
+    };
+    let body = |h: &Harness| {
+        let view = h.editor.windows().view(text).expect("a view");
+        h.editor.buffer_of(view.buffer).expect("a buffer").text().to_string()
+    };
+    go(&mut h, None);
+    h.type_text("x");
+    go(&mut h, Some(1));
+    h.type_text("m");
+    go(&mut h, None);
+    h.type_text("y");
+    assert_eq!(body(&h), "onexy\ntwo\n");
+    h.keys("C-/");
+    assert_eq!(body(&h), "onex\ntwo\n");
+    go(&mut h, Some(1));
+    h.type_text("n").keys("C-/");
+    assert_eq!(message(&h), "m");
 }

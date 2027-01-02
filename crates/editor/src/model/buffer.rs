@@ -273,8 +273,7 @@ impl Buffer {
 
     /// 書式のある文書にする。違う所だけを変えるので、見ている位置は残る。
     pub(crate) fn show_sheet(&mut self, sheet: Sheet) {
-        let edits = self.text.difference(&sheet.text);
-        let edits: Vec<_> = edits.iter().map(|c| (c.old.clone(), &sheet.text[c.new.clone()])).collect();
+        let edits = self.text.edits_to(&sheet.text);
         if !edits.is_empty() {
             self.write_as_owner(&edits);
         }
