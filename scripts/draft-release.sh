@@ -8,8 +8,8 @@ tag=$1
 cd target/dist
 # 名前には Cargo.toml の版が入る。タグと違えば、ここで無い
 name=elecxide-${tag#v}
-files=("$name-windows-x64-setup.exe" "$name-windows-x64.zip" "$name-macos-arm64.zip" "$name-macos-x64.zip"
-  "$name-linux-x64.tar.gz")
+files=("$name-windows-x64-setup.exe" "$name-windows-x64.zip" "$name-macos-arm64.dmg" "$name-macos-x64.dmg"
+  "$name-linux-x64.deb" "$name-linux-x64.AppImage" "$name-linux-arm64.deb" "$name-linux-arm64.AppImage")
 for file in "${files[@]}"; do [ -f "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
 sha256sum "${files[@]}" | tee SHA256SUMS.txt
 files+=(SHA256SUMS.txt)

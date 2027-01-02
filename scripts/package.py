@@ -3,11 +3,13 @@
     python scripts/package.py [--target x86_64-apple-darwin] [--nsis makensis.exe]
 
 - Windows: zip と、インストーラー。NSIS は、引数、PATH、いつもの置き場所、electron-builder が置いたものの順に探し、無ければ zip だけを作る。
-- macOS: `elecxide.app` を入れた zip。`--target` で、もう一方の CPU のものも作れる。
-- Linux: tar.gz。動くのは、作った所と同じか、それより新しい glibc の上だけ。
+- macOS: `elecxide.app` を入れた dmg。`--target` で、もう一方の CPU のものも作れる。
+- Linux: deb と AppImage。動くのは、作った所と同じか、それより新しい glibc の上だけ。
+  AppImage を作る道具は、決めた版を GitHub から取ってきて、中身が変わっていないことを確かめてから使う。
 """
 
 import argparse
+import hashlib
 import os
 import platform
 import plistlib
@@ -17,7 +19,8 @@ import shutil
 import struct
 import subprocess
 import sys
-import tarfile
+import time
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -32,6 +35,24 @@ if SYSTEM == "macos":
     BUILD = "/tmp/elecxide-package"
 # これより古い macOS では動かない。GPUI のシェーダーが 12 から
 OLDEST_MACOS = "12.0"
+# AppImage を作る道具と、できたものの頭に付いて中身を動かすもの。版を上げるときは、`LICENSES-APPIMAGE.txt` も合わせる
+APPIMAGE = "https://github.com/AppImage"
+MAKER = {
+    "x86_64": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
+    "aarch64": "f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158",
+}
+RUNTIME = {
+    "x86_64": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    "aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+}
+# 入っていない Linux があるので、AppImage に入れて配るもの。左がライブラリ、右が Ubuntu のパッケージ
+CARRIED = {
+    "libxkbcommon.so.0": "libxkbcommon0",
+    "libxkbcommon-x11.so.0": "libxkbcommon-x11-0",
+    "libxcb-xkb.so.1": "libxcb-xkb1",
+}
+# どの Linux にもあり、入れて配ると GPU のドライバーなどと食い違うもの (AppImage の除外の一覧にある)
+ON_SYSTEM = re.compile(r"ld-linux.*|lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+|xcb|X11|X11-xcb|fontconfig|freetype|wayland-client)\.so\.\d+")
 LICENSES = {"LICENSE": "LICENSE", "LICENSES-THIRD-PARTY.txt": "LICENSES-THIRD-PARTY.txt"}
 
 
@@ -44,6 +65,10 @@ def build(target):
     # 後のものが勝つ
     places = [(Path.home(), "home"), (cargo, "cargo"), (ROOT, NAME)]
     flags = [f"--remap-path-prefix={place}=/{name}" for place, name in places]
+    if SYSTEM == "linux":
+        # AppImage では、持ってきたライブラリを隣の `lib` から読む。環境変数で教えると、中で動かすシェルにも伝わってしまう。
+        # 古い形で書くのは、ライブラリが読むライブラリも、そこから探させるため
+        flags.append("-Clink-arg=-Wl,--disable-new-dtags,-rpath,$ORIGIN/lib")
     # C の `assert` も場所を書き込む。`assert` は残し、場所だけを縮める
     if SYSTEM == "windows":
         trimmed = [f"/d1trimfile:{cargo}{os.sep}"]
@@ -163,27 +188,118 @@ def for_macos(program, title, version, options):
     # 開発者の証明書は無い。署名がまったく無いと、Apple の CPU では動かない
     subprocess.run(["codesign", "--force", "--sign", "-", app], check=True)
     subprocess.run(["codesign", "--verify", "--strict", app], check=True)
-    archive = DIST / f"{title}.zip"
-    # 実行できる印を残す
-    subprocess.run(["ditto", "-c", "-k", "--keepParent", app, archive], check=True)
-    return [archive]
+    # 開いた所で、隣に引いて入れられる
+    (DIST / title / "Applications").symlink_to("/Applications")
+    image = DIST / f"{title}.dmg"
+    make = ["hdiutil", "create", "-volname", NAME, "-srcfolder", DIST / title, "-format", "UDZO", "-ov", image]
+    # ほかのものが見ている間は、`Resource busy` で断られることがある
+    for wait in (5, 15, 30):
+        if subprocess.run(make).returncode == 0:
+            return [image]
+        time.sleep(wait)
+    subprocess.run(make, check=True)
+    return [image]
+
+
+def linux_files(program):
+    """deb でも AppImage でも同じ所に置くもの。
+
+    プログラムは権利の表記の隣に置き、`usr/bin` からつなぐ。プログラムは、つないだ先を自分の場所だと知る。
+    """
+    home = f"usr/lib/{NAME}"
+    return {
+        program: f"{home}/{NAME}",
+        **{source: f"{home}/{name}" for source, name in LICENSES.items()},
+        f"scripts/linux/{NAME}.desktop": f"usr/share/applications/{NAME}.desktop",
+        f"assets/icons/{NAME}.svg": f"usr/share/icons/hicolor/scalable/apps/{NAME}.svg",
+    }
+
+
+def deb(program, title, version, cpu):
+    folder = DIST / "deb" / title
+    files = staged(folder, linux_files(program) | {"LICENSE": f"usr/share/doc/{NAME}/copyright"})
+    for path in files:
+        path.chmod(0o755 if path.name == NAME else 0o644)
+    (folder / "usr/bin").mkdir(parents=True)
+    (folder / "usr/bin" / NAME).symlink_to(f"../lib/{NAME}/{NAME}")
+    # つなぐライブラリと版は、プログラムから調べさせる。調べる道具は、`debian/control` のある所でしか動かない
+    asked = DIST / "deb/asked/debian"
+    asked.mkdir(parents=True)
+    (asked / "control").write_text(f"Source: {NAME}\n\nPackage: {NAME}\nArchitecture: any\n")
+    command = ["dpkg-shlibdeps", "-O", f"-e{folder / 'usr/lib' / NAME / NAME}"]
+    found = subprocess.run(command, cwd=asked.parent, check=True, stdout=subprocess.PIPE, text=True).stdout
+    needs = re.search(r"^shlibs:Depends=(.+)$", found, re.M)[1]
+    size = sum(path.stat().st_size for path in files) // 1024
+    about = {
+        "Package": NAME,
+        "Version": version,
+        "Architecture": {"x64": "amd64", "arm64": "arm64"}[cpu],
+        "Maintainer": "elecxzy project <kurouna@users.noreply.github.com>",
+        "Installed-Size": size,
+        # この 2 つは、動いてから読み込むので、調べても出てこない
+        "Depends": f"{needs}, libvulkan1, libwayland-client0",
+        "Recommends": "mesa-vulkan-drivers | vulkan-icd, xdg-utils, xdg-desktop-portal",
+        "Section": "editors",
+        "Priority": "optional",
+        "Homepage": f"https://github.com/kurouna/{NAME}",
+        "Description": "Emacs-like text editor\n A native text editor with Emacs key bindings, drawn with the GPU.",
+    }
+    (folder / "DEBIAN").mkdir()
+    (folder / "DEBIAN/control").write_text("".join(f"{key}: {value}\n" for key, value in about.items()))
+    package = DIST / f"{title}.deb"
+    subprocess.run(["dpkg-deb", "--root-owner-group", "--build", folder, package], check=True)
+    return package
+
+
+def fetched(address, digest):
+    """取ってきたファイル。中身が、決めたものと 1 バイトでも違えば止まる。"""
+    path = DIST / "appimage" / address.rsplit("/", 1)[1]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with urllib.request.urlopen(f"{APPIMAGE}/{address}", timeout=120) as answer:
+        content = answer.read()
+    found = hashlib.sha256(content).hexdigest()
+    if found != digest:
+        sys.exit(f"{address} の中身が、決めたものと違う: {found}")
+    path.write_bytes(content)
+    path.chmod(0o755)
+    return path
+
+
+def appimage(program, title, cpu):
+    folder = DIST / "appimage" / f"{NAME}.AppDir"
+    home = f"usr/lib/{NAME}"
+    shown = subprocess.run(["readelf", "-d", program], check=True, capture_output=True, text=True).stdout
+    unknown = [name for name in re.findall(r"\(NEEDED\).*\[(.+)\]", shown)
+               if name not in CARRIED and not ON_SYSTEM.fullmatch(name)]
+    if unknown:
+        sys.exit(f"AppImage に入れるかを決めていないライブラリがある: {unknown}")
+    shown = subprocess.run(["ldd", program], check=True, capture_output=True, text=True).stdout
+    places = dict(re.findall(r"^\s*(\S+) => (/\S+)", shown, re.M))
+    carried = {places[name]: f"{home}/lib/{name}" for name in CARRIED}
+    notices = {f"/usr/share/doc/{package}/copyright": f"{home}/licenses/{package}.txt"
+               for package in CARRIED.values()}
+    notices["scripts/linux/LICENSES-APPIMAGE.txt"] = f"{home}/licenses/LICENSES-APPIMAGE.txt"
+    staged(folder, linux_files(program) | carried | notices)
+    for name, target in {
+        "AppRun": f"{home}/{NAME}",
+        f"{NAME}.desktop": f"usr/share/applications/{NAME}.desktop",
+        f"{NAME}.svg": f"usr/share/icons/hicolor/scalable/apps/{NAME}.svg",
+        ".DirIcon": f"{NAME}.svg",
+    }.items():
+        (folder / name).symlink_to(target)
+    arch = {"x64": "x86_64", "arm64": "aarch64"}[cpu]
+    maker = fetched(f"appimagetool/releases/download/1.9.1/appimagetool-{arch}.AppImage", MAKER[arch])
+    runtime = fetched(f"type2-runtime/releases/download/20251108/runtime-{arch}", RUNTIME[arch])
+    package = DIST / f"{title}.AppImage"
+    # 展開して動かす。CI の計算機には、AppImage を開くもの (FUSE) が無いことがある
+    command = [maker, "--appimage-extract-and-run", "--no-appstream", "--runtime-file", runtime, folder, package]
+    subprocess.run(command, env=os.environ | {"ARCH": arch}, check=True)
+    return package
 
 
 def for_linux(program, title, version, options):
-    folder = DIST / title
-    desktop = {f"scripts/linux/{NAME}.desktop": f"{NAME}.desktop", f"assets/icons/{NAME}.svg": f"{NAME}.svg"}
-    staged(folder, {program: NAME, **LICENSES, **desktop})
-    archive = DIST / f"{title}.tar.gz"
-
-    def unnamed(entry):
-        """作った人の名前を残さない。"""
-        entry.uid = entry.gid = 0
-        entry.uname = entry.gname = "root"
-        return entry
-
-    with tarfile.open(archive, "w:gz") as out:
-        out.add(folder, title, filter=unnamed)
-    return [archive]
+    cpu = title.rsplit("-", 1)[1]
+    return [deb(program, title, version, cpu), appimage(program, title, cpu)]
 
 
 def main():

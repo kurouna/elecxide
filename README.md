@@ -20,7 +20,7 @@ Emacs の操作感と UI/UX を再現する [elecxzy](https://github.com/kurouna
 | OS | 状態 |
 |:---|:---|
 | **Windows** | 実機 GUI 動作確認済み・CI テスト対象 |
-| **macOS / Linux** | CI にてビルド・自動テスト・起動確認済み。配布物は試験的なもの（人が使っての確認は Windows のみ）。日本語入力は OS の IME を使用 |
+| **macOS / Linux** | CI にてビルド・自動テスト・起動確認済み。配布物（dmg、deb、AppImage）は試験的なもの（人が使っての確認は Windows のみ。arm64 の Linux は起動だけを確認）。日本語入力は OS の IME を使用 |
 
 > CI は `v0.1.0` 形式のバージョンタグをプッシュした際に実行されます。すべて通ると、Windows・macOS・Linux の配布物を下書きのリリースに付けます。
 
@@ -161,7 +161,7 @@ bash scripts/check-other-systems.sh
 
 - `ELECXIDE_ELECDEX`: セットアップ済みの elecdex ディレクトリパス
 
-配布物は `target/dist` に作ります。作れるのは、実行した OS のものだけです（Windows は zip とインストーラー、macOS は zip、Linux は tar.gz）。Windows のインストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
+配布物は `target/dist` に作ります。作れるのは、実行した OS のものだけです（Windows は zip とインストーラー、macOS は dmg、Linux は deb と AppImage）。Windows のインストーラーの作成には [NSIS](https://nsis.sourceforge.io/) が必要です。
 
 ```powershell
 python scripts/package.py

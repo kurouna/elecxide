@@ -1,6 +1,8 @@
-"""`scripts/package.py` の作ったものを展開し、起こして、ウィンドウを出したまま動き続けるかを確かめる。macOS と Linux 用。
+"""`scripts/package.py` の作ったものを起こして、ウィンドウを出したまま動き続けるかを確かめる。macOS と Linux 用。
 
-    python scripts/check-start.py
+    python scripts/check-start.py [プログラム]
+
+言わなければ、macOS は dmg の中のもの、Linux は AppImage。deb は、入れてから `elecxide` と言う。
 
 画面の写しを `target/dist/screen.png` に残す。Linux では、何かを描いたことも確かめる。macOS は、写す許可が無いことがある。
 """
@@ -20,14 +22,31 @@ SECONDS = 20
 SLOWEST = 300
 
 
+def unpacked(temp):
+    """dmg を開き、中の `.app` を、使う人と同じように写す。"""
+    [image] = DIST.glob("*.dmg")
+    disk = temp / "disk"
+    subprocess.run(["hdiutil", "attach", image, "-nobrowse", "-readonly", "-mountpoint", disk], check=True)
+    try:
+        assert (disk / "Applications").is_symlink(), "入れる先が無い"
+        subprocess.run(["ditto", disk / "elecxide.app", temp / "elecxide.app"], check=True)
+    finally:
+        # 調べているものがあると、すぐには外せない
+        subprocess.run(["hdiutil", "detach", disk, "-force"], check=True)
+    return temp / "elecxide.app/Contents/MacOS/elecxide"
+
+
 def main():
-    [archive] = DIST.glob("*.zip" if IS_MAC else "*.tar.gz")
     with tempfile.TemporaryDirectory() as temp:
         temp = Path(temp)
-        unpack = ["ditto", "-x", "-k", archive, temp] if IS_MAC else ["tar", "-xzf", archive, "-C", temp]
-        subprocess.run(unpack, check=True)
-        inside = "elecxide.app/Contents/MacOS/elecxide" if IS_MAC else "*/elecxide"
-        [program] = temp.glob(inside)
+        if len(sys.argv) > 1:
+            program = sys.argv[1]
+        elif IS_MAC:
+            program = unpacked(temp)
+        else:
+            [program] = DIST.glob("*.AppImage")
+            # 落としたものには、実行できる印が無い
+            program.chmod(0o755)
         file = temp / "hello.rs"
         file.write_text('fn main() {\n    println!("hello");\n}\n', "utf-8")
         with open(DIST / "start.log", "wb") as log:

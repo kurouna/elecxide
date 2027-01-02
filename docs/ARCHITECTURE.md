@@ -652,15 +652,19 @@ elecxzy と意図して変えた挙動と、まだ採っていないテストは
 
 ### 配布物
 
-`scripts/package.py` が `target/dist` に、動かした OS の配布物を作る。Windows は zip と NSIS のインストーラー、macOS は `elecxide.app` の zip (Apple の CPU 用と Intel 用)、
-Linux は tar.gz。作った人を示す署名はしていない (elecxzy も同じ)。
+`scripts/package.py` が `target/dist` に、動かした OS の配布物を作る。Windows は zip と NSIS のインストーラー、macOS は `elecxide.app` の dmg (Apple の CPU 用と Intel 用)、
+Linux は deb と AppImage (x64 と arm64)。作った人を示す署名はしていない (elecxzy も同じ)。
 
 - **管理者の権限を求めない。** Windows では、使う人のフォルダに入れ、消すときは入れたものだけを消す。設定と学習は残す。動いている間は断る。
   `scripts/windows/check-installer.py` が、入れてから消すまでを確かめる。
 - **macOS には、だれのものでもない署名 (ad-hoc) を付ける。** Apple の CPU は、署名の無いものを動かさない。公証は受けていないので、初めに開くときは、使う人の許しが要る。
   権利の表記は、署名のために、プログラムの隣ではなく `Resources` に置く (`host::bundled` が両方を見る)。
 - **Linux は、古い Ubuntu (22.04) で組み立てる。** 作った所より古い glibc では動かない。
-- **起動することまで、CI で確かめる。** `scripts/check-start.py` が、展開して起こし、しばらく動き続けるかを見て、画面の写しを残す。Linux は仮の画面で、何かを描いたことも確かめる。
+  プログラムは `usr/lib/elecxide` に権利の表記と並べて置き、`usr/bin` からつなぐ。deb の要るライブラリは `dpkg-shlibdeps` に調べさせる。
+- **AppImage には、無い Linux があるライブラリ (xkbcommon) だけを入れる。** 場所は環境変数で教えず、プログラムに書く (`rpath`)。環境変数だと、中で動かすシェルにも伝わる。
+  入れるかを決めていないライブラリを使い始めたら、作らずに止まる。作る道具 (`appimagetool`) と、頭に付く `type2-runtime` は、版と SHA-256 を決めて取ってくる。
+  上げるときは、`scripts/linux/LICENSES-APPIMAGE.txt` も合わせる。
+- **起動することまで、CI で確かめる。** `scripts/check-start.py` が、dmg から写すか、AppImage をそのままか、deb を入れてから起こし、しばらく動き続けるかを見て、画面の写しを残す。Linux は仮の画面で、何かを描いたことも確かめる。
 - **作った人の名前を残さない。** Rust も C も、落ちたときに見せるソースの場所を実行ファイルに書く。組み立てるときに置き換え、
   ホームの場所が 1 つでも残っていれば、配布物を作らずに止まる。
 - **版のタグで、CI が同じ手順で作る。** 試験がすべて通った後に作り、下書きのリリースに付ける (`.github/workflows/package.yml`)。

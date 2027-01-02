@@ -30,6 +30,7 @@ jobs:
           - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin }
           # 古い glibc で作れば、新しいものの上でも動く
           - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -69,7 +70,9 @@ jobs:
           name: dist-${{ matrix.name }}
           path: |
             target/dist/*.zip
-            target/dist/*.tar.gz
+            target/dist/*.dmg
+            target/dist/*.deb
+            target/dist/*.AppImage
             target/dist/*-setup.exe
           if-no-files-found: error
           retention-days: 7
@@ -77,23 +80,37 @@ jobs:
   # 作る所の古い Ubuntu では、GPU の無い計算機で描くもの (Mesa) も古く、ウィンドウが黒いままになる
   start-linux:
     needs: build
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
-          name: dist-linux-x64
+          name: dist-${{ matrix.name }}
           path: target/dist
-      - run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick mesa-vulkan-drivers libxkbcommon-x11-0
-      - run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
+      - run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick mesa-vulkan-drivers
+      # 先に AppImage を確かめる。deb を入れると、足りないライブラリも一緒に入り、持ってきたもので動いたのかが分からなくなる
+      - name: Start the AppImage
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
+      - name: Install the package, start it and remove it
+        run: |
+          sudo apt-get install -y ./target/dist/*.deb
+          xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py elecxide
+          sudo apt-get remove -y elecxide
+          [ ! -e /usr/bin/elecxide ] && [ ! -e /usr/lib/elecxide ]
       - name: Keep the picture of the screen
         if: ${{ !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: screen-linux-x64
+          name: screen-${{ matrix.name }}
           path: |
             target/dist/screen.png
             target/dist/start.log
