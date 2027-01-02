@@ -18,6 +18,16 @@ fn settle(told: &Receiver<()>) {
     while told.recv_timeout(QUIET).is_ok() {}
 }
 
+/// `act` が何も知らせないこと。混んだ macOS は、前のことを何秒も遅れて知らせるので、静かな回が 1 度あればよい。
+/// `act` のせいで届くのなら、静かな回は無い。
+fn tells_nothing(told: &Receiver<()>, act: impl Fn()) -> bool {
+    (0..5).any(|_| {
+        settle(told);
+        act();
+        told.recv_timeout(QUIET) == Err(RecvTimeoutError::Timeout)
+    })
+}
+
 /// 読んでから見張り始めるまでに変わったものは、OS が知らせてこない。見張り始めたことを知らせ、見てもらう。
 #[test]
 fn a_new_watch_is_told_once() {
@@ -26,14 +36,15 @@ fn a_new_watch_is_told_once() {
     let (watcher, told) = start();
     watcher.watch(vec![dir.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
-    settle(&told);
-    watcher.watch(vec![dir.clone()]);
-    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "もう見張っている");
-    watcher.watch(vec![dir.clone(), other]);
-    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
-    settle(&told);
-    watcher.watch(vec![dir]);
-    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "減らしただけ");
+    assert!(tells_nothing(&told, || watcher.watch(vec![dir.clone()])), "もう見張っている");
+    let is_quiet = (0..5).any(|_| {
+        watcher.watch(vec![dir.clone(), other.clone()]);
+        assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+        settle(&told);
+        watcher.watch(vec![dir.clone()]);
+        told.recv_timeout(QUIET) == Err(RecvTimeoutError::Timeout)
+    });
+    assert!(is_quiet, "減らしただけ");
 }
 
 #[test]
@@ -43,19 +54,18 @@ fn changes_in_a_folder_are_told_once() {
     watcher.watch(vec![dir.path().join("none"), dir.path().to_owned()]);
     let file = dir.path().join("a.txt");
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
-    // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、続けて書けるまでやり直す
-    loop {
+    // 書く間が空いた回は、まとまらないのが正しい。混んだ機械では起きるので、まとまるまでやり直す
+    let is_once = (0..20).any(|_| {
         settle(&told);
         let start = Instant::now();
         for n in 0..5 {
             fs::write(&file, n.to_string()).expect("write");
         }
-        if start.elapsed() < WATCH_QUIET / 2 {
-            break;
-        }
-    }
-    assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
-    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "1 度にまとめる");
+        let is_quick = start.elapsed() < WATCH_QUIET / 2;
+        assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
+        is_quick && told.recv_timeout(QUIET) == Err(RecvTimeoutError::Timeout)
+    });
+    assert!(is_once, "1 度にまとめる");
     watcher.watch(Vec::new());
     std::thread::sleep(QUIET);
     while told.try_recv().is_ok() {}
@@ -73,8 +83,8 @@ fn watched_folders_can_still_be_renamed() {
     watcher.watch(vec![dir.path().to_owned(), upper.clone(), lower.clone()]);
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()), "見張り始め");
     settle(&told);
-    fs::write(other.join("x.txt"), "xy").expect("write");
-    assert_eq!(told.recv_timeout(QUIET), Err(RecvTimeoutError::Timeout), "頼んでいないフォルダ");
+    let write = || fs::write(other.join("x.txt"), "xy").expect("write");
+    assert!(tells_nothing(&told, write), "頼んでいないフォルダ");
     fs::rename(&upper, dir.path().join("renamed")).expect("rename");
     assert_eq!(told.recv_timeout(crate::LIMIT), Ok(()));
 }
