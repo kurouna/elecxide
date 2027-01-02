@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=elecxide
+Comment=Emacs-like text editor
+Comment[ja]=Emacs ライクなテキストエディタ
+Exec=elecxide %F
+Icon=elecxide
+Terminal=false
+Categories=Development;TextEditor;
+MimeType=text/plain;

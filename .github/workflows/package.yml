@@ -1,6 +1,6 @@
 name: package
 
-# Windows の配布物を作り、入れて消すところまで確かめる。版のタグなら、下書きのリリースに付ける。公開は人がする。
+# 配布物を作り、入れるか起こすかして確かめる。版のタグなら、下書きのリリースに付ける。公開は人がする。
 # タグのときは、試験が通った後に `test.yml` が呼ぶ。手で走らせれば、リリースには触らず、作れることだけを確かめられる
 on:
   workflow_call:
@@ -14,26 +14,87 @@ env:
   # 日本語の知らせを、計算機の文字コードで書こうとして止まらない
   PYTHONUTF8: 1
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  windows:
-    # インストーラーを作る NSIS が、`windows-latest` には入っていない
-    runs-on: windows-2022
-    permissions:
-      contents: write
-    defaults:
-      run:
-        shell: bash
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # インストーラーを作る NSIS が、`windows-latest` には入っていない
+          - { name: windows-x64, os: windows-2022 }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin }
+          # 古い glibc で作れば、新しいものの上でも動く
+          - { name: linux-x64, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
     steps:
-      # 書き込める鍵は、下書きを作る所にだけ渡す
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Install libraries for the window
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y
+          libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev
+          xvfb imagemagick mesa-vulkan-drivers
+      - if: matrix.target
+        run: rustup target add ${{ matrix.target }}
+      - run: python3 scripts/package.py ${{ matrix.target && format('--target {0}', matrix.target) }}
+        if: runner.os != 'Windows'
       - run: python scripts/package.py
-      - run: python scripts/windows/check-installer.py
-      - name: Show the hashes
-        run: cat target/dist/SHA256SUMS.txt
+        if: runner.os == 'Windows'
+      - name: Install it and remove it
+        if: runner.os == 'Windows'
+        run: python scripts/windows/check-installer.py
+      # Apple の CPU の上では、Intel 用のものは Rosetta が動かす
+      - name: Start it
+        if: runner.os == 'macOS'
+        run: python3 scripts/check-start.py
+      - name: Start it on a virtual screen
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/check-start.py
+      - name: Keep the picture of the screen
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: screen-${{ matrix.name }}
+          path: |
+            target/dist/screen.png
+            target/dist/start.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dist-${{ matrix.name }}
+          path: |
+            target/dist/*.zip
+            target/dist/*.tar.gz
+            target/dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # 書き込める鍵は、下書きを作る所にだけ渡す。どれか 1 つでも作れなければ、下書きは作らない
+  draft:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: dist-*
+          path: target/dist
+          merge-multiple: true
       - name: Attach to a draft release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

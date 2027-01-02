@@ -55,6 +55,18 @@ fn the_notices_are_found_too() {
     }
 }
 
+/// 署名のため、`.app` の中では、プログラムの隣に文書を置けない。
+#[test]
+fn the_notices_are_found_in_an_application_of_macos() {
+    let dir = tempfile::tempdir().expect("dir");
+    let inside = |folder: &str| dir.path().join("elecxide.app/Contents").join(folder);
+    for folder in ["MacOS", "Resources"] {
+        fs::create_dir_all(inside(folder)).expect("dir");
+    }
+    fs::write(inside("Resources").join("LICENSES-THIRD-PARTY.txt"), "").expect("notices");
+    assert_eq!(notices(&inside("MacOS").join("elecxide")), Some(inside("Resources/LICENSES-THIRD-PARTY.txt")));
+}
+
 #[test]
 fn the_setting_wins_over_the_bundled_helper() {
     let mut settings = Settings { input_method: InputMethod::Mozc, ..Settings::default() };

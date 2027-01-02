@@ -5,16 +5,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tag=$1
-title=elecxide-${tag#v}-windows-x64
-files=("target/dist/$title-setup.exe" "target/dist/$title.zip" target/dist/SHA256SUMS.txt)
+cd target/dist
 # 名前には Cargo.toml の版が入る。タグと違えば、ここで無い
+name=elecxide-${tag#v}
+files=("$name-windows-x64-setup.exe" "$name-windows-x64.zip" "$name-macos-arm64.zip" "$name-macos-x64.zip"
+  "$name-linux-x64.tar.gz")
 for file in "${files[@]}"; do [ -f "$file" ] || { echo "$file is missing" >&2; exit 1; }; done
+sha256sum "${files[@]}" | tee SHA256SUMS.txt
+files+=(SHA256SUMS.txt)
 
 # 下書きが 2 つできないように、あるかは一覧から調べる。タグの名前で引くと、下書きは見つからないことがある
 all=$(gh api --paginate "repos/{owner}/{repo}/releases" --jq '.[] | [.tag_name, .draft] | @tsv')
 state=$(TAG=$tag awk -F '\t' '$1 == ENVIRON["TAG"] { print $2 }' <<< "$all")
 case $state in
-  "") gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file .github/release-notes.md ;;
+  "") gh release create "$tag" --verify-tag --draft --title "$tag" --notes-file ../../.github/release-notes.md ;;
   true) echo "$tag: the draft is there; only its files are replaced" ;;
   *$'\n'*) echo "$tag has several releases or drafts; leave only one" >&2; exit 1 ;;
   # 使う人が落としたものと、後から食い違わせない

@@ -25,13 +25,14 @@ pub fn notices(program: &Path) -> Option<PathBuf> {
     find(program, NOTICES.as_ref(), NOTICES.as_ref())
 }
 
-/// 見るのは、実行ファイルの隣と、`cargo` が組み立てたものならリポジトリの中だけ。
+/// 見るのは、実行ファイルの隣と (macOS の `.app` なら、プログラムでないものの置き場所と)、`cargo` が組み立てたものならリポジトリの中だけ。
 ///
 /// 上のフォルダを順に探すと、だれでも書ける所 (`C:\` など) に置かれた、よそのプログラムを動かしかねない。
 fn find(program: &Path, beside: &Path, in_source: &Path) -> Option<PathBuf> {
     let dir = program.parent()?;
     let in_source = repository_of(dir).map(|root| root.join(in_source));
-    [Some(dir.join(beside)), in_source].into_iter().flatten().find(|path| path.is_file())
+    let in_app = dir.parent().filter(|_| dir.ends_with("Contents/MacOS")).map(|app| app.join("Resources"));
+    [Some(dir.join(beside)), in_app.map(|dir| dir.join(beside)), in_source].into_iter().flatten().find(|path| path.is_file())
 }
 
 /// `<リポジトリ>/target/release` か `debug` なら、そのリポジトリ。
