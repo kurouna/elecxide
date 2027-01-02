@@ -196,15 +196,24 @@ impl Editor {
         self.display.reveal = true;
     }
 
+    /// マクロを記録しているか、打ち直しているところ。
+    pub(crate) fn is_in_macro(&self) -> bool {
+        self.keyboard.macros.is_recording() || self.keyboard.is_running_macro()
+    }
+
+    /// 1 文字打てば、それで答えたことになる問いか。
+    pub fn answers_with_a_letter(&self) -> bool {
+        self.mode.prompt().is_some_and(|mb| mb.spec().source.is_single())
+    }
+
     /// この番号の候補を選べるか。
     pub fn can_accept(&self, at: usize) -> bool {
-        let is_macro = self.keyboard.macros.is_recording() || self.keyboard.is_running_macro();
-        !is_macro && self.mode.prompt().is_some_and(|mb| at < mb.candidates.len())
+        !self.is_in_macro() && self.mode.prompt().is_some_and(|mb| at < mb.candidates.len())
     }
 
     /// 候補をマウスで選ぶ。
     pub(crate) fn pick(&mut self, pick: Pick, host: &mut dyn Host) {
-        if self.keyboard.macros.is_recording() || self.keyboard.is_running_macro() {
+        if self.is_in_macro() {
             // 番号で残しても、次に打つときの候補が同じとは限らない
             if !matches!(pick, Pick::Point(_)) {
                 self.notice("Choose with the keys while recording a macro");

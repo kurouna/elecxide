@@ -163,6 +163,18 @@ fn words_being_converted_in_the_field_are_kept() {
     assert_eq!(r.session.editor().prompt().map(|(_, input)| input).as_deref(), Some("a漢字"));
 }
 
+/// 1 文字で答える問いでは、確定がそのまま答えになる。押しただけで答えたことにしない。
+#[test]
+fn a_click_does_not_answer_with_a_letter_being_converted() {
+    let mut r = start_with(&[("a.txt", "one k two")], &["a.txt"], Box::new(|_, _| Ok(None)));
+    r.until("読み込み", |s| s.editor().buffer().name == "a.txt");
+    r.keys("M-z");
+    send(&mut r, Input::Preedit(Preedit { text: "k".into(), ..Preedit::default() }));
+    send(&mut r, Input::ClickField { x: 0. });
+    assert!(r.session.editor().prompt().is_some());
+    assert_eq!((r.text().as_str(), r.session.editor().preedit().text.as_str()), ("one k two", "k"));
+}
+
 /// OS の IME で変換している途中でも、同じ。見えている文字で確定し、IME には捨てさせる。
 #[test]
 fn the_system_input_method_is_settled_first() {

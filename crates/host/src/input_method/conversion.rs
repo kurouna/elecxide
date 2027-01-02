@@ -126,7 +126,7 @@ impl Conversion {
             Input::Key(chord) if editor.accepts_text() => {
                 composer.key(*chord, || editor.conversion_context()).map(|r| (r.inputs, r.pass))
             }
-            input if settles(input) => composer.commit().map(|inputs| (inputs, true)),
+            input if settles(input, editor) => composer.commit().map(|inputs| (inputs, true)),
             // 選んだもので答えるので、変換中の文字は使わない
             Input::Candidate(Pick::Accept(at)) if editor.can_accept(*at) => {
                 composer.cancel().map(|inputs| (inputs, true))
@@ -309,15 +309,16 @@ impl Conversion {
 }
 
 /// 変換中の文字を確定してから働く入力か。
-fn settles(input: &Input) -> bool {
-    matches!(
-        input,
-        Input::Click { .. }
-            | Input::ClickField { .. }
-            | Input::Press { .. }
-            | Input::Drop { .. }
-            | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested)
-    )
+fn settles(input: &Input, editor: &Editor) -> bool {
+    // 確定がそのまま答えになるなら、押しただけで答えたことにしない
+    matches!(input, Input::ClickField { .. }) && !editor.answers_with_a_letter()
+        || matches!(
+            input,
+            Input::Click { .. }
+                | Input::Press { .. }
+                | Input::Drop { .. }
+                | Input::Host(HostEvent::CloseRequested | HostEvent::QuitRequested)
+        )
 }
 
 /// OS の IME で変換している途中に、ほかのことをした。見えている文字で確定し、IME には捨てさせる。
@@ -325,7 +326,7 @@ fn settles(input: &Input) -> bool {
 fn settle_os(input: &Input, editor: &Editor) -> Said {
     let shown = &editor.preedit().text;
     let drops = matches!(input, Input::Candidate(Pick::Accept(at)) if editor.can_accept(*at));
-    if shown.is_empty() || !(drops || settles(input)) {
+    if shown.is_empty() || !(drops || settles(input, editor)) {
         return Said::default();
     }
     let text = (!drops).then(|| Input::Text(shown.clone()));

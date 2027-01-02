@@ -627,9 +627,22 @@ fn a_click_lands_on_the_letter_that_is_seen() {
     let Bottom::Prompt { label, input: row, .. } = h.frame().bottom else { panic!("no prompt") };
     assert!(row.scroll_x > 0.);
     let left = h.frame().bottom_margin + label.len() as f32;
-    click_field(&mut h, left + 3.);
-    let Bottom::Prompt { cursor, .. } = h.frame().bottom else { panic!("no prompt") };
-    assert!((cursor as f32 - row.scroll_x - 3.).abs() <= 1., "{cursor} {}", row.scroll_x);
+    // 押した文字が動いていけば、2 度目は別の所を押すことになる
+    for _ in 0..2 {
+        click_field(&mut h, left + 3.);
+        let Bottom::Prompt { cursor, input: now, .. } = h.frame().bottom else { panic!("no prompt") };
+        assert!((cursor as f32 - row.scroll_x - 3.).abs() <= 1., "{cursor} {}", row.scroll_x);
+        assert_eq!(now.scroll_x, row.scroll_x, "並びは動かない");
+    }
+    // カーソルが外へ出れば付いていき、短くなれば戻る
+    let seen = |h: &Harness| {
+        let Bottom::Prompt { cursor, input, .. } = h.frame().bottom else { panic!("no prompt") };
+        (input.scroll_x, cursor as f32 >= input.scroll_x)
+    };
+    assert_eq!(seen(h.keys("C-a")), (0., true));
+    assert!(matches!(seen(h.keys("C-e")), (x, true) if x > 0.));
+    h.keys("C-a").type_text("zz").keys("C-k");
+    assert_eq!(seen(&h), (0., true));
 }
 
 /// 選んであった所と、断られた理由と、打ちかけのキーは、押したら消える。
@@ -662,11 +675,23 @@ fn what_waits_for_the_answer_says_so() {
         h.keys("M-x").type_text("zz");
         let _ = h.send(refused.clone());
         let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("the question is gone") };
-        assert_eq!(notice.as_deref(), Some("Answer this first (C-g to cancel)"), "{refused:?}");
+        assert_eq!(notice.as_deref(), Some("C-g to cancel, or answer this first"), "{refused:?}");
         h.type_text("z");
         assert!(matches!(h.frame().bottom, Bottom::Prompt { notice: None, .. }), "打てば消える");
         assert_eq!(input(&h), "zzz");
         h.keys("C-g");
         assert_eq!(h.state(), "one|\ntwo");
     }
+}
+
+/// 欄の左端も中身も、打ち直すときには違うことがある。押した所は、マクロに残せない。
+#[test]
+fn a_click_in_the_field_is_refused_in_a_macro() {
+    let mut h = Harness::new("|test");
+    h.keys("C-x ( M-x").type_text("zz");
+    click_field(&mut h, 0.);
+    let Bottom::Prompt { notice, .. } = h.frame().bottom else { panic!("no prompt") };
+    assert_eq!(notice.as_deref(), Some("Move with the keys while recording a macro"));
+    h.type_text("a");
+    assert_eq!(input(&h), "zza");
 }

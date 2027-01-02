@@ -10,7 +10,6 @@ use text::Text;
 use crate::commands::PANEL_WIDTHS;
 
 use crate::display::Rows;
-use crate::display::frame::field_scroll;
 use crate::display::place::Place;
 use crate::editor::Editor;
 use crate::event::{Action, Request};
@@ -22,7 +21,7 @@ use crate::outside::host::{Host, TextMeasure};
 use crate::window::layout::WindowId;
 use crate::window::windows::BorderId;
 
-const UNANSWERED: &str = "Answer this first (C-g to cancel)";
+const UNANSWERED: &str = "C-g to cancel, or answer this first";
 
 #[derive(Clone, Copy, Debug)]
 enum Unit {
@@ -131,12 +130,16 @@ impl Editor {
 
     /// 入力欄を押した。
     pub(crate) fn click_field(&mut self, x: f32, measure: &dyn TextMeasure) {
+        if self.is_in_macro() {
+            // 欄の左端も中身も、次に打つときは違うことがある
+            return self.notice("Move with the keys while recording a macro");
+        }
         let Some(mb) = self.mode.prompt() else { return };
         let (left, width) = self.field(measure);
         let (rows, cursor) =
             (Rows::new(mb.buffer.text(), self.layout(Place::Field, measure)), mb.view.cursor);
         // 欄の右には、知らせなどが並ぶ
-        let x = (x - left).clamp(0., width) + field_scroll(&rows, cursor);
+        let x = (x - left).clamp(0., width) + mb.view.scroll_x;
         let at = rows.byte_at(&rows.row_at(cursor), cursor, x);
         self.keyboard.cancel();
         self.keyboard.last_command = None;

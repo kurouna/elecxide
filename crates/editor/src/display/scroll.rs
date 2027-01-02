@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL, REVEAL_CONTEXT};
+use constants::display::{HORIZONTAL_SCROLL_MARGIN, OVERSCROLL, PROMPT_MARGIN, REVEAL_CONTEXT};
 
 use super::rows::{Rows, VisualRow};
 use crate::model::view::{Anchor, Goal, View};
@@ -207,4 +207,18 @@ pub(crate) fn reveal_cursor(rows: &Rows<'_>, view: &mut View, taken: f32, covere
     } else if x < view.scroll_x + margin / 2. || x > view.scroll_x + limit {
         view.scroll_x = x - (width - margin);
     }
+}
+
+/// 入力欄を横に送る幅。カーソルが隠れたときだけ動かす。見えているのに動かすと、押した文字がポインタの下から逃げる。
+pub(crate) fn field_scroll(field: &Rows<'_>, view: &View) -> f32 {
+    let (width, row) = (field.screen.width, field.row_at(view.cursor));
+    let (x, end) = (cursor_x(field, view.cursor), field.width_of(&row, view.cursor));
+    if end <= width && x <= width {
+        return 0.;
+    }
+    let room = width * (1. - PROMPT_MARGIN);
+    let is_seen = (view.scroll_x..=view.scroll_x + width).contains(&x);
+    let scroll = if is_seen { view.scroll_x } else { x - room };
+    // 短くなったら、右を空けたままにしない
+    scroll.min(end - room).max(0.)
 }

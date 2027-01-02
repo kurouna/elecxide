@@ -8,8 +8,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use constants::display::{
-    CANDIDATE_ROWS, LEAST_CANDIDATE_ROWS, LEAST_FIELD, PREVIEWED_ROWS, PROMPT_MARGIN, RIGHT_MARGIN,
-    SIGN_COLUMNS,
+    CANDIDATE_ROWS, LEAST_CANDIDATE_ROWS, LEAST_FIELD, PREVIEWED_ROWS, RIGHT_MARGIN, SIGN_COLUMNS,
 };
 use document::{LineKind, Picture};
 use settings::CursorShape;
@@ -235,15 +234,6 @@ pub fn tail_room(body: Rect, right: f32) -> f32 {
 /// 入力欄の後ろに出す知らせのために、欄の右に空けておく幅。`room` は欄の幅。
 pub fn notice_room(notice: &str, room: f32, measure: &dyn TextMeasure) -> f32 {
     (measure.width(NOTICE_GAP) + measure.width(notice)).min(room / 2.)
-}
-
-/// 入力欄を左へ送る幅。長く打っても、カーソルはいつも見える。
-pub(crate) fn field_scroll(field: &Rows<'_>, cursor: usize) -> f32 {
-    let row = field.row_at(cursor);
-    let shown = field.shown(&row, cursor);
-    let (text, width) = (field.slice(&row, &shown), field.screen.width);
-    let past = field.measure.x_at(&text, field.caret_in(&row, &shown, cursor)) - width;
-    if past > 0. { past + width * PROMPT_MARGIN } else { 0. }
 }
 
 impl Popup {
@@ -569,7 +559,7 @@ impl Editor {
             let marks = Marks::of_region(mb.view.region(mb.buffer.text()));
             let mut input = self.row(&visual, &at, &shown, &mb.buffer, &marks);
             let cursor = visual.caret_in(&at, &shown, mb.view.cursor);
-            input.scroll_x = field_scroll(&visual, mb.view.cursor);
+            input.scroll_x = mb.view.scroll_x;
             let mut popup =
                 Popup::new(mb.candidates.iter().map(Candidate::label), mb.selected, self.candidate_rows());
             popup.is_choice = true;

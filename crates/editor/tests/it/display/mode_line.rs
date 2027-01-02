@@ -2,12 +2,12 @@
 
 use constants::display::SELECTION_COUNT_BYTES;
 use editor::{
-    Action, Bottom, BufferKind, Cells, Effect, HostEvent, Input, ModeLine, Notice, Outside, Segment,
-    Selected, Tone, WindowFrame, drop_segments,
+    Action, Bottom, BufferKind, Effect, HostEvent, Input, ModeLine, Notice, Outside, Segment, Selected, Tone,
+    WindowFrame, drop_segments,
 };
 use git::Head;
 use settings::{ImeIndicator, Settings};
-use testkit::{Harness, WideBands};
+use testkit::Harness;
 
 fn window(h: &Harness) -> WindowFrame {
     h.frame().windows.remove(0)
@@ -300,10 +300,11 @@ fn a_long_answer_scrolls_with_the_cursor() {
 #[test]
 fn a_long_answer_is_measured_in_the_font_of_the_minibuffer() {
     let mut h = Harness::new("|");
+    h.host.has_wide_bands = true;
     h.keys("M-x");
     for length in [10, 25, 60] {
         h.type_text(&"x".repeat(length));
-        let f = h.editor.frame(&WideBands(Cells { tab_width: 4 }));
+        let f = h.frame();
         let Bottom::Prompt { label, input, cursor, .. } = f.bottom else { panic!("a prompt") };
         let x = f.bottom_margin + (label.len() + cursor) as f32 * 2. - input.scroll_x;
         assert!(x > f.bottom_margin + label.len() as f32 * 2. && x < f.bottom_rect.width, "{length}: {x}");

@@ -23,6 +23,8 @@ pub struct FakeHost {
     pub measured: Cell<usize>,
     /// ヘブライ文字を、右から左へ並べる (`Leftward`)。
     pub is_leftward: bool,
+    /// 本文のほかの文字だけを、倍の幅にする (`WideBands`)。
+    pub has_wide_bands: bool,
 }
 
 impl Default for FakeHost {
@@ -42,6 +44,7 @@ impl FakeHost {
             measure: Cells { tab_width },
             measured: Cell::new(0),
             is_leftward: false,
+            has_wide_bands: false,
         }
     }
 }
@@ -70,8 +73,11 @@ impl TextMeasure for FakeHost {
 
     /// `WIDE_FONT` なら、どの文字も倍の幅にする。
     fn in_typeface(&self, typeface: Typeface<'_>) -> Option<Rc<dyn TextMeasure>> {
-        (typeface == Typeface::Text(&[WIDE_FONT.into()]))
-            .then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
+        let is_wide = match typeface {
+            Typeface::Text(_) => typeface == Typeface::Text(&[WIDE_FONT.into()]),
+            _ => self.has_wide_bands,
+        };
+        is_wide.then(|| Rc::new(Doubled(self.measure)) as Rc<dyn TextMeasure>)
     }
 }
 

@@ -306,6 +306,7 @@ impl Editor {
         if let Some((window, lines)) = self.display.shown_lines.take() {
             self.with_rows(window, host, |rows, view| display::reveal_lines(rows, view, lines));
         }
+        self.keep_field(host);
         self.align_sides(host);
         self.align_previews(host);
         self.note_seen(host);
@@ -345,6 +346,14 @@ impl Editor {
     fn shape_of(&self, window: WindowId, measure: &dyn TextMeasure) -> Option<(Screen, f32)> {
         self.windows.view(window)?;
         Some((self.layout(Place::Window(window), measure).screen, self.display.viewport.line_height))
+    }
+
+    /// 入力欄のカーソルを、見える所に置く。
+    fn keep_field(&mut self, measure: &dyn TextMeasure) {
+        let Some(mb) = self.mode.prompt() else { return };
+        let field = Rows::new(mb.buffer.text(), self.layout(Place::Field, measure));
+        let scroll = display::field_scroll(&field, &mb.view);
+        self.mode.prompt_mut().into_iter().for_each(|mb| mb.view.scroll_x = scroll);
     }
 
     fn reveal_cursor(&mut self, window: WindowId, host: &mut dyn Host) {
